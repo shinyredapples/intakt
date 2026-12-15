@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
+use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -19,6 +20,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(DeployProcesses::class)]
 #[CoversClass(DeployEnd::class)]
 #[CoversClass(LaunchedDeploy::class)]
+#[CoversClass(ProcessFinding::class)]
 final class DeployProcessesTest extends TestCase
 {
     private string $directory;
@@ -104,6 +106,28 @@ final class DeployProcessesTest extends TestCase
         self::assertFalse($this->isLive((int) file_get_contents($pid)));
     }
 
+    public function testAGroupWhoseOnlyMemberLeftIsAZombieCountsAsCleanedUp(): void
+    {
+        $inner = 'sleep 0.2 & echo $! > "$1/zombie.pid"; echo $$ > "$1/parent.pid"; exec env -i setsid -- sleep 60';
+        $outer = 'sh -c "$1" deploy "$2" & while [ ! -e "$2/go" ]; do sleep 0.01; done; exit 0';
+        $stop = function (): bool {
+            if ($this->isZombie((int) @file_get_contents($this->path('zombie.pid'))) && $this->leadsItsOwnGroup((int) @file_get_contents($this->path('parent.pid')))) {
+                touch($this->path('go'));
+            }
+
+            return false;
+        };
+
+        try {
+            $end = $this->processes()->run(['sh', '-c', $outer, 'deploy', $inner, $this->directory], $stop);
+
+            self::assertTrue($this->isZombie((int) file_get_contents($this->path('zombie.pid'))), 'the group did not end with only a zombie in it');
+            self::assertSame(DeployEnd::Succeeded, $end);
+        } finally {
+            posix_kill((int) @file_get_contents($this->path('parent.pid')), SIGKILL);
+        }
+    }
+
     public function testAProgramNamedLikeAnOptionRunsAsACommand(): void
     {
         $bin = $this->path('bin');
@@ -155,6 +179,27 @@ final class DeployProcessesTest extends TestCase
         $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
 
         return false !== $stat && !str_contains(substr($stat, (int) strrpos($stat, ')')), ' Z ');
+    }
+
+    private function isZombie(int $pid): bool
+    {
+        $stat = $pid > 0 ? @file_get_contents(sprintf('/proc/%d/stat', $pid)) : false;
+
+        return false !== $stat && str_starts_with(substr($stat, (int) strrpos($stat, ')')), ') Z ');
+    }
+
+    // Only once the parent's setsid has run is the zombie the last member of the launch's group.
+    private function leadsItsOwnGroup(int $pid): bool
+    {
+        $stat = $pid > 0 ? @file_get_contents(sprintf('/proc/%d/stat', $pid)) : false;
+
+        if (false === $stat) {
+            return false;
+        }
+
+        $fields = explode(' ', substr($stat, (int) strrpos($stat, ')') + 2));
+
+        return (int) $fields[2] === $pid;
     }
 
     private function withPath(string $folder, Closure $work): mixed

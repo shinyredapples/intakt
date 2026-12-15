@@ -27,6 +27,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
     use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
     use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
+    use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
     use PHPUnit\Framework\TestCase;
@@ -36,6 +37,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     #[CoversClass(DeployProcesses::class)]
     #[CoversClass(LaunchedDeploy::class)]
     #[CoversClass(DeployEnd::class)]
+    #[CoversClass(ProcessFinding::class)]
     final class DeployProcessesScanRaceTest extends TestCase
     {
         public const string ARMED = 'armed';
@@ -60,6 +62,21 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             self::assertSame(DeployEnd::Stopped, $end);
             self::assertGreaterThan(0, $child, 'the leader never forked its child');
             self::assertFalse(self::isLive($child), 'the child forked during the scan outlived the cleanup');
+        }
+
+        public function testAChildOfAMarkedDetachedLeaderThatExitsWhileTheCleanupScansIsStillStopped(): void
+        {
+            $folder = self::folder();
+            $detached = 'echo $$ > "$1/leader.pid"; while [ ! -e "$1/go" ]; do sleep 0.01; done; sleep 60 & echo $! > "$1/child.pid"';
+            $launcher = 'setsid -- sh -c "$1" deploy "$2" & while [ ! -s "$2/leader.pid" ]; do sleep 0.01; done; exit 0';
+            touch($folder.'/'.self::ARMED);
+
+            $end = new DeployProcesses(new NativeClock())->run(['sh', '-c', $launcher, 'deploy', $detached, $folder], static fn (): bool => false);
+            $child = (int) @file_get_contents($folder.'/child.pid');
+
+            self::assertSame(DeployEnd::Succeeded, $end);
+            self::assertGreaterThan(0, $child, 'the detached leader never forked its child');
+            self::assertFalse(self::isLive($child), 'the child of the detached leader outlived the cleanup');
         }
 
         // One folder per PHPUnit process, because the override above knows no test instance.
@@ -102,10 +119,12 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
         protected function tearDown(): void
         {
-            $child = (int) @file_get_contents(self::folder().'/child.pid');
+            foreach (['child.pid', 'leader.pid'] as $name) {
+                $pid = (int) @file_get_contents(self::folder().'/'.$name);
 
-            if ($child > 0 && self::isLive($child)) {
-                posix_kill($child, SIGKILL);
+                if ($pid > 0 && self::isLive($pid)) {
+                    posix_kill($pid, SIGKILL);
+                }
             }
 
             new Filesystem()->remove(self::folder());

@@ -19,6 +19,9 @@ final class LaunchedDeploy
     /** @var list<int> */
     private array $live = [];
 
+    /** @var array<int, true> */
+    private array $untracked = [];
+
     private ?int $exitCode = null;
 
     /**
@@ -79,19 +82,18 @@ final class LaunchedDeploy
         return 0 === $this->exitCode;
     }
 
-    // False only once no tracked process is live and no tracked group has a member left; the group test comes after the scan, because a member can fork and exit between the scan's listing and its read of that member, and its child then shows only in the group. The leader is reaped first, so it does not hold its group as a zombie.
+    // False only after a scan that found no tracked process and in which no listed process vanished before it was read: a process that forks and exits between the listing and its read leaves a child the listing missed, so such a scan proves nothing and the next one decides. The groups are kept until then, so that child is still found by its group.
     public function hasProcessesLeft(): bool
     {
         $this->hasEnded();
-        $this->live = $this->liveTrackedProcesses();
 
-        foreach ($this->groups as $group) {
-            if ($this->groupIsEmpty($group)) {
-                unset($this->groups[$group]);
-            }
+        if ($this->scan() && [] === $this->live) {
+            $this->groups = [];
+
+            return false;
         }
 
-        return [] !== $this->live || [] !== $this->groups;
+        return true;
     }
 
     public function signal(int $signal): void
@@ -114,49 +116,63 @@ final class LaunchedDeploy
         }
     }
 
-    /**
-     * @return list<int>
-     */
-    private function liveTrackedProcesses(): array
+    // A process seen untracked can neither join a tracked group (those lie in other sessions) nor gain the random mark, and neither can its children, so its vanishing leaves nothing behind; any other vanished process makes the scan inconclusive.
+    private function scan(): bool
     {
+        $conclusive = true;
         $live = [];
+        $untracked = [];
         $directories = glob('/proc/[0-9]*', GLOB_ONLYDIR);
 
         foreach (false === $directories ? [] : $directories as $directory) {
             $pid = (int) basename($directory);
+            $finding = $this->find($pid);
 
-            if ($this->isTracked($pid)) {
+            if (ProcessFinding::Tracked === $finding) {
                 $live[] = $pid;
+            } elseif (ProcessFinding::Untracked === $finding) {
+                $untracked[$pid] = true;
+            } elseif (!isset($this->untracked[$pid])) {
+                $conclusive = false;
             }
         }
 
-        return $live;
+        $this->live = $live;
+        $this->untracked = $untracked;
+
+        return $conclusive;
     }
 
-    private function isTracked(int $pid): bool
+    private function find(int $pid): ProcessFinding
     {
         $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
 
         // The command name may hold spaces and parentheses, so the fields are read after its last parenthesis.
         if (false === $stat || false === ($end = strrpos($stat, ')'))) {
-            return false;
+            return ProcessFinding::Vanished;
         }
 
         $fields = explode(' ', substr($stat, $end + 2));
         $group = (int) $fields[2];
 
+        // A zombie runs nothing and forks nothing, so it counts as gone, also when it is the last member of a tracked group.
         if ('Z' === $fields[0]) {
-            return false;
+            return ProcessFinding::Untracked;
         }
 
         if (isset($this->groups[$group])) {
-            return true;
+            return ProcessFinding::Tracked;
         }
 
         $environment = @file_get_contents(sprintf('/proc/%d/environ', $pid));
 
-        if (false === $environment || !str_contains($environment, self::MARK.'='.$this->mark."\0")) {
-            return false;
+        // An environment this user may not read belongs to a process that is still there, so only a missing process counts as vanished.
+        if (false === $environment) {
+            return is_dir(sprintf('/proc/%d', $pid)) ? ProcessFinding::Untracked : ProcessFinding::Vanished;
+        }
+
+        if (!str_contains($environment, self::MARK.'='.$this->mark."\0")) {
+            return ProcessFinding::Untracked;
         }
 
         // A marked process that leads a group of its own made that group for the deploy, so its members are tracked too, also those that cleared their environment.
@@ -164,12 +180,6 @@ final class LaunchedDeploy
             $this->groups[$group] = $group;
         }
 
-        return true;
-    }
-
-    // A group with a member the supervisor may not signal still counts as present, so only "no such process" empties it.
-    private function groupIsEmpty(int $group): bool
-    {
-        return !posix_kill(-$group, 0) && PCNTL_ESRCH === posix_get_last_error();
+        return ProcessFinding::Tracked;
     }
 }
