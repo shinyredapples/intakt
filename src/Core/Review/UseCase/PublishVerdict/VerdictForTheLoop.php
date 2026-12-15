@@ -124,29 +124,6 @@ final readonly class VerdictForTheLoop
         return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()), $this->outcomesOf($round, $votes));
     }
 
-    // The vote as the decision counted it, but the severity from the reviewer's own stored findings, because the act list may have merged or dropped the finding that sets it.
-    /**
-     * @param list<PanelVerdict> $votes in the round's reviewer order, as RoundDecision::votesOf() returns them
-     *
-     * @return list<ReviewerOutcome>
-     */
-    private function outcomesOf(ReviewRound $round, array $votes): array
-    {
-        return array_map(
-            fn (RoundReviewer $reviewer, PanelVerdict $vote): ReviewerOutcome => new ReviewerOutcome($vote->lane, $vote->tier, $vote->verdict->verdict, $this->highestOf($this->verdicts->ofReviewer($reviewer)?->findings ?? [])),
-            $round->reviewers(),
-            $votes,
-        );
-    }
-
-    /**
-     * @param list<Finding> $findings
-     */
-    private function highestOf(array $findings): ?Severity
-    {
-        return array_find(Severity::cases(), static fn (Severity $severity): bool => array_any($findings, static fn (Finding $finding): bool => $severity === $finding->severity));
-    }
-
     // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.
     /**
      * @param list<Finding> $act
@@ -158,5 +135,28 @@ final readonly class VerdictForTheLoop
         $wanted = [...$ids];
 
         return array_values(array_filter($act, static fn (Finding $entry): bool => Severity::P2 === $entry->severity && in_array($entry->id, $wanted, true)));
+    }
+
+    // Paired by position, because RoundDecision::votesOf() returns the votes in the round's reviewer order; the vote as the decision counted it, but the severity from the reviewer's own stored findings, because the act list may have merged or dropped the finding that sets it.
+    /**
+     * @param list<PanelVerdict> $votes
+     *
+     * @return list<ReviewerOutcome>
+     */
+    private function outcomesOf(ReviewRound $round, array $votes): array
+    {
+        return array_map(
+            fn (RoundReviewer $reviewer, PanelVerdict $vote): ReviewerOutcome => new ReviewerOutcome($vote->lane, $vote->tier, $vote->verdict->verdict, $this->highestOf($this->verdicts->ofReviewer($reviewer)->findings ?? [])),
+            $round->reviewers(),
+            $votes,
+        );
+    }
+
+    /**
+     * @param list<Finding> $findings
+     */
+    private function highestOf(array $findings): ?Severity
+    {
+        return array_find(Severity::cases(), static fn (Severity $severity): bool => array_any($findings, static fn (Finding $finding): bool => $severity === $finding->severity));
     }
 }

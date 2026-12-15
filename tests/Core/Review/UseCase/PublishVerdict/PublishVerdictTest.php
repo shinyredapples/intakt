@@ -1838,8 +1838,8 @@ final class PublishVerdictTest extends KernelTestCase
      */
     private function verdictBlock(): array
     {
-        self::assertSame(1, preg_match('/^```json\n(.+)\n```$/m', $this->commentBody(), $match), 'The comment holds no verdict block.');
-        $block = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
+        preg_match('/^```json\n(.+)\n```$/m', $this->commentBody(), $match);
+        $block = json_decode($match[1] ?? self::fail('The comment holds no verdict block.'), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($block);
         self::assertIsList($block['findings'] ?? null);
         self::assertIsList($block['reviewers'] ?? null);

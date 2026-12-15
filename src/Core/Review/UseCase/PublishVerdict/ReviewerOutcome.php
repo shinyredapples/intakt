@@ -16,7 +16,6 @@ final readonly class ReviewerOutcome
         public ReviewLane $lane,
         public Tier $tier,
         public Decision $verdict,
-        // Null when the reviewer listed no finding.
         public ?Severity $highest,
     ) {
     }
