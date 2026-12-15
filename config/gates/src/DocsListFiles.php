@@ -52,11 +52,25 @@ final readonly class DocsListFiles
         }
 
         // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's files are read.
-        return $this->tree->contents($workspace, array_filter(
-            $entries,
-            static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY),
-            ARRAY_FILTER_USE_KEY,
-        ));
+        $split = array_filter($entries, static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY), ARRAY_FILTER_USE_KEY);
+
+        return [] === $split ? $this->legacyAtBase($workspace, $entries) : $this->tree->contents($workspace, $split);
+    }
+
+    // A target branch that has not split the list yet still holds the shared file, so a change is compared with it until the split lands there.
+    /**
+     * @param array<string, array{mode: string, object: string, size: ?int}> $entries
+     *
+     * @return array<string, string>
+     */
+    private function legacyAtBase(Workspace $workspace, array $entries): array
+    {
+        // Because a recursive listing names a folder only by its files, files under the shared file's path mean a folder there, which is no list file.
+        if ([] !== array_filter(array_keys($entries), static fn (string $path): bool => str_starts_with($path, DocsLegacyBaseFile::PATH.'/'))) {
+            return [DocsLegacyBaseFile::PATH => ''];
+        }
+
+        return isset($entries[DocsLegacyBaseFile::PATH]) ? $this->tree->contents($workspace, [DocsLegacyBaseFile::PATH => $entries[DocsLegacyBaseFile::PATH]]) : [];
     }
 
     // A linked folder is never followed and a plain file is no folder, so the list either would hold reads as one empty file and is malformed.

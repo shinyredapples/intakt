@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\DocsGate;
+use Intakt\Gates\DocsLegacyBaseFile;
 use Intakt\Gates\DocsLimits;
 use Intakt\Gates\DocsListFiles;
 use Intakt\Gates\DocsListGrowth;
@@ -41,6 +42,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(DocsRenamedPages::class)]
 #[CoversClass(DocsRenamePairing::class)]
 #[CoversClass(TreeFiles::class)]
+#[CoversClass(DocsLegacyBaseFile::class)]
 #[UsesClass(MarkdownReader::class)]
 #[UsesClass(MarkdownCodeBlocks::class)]
 #[UsesClass(MarkdownTextLines::class)]
@@ -559,6 +561,68 @@ final class DocsGateTest extends SandboxTestCase
         self::assertStringStartsWith('the renamed pages on the target branch: unreadable', $findings[0]);
     }
 
+    public function testAGuideMovedFromAnOldPageThatIsNotValidUtf8IsRefusedAsGrowth(): void
+    {
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
+        $sandbox->git('switch', '--quiet', 'main');
+        $sandbox->write('docs/guide/old.md', $this->guide('old', 20)."\xff\n");
+        $sandbox->commitAll('docs: break the guide');
+        $sandbox->git('switch', '--quiet', '-C', 'change', 'main');
+        $sandbox->git('mv', 'docs/guide/old.md', 'docs/guide/moved.md');
+        $sandbox->write('docs/guide/moved.md', $this->guide('old', 20));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1581]);
+        $sandbox->commitAll('docs: move the guide');
+
+        self::assertSame(['ratchet/docs/docs/guide/moved.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testSplittingATargetBranchListThatIsStillTheSharedFileWithTheSameEntriesPasses(): void
+    {
+        $sandbox = $this->changeOnALegacyMain(['docs/guide/long.md' => 1501]);
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/long.md' => 1501]);
+        $sandbox->commitAll('chore: split the list');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testASplitThatAddsAKeyAgainstATargetBranchSharedFileFails(): void
+    {
+        $sandbox = $this->changeOnALegacyMain();
+        $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n\n".$this->words(85, 'more')."\n");
+        $this->writeList($sandbox, [self::LISTED_PAGE => [$this->key($this->words(90, 'listed')) => 90, $this->key($this->words(85, 'more')) => 85]]);
+        $sandbox->commitAll('chore: split the list and add a paragraph');
+
+        self::assertSame(['ratchet/docs/'.self::LISTED_PAGE.'.json: paragraph '.$this->key($this->words(85, 'more')).' of '.self::LISTED_PAGE.' is not on the target branch\'s list; the list may only shrink, so bring the paragraph within 80 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testASplitThatRaisesAPageCeilingAgainstATargetBranchSharedFileFails(): void
+    {
+        $sandbox = $this->changeOnALegacyMain(['docs/guide/long.md' => 1501]);
+        $sandbox->write('docs/guide/long.md', $this->page(1501)."\nMore.\n");
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/long.md' => 1502]);
+        $sandbox->commitAll('chore: split the list and grow the page');
+
+        self::assertSame(['ratchet/docs/docs/guide/long.md.json: page docs/guide/long.md rose from 1501 to 1502 words; the list may only shrink, so cut the page to at most 1501 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testASplitAgainstAMalformedTargetBranchSharedFileFails(): void
+    {
+        $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet/docs.json', static function (Sandbox $sandbox): void {
+            $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"docs/a.md": {}}, "pages": {}}');
+        });
+
+        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAFolderInPlaceOfTheSharedFileOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet/docs.json', static function (Sandbox $sandbox): void {
+            $sandbox->write('ratchet/docs.json/cleanup.json', '{"cleanup": "#1"}');
+        });
+
+        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
     public function testAnInvalidFormerSharedListFileIsNeverRead(): void
     {
         $sandbox = $this->listedTree();
@@ -965,6 +1029,28 @@ final class DocsGateTest extends SandboxTestCase
         $this->writeList($sandbox, $this->listedParagraph(), $ceilings);
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
+
+        return $sandbox;
+    }
+
+    /**
+     * @param array<string, int> $pages
+     */
+    private function changeOnALegacyMain(array $pages = []): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n\nA short readme.\n");
+        $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n");
+        $sandbox->write('ratchet/docs.json', json_encode(['cleanup' => '#1', 'paragraphs' => (object) $this->listedParagraph(), 'pages' => (object) $pages], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+
+        foreach (array_keys($pages) as $page) {
+            $sandbox->write($page, $this->page(1501));
+        }
+
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        new Filesystem()->remove($sandbox->root.'/ratchet/docs.json');
 
         return $sandbox;
     }

@@ -129,10 +129,11 @@ final readonly class DocsGate implements Gate
             return [];
         }
 
-        $base = DocsRatchetList::fromFiles($baseList);
+        $legacy = $baseList[DocsLegacyBaseFile::PATH] ?? null;
+        $base = null === $legacy ? DocsRatchetList::fromFiles($baseList) : new DocsLegacyBaseFile()->listOf($legacy);
 
         if (!$base instanceof DocsRatchetList) {
-            return [DocsRatchetList::DIRECTORY.' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];
+            return [(null === $legacy ? DocsRatchetList::DIRECTORY : DocsLegacyBaseFile::PATH).' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];
         }
 
         try {
@@ -157,9 +158,11 @@ final readonly class DocsGate implements Gate
         $pages = [];
 
         foreach ($tree->contents($workspace, $entries) as $path => $contents) {
-            // An old page that is not valid UTF-8 shows no move, so the new file stays refused as growth.
-            if (mb_check_encoding($contents, 'UTF-8')) {
+            try {
                 $pages[$path] = $this->reader->pageOf($path, $contents);
+            } catch (MarkdownReadFailure) {
+                // An old page the reader refuses shows no move, so the new file stays refused as growth.
+                continue;
             }
         }
 
