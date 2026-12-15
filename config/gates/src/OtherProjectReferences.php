@@ -10,15 +10,32 @@ final readonly class OtherProjectReferences
     private const string THIS_REPOSITORY = 'shinyredapples/intakt';
     private const string OWNER = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})';
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
-    private const string FENCE = '/^ {0,3}(`{3,}|~{3,})/';
+    // Because GitHub links nothing inside a fenced code block either.
+    private const string FENCE ='/^ {0,3}(`{3,}|~{3,})/';
     private const string OPT_IN = '/<!--\s*upstream-link:\s*(?!-->)\S.*?-->/';
 
     /**
-     * @return list<array{int, string}> the line number and the reference
+     * @return list<array{int, string}>
      */
     public function in(string $text): array
     {
         $references = [];
+
+        foreach ($this->linesOutsideFences($text) as $number => $line) {
+            foreach ($this->referencesOn($this->withoutCodeSpans($line)) as $reference) {
+                $references[] = [$number, $reference];
+            }
+        }
+
+        return $references;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function linesOutsideFences(string $text): array
+    {
+        $kept = [];
         $fence = null;
 
         foreach (explode("\n", $text) as $index => $line) {
@@ -30,16 +47,12 @@ final readonly class OtherProjectReferences
 
             $fence = $this->opensFence($line);
 
-            if (null !== $fence) {
-                continue;
-            }
-
-            foreach ($this->referencesOn($this->withoutCodeSpans($line)) as $reference) {
-                $references[] = [$index + 1, $reference];
+            if (null === $fence) {
+                $kept[$index + 1] = $line;
             }
         }
 
-        return $references;
+        return $kept;
     }
 
     private function closesFence(string $line, string $fence): bool
@@ -50,6 +63,47 @@ final readonly class OtherProjectReferences
     private function opensFence(string $line): ?string
     {
         return 1 === preg_match(self::FENCE, $line, $match) ? $match[1] : null;
+    }
+
+    // Because GitHub links nothing inside a code span; a backslash-escaped or unmatched backtick opens none.
+    private function withoutCodeSpans(string $line): string
+    {
+        $kept = '';
+        $length = strlen($line);
+        $position = 0;
+
+        while ($position < $length) {
+            [$part, $position] = $this->nextPart($line, $position);
+            $kept .= $part;
+        }
+
+        return $kept;
+    }
+
+    /**
+     * @return array{string, int}
+     */
+    private function nextPart(string $line, int $position): array
+    {
+        if ('\\' === $line[$position]) {
+            return [substr($line, $position, 2), $position + 2];
+        }
+
+        if ('`' !== $line[$position]) {
+            return [$line[$position], $position + 1];
+        }
+
+        $run = strspn($line, '`', $position);
+        $closing = $this->closingRun($line, $position + $run, $run);
+
+        return null === $closing ? [str_repeat('`', $run), $position + $run] : [' ', $closing];
+    }
+
+    private function closingRun(string $line, int $from, int $run): ?int
+    {
+        $found = preg_match('/(?<!`)`{'.$run.'}(?!`)/', $line, $match, PREG_OFFSET_CAPTURE, $from);
+
+        return 1 === $found ? $match[0][1] + $run : null;
     }
 
     /**
@@ -75,45 +129,5 @@ final readonly class OtherProjectReferences
         }
 
         return $references;
-    }
-
-    // Because GitHub links nothing inside a code span; a backslash-escaped or unmatched backtick opens none.
-    private function withoutCodeSpans(string $line): string
-    {
-        $kept = '';
-        $length = strlen($line);
-        $position = 0;
-
-        while ($position < $length) {
-            $character = $line[$position];
-
-            if ('\\' === $character) {
-                $kept .= substr($line, $position, 2);
-                $position += 2;
-
-                continue;
-            }
-
-            if ('`' !== $character) {
-                $kept .= $character;
-                ++$position;
-
-                continue;
-            }
-
-            $run = strspn($line, '`', $position);
-            $closing = $this->closingRun($line, $position + $run, $run);
-            $kept .= null === $closing ? str_repeat('`', $run) : ' ';
-            $position = $closing ?? $position + $run;
-        }
-
-        return $kept;
-    }
-
-    private function closingRun(string $line, int $from, int $run): ?int
-    {
-        $found = preg_match('/(?<!`)`{'.$run.'}(?!`)/', $line, $match, PREG_OFFSET_CAPTURE, $from);
-
-        return 1 === $found ? $match[0][1] + $run : null;
     }
 }
