@@ -48,6 +48,20 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return $this->statusOf($project, $change, $latest);
     }
 
+    // At the head of the newest listing, read only when a question holds up some head of the pull request, so every other card costs no read of the listing, and a replacement head ends the wait as soon as it is listed.
+    public function heldUpByAQuestion(string $project, string $change): bool
+    {
+        $questioned = $this->questions->headsHeldUpOn($project, $change);
+
+        if ([] === $questioned) {
+            return false;
+        }
+
+        $head = $this->listed->headOf($project, $change);
+
+        return array_any($questioned, static fn (QuestionedHead $questionedHead): bool => $questionedHead->head === $head);
+    }
+
     // A judged round without a status the forge took with its latest publication (not published yet, published before migration Version20261212110000, or published again by the release before after a rollback) is in review, so the judge's call places it on the board until its next publication keeps the status.
     /**
      * @param array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool} $latest
@@ -81,20 +95,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Pending => $this->protectedStatusOf($project, $change),
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
-    }
-
-    // At the head of the newest listing, read only when a question holds up some head of the pull request, so every other card costs no read of the listing, and a replacement head ends the wait as soon as it is listed.
-    public function heldUpByAQuestion(string $project, string $change): bool
-    {
-        $questioned = $this->questions->headsHeldUpOn($project, $change);
-
-        if ([] === $questioned) {
-            return false;
-        }
-
-        $head = $this->listed->headOf($project, $change);
-
-        return array_any($questioned, static fn (QuestionedHead $questionedHead): bool => $questionedHead->head === $head);
     }
 
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.
