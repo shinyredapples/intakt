@@ -93,7 +93,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                             }
                             $this->loads[] = ['routes' => $routes->all(), 'resources' => $routes->getResources()];
                             // Because an import prefixes the names of every route and alias its collection holds when it applies a name prefix, also after config displaced a route of it, an alias per route that points at no route travels with the collection and ends under the name the route's place has in the final collection; a route's own name and defaults would not, since a displaced route leaves the collection and config may set any default.
-                            foreach (array_keys($routes->all()) as $position => $name) {
+                            // Because config may tell a collection that holds dangling aliases from one that holds none, only the following load adds them; the plain one keeps the check by recorded name alone, and the gate refuses routes that differ between the two.
+                            foreach (null === $this->followed ? [] : array_keys($routes->all()) as $position => $name) {
                                 $routes->addAlias($this->mark.$load.'.'.$position, $this->mark);
                             }
 
@@ -162,10 +163,12 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because the recorded route objects are held until the end, no discarded route's ID is reused, so a final route that is none of them is configured.
             $recorded = new SplObjectStorage();
             $loadedNames = [];
+            $recordedAt = [];
             foreach (null === $loads ? [] : array_column($loads->getArrayCopy(), 'routes') as $load => $loadedRoutes) {
                 foreach (array_keys($loadedRoutes) as $position => $name) {
                     $loadedNames[$load.'.'.$position] = (string) $name;
                     $recorded[$loadedRoutes[$name]] = (string) $name;
+                    $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
                 }
             }
             // Because a route keeps its place's alias wherever its collection goes, the name before the mark, the prefixes every import applied, joined to the loaded name tells the final name of that place; a place may end under several names when its collection was added more than once, and the aliases are dropped so nothing else reads them.
@@ -216,9 +219,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $candidates = array_map(strval(...), array_keys($served + $firstLoad));
             $lost = [];
             // Because a loader may move a route away from the name its place ends under, rename the place's alias, or put another route at it, a place counts as tracked only where one of its names serves a recorded route loaded under the place's own name, the one it recorded or one a second import of the class loaded, or a replacement the gate already names.
-            $untracked = array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => isset($replaced[$name]) || (isset($served[$name]) && $recorded->offsetExists($served[$name]) && $recorded[$served[$name]] === $loadedNames[$key])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
-            foreach ($untracked as $loadedName) {
-                foreach (array_filter($candidates, static fn (string $name): bool => str_ends_with($name, $loadedName) && !isset($replaced[$name]) && $configuredAt($name)) as $name) {
+            $untracked = !$follow ? [] : array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => isset($replaced[$name]) || (isset($served[$name]) && $recorded->offsetExists($served[$name]) && $recorded[$served[$name]] === $loadedNames[$key])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
+            // Because a loader may also move a route to a name that keeps nothing of its loaded name before config displaces it there, an untracked place whose route the collection serves under no name leaves every configured route lost.
+            $servedRoutes = new SplObjectStorage();
+            foreach ($served as $route) {
+                $servedRoutes->offsetSet($route);
+            }
+            foreach ($untracked as $key => $loadedName) {
+                $anywhere = !$servedRoutes->offsetExists($recordedAt[$key]);
+                foreach (array_filter($candidates, static fn (string $name): bool => ($anywhere || str_ends_with($name, $loadedName)) && !isset($replaced[$name]) && $configuredAt($name)) as $name) {
                     $lost[$name] = true;
                 }
             }
