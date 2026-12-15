@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Review\Contract\Checkout;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Tells from a head's checkout alone, unchanged files included, whether a name a finding calls missing is declared there; files are tokenized and never run. Excluded, because it is a static lookup with no container service; only the tests call it until the verdict step uses it (issue #4848).
+// Excluded, because it is a static lookup with no container service.
 #[Exclude]
 final readonly class DeclaredNames
 {
@@ -204,7 +204,7 @@ final readonly class DeclaredNames
 
         $found = count(array_filter($declarations, static fn (array $declaration): bool => $kind === $declaration['kind']
             && str_contains($declaration['name'], '::')
-            && (self::METHOD_KIND === $kind ? 0 === strcasecmp($declaration['name'], $wanted) : self::sameConstant($declaration['name'], $wanted))));
+            && self::isNamed($declaration, $wanted)));
 
         return match ($found) {
             0 => DeclarationSearch::NotFound,
