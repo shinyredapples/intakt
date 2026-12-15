@@ -163,6 +163,25 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WithBuilder], [$waiting, $this->latestStatus()->of('alpha', self::PULL)]);
     }
 
+    public function testARereviewQueuedOnTheQuestionedHeadStaysWaitingOnYou(): void
+    {
+        $this->questionedRound();
+
+        $rereview = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->latestStatus()->of('alpha', self::PULL), $this->latestStatus()->ofRound('alpha', self::PULL, $rereview)]);
+    }
+
+    public function testARereviewQueuedOnTheHeadOfAnAnsweredQuestionIsInReview(): void
+    {
+        $this->questionedRound();
+        $this->parkedTasks()->clear($this->reworkRun());
+
+        $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
     public function testAReplacementHeadEndsTheQuestionsWaitAsSoonAsItIsListed(): void
     {
         $this->questionedRound();

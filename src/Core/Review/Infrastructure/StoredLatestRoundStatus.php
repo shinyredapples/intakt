@@ -54,13 +54,13 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
      */
     private function statusOf(string $project, string $change, array $latest): ReviewStatus
     {
-        if (RoundState::Judged !== $latest['state']) {
-            return ReviewStatus::InReview;
-        }
-
-        // Before every other wait, because the rework run sent to fix the listed head asked the owner instead, so nobody else can act on that head until the answer; read again on each pass, so the status moves on at the same head once the question is gone.
+        // Before every other wait and before the round's own state, because the rework run sent to fix the listed head asked the owner instead, so nobody else can act on that head until the answer, not even a re-review queued on it; read again on each pass, so the status moves on at the same head once the question is gone.
         if ($this->heldUpByAQuestion($project, $change)) {
             return ReviewStatus::WaitingOnYou;
+        }
+
+        if (RoundState::Judged !== $latest['state']) {
+            return ReviewStatus::InReview;
         }
 
         // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so every other card costs no read more.
