@@ -77,8 +77,8 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
 
     public function testTheReadingAsOfAMomentSkipsALaterOneAndKeepsTheEarlierOne(): void
     {
-        $this->store(UsageWindow::Weekly, 40.0, '07:55');
-        $this->store(UsageWindow::Weekly, 90.0, '10:00');
+        $this->store(UsageWindow::Weekly, 40.0, '-5 minutes');
+        $this->store(UsageWindow::Weekly, 90.0, '+2 hours');
 
         $use = $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'));
 
@@ -88,23 +88,23 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
 
     public function testNoReadingIsFoundAsOfAMomentBeforeTheFirstOne(): void
     {
-        $this->store(UsageWindow::Weekly, 90.0, '10:00');
+        $this->store(UsageWindow::Weekly, 90.0, '+2 hours');
 
         self::assertNull($this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z')));
     }
 
     public function testAReadingTakenWithinTheWriterClockSkewAfterTheMomentStillCounts(): void
     {
-        $this->store(UsageWindow::Weekly, 40.0, '07:55');
-        $this->store(UsageWindow::Weekly, 90.0, '08:00:05');
+        $this->store(UsageWindow::Weekly, 40.0, '-5 minutes');
+        $this->store(UsageWindow::Weekly, 90.0, '+5 seconds');
 
         self::assertSame(90.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
     }
 
     public function testAReadingTakenJustPastTheWriterClockSkewDoesNotCount(): void
     {
-        $this->store(UsageWindow::Weekly, 40.0, '07:55');
-        $this->store(UsageWindow::Weekly, 90.0, '08:00:06');
+        $this->store(UsageWindow::Weekly, 40.0, '-5 minutes');
+        $this->store(UsageWindow::Weekly, 90.0, '+6 seconds');
 
         self::assertSame(40.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
     }
@@ -531,7 +531,7 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
 
     private function store(UsageWindow $window, float $usedPercent, string $takenAt): void
     {
-        $this->entities->persist(new WindowReadingRecord($this->reading($this->claude('main'), $window, $usedPercent), new DateTimeImmutable('2026-11-01T'.$takenAt.'Z')));
+        $this->entities->persist(new WindowReadingRecord($this->reading($this->claude('main'), $window, $usedPercent), $this->clock->now()->modify($takenAt)));
         $this->entities->flush();
     }
 
