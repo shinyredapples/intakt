@@ -93,7 +93,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(AppendResult::class)]
-final class SymfonyAiVendorJudgeTest extends KernelTestCase
+final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
 {
     private const string ROUND = '0192a000-0000-7000-8000-000000000001';
 

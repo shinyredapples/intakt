@@ -26,7 +26,7 @@ use PHPUnit\Framework\Attributes\Group;
 // Covers nothing because the contract is the act list answer as an agent meets it through the running server, after a round the scripted judge answered.
 #[Group('persistence')]
 #[CoversNothing]
-final class ActListJudgeNoteContractTest extends KernelTestCase
+final class ActListVerdictStepNoteContractTest extends KernelTestCase
 {
     private McpServerClient $client;
 

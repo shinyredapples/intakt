@@ -90,7 +90,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(Finding::class)]
 #[UsesClass(Fence::class)]
 #[UsesClass(Kernel::class)]
-final class ClaudeCodeJudgeTest extends KernelTestCase
+final class ClaudeCodeVerdictStepTest extends KernelTestCase
 {
     private const string NOW = '2026-11-14 12:00:00.000 UTC';
 
