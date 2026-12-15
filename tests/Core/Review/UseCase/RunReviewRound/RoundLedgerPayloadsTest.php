@@ -424,6 +424,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $done = $this->serializer()->deserialize((string) json_encode($payload), VerdictStepDone::class, JsonEncoder::FORMAT);
 
         self::assertIsArray($payload['dropped']);
+        self::assertIsArray($payload['dropped'][0]);
         self::assertSame('declared_name', $payload['dropped'][0]['kind']);
         self::assertInstanceOf(VerdictStepDone::class, $done);
         self::assertEquals([$refuted], $done->dropped);

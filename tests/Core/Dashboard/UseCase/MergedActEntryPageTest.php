@@ -189,7 +189,7 @@ final class MergedActEntryPageTest extends WebTestCase
         parent::tearDown();
     }
 
-    // A head whose changed file uses the class, with the class's own file only when the test gives one.
+    // The changed file always uses the class, because a head that only references the name must not count as declaring it.
     private function checkOutHead(?string $declaration): void
     {
         $this->checkout = new TemporaryRepository();
@@ -274,7 +274,7 @@ final class MergedActEntryPageTest extends WebTestCase
         );
         $panel = new Panel($members, QuorumPolicy::All);
 
-        return new ChangeReviewRequest('alpha', $this->checkout?->path ?? __DIR__, RoundFixture::TASK, $diff, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
+        return new ChangeReviewRequest('alpha', $this->checkout->path ?? __DIR__, RoundFixture::TASK, $diff, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
     }
 
     /**

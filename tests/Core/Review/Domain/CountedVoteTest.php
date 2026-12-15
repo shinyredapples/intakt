@@ -269,7 +269,7 @@ final class CountedVoteTest extends TestCase
     public function testARepeatOfARefutedIdWithAnotherTextStillCountsAsBlocked(): void
     {
         $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
-        $repeat = $this->claim('F1', 'The class `Thing` does not exist, so the save fails.', 'Thing', repeat: true);
+        $repeat = $this->repeatedClaim('F1', 'The class `Thing` does not exist, so the save fails.', 'Thing');
 
         $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($repeat));
 
@@ -279,7 +279,7 @@ final class CountedVoteTest extends TestCase
     public function testARepeatOfARefutedIdWithAnotherSearchTargetStillCountsAsBlocked(): void
     {
         $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
-        $repeat = $this->claim('F1', 'The class `Thing` does not exist.', 'Other', repeat: true);
+        $repeat = $this->repeatedClaim('F1', 'The class `Thing` does not exist.', 'Other');
 
         $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($repeat));
 
@@ -290,7 +290,7 @@ final class CountedVoteTest extends TestCase
     {
         $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
 
-        $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($this->claim('F1', 'The class `Thing` does not exist.', 'Thing', repeat: true)));
+        $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($this->repeatedClaim('F1', 'The class `Thing` does not exist.', 'Thing')));
 
         self::assertSame(Decision::Approve, $vote);
     }
@@ -374,9 +374,14 @@ final class CountedVoteTest extends TestCase
         return DecidedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::of($finding, 'none of its 1 quoted code fragments is in the change'), $dropped));
     }
 
-    private function claim(string $id, string $text, string $target, bool $repeat = false): Finding
+    private function claim(string $id, string $text, string $target): Finding
     {
-        return new Finding($id, Severity::P1, 'src/A.php', 7, null, $text, FixableBy::Builder, $repeat, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
+        return new Finding($id, Severity::P1, 'src/A.php', 7, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
+    }
+
+    private function repeatedClaim(string $id, string $text, string $target): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/A.php', 7, null, $text, FixableBy::Builder, true, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
     }
 
     /**

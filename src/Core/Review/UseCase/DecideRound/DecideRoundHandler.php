@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
+use Closure;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -80,43 +81,44 @@ final readonly class DecideRoundHandler
         }
 
         $change = $this->rounds->changeOf($round);
-        $quotes = new QuotesInChange();
+        $addedLines = null;
+        // Read once and only for a round that drops a finding by its quotes, because most rounds drop none.
+        $linesAdded = function () use ($round, &$addedLines): array {
+            return $addedLines ??= $this->rounds->addedLinesOf($round);
+        };
         $kept = [];
         $dropped = [];
-        $addedLines = null;
 
         foreach ($findings as $finding) {
-            if (!in_array($finding->id, $moved, true) && SearchTargetKind::Name === $finding->search_target?->kind) {
-                $refutation = $this->refutationOf($round, $finding);
+            $drop = match (true) {
+                in_array($finding->id, $moved, true) => null,
+                SearchTargetKind::Name === $finding->search_target?->kind => $this->refutedOf($round, $finding),
+                default => $this->quoteDropOf($finding, $change, $linesAdded),
+            };
 
-                if (null === $refutation) {
-                    $kept[] = $finding;
-                } else {
-                    $dropped[] = DroppedFinding::refuted($finding, $refutation);
-                }
-
-                continue;
-            }
-
-            $reason = in_array($finding->id, $moved, true) ? null : $quotes->reasonToDrop($finding, $change);
-
-            if (null === $reason) {
+            if ($drop instanceof DroppedFinding) {
+                $dropped[] = $drop;
+            } else {
                 $kept[] = $finding;
-
-                continue;
             }
-
-            // Read once and only for a round that drops a finding, because most rounds drop none.
-            $addedLines ??= $this->rounds->addedLinesOf($round);
-            // Redacted, because a changed line may hold a credential and the judge_done row is printed and served as it is stored.
-            $dropped[] = DroppedFinding::of($finding, $reason, new NearestChangedLines($this->redactor->redact(...))->forQuotesOf($finding->text, $addedLines));
         }
 
         return [$kept, $dropped];
     }
 
+    /**
+     * @param Closure(): list<array{string, int, string}> $linesAdded
+     */
+    private function quoteDropOf(Finding $finding, string $change, Closure $linesAdded): ?DroppedFinding
+    {
+        $reason = new QuotesInChange()->reasonToDrop($finding, $change);
+
+        // Redacted, because a changed line may hold a credential and the judge_done row is printed and served as it is stored.
+        return null === $reason ? null : DroppedFinding::of($finding, $reason, new NearestChangedLines($this->redactor->redact(...))->forQuotesOf($finding->text, $linesAdded()));
+    }
+
     // Null unless the head's checkout declares the name for certain, because an uncertain or failed search proves nothing and the claim then stays for the verdict step. Read before the round is announced judged, because a listener removes the checkout; redacted, because the name comes from the reviewer's text and the judge_done row is printed and served as it is stored.
-    private function refutationOf(ReviewRound $round, Finding $finding): ?string
+    private function refutedOf(ReviewRound $round, Finding $finding): ?DroppedFinding
     {
         $sought = $this->claimOf($finding);
 
@@ -126,7 +128,7 @@ final readonly class DecideRoundHandler
 
         $name = $sought->classLike.(null === $sought->member ? '' : '::'.$sought->member).($sought->call ? '()' : '');
 
-        return $this->redactor->redact(sprintf('the head declares the %s `%s` that the finding says is missing', '' === $sought->kind ? 'name' : $sought->kind, $name));
+        return DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the head declares the %s `%s` that the finding says is missing', '' === $sought->kind ? 'name' : $sought->kind, $name)));
     }
 
     // Null for any text that is more than the reviewer's own claim that the name is absent: a quoted error or diagnostic, a text that also says the name exists, or a missing call ("`Thing::guard()` is missing, so any user may save"), because a declaration disproves only that the name is undeclared.

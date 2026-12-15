@@ -181,9 +181,15 @@ final class RefutedFindingTest extends KernelTestCase
     private function dropped(): array
     {
         $dropped = $this->judgeDone()['dropped'];
-        self::assertIsArray($dropped);
+        self::assertIsList($dropped);
+        $rows = [];
 
-        return array_map(static fn (array $entry): array => [$entry['id'], $entry['kind'], $entry['reason']], $dropped);
+        foreach ($dropped as $entry) {
+            self::assertIsArray($entry);
+            $rows[] = [$entry['id'], $entry['kind'], $entry['reason']];
+        }
+
+        return $rows;
     }
 
     /**
