@@ -106,17 +106,6 @@ final readonly class DecideRoundHandler
         return [$kept, $dropped];
     }
 
-    /**
-     * @param Closure(): list<array{string, int, string}> $linesAdded
-     */
-    private function quoteDropOf(Finding $finding, string $change, Closure $linesAdded): ?DroppedFinding
-    {
-        $reason = new QuotesInChange()->reasonToDrop($finding, $change);
-
-        // Redacted, because a changed line may hold a credential and the judge_done row is printed and served as it is stored.
-        return null === $reason ? null : DroppedFinding::of($finding, $reason, new NearestChangedLines($this->redactor->redact(...))->forQuotesOf($finding->text, $linesAdded()));
-    }
-
     // Null unless the head's checkout declares the name for certain, because an uncertain or failed search proves nothing and the claim then stays for the verdict step. Read before the round is announced judged, because a listener removes the checkout; redacted, because the name comes from the reviewer's text and the judge_done row is printed and served as it is stored.
     private function refutedOf(ReviewRound $round, Finding $finding): ?DroppedFinding
     {
@@ -137,6 +126,17 @@ final readonly class DecideRoundHandler
         $claim = MissingNameClaim::of($finding);
 
         return $claim instanceof MissingNameClaim ? SoughtName::of($claim) : null;
+    }
+
+    /**
+     * @param Closure(): list<array{string, int, string}> $linesAdded
+     */
+    private function quoteDropOf(Finding $finding, string $change, Closure $linesAdded): ?DroppedFinding
+    {
+        $reason = new QuotesInChange()->reasonToDrop($finding, $change);
+
+        // Redacted, because a changed line may hold a credential and the judge_done row is printed and served as it is stored.
+        return null === $reason ? null : DroppedFinding::of($finding, $reason, new NearestChangedLines($this->redactor->redact(...))->forQuotesOf($finding->text, $linesAdded()));
     }
 
     /**
