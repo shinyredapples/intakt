@@ -15,9 +15,11 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -588,6 +590,13 @@ final readonly class RoundFixture
     public function ledger(): Ledger
     {
         return $this->ledger;
+    }
+
+    // The owner_asked line of a protected head as OwnerAsks appends it, without a subject, so every test reads the one ledger format the publisher writes.
+    public function askTheOwnerAt(string $change, string $head, string $round): void
+    {
+        $payload = ['project' => 'alpha', 'change' => $change, 'head' => $head, 'round' => $round, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => OutcomeCause::ProtectedPaths->value];
+        Assert::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
     }
 
     public function recordingLedger(): RoundLedger

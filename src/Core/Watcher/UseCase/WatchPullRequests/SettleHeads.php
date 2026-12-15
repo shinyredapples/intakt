@@ -39,7 +39,7 @@ final readonly class SettleHeads
      */
     public function settleEach(WatchedProject $project, array $decisions, array $admitted): void
     {
-        foreach ($this->finishedCiFirst($project, $decisions, $admitted) as [$decision, $admission]) {
+        foreach ($this->inTheLanesOrder($project, $decisions, $admitted) as [$decision, $admission]) {
             $decision = AdmittedBy::Age === $admission?->admittedBy() ? $this->decisions->startingByAge($decision) : $decision;
             $this->backOff->tryAlone($project->name, $decision->change, fn () => $this->settle->settle($project, $decision, $admission));
         }
@@ -58,17 +58,18 @@ final readonly class SettleHeads
         }
     }
 
-    // Ordered by the lane's admission, not by the watcher's reads, because a rerun between the two reads can leave a head the watcher read green admitted only by age, and a finished-CI head of the project must still start before it.
+    // Ordered by the lane's admission, not by the watcher's reads, because a rerun between the two reads can leave a head the watcher read green admitted only by age, and the lane puts a blocker first, then finished CI, then age; the round start counts the slots again, so the order decides who starts when one is taken meanwhile. Heads the lane did not admit come last in the watcher's order.
     /**
      * @param list<HeadDecision>       $decisions
      * @param list<AdmittedReviewHead> $admitted
      *
      * @return list<array{HeadDecision, ?AdmittedReviewHead}>
      */
-    private function finishedCiFirst(WatchedProject $project, array $decisions, array $admitted): array
+    private function inTheLanesOrder(WatchedProject $project, array $decisions, array $admitted): array
     {
         $settled = array_map(fn (HeadDecision $decision): array => [$decision, $this->admissionOf($project, $decision, $admitted)], $decisions);
-        usort($settled, static fn (array $one, array $other): int => (AdmittedBy::Age === $one[1]?->admittedBy()) <=> (AdmittedBy::Age === $other[1]?->admittedBy()));
+        $place = static fn (?AdmittedReviewHead $admission): int => $admission instanceof AdmittedReviewHead ? (int) array_search($admission, $admitted, true) : count($admitted);
+        usort($settled, static fn (array $one, array $other): int => $place($one[1]) <=> $place($other[1]));
 
         return $settled;
     }

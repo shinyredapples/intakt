@@ -45,6 +45,7 @@ use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
@@ -59,6 +60,7 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Uid\Uuid;
 
 // On the stored rounds a real round opening writes, diff included, because only the database's own query log shows which columns a read selects.
 #[Group('persistence')]
@@ -179,6 +181,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testAPublishedOwnerAskGivesTheWaitingOnYouLabelAndColumn(): void
     {
         $fixture = new RoundFixture(self::getContainer());
+        $this->askedAt($fixture, SampleIdentity::HEAD);
         $this->publishedRound($fixture, [], HeadStatus::Pending);
         $recorded = new RecordingStatusLabels(['status:in-review']);
 
@@ -287,6 +290,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testAnOwnerAskWhosePullRequestMergedIsDone(): void
     {
         $fixture = new RoundFixture(self::getContainer());
+        $this->askedAt($fixture, SampleIdentity::HEAD);
         $this->publishedRound($fixture, [], HeadStatus::Pending);
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
@@ -301,6 +305,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $fixture = new RoundFixture(self::getContainer());
         $this->forgetTheHead($fixture);
 
+        $this->askedAt($fixture, SampleIdentity::HEAD);
         $this->publishedRound($fixture, [], HeadStatus::Pending);
 
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
@@ -312,6 +317,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
         $snapshot = $fixture->ledger()->readInOrder();
+        $this->askedAt($fixture, SampleIdentity::HEAD);
         $this->publishedRound($fixture, [], HeadStatus::Pending);
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
@@ -327,6 +333,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     {
         $fixture = new RoundFixture(self::getContainer());
         $judgeAndPublish = $this->openedRound($fixture, []);
+        $this->askedAt($fixture, SampleIdentity::HEAD);
         $snapshot = $fixture->ledger()->readInOrder();
 
         $judgeAndPublish(HeadStatus::Pending);
@@ -340,6 +347,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     {
         $fixture = new RoundFixture(self::getContainer());
         $judgeAndPublish = $this->openedRound($fixture, []);
+        $this->askedAt($fixture, SampleIdentity::HEAD);
         $read = $this->pages()->cardRead();
 
         $judgeAndPublish(HeadStatus::Pending);
@@ -447,6 +455,13 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     private function listedAt(string $head): void
     {
         new SeenListings(self::getContainer()->get(EntityManagerInterface::class), new LockFactory(new InMemoryStore()))->record('alpha', [$this->openAt($head)], null);
+    }
+
+    // The head listed and its ask recorded as the publisher writes it, because a pending publication waits on the owner only while the ledger holds the ask for the listed head.
+    private function askedAt(RoundFixture $fixture, string $head): void
+    {
+        $this->listedAt($head);
+        $fixture->askTheOwnerAt(self::PULL, $head, Uuid::v7()->toRfc4122());
     }
 
     private function openAt(string $head): OpenChange

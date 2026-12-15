@@ -923,6 +923,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
         $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
+        $this->ownerAskedAt($fixture, RoundFixture::CHANGE, $roundId);
 
         $this->tick();
 
@@ -2644,6 +2645,23 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([str_repeat(self::NEXT_GREEN, 40), str_repeat(self::GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started));
     }
 
+    public function testAMarkedBlockerStartsItsRoundBeforeAHeadWhoseCiFinishedFirst(): void
+    {
+        $heads = $this->reviewLaneHeads();
+        $queue = new QueuePushedHead($heads, $this->clock, $this->logger);
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $queue->queue('alpha', new ChangeId('9'), new CommitId(str_repeat(self::NEXT_GREEN, 40)));
+        $earlier = $this->queuedInTheReviewLane('7');
+        $heads->recordFinished($earlier, $this->clock->now(), (int) $heads->startLook($earlier));
+        $heads->recordBlocker($this->queuedInTheReviewLane('9'));
+        $this->clock->modify('+1 minute');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('9', self::NEXT_GREEN, '2026-11-02T10:30:00Z'));
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::NEXT_GREEN, 40), str_repeat(self::GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started));
+    }
+
     public function testAHeadTheLaneAdmitsByAgeAfterTheWatcherReadItGreenKeepsItsCiReadAndLosesItsApprovalsWhenItTurnsRed(): void
     {
         $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');
@@ -3098,6 +3116,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->tick();
+    }
+
+    // As Review appends it with the ask of a protected head, because a pending round waits on the owner only while the ledger holds the ask for the listed head.
+    private function ownerAskedAt(RoundFixture $fixture, string $change, string $round): void
+    {
+        $fixture->askTheOwnerAt($change, str_repeat(self::GREEN, 40), $round);
     }
 
     // As Review appends it on a publication with open owner findings, because only that line makes the status pass ask the forge for the owner's approval.

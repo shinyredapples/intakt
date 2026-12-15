@@ -43,6 +43,15 @@ final class ReviewAdmissionTest extends TestCase
         self::assertSame(['finished'], $this->admitted([$pending, $finished], 1));
     }
 
+    public function testABlockerWhoseCiFinishedLastIsTakenFirstAndTheOtherHeadsKeepTheirOrder(): void
+    {
+        $first = $this->finished('first', '09:00');
+        $second = $this->finished('second', '09:10');
+        $blocker = $this->finished('blocker', '09:59');
+
+        self::assertSame(['blocker', 'first', 'second'], $this->admitted([$first, $second, new LookedHead($blocker->head, $blocker->look, blocker: true)], 3));
+    }
+
     public function testAHeadPendingForThirtyMinutesIsAdmittedByAge(): void
     {
         self::assertSame(['pending'], $this->admitted([$this->pending('pending', '09:30')], 1));
