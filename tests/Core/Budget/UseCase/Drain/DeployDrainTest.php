@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,6 +22,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployInProgress::class)]
 #[CoversClass(DeployLockUnreadable::class)]
 #[CoversClass(UndrainCommand::class)]
+#[CoversClass(DeployIdle::class)]
 final class DeployDrainTest extends TestCase
 {
     private const int SECONDS_TO_WAIT = 60;
@@ -30,6 +32,8 @@ final class DeployDrainTest extends TestCase
     private const string CLAIMED = '/^claimed\n/m';
 
     private const string WAITING = '/^waiting\n/m';
+
+    private const string IDLE = '/^idle\n/m';
 
     private string $directory;
 
@@ -185,6 +189,52 @@ final class DeployDrainTest extends TestCase
         self::assertGreaterThan($placed, $this->drainEnd());
     }
 
+    public function testADeployFindsTheInstallIdleWhenAHeldSlotsBuildIsNotRunning(): void
+    {
+        $this->migrateTheInstall();
+        $parked = $this->runTheFixture(['--hold-a-build=parked']);
+        self::assertSame("held slot 2 for task 7\n", $parked->getOutput(), $parked->getErrorOutput());
+
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle'], self::IDLE);
+
+        self::assertSame("claimed\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        self::assertSame(1, $this->heldSlots());
+    }
+
+    // The deploy reports its first sleep only after it found the build running, and the build stops only on the test's word after that report, so the order is forced.
+    public function testARunningBuildKeepsADeployWaitingUntilItStopsWhileItsSlotStaysHeld(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $build = $this->start(['--hold-a-build=running'], '/^running\n/m', $word);
+
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle'], self::WAITING);
+        self::assertDoesNotMatchRegularExpression(self::IDLE, $deploy->getOutput());
+        $word->write("stop\n");
+        $word->close();
+        $build->wait();
+        $deploy->waitUntil(static fn (): bool => 1 === preg_match(self::IDLE, $deploy->getOutput()));
+
+        self::assertSame("held slot 2 for task 7\nrunning\nstopped\n", $build->getOutput(), $build->getErrorOutput());
+        self::assertSame("claimed\nwaiting\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        self::assertSame(1, $this->heldSlots());
+        self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployWhoseIdleReadFailsGivesUpOwnershipAndLeavesItsDrainForUndrain(): void
+    {
+        $this->migrateTheInstall();
+        new PDO('sqlite:'.$this->directory.'/intakt.db')->exec('DROP TABLE build_slot');
+
+        $deploy = $this->runTheFixture(['--deploy=+1 hour', '--wait-idle']);
+        $undrain = $this->console(['intakt:undrain']);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertMatchesRegularExpression('/^claimed\nfailed: .*build_slot/', $deploy->getOutput());
+        self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
     public function testADeployIsRefusedAtOnceWhenTheLockDirectoryCannotBeMade(): void
     {
         $this->share = $this->directory.'/a-file/share';
@@ -333,10 +383,26 @@ final class DeployDrainTest extends TestCase
 
     private function runADeploy(string $end): Process
     {
-        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--deploy='.$end], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        return $this->runTheFixture(['--deploy='.$end]);
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function runTheFixture(array $arguments): Process
+    {
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
         $process->run();
 
         return $process;
+    }
+
+    private function heldSlots(): int
+    {
+        $count = new PDO('sqlite:'.$this->directory.'/intakt.db')->query('SELECT COUNT(*) FROM build_slot WHERE task IS NOT NULL');
+        self::assertNotFalse($count);
+
+        return (int) $count->fetchColumn();
     }
 
     /**
