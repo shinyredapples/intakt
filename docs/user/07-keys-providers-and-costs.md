@@ -14,7 +14,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
 | `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
-| `codex` | a reviewer or another caller on a Codex subscription; needs `codex` installed in Intakt's container (see below) | a login file, see the reference |
+| `codex` | a reviewer or another caller on a Codex subscription | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
 
@@ -60,13 +60,13 @@ One that goes round in circles is stopped at once: the same command and result f
 
 The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
 
-The ledger line of a stopped build's job step names why, also when the job then fails at its end (say, Docker failed). Intakt confirms a stop from what the job handed back; if the runner fails first, no cause is recorded.
+A stopped build's ledger line names why, also when its job then fails. If the runner fails first, no cause is recorded.
 
-To see what Intakt reads from a finished build, run `intakt:build:run -v`. It prints, marked untrusted, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one changing only whitespace, does not change it). Failing tests cannot be seen from outside yet ([user manual](../reference/user-manual.md#the-observed-figures)).
+`intakt:build:run -v` prints, marked untrusted, what Intakt reads from a finished build: its usage file's tokens and a fingerprint of what its commits changed. Failing tests cannot be seen from outside yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
 ## What a build spent
 
-A Claude subscription does not tell Intakt, but the build hands back a small file, `usage.log`: only the token counts of each of its messages. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
+A Claude subscription does not tell Intakt, but the build hands back `usage.log`, the token counts of each of its messages, written as it runs, so a stopped build still hands back what it spent.
 
 1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
 2. The file is the build's to write, so a file too big, or with no counts or broken ones, gets a reason instead of a number, never a zero.
@@ -98,7 +98,7 @@ The page then shows a figure, an **estimated** label and the price date. A model
 
 ## Checking what is in force
 
-You raised a ceiling in the project file and want to know whether Intakt took it.
+Did Intakt take a ceiling you raised in the project file?
 
 1. Open **Settings** in the dashboard's menu (under **More** on a phone).
 2. Find the row, such as **Weekly ceiling**. It shows the value Intakt runs with and where it comes from: "Default", "Project file" or "Config".
@@ -108,11 +108,9 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 ## Running on a subscription
 
-A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works through the `codex` tool.
+A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-Some callers run inside Intakt's own process: the owl (the judge, `light` tier), sizing (`standard`) and the escalation review (`strong`), and a reviewer when no container engine is set. At start, Intakt checks the tool of every tier that such a caller uses on `claude_code` or `codex`. If that tool cannot run in Intakt's container, the start stops, and the log names the project, the tier and the tool.
-
-The image ships `claude` but not `codex`. So a tier mapped to `codex` with such a caller needs `codex` installed in the container. Calls of reviewers in review jobs are not checked, so they alone never stop the start. Today the three callers above cover all three tiers, though, so any tier on `codex` needs it. The [reference](../reference/user-manual.md#capability-tiers-per-project) shows the message and how to run the check by hand.
+Each start checks the tool of each tier used in Intakt (the owl, sizing and the escalation review, one tier each) and stops, naming project, tier and tool, when it cannot run. The image ships `claude`, not `codex`, so a `codex` tier needs it installed; reviewers in review jobs are not checked ([details](../reference/user-manual.md#capability-tiers-per-project)).
 
 A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude or job reviewer is asked again first.
 
