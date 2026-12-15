@@ -137,7 +137,7 @@ final class DockerJobMountProbeTest extends TestCase
 
     public function testAMarkerThatCannotBeRemovedIsReportedAndTheNextFoldersAreStillProbed(): void
     {
-        $filesystem = $this->createStub(Filesystem::class);
+        $filesystem = self::createStub(Filesystem::class);
         $filesystem->method('remove')->willThrowException(new IOException('cannot remove the marker'));
 
         $results = $this->probe($filesystem);
@@ -148,7 +148,7 @@ final class DockerJobMountProbeTest extends TestCase
 
     public function testALockBackendFailureIsReportedPerFolderAndTheNextFoldersAreStillProbed(): void
     {
-        $store = $this->createStub(PersistingStoreInterface::class);
+        $store = self::createStub(PersistingStoreInterface::class);
         $store->method('exists')->willReturn(false);
         $store->method('save')->willThrowException(new LockAcquiringException('the lock store is down'));
         $this->locks = new LockFactory($store);
@@ -224,7 +224,7 @@ final class DockerJobMountProbeTest extends TestCase
     {
         $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
 
-        return new DockerJobMountProbe($engine, new JobLocks($this->locks), $filesystem ?? new Filesystem(),$this->project, 'intakt-egress-proxy')->probeEveryFolder();
+        return new DockerJobMountProbe($engine, new JobLocks($this->locks), $filesystem ?? new Filesystem(), $this->project, 'intakt-egress-proxy')->probeEveryFolder();
     }
 
     private function folder(string $folder): string

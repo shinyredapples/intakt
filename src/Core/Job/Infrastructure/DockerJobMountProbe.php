@@ -11,7 +11,7 @@ use Intakt\Core\Job\Contract\JobServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Lock\Exception\ExceptionInterface as LockExceptionInterface;
+use Symfony\Component\Lock\Exception\ExceptionInterface;
 
 // One short container per folder, each seeing only that folder at its own path, because a folder missing on the engine's host would otherwise only show when a job fails on it.
 final readonly class DockerJobMountProbe implements JobMountProbe
@@ -52,23 +52,11 @@ final readonly class DockerJobMountProbe implements JobMountProbe
         try {
             $this->filesystem->dumpFile($run->marker(), $run->token."\n");
             $failure = $this->failureSeenBy($run);
-        } catch (IOExceptionInterface|DockerEngineFailed|LockExceptionInterface $caught) {
+        } catch (IOExceptionInterface|DockerEngineFailed|ExceptionInterface $caught) {
             $failure = $caught->getMessage();
         }
 
         return new JobMountProbeResult($run->folder, $this->removeMarker($run) ?? $failure);
-    }
-
-    // A marker that cannot be removed must not hide this folder's result or the folders after it.
-    private function removeMarker(MountProbeRun $run): ?string
-    {
-        try {
-            $this->filesystem->remove($run->marker());
-        } catch (IOExceptionInterface $failure) {
-            return $failure->getMessage();
-        }
-
-        return null;
     }
 
     // Under the run's job lock, as a job's container is, so the sweep before another job's run does not take the probe's container for an orphan.
@@ -85,6 +73,18 @@ final readonly class DockerJobMountProbe implements JobMountProbe
         } finally {
             $lock->release();
         }
+    }
+
+    // A marker that cannot be removed must not hide this folder's result or the folders after it.
+    private function removeMarker(MountProbeRun $run): ?string
+    {
+        try {
+            $this->filesystem->remove($run->marker());
+        } catch (IOExceptionInterface $failure) {
+            return $failure->getMessage();
+        }
+
+        return null;
     }
 
     private function failureInContainerOf(MountProbeRun $run): ?string
