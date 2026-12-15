@@ -29,9 +29,10 @@ final class CancelledStatus
         $this->head = $published->head->hash;
     }
 
-    public function isOn(OpenChange $open): bool
+    // The whole key compared too, because the caller may hand in a row it did not look up for that pull request.
+    public function isOn(string $project, OpenChange $open): bool
     {
-        return $this->head === $open->head->hash;
+        return $this->project === $project && $this->change === $open->id->value && $this->head === $open->head->hash;
     }
 
     public function publishedOn(OpenChange $open): void

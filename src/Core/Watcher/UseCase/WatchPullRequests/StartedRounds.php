@@ -365,8 +365,8 @@ final readonly class StartedRounds
 
     // One statement that names the round's identity, because the review's queries clear the entity manager and a returning head replaces the row under the same key.
     /**
-     * @param array<string, bool> $set
-     * @param array<string, bool> $where
+     * @param array<string, bool|string> $set
+     * @param array<string, bool>        $where
      */
     private function update(StartedRound $round, array $set, array $where): int
     {

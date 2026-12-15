@@ -38,9 +38,9 @@ final class StartedRound
     #[ORM\Column(name: 'withdrawal_requested', options: ['default' => false])]
     private bool $withdrawalRequested = false;
 
-    // Kept with the owed withdrawal, because a retry on a later tick no longer has the decision that refused the head; null on a row owed before migration Version20261215161000, which owed it for a failed check.
-    #[ORM\Column(name: 'withdrawal_cause', length: 32, nullable: true, enumType: WithdrawalCause::class)]
-    private ?WithdrawalCause $withdrawalCause = null;
+    // Kept with the owed withdrawal, because a retry on a later tick no longer has the decision that refused the head; a failed check by default, because every withdrawal owed before migration Version20261215161000 was owed for one.
+    #[ORM\Column(name: 'withdrawal_cause', length: 32, enumType: WithdrawalCause::class, options: ['default' => 'failed_check'])]
+    private WithdrawalCause $withdrawalCause = WithdrawalCause::FailedCheck;
 
     // Apart from the stale flag, because a verdict, a close or a hand-over ends a round whose head stays current; written only by ReviewSlots, in the transaction that records the end, so the round holds its review slot until that end commits.
     #[ORM\Column(name: 'round_ended', options: ['default' => false])]
@@ -114,6 +114,6 @@ final class StartedRound
 
     public function withdrawalCause(): WithdrawalCause
     {
-        return $this->withdrawalCause ?? WithdrawalCause::FailedCheck;
+        return $this->withdrawalCause;
     }
 }

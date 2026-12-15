@@ -57,7 +57,7 @@ final class ReviewRound implements HasPlace
     #[ORM\Column(name: 'verdicts_stale', options: ['default' => false])]
     private bool $verdictsStale = false;
 
-    // Null on a round marked before migration Version20261215161000, which read as a failed check, as its withdrawal said then.
+    // Null on a round marked before migration Version20261215161000, which reads as a failed check because its withdrawal said so then.
     #[ORM\Column(name: 'stale_cause', length: 32, nullable: true, enumType: WithdrawalCause::class)]
     private ?WithdrawalCause $staleCause = null;
 

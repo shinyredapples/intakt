@@ -45,7 +45,7 @@ final readonly class CancelledHeadStatus
         }
 
         $taken = $this->entities->find(CancelledStatus::class, ['project' => $project, 'change' => $decision->change->id->value]);
-        if (true === $taken?->isOn($decision->change)) {
+        if (true === $taken?->isOn($project, $decision->change)) {
             return;
         }
 

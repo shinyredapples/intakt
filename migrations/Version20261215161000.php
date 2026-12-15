@@ -23,15 +23,18 @@ final class Version20261215161000 extends AbstractMigration
         return 'Create watcher_cancelled_status, the head whose cancelled intakt/review status the forge took, and add the cause of a withdrawal to watcher_started_round and review_round';
     }
 
-    // Empty and null, because a cancelled head without a row gets its status on its next read, and a withdrawal without a cause reads as a failed check, as it said before (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Empty, because a cancelled head without a row gets its status on its next read; an owed withdrawal defaults to a failed check and a marked round's cause stays null, because before this migration every withdrawal said a check failed (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
         foreach ($this->platform->getCreateTableSQL($this->cancelledStatus()) as $sql) {
             $this->addSql($sql);
         }
 
-        foreach (self::CAUSES as $table => $column) {
-            foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable($table), addedColumns: [$this->causeColumn($column)])) as $sql) {
+        $owed = Column::editor()->setUnquotedName(self::CAUSES['watcher_started_round'])->setTypeName(Types::STRING)->setLength(32)->setNotNull(true)->setDefaultValue('failed_check')->create();
+        $marked = Column::editor()->setUnquotedName(self::CAUSES['review_round'])->setTypeName(Types::STRING)->setLength(32)->setNotNull(false)->create();
+
+        foreach (['watcher_started_round' => $owed, 'review_round' => $marked] as $table => $column) {
+            foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable($table), addedColumns: [$column])) as $sql) {
                 $this->addSql($sql);
             }
         }
@@ -63,10 +66,5 @@ final class Version20261215161000 extends AbstractMigration
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('change_ref'), UnqualifiedName::unquoted('project'))->create(),
             )
             ->create();
-    }
-
-    private function causeColumn(string $name): Column
-    {
-        return Column::editor()->setUnquotedName($name)->setTypeName(Types::STRING)->setLength(32)->setNotNull(false)->create();
     }
 }
