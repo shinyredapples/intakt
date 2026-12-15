@@ -24,6 +24,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
@@ -176,6 +177,21 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         self::assertSame([$found], $this->approvedRounds());
         self::assertSame([ProtectedAskState::Open, null], [$this->protectedAsk()?->state, $this->awaitedRound()]);
         self::assertContains($asked, $this->roundsAsked);
+    }
+
+    public function testAFailedReadOfTheOwnerFindingsApprovalStillRecordsTheApprovalOfAProtectedAskOfAnotherRound(): void
+    {
+        $asked = $this->askedForProtectedHead();
+        $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $asked === $awaited->round->value ? true : throw new ForgeReadFailed('the forge did not answer');
+
+        try {
+            $this->pass();
+            self::fail('The failed read was not reported.');
+        } catch (ForgeReadFailed) {
+        }
+
+        self::assertSame([ProtectedAskState::Approved, [$asked]], [$this->protectedAsk()?->state, $this->approvedRounds()]);
     }
 
     public function testAPassThatFindsThePublicationLockHeldLeavesTheApprovalToTheNextPass(): void

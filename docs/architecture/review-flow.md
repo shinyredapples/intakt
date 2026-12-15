@@ -941,9 +941,11 @@ The line is the boundary the watcher counts the owner's approval from ([Owner ap
 
 The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
 
-`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits (open owner findings, or an unapproved protected ask from `WatchedHeads::protectedAskAt()`, each by its own round), it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)). On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, reads `ownerFindingsOpenAt()` again under it.
+`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits (open owner findings, or an unapproved protected ask from `WatchedHeads::protectedAskAt()`, each by its own round), it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)).
 
-It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits.
+On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, and reads both waits again under it: the open owner findings (`ownerFindingsOpenAt()`) and the protected ask (`protectedAskAt()`).
+
+It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits. When the forge read of one round fails, it still asks about the other round and rethrows the first failure afterwards.
 
 So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The shared status reads these lines at the pull request's listed head, so the label and the board show open owner findings as waiting on you until such a line or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 

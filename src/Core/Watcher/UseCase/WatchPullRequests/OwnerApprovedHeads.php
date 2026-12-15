@@ -35,10 +35,31 @@ final readonly class OwnerApprovedHeads
      */
     public function recordFor(string $project, OpenChange $change): void
     {
+        $failure = null;
+
         foreach ($this->awaitedRoundsOf($project, $change) as $round) {
-            if ($this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
-                $this->recordUnderThePublicationLock($project, $change, $round);
+            try {
+                $this->recordIfApproved($project, $change, $round);
+            } catch (ChangeNotFound|ForgeRateLimited|ForgeReadFailed $failed) {
+                // Kept for after the other round, because a failed read of one round's approval must not hide the owner's approval of the other.
+                $failure ??= $failed;
             }
+        }
+
+        if (null !== $failure) {
+            throw $failure;
+        }
+    }
+
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    private function recordIfApproved(string $project, OpenChange $change, string $round): void
+    {
+        if ($this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
+            $this->recordUnderThePublicationLock($project, $change, $round);
         }
     }
 

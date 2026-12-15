@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Contract;
 
-enum ProtectedAskState
+enum ProtectedAskState: string
 {
-    case Open;
-    case Approved;
+    case Open = 'open';
+    case Approved = 'approved';
 }

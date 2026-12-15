@@ -516,7 +516,9 @@ The watcher's tick calls the step for every open pull request with a round (issu
 
 For every open pull request, with a round or not, the same pass first records the owner's approval of a round whose owner findings are open at its head, or whose protected-head ask is (`OwnerApprovedHeads::recordFor()`, issue #5040, see [Review flow](review-flow.md#owner-approvals)), apart from the label, and then reconciles the label, so an approval moves the label on in the pass that reads it, at the same head (issue #5128).
 
-A failure of one is logged (`The owner approval of {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's. A pull request with no open owner findings at its head costs a ledger read and no forge read.
+A failure of one is logged (`The owner approval of {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's.
+
+Every open pull request costs two ledger reads, one for its open owner findings and one for its protected ask. One with neither waiting at its head costs no forge read; each waiting round (open owner findings, or a protected ask not yet approved) costs one forge read on every tick until its approval is recorded.
 
 A tick that starts while the network is offline skips all of this, the status pass included ([Network outages](network-outages.md#the-watcher-waits-while-offline)).
 
