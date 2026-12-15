@@ -62,7 +62,7 @@ final class FakeMountProbes
     }
 
     /**
-     * @param list<string>                              $entrypoint
+     * @param list<string>                                $entrypoint
      * @param list<array{Source: string, Target: string}> $mounts
      */
     public function isProbe(array $entrypoint, array $mounts): bool
@@ -71,7 +71,7 @@ final class FakeMountProbes
     }
 
     /**
-     * @param list<string>                              $entrypoint
+     * @param list<string>                                $entrypoint
      * @param list<array{Source: string, Target: string}> $mounts
      *
      * @return Closure(string): array{int, bool}
