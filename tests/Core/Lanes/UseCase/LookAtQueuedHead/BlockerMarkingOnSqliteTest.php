@@ -84,6 +84,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     /** @var array<string, mixed> */
     private array $savedEnv = [];
 
+    private ?RecordedTrust $trust = null;
+
     public function testAnAdvisoryFixWhoseAuditFailsOnMainsOwnHeadIsMarkedWithItsIssueAtItsFirstGreenLook(): void
     {
         $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
@@ -225,15 +227,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         ];
     }
 
-    // The queued entry as the lane holds it before its first look, read back so the look works on the stored row.
-    private function queuedFix(): ReviewLaneHead
-    {
-        $heads = self::getContainer()->get(ReviewLaneHeads::class);
-        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
-
-        return $heads->queued('widget', new ChangeId(self::PULL_4871)) ?? throw new LogicException('The fix was not queued.');
-    }
-
     private function look(?string $task = '4870'): LookAtQueuedHead
     {
         self::bootKernel();
@@ -243,8 +236,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         EmptyDatabase::rowsIn($container);
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
-        $trust = new RecordedTrust($clock);
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->github($trust, $method, $url, $options), 'https://api.github.com');
+        $this->trust = new RecordedTrust($clock);
+        $github = new MockHttpClient($this->github(...), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
@@ -259,6 +252,56 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(LookAtQueuedHead::class, $look);
 
         return $look;
+    }
+
+    /**
+     * @param array<mixed> $options
+     */
+    private function github(string $method, string $url, array $options): ResponseInterface
+    {
+        $address = new Uri($url);
+        $path = $address->getPath();
+        if (str_starts_with($path, '/repos/acme/widget/actions/')) {
+            $this->reads[] = substr($path, strlen('/repos/acme/widget/actions/')).('/repos/acme/widget/actions/runs' === $path ? '@'.$this->headAsked((string) $address->getQuery()) : '');
+        }
+
+        return match (true) {
+            str_starts_with($path, '/app/installations/') && !str_ends_with($path, '/access_tokens') => new MockResponse((string) file_get_contents(self::FIXTURES.'installation_issues_write.json')),
+            '/repos/acme/widget' === $path => new MockResponse('{"default_branch":"main"}'),
+            '/repos/acme/widget/branches' === $path => new MockResponse(json_encode([['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true]], JSON_THROW_ON_ERROR)),
+            '/repos/acme/widget/actions/runs' === $path => $this->answered('runs/'.$this->headAsked((string) $address->getQuery())),
+            1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->answered('jobs/'.$run[1]),
+            1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
+            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
+            default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
+        };
+    }
+
+    private function headAsked(string $query): string
+    {
+        parse_str($query, $parameters);
+
+        return is_string($parameters['head_sha'] ?? null) ? $parameters['head_sha'] : '';
+    }
+
+    private function answered(string $key): MockResponse
+    {
+        return new MockResponse($this->answers[$key] ?? throw new LogicException('No scripted answer for '.$key));
+    }
+
+    private function labelsAdded(string $request, int $number, string $body): MockResponse
+    {
+        $this->writes[] = sprintf('%s %s', $request, $body);
+        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
+        $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
+
+        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+
+    private function download(string $method, string $url): ResponseInterface
+    {
+        return $this->answered('log/'.substr($url, strlen(self::LOGS)));
     }
 
     // Shaped as BuildRun records the step that opened the pull request, because that row is the only trusted link from the pull request to its issue.
@@ -281,54 +324,13 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $heads->queue(new PushedHead('widget', new ChangeId(self::PULL_4871), new CommitId(self::FIX_HEAD)), $now);
     }
 
-    /**
-     * @param array<mixed> $options
-     */
-    private function github(RecordedTrust $trust, string $method, string $url, array $options): ResponseInterface
+    // The queued entry as the lane holds it before its first look, read back so the look works on the stored row.
+    private function queuedFix(): ReviewLaneHead
     {
-        $address = new Uri($url);
-        $path = $address->getPath();
-        if (str_starts_with($path, '/repos/acme/widget/actions/')) {
-            $this->reads[] = substr($path, strlen('/repos/acme/widget/actions/')).('/repos/acme/widget/actions/runs' === $path ? '@'.$this->headAsked((string) $address->getQuery()) : '');
-        }
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
 
-        return match (true) {
-            str_starts_with($path, '/app/installations/') && !str_ends_with($path, '/access_tokens') => new MockResponse((string) file_get_contents(self::FIXTURES.'installation_issues_write.json')),
-            '/repos/acme/widget' === $path => new MockResponse('{"default_branch":"main"}'),
-            '/repos/acme/widget/branches' === $path => new MockResponse(json_encode([['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true]], JSON_THROW_ON_ERROR)),
-            '/repos/acme/widget/actions/runs' === $path => $this->answered('runs/'.$this->headAsked((string) $address->getQuery())),
-            1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->answered('jobs/'.$run[1]),
-            1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
-            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method, $path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
-            default => $trust->answer($url, $options),
-        };
-    }
-
-    private function headAsked(string $query): string
-    {
-        parse_str($query, $parameters);
-
-        return is_string($parameters['head_sha'] ?? null) ? $parameters['head_sha'] : '';
-    }
-
-    private function labelsAdded(string $method, string $path, int $number, string $body): MockResponse
-    {
-        $this->writes[] = sprintf('%s %s %s', $method, $path, $body);
-        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
-        $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
-
-        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
-    }
-
-    private function download(string $method, string $url): ResponseInterface
-    {
-        return $this->answered('log/'.substr($url, strlen(self::LOGS)));
-    }
-
-    private function answered(string $key): MockResponse
-    {
-        return new MockResponse($this->answers[$key] ?? throw new LogicException('No scripted answer for '.$key));
+        return $heads->queued('widget', new ChangeId(self::PULL_4871)) ?? throw new LogicException('The fix was not queued.');
     }
 
     /**
