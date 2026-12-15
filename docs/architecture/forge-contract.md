@@ -171,7 +171,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Failed gates of an exact head
 
-`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether a candidate fix's head passed the gate step (issue #5093, part 1 of #5000). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate.
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether and when a candidate fix's head passed the gate step (issue #5093, part 1 of #5000; the moment since #5108). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate.
 
 Its production caller is the lane's blocker detection (#5108, part 2 of #5094): at a queued head's first green look it reads `failedGatesOnBranch` for main and `gatePassStartedAt` for the head, then calls [marking a blocker pair](#marking-a-blocker-pair) (see [Review lane](lanes.md)). `failedGatesOfChange` has no production caller yet.
 
