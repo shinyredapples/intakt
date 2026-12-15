@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Review\Contract\Checkout;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Tells from a head's checkout alone, unchanged files included, whether a name a finding calls missing is declared there; files are tokenized and never run. Excluded, because it is built per search, not by the container; only the tests build it until the verdict step uses it (issue #4848).
+// Tells from a head's checkout alone, unchanged files included, whether a name a finding calls missing is declared there; files are tokenized and never run. Excluded, because it is a static lookup with no container service; only the tests call it until the verdict step uses it (issue #4848).
 #[Exclude]
 final readonly class DeclaredNames
 {
@@ -189,7 +189,17 @@ final readonly class DeclaredNames
      */
     private static function memberOf(array $declarations, array $owner, SoughtName $sought): DeclarationSearch
     {
-        $kind = self::CONSTANT_KIND === $sought->kind ? self::CONSTANT_KIND : self::METHOD_KIND;
+        // A claim without a kind word reaches here only with a call marker, so it names a method; any other kind word (a function) is no member kind and nothing proves it.
+        $kind = match ($sought->kind) {
+            self::CONSTANT_KIND => self::CONSTANT_KIND,
+            self::METHOD_KIND, '' => self::METHOD_KIND,
+            default => null,
+        };
+
+        if (null === $kind) {
+            return DeclarationSearch::NotFound;
+        }
+
         $wanted = $owner['name'].'::'.$sought->member;
 
         $found = count(array_filter($declarations, static fn (array $declaration): bool => $kind === $declaration['kind']
