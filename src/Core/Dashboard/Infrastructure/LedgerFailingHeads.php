@@ -45,7 +45,7 @@ final readonly class LedgerFailingHeads
         return $this->cancelledIn($this->ledger->readInOrder());
     }
 
-    // The watcher's newest line of a pull request decides: a later pending, red, queued or forgotten line of it clears the cancellation.
+    // The watcher's newest line of a pull request decides, because a later pending, red, queued or forgotten line of it clears the cancellation.
     /**
      * @return list<CancelledCiHead>
      */
@@ -64,17 +64,13 @@ final readonly class LedgerFailingHeads
             $payload = PayloadFields::of($recorded);
             $project = $payload->text('project');
             $change = $payload->text('change');
-            $reason = $payload->text('reason');
 
             if (null === $project || null === $change) {
                 continue;
             }
 
             unset($cancelled[$project][$change]);
-
-            if (LedgerEventKind::HeadRed === $kind && 'ci_cancelled' === $payload->text('cause') && null !== $reason) {
-                $cancelled[$project][$change] = new CancelledCiHead($project, $change, $reason);
-            }
+            $cancelled[$project] = ($cancelled[$project] ?? []) + $this->readableCancellation($kind, $project, $payload);
         }
 
         return array_merge(...array_map(array_values(...), array_values($cancelled)));
@@ -124,6 +120,21 @@ final readonly class LedgerFailingHeads
             $head === $handedOver => $head,
             default => null,
         };
+    }
+
+    /**
+     * @return array<string, CancelledCiHead>
+     */
+    private function readableCancellation(LedgerEventKind $kind, string $project, PayloadFields $payload): array
+    {
+        $change = $payload->text('change');
+        $reason = $payload->text('reason');
+
+        if (LedgerEventKind::HeadRed !== $kind || 'ci_cancelled' !== $payload->text('cause') || null === $reason || null === $change) {
+            return [];
+        }
+
+        return [$change => new CancelledCiHead($project, $change, $reason)];
     }
 
     /**
