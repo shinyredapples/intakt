@@ -49,7 +49,9 @@ A call that runs out of accounts inside `AccountFailoverPlatform` (`outOfAccount
 
 The probe runs in a fresh empty folder under the temp folder, which is its `HOME` and working directory and is removed afterwards, with every inherited variable removed but `PATH`, so it never gets the signing secrets the entrypoint exports or a provider key.
 
-A CLI that is not executable (shell status 126, `found on PATH but not executable`) or not found (127, `not found on PATH, or not executable`, since some shells skip a file they may not execute), exits with another non-zero status, ends on a signal (`"<cli> --version" ended on signal <n>`), cannot be started or times out writes one error per project and tier. The error names the project, the tier key, the CLI, the reason and the in-process callers, and the command exits with 1, which stops the start.
+A CLI that is not executable (shell status 126, `found on PATH but not executable`) or not found (127, `not found on PATH, or not executable`, since some shells skip a file they may not execute), exits with another non-zero status, ends on a signal (`"<cli> --version" ended on signal <n>`), cannot be started or times out writes one error per project and tier.
+
+The error names the project, the tier key, the CLI, the reason and the in-process callers, and the command exits with 1, which stops the start.
 
 Tests: `tests/Core/Ai/UseCase/CheckStartupClisCommandTest.php` (fixture CLIs on a fixture-only `PATH`) and the real check in `tests/Core/Dashboard/Infrastructure/EntrypointProcessesTest.php`.
 
