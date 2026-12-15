@@ -58,6 +58,8 @@ final class FakeDockerEngine
 
     private readonly FakeContainerSignals $signals;
 
+    public readonly FakeMountProbes $mountProbes;
+
     /** @var array<string, non-empty-list<string>> */
     private array $proxyHealth = [];
 
@@ -77,6 +79,7 @@ final class FakeDockerEngine
         $this->networks = new FakeNetworks(fn (): array => $this->containers);
         $this->logs = new FakeContainerLogs();
         $this->signals = new FakeContainerSignals();
+        $this->mountProbes = new FakeMountProbes();
     }
 
     public function client(): MockHttpClient
@@ -264,6 +267,17 @@ final class FakeDockerEngine
     }
 
     /**
+     * @return list<array{Image: string, User: string, NetworkDisabled: bool, Labels: array<string, string>, Entrypoint: list<string>, HostConfig: array<string, mixed>}>
+     */
+    public function mountProbeDefinitions(): array
+    {
+        /** @var list<array{Image: string, User: string, NetworkDisabled: bool, Labels: array<string, string>, Entrypoint: list<string>, HostConfig: array<string, mixed>}> $probes */
+        $probes = array_values(array_filter($this->definitions, static fn (string $name): bool => str_starts_with($name, 'intakt-mount-probe-'), ARRAY_FILTER_USE_KEY));
+
+        return $probes;
+    }
+
+    /**
      * @return list<string>
      */
     public function containerIds(): array
@@ -306,7 +320,7 @@ final class FakeDockerEngine
         $path = $this->pathOf($url);
 
         return match (true) {
-            'POST' === $method && 'containers/create' === $path => $this->create($url, $options),
+            'POST' === $method && 'containers/create' === $path => $this->mountProbes->refusalOf($options) ?? $this->create($url, $options),
             'GET' === $method && 'containers/json' === $path => $this->json($this->listing()),
             'GET' === $method && 1 === preg_match('#^images/(.+)/json$#', $path, $call) => $this->image(rawurldecode($call[1])),
             1 === preg_match('#^containers/([\w.-]+)/(start|wait|json|kill|logs)$#', $path, $call) => $this->onContainer($call[1], $call[2], [...$options, 'query' => $this->queryOf($url)]),
@@ -433,11 +447,11 @@ final class FakeDockerEngine
             return new MockResponse('', ['http_code' => 204]);
         }
 
-        $behavior = $this->behaviors[$container->job] ?? static fn (string $output): array => [0, false];
+        $behavior = $this->behaviors[$container->job] ?? $this->mountProbes->behaviorOf($container->job) ?? static fn (string $output): array => [0, false];
         $ended = $behavior($container->outputDirectory);
 
         // A hanging job runs its behavior for its output only, so a watched job has written something while it still runs.
-        if (in_array($container->job, $this->hanging, true)) {
+        if (in_array($container->job, [...$this->hanging, ...$this->mountProbes->hangingJobs()], true)) {
             $container->running = true;
 
             return new MockResponse('', ['http_code' => 204]);
@@ -466,7 +480,7 @@ final class FakeDockerEngine
             return new MockResponse('', ['error' => 'Connection reset by peer']);
         }
 
-        if (!in_array($container->job, $this->hanging, true)) {
+        if (!in_array($container->job, [...$this->hanging, ...$this->mountProbes->hangingJobs()], true)) {
             $container->running = false;
         }
 
