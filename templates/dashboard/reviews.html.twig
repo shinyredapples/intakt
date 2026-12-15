@@ -44,7 +44,7 @@
 </div>
 </section>
 {% endif %}
-{% if failing is not empty %}
+{% if failing is not empty or cancelled is not empty %}
 <section class="section failing-heads" id="failing-heads">
 <h2>Pull requests that failed</h2>
 <div class="cards">
@@ -58,6 +58,19 @@
             meta: [
                 {icon: 'broken', text: head.fault.failures ~ (head.fault.failures == 1 ? ' failure' : ' failures') ~ ' in a row'},
                 {icon: 'clock', text: 'Next try ' ~ head.fault.retryAt|date('Y-m-d H:i:s', 'UTC') ~ ' UTC'},
+            ],
+        }, with_context = false) }}
+    </article>
+{% endfor %}
+{% for head in cancelled %}
+    <article data-project="{{ head.project }}">
+        {{ include('dashboard/components/card.html.twig', {
+            number: head.change,
+            project: head.project,
+            title: 'Pull request ' ~ head.change ~ ': CI cancelled',
+            emphasis: {icon: 'broken', text: 'CI cancelled', broken: true},
+            meta: [
+                {icon: 'broken', text: head.reason},
             ],
         }, with_context = false) }}
     </article>

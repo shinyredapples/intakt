@@ -55,7 +55,7 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 ## A CI run was cancelled
 
-- **What you see:** no review; the ledger's `head_red` line has the cause `ci_cancelled`.
+- **What you see:** no review; Reviews shows "CI cancelled" and the reason.
 - **Why:** an unreplaced cancelled CI run counts as red.
 - **What to do:** rerun CI or push again.
 
