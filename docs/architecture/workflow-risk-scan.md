@@ -29,7 +29,7 @@ Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHis
 
 ## Tying the scan to the exact failed job
 
-`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin: redaction, publication and delivery are part 2, so the forge's public answer is still `FailedJobs::countOf()` and a red-CI rework still carries only the count.
+`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin: redaction, publication and its first caller come with #5106 (part 2 of #4895), so the forge's public answer is still `FailedJobs::countOf()` and a red-CI rework still carries only the count.
 
 1. **The job:** the first failed job of `GitHubFailedJobs::failedJobsOfChange()`, the very list `countOf()` counts: the deciding failed runs of the pull request's exact head, and the failed jobs of each run's listed attempt, so a job of a newer attempt is `ForgeReadFailed`.
 2. **The run base:** `GitHubRunBases::baseOf()` reads `base.sha` from the run's own `pull_requests` entry for the pull request, never the pull request's base now. That entry must be the only one with the number and its `head.sha` must be the run's head.

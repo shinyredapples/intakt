@@ -19,7 +19,7 @@ use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\EligibleJobLog;
 use Intakt\Plugin\GitHubForge\Domain\LogCommitIds;
 
-// Inside the plugin until part 2 of #4895 redacts and publishes the result, so the forge's public answer stays the count of failed jobs.
+// Inside the plugin until #5106 (part 2 of #4895) redacts and publishes the result as its first caller, so the forge's public answer stays the count of failed jobs.
 final readonly class GitHubCiExcerpt
 {
     public function __construct(
