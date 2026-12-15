@@ -127,7 +127,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     // Refused by number, because an installation without issues:write fails the issue's write before the pull request's.
     private ?int $rejected = null;
 
-    // The open items GitHub lists with the blocker label, by number, true for a pull request; null answers a listing that is no list.
+    // Keyed by number with true for a pull request, because GitHub lists issues and pull requests together; null answers a listing that is no list.
     /** @var ?array<int, bool> */
     private ?array $openMarked = [];
 
@@ -594,9 +594,10 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->answers = $this->threeHeadsFailingOnlyTheAudit();
         $admission = $this->admission();
         self::assertSame([], $admission(3), 'A red head takes no review slot.');
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
 
         $this->openMarked = [4870 => false];
-        self::assertSame([], $admission(3), 'A red head takes no review slot.');
+        self::assertSame([], $admission(4), 'A red head takes no review slot, however many are free.');
 
         self::assertSame([self::PULL_4872 => false, self::PULL_4873 => false, self::PULL_4874 => false], $this->stillQueued());
         self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->sentBack());
@@ -690,21 +691,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $look;
     }
 
-    // The three unrelated heads queued, while their fix #4871 is in review and no longer queued, so only the forge's mark tells that the blocker is open.
-    private function admission(): AdmitToReviewLane
-    {
-        $clock = $this->bootScripted();
-        $heads = self::getContainer()->get(ReviewLaneHeads::class);
-        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
-        foreach ([self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD] as $change => $head) {
-            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $clock->now());
-        }
-        $admission = self::getContainer()->get(AdmitToReviewLane::class);
-        self::assertInstanceOf(AdmitToReviewLane::class, $admission);
-
-        return $admission;
-    }
-
     private function bootScripted(): ClockInterface
     {
         self::bootKernel();
@@ -772,19 +758,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $this->answered('compare/'.$range);
     }
 
-    private function labelsAdded(string $request, int $number, string $body): MockResponse
-    {
-        $this->writes[] = sprintf('%s %s', $request, $body);
-        if ($number === $this->rejected) {
-            return new MockResponse('{"message":"Resource not accessible by integration"}', ['http_code' => 403]);
-        }
-        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
-        $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
-
-        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
-    }
-
     // Answered only to the query the read must send, so a listing without the label filter fails the test.
     private function openBlockers(string $query): MockResponse
     {
@@ -805,44 +778,17 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return new MockResponse(json_encode($listed, JSON_THROW_ON_ERROR));
     }
 
-    /**
-     * @return array<string, string>
-     */
-    private function threeHeadsFailingOnlyTheAudit(): array
+    private function labelsAdded(string $request, int $number, string $body): MockResponse
     {
-        $this->recording = self::RED_OTHERS;
-        $this->openMarked = [4870 => false, 4871 => true];
-        $failed = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log');
-
-        return [...$this->otherFailing(self::BOARD_HEAD, 4872, $failed), ...$this->otherFailing(self::GUIDE_HEAD, 4873, $failed), ...$this->otherFailing(self::CLI_HEAD, 4874, $failed)];
-    }
-
-    /**
-     * @return array<string, bool>
-     */
-    private function stillQueued(): array
-    {
-        $heads = self::getContainer()->get(ReviewLaneHeads::class);
-        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
-
-        return array_map(static fn (string $change): bool => $heads->queued('widget', new ChangeId($change)) instanceof ReviewLaneHead, [self::PULL_4872 => self::PULL_4872, self::PULL_4873 => self::PULL_4873, self::PULL_4874 => self::PULL_4874]);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function sentBack(): array
-    {
-        $ledger = self::getContainer()->get(Ledger::class);
-        self::assertInstanceOf(Ledger::class, $ledger);
-        $changes = [];
-        foreach ($ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, 'widget') as $recorded) {
-            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
-            $changes[] = is_array($payload) && is_string($payload['change'] ?? null) ? $payload['change'] : throw new LogicException('A send-back without its change.');
+        $this->writes[] = sprintf('%s %s', $request, $body);
+        if ($number === $this->rejected) {
+            return new MockResponse('{"message":"Resource not accessible by integration"}', ['http_code' => 403]);
         }
-        sort($changes);
+        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
+        $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
 
-        return $changes;
+        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
     }
 
     private function download(string $method, string $url): ResponseInterface
@@ -1027,5 +973,60 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             'runs/'.self::BOARD_HEAD => $this->listing('workflow_runs', [[...$this->otherRun(self::BOARD_HEAD, 4872, $base), ...$override]]),
             'runs/'.self::GUIDE_HEAD => $this->listing('workflow_runs', [[...$this->otherRun(self::GUIDE_HEAD, 4873, $base), ...$override]]),
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function threeHeadsFailingOnlyTheAudit(): array
+    {
+        $this->recording = self::RED_OTHERS;
+        $this->openMarked = [4870 => false, 4871 => true];
+        $failed = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log');
+
+        return [...$this->otherFailing(self::BOARD_HEAD, 4872, $failed), ...$this->otherFailing(self::GUIDE_HEAD, 4873, $failed), ...$this->otherFailing(self::CLI_HEAD, 4874, $failed)];
+    }
+
+    // The fix #4871 is not queued, because its round took its entry, so only the forge's mark can tell that the blocker is open.
+    private function admission(): AdmitToReviewLane
+    {
+        $clock = $this->bootScripted();
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
+        foreach ([self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD] as $change => $head) {
+            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $clock->now());
+        }
+        $admission = self::getContainer()->get(AdmitToReviewLane::class);
+        self::assertInstanceOf(AdmitToReviewLane::class, $admission);
+
+        return $admission;
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function stillQueued(): array
+    {
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
+
+        return array_map(static fn (string $change): bool => $heads->queued('widget', new ChangeId($change)) instanceof ReviewLaneHead, [self::PULL_4872 => self::PULL_4872, self::PULL_4873 => self::PULL_4873, self::PULL_4874 => self::PULL_4874]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sentBack(): array
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $changes = [];
+        foreach ($ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, 'widget') as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            $changes[] = is_array($payload) && is_string($payload['change'] ?? null) ? $payload['change'] : throw new LogicException('A send-back without its change.');
+        }
+        sort($changes);
+
+        return $changes;
     }
 }

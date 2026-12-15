@@ -226,7 +226,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private function gatesThatAloneFailed(RepositoryAddress $repository, array $run): ?array
     {
         $conclusion = $this->conclusionOf($run);
-        if (null === $conclusion || in_array($conclusion, self::PASSED, true)) {
+        if (in_array($conclusion, [null, ...self::PASSED], true)) {
             return [];
         }
         if (self::FAILED !== $conclusion || self::GATE_WORKFLOW !== $this->ci->workflowPathOf($run)) {
@@ -273,7 +273,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private function gatesOfJob(RepositoryAddress $repository, array $job): ?array
     {
         $conclusion = $this->conclusionOf($job);
-        if (null !== $conclusion && in_array($conclusion, self::PASSED, true)) {
+        if (in_array($conclusion, self::PASSED, true)) {
             return [];
         }
 

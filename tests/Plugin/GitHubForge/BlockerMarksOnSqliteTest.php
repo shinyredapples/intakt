@@ -58,7 +58,6 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     /** @var array<int, int> */
     private array $failures = [];
 
-    // The open items GitHub lists for the blocker label; null answers an object instead of a list.
     /** @var ?list<array<string, mixed>> */
     private ?array $listed = [];
 
@@ -333,16 +332,16 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     /**
      * @return array<string, mixed>
      */
-    private function marked(int $number): array
+    private function markedIssue(int $number): array
     {
-        return [...$this->markedIssue($number), 'pull_request' => ['url' => 'https://api.github.com/repos/acme/widget/pulls/'.$number]];
+        return ['number' => $number, 'state' => 'open', 'labels' => [['name' => 'intakt'], ['name' => 'blocker']]];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function markedIssue(int $number): array
+    private function marked(int $number): array
     {
-        return ['number' => $number, 'state' => 'open', 'labels' => [['name' => 'intakt'], ['name' => 'blocker']]];
+        return [...$this->markedIssue($number), 'pull_request' => ['url' => 'https://api.github.com/repos/acme/widget/pulls/'.$number]];
     }
 }

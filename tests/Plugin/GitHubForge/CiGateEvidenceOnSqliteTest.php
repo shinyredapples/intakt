@@ -838,7 +838,6 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         ];
     }
 
-    // The candidate's CI run 822 failing in job 9822 with this log, beside any other runs on the same head.
     /**
      * @param array<string, mixed> ...$otherRuns
      *

@@ -69,6 +69,24 @@ final readonly class GitHubOpenBlockers
     }
 
     /**
+     * @throws ForgeReadFailed
+     */
+    private function bearer(): string
+    {
+        try {
+            return $this->tokens->current()->value;
+        } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
+            throw new ForgeReadFailed(sprintf('No GitHub read of the open %s marks: %s', self::LABEL, $refused->getMessage()), $refused->getCode(), previous: $refused);
+        }
+    }
+
+    // Not chained to the client's exception, because its trace holds the request options with the bearer token.
+    private function unreachable(string $failure): ForgeReadFailed
+    {
+        return new ForgeReadFailed(sprintf('GitHub could not be reached (%s).', $failure));
+    }
+
+    /**
      * @return list<array<mixed>>
      *
      * @throws ForgeReadFailed
@@ -95,6 +113,18 @@ final readonly class GitHubOpenBlockers
      *
      * @throws ForgeReadFailed
      */
+    private function numberOf(array $entry): int
+    {
+        $number = $entry['number'] ?? null;
+
+        return is_int($number) && $number > 0 ? $number : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark without its number.', self::LABEL));
+    }
+
+    /**
+     * @param array<mixed> $entry
+     *
+     * @throws ForgeReadFailed
+     */
     private function isOpenMarkedPullRequest(array $entry): bool
     {
         $labels = $entry['labels'] ?? null;
@@ -105,35 +135,5 @@ final readonly class GitHubOpenBlockers
         $marked = array_any($labels, static fn (mixed $label): bool => is_array($label) && self::LABEL === ($label['name'] ?? null));
 
         return 'open' === ($entry['state'] ?? null) && $marked && is_array($entry['pull_request'] ?? null);
-    }
-
-    /**
-     * @param array<mixed> $entry
-     *
-     * @throws ForgeReadFailed
-     */
-    private function numberOf(array $entry): int
-    {
-        $number = $entry['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $number : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark without its number.', self::LABEL));
-    }
-
-    /**
-     * @throws ForgeReadFailed
-     */
-    private function bearer(): string
-    {
-        try {
-            return $this->tokens->current()->value;
-        } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
-            throw new ForgeReadFailed(sprintf('No GitHub read of the open %s marks: %s', self::LABEL, $refused->getMessage()), $refused->getCode(), previous: $refused);
-        }
-    }
-
-    // Not chained to the client's exception, because its trace holds the request options with the bearer token.
-    private function unreachable(string $failure): ForgeReadFailed
-    {
-        return new ForgeReadFailed(sprintf('GitHub could not be reached (%s).', $failure));
     }
 }
