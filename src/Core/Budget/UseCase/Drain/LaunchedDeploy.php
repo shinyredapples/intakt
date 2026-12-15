@@ -160,10 +160,11 @@ final class LaunchedDeploy
             return ProcessFinding::Untracked;
         }
 
-        if (isset($this->groups[$group])) {
-            return ProcessFinding::Tracked;
-        }
+        return isset($this->groups[$group]) ? ProcessFinding::Tracked : $this->findByMark($pid, $group);
+    }
 
+    private function findByMark(int $pid, int $group): ProcessFinding
+    {
         $environment = @file_get_contents(sprintf('/proc/%d/environ', $pid));
 
         // An environment this user may not read belongs to a process that is still there, so only a missing process counts as vanished.

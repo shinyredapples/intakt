@@ -188,7 +188,7 @@ final class DeployProcessesTest extends TestCase
         return false !== $stat && str_starts_with(substr($stat, (int) strrpos($stat, ')')), ') Z ');
     }
 
-    // Only once the parent's setsid has run is the zombie the last member of the launch's group.
+    // The test lets the deploy end only after the parent's setsid, because until then the parent is still a live member of the launch's group.
     private function leadsItsOwnGroup(int $pid): bool
     {
         $stat = $pid > 0 ? @file_get_contents(sprintf('/proc/%d/stat', $pid)) : false;

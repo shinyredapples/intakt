@@ -14,7 +14,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\PhpExecutableFinder;
 use Symfony\Component\Process\Process;
 
-// Runs the supervisor in a process of a migrated SQLite install (Fixtures/deploy-processes.php), with local stand-ins for the deploy command.
+// The supervisor runs in a separate process of a migrated SQLite install (Fixtures/deploy-processes.php), because the issue asks for it on a running install and no console command reaches it yet.
 #[CoversClass(DeployProcesses::class)]
 #[CoversClass(LaunchedDeploy::class)]
 #[CoversClass(DeployEnd::class)]
@@ -80,6 +80,14 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         return $process->getOutput();
     }
 
+    private function php(): string
+    {
+        $php = new PhpExecutableFinder()->find();
+        self::assertNotFalse($php);
+
+        return $php;
+    }
+
     /**
      * @param list<string> $command
      */
@@ -96,13 +104,5 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         $process->run();
 
         return $process;
-    }
-
-    private function php(): string
-    {
-        $php = new PhpExecutableFinder()->find();
-        self::assertNotFalse($php);
-
-        return $php;
     }
 }

@@ -29,7 +29,6 @@ $isLive = static function (int $pid): bool {
 };
 
 $connection = $services->get(Connection::class);
-assert($connection instanceof Connection);
 printf("install: %s, budget_owner_hold %s\n", $connection->getDatabasePlatform()::class, $connection->createSchemaManager()->tablesExist(['budget_owner_hold']) ? 'present' : 'missing');
 
 $stopRequested = static fn (): bool => false;
