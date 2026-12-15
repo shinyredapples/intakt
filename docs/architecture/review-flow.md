@@ -949,7 +949,7 @@ It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::
 
 So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The shared status reads these lines at the pull request's listed head, so the label and the board show open owner findings as waiting on you until such a line or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
-Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock.
+Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock, and a failed read of one round's approval that still records the protected ask's approval of another round.
 
 They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the newer round's approval), which changes neither.
 
