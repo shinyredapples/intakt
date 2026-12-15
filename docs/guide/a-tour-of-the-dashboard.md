@@ -197,7 +197,7 @@ The first line under the title tells a newcomer what the page is about in one se
 
 Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every review round.
 
-Each change under review is one card, in **In review** while its latest round runs and in **Done** once that round is checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so a request for changes, or red CI on the newest commit, keeps it in **In review**. Cards move by themselves while the board is open.
+Each change under review is one card, in **In review** while its latest round runs and in **Done** once that round is checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so a request for changes, or red CI on the newest commit, keeps it in **In review**. Cards move by themselves while the board is open, and the board also looks again when a pull request only gets a new commit or Intakt records your approval.
 
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 

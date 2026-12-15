@@ -524,7 +524,7 @@ Every page gets the same permission, which covers the shell, Waiting on you and 
 
 Published on the shell topic are the project filter's list (when a project starts its first review round), the board, the project cards, the Health page's pieces and its broken count, the Trends page's figures and Up next, the setup wizard's first review and, in the demo, the demo's caption.
 
-The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI): its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
+The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, after a watcher pass that recorded a pull request's state (such as red CI), after a committed listing that moved a pull request to another commit (a title edit or a new timestamp at the same commit does not count), and after a watcher pass that recorded the owner's approval of a round's findings: its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
 
 It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
 

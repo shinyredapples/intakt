@@ -67,6 +67,8 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page; only shown cards and Working now load reviewers and AI calls. A live update returns to the first page, keeping **Show more** where another page exists.
 
+The open board updates itself when a reviewer starts, a round changes, a verdict is published, or the watcher records a pull request's state. It also reads itself again when a pull request gets a new commit and when Intakt records your approval of its findings, even if nothing else changed. Without live updates, reload.
+
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
 3. Click a lane to open the review it is working on.
