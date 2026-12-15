@@ -23,6 +23,21 @@ final readonly class CiExcerptEligibility
     ) {
     }
 
+    // Before the log is downloaded, from the revisions known without it: the pinned merge of main and the head stands in for the merge the log will name.
+    public function allowsALogOfRun(string $repository, CommitId $head, CommitId $base): bool
+    {
+        try {
+            $head = $this->commits->exact($repository, $head);
+            $main = new CommitId($this->workflows->mainOf($repository));
+            $base = $this->commits->exact($repository, $base);
+
+            return $this->history->statesHeldStillSince($repository, $main, $base)
+                && $this->staysInTheEnvelope($this->workflows->ofPinned($repository, $main->hash, $head->hash));
+        } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
+            return false;
+        }
+    }
+
     // The run's own head, base and the merge commit it checked out, not branch names, so the scan is tied to the revisions the log came from.
     public function allowsAnExcerptOfRun(string $repository, CiRunRevisions $run): bool
     {

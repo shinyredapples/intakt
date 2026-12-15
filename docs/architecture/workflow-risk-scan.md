@@ -29,8 +29,9 @@ Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHis
 
 ## Tying the scan to the exact failed job
 
-`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin: redaction, publication and its first caller come with #5106 (part 2 of #4895), so the forge's public answer is still `FailedJobs::countOf()` and a red-CI rework still carries only the count.
+`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin and takes the `FailedJobOfChange` the count listed. Its caller is `GitHubCiExcerpt::excerptOf()` (#5106, part 2 of #4895), which cuts the failed step with `CiLogExcerpt` from those same lines and redacts them as one text; `GitHubExactHeadFailedJobs::resultOf()` publishes that as the forge's exact-head result, and the review lane's send-back still carries only the count until #4475 calls it.
 
+0. **Before the download:** `CiExcerptEligibility::allowsALogOfRun()` scans the head, main and their pinned merge from the run base (step 2), so a refusal known from those revisions makes no log request.
 1. **The job:** the first failed job of `GitHubFailedJobs::failedJobsOfChange()`, the very list `countOf()` counts: the deciding failed runs of the pull request's exact head, and the failed jobs of each run's listed attempt, so a job of a newer attempt is `ForgeReadFailed`.
 2. **The run base:** `GitHubRunBases::baseOf()` reads `base.sha` from the run's own `pull_requests` entry for the pull request, never the pull request's base now. That entry must be the only one with the number and its `head.sha` must be the run's head.
 3. **The log:** read once through `GitHubJobLogs::linesOf()` for that job's ID, kept whole (at most 8 MiB), so the lines checked are the lines returned.
@@ -41,7 +42,7 @@ Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHis
 6. **Exactly one** resolved commit must be a merge with the run's head among its parents (`MirrorCommits::parentsOf()`, `rev-list --parents --max-count=1`): none, or a second merge of the head (into the same base or any other), gives null.
 7. **The scan:** `CiExcerptEligibility::allowsAnExcerptOfRun()` (above) on the run's head, that base and that merge, so its merge must have exactly the run base and head as parents, and the head's, main's and the merge's workflows must all clear.
 
-Any `ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `BuildCheckoutFailed`, `CommitIdMalformed`, `CommitNotRead` or `RepositoryAttributesRefused` gives null. Hex text that is no commit ID of the mirror withholds the excerpt too, such as an action's pinned commit or a long decimal number in the log: that is the accepted cost of failing closed. Tests: `tests/Plugin/GitHubForge/GitHubCiExcerptTest.php` (recorded GitHub answers, a controlled clock, local git repositories) and `LogCommitIdsTest.php`.
+Any `ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `BuildCheckoutFailed`, `CommitIdMalformed`, `CommitNotRead` or `RepositoryAttributesRefused` gives null. Hex text that is no commit ID of the mirror withholds the excerpt too, such as an action's pinned commit or a long decimal number in the log: that is the accepted cost of failing closed. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsExcerptTest.php` (the exact-head result: excerpt, no excerpt and no log request) and `tests/Plugin/GitHubForge/GitHubCiExcerptTest.php` (recorded GitHub answers, a controlled clock, local git repositories) and `LogCommitIdsTest.php`.
 
 ## Holding the push
 
