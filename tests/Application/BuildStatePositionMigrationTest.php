@@ -6,7 +6,7 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use DoctrineMigrations\Version20261215110000;
+use DoctrineMigrations\Version20261215120000;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
@@ -67,7 +67,7 @@ final class BuildStatePositionMigrationTest extends TestCase
 
     private function migrate(Connection $connection, string $direction): void
     {
-        $migration = new Version20261215110000($connection, new NullLogger());
+        $migration = new Version20261215120000($connection, new NullLogger());
         $schema = $connection->createSchemaManager()->introspectSchema();
         'up' === $direction ? $migration->up($schema) : $migration->down($schema);
 

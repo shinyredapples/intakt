@@ -19,7 +19,7 @@ use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Forge\Contract\HeadReview;
 
 // Every value of the brief must reach the text only through the fence: docs/design/05-architecture/14-threat-model.md#builder
-final readonly class BuilderPrompt
+final readonly class DeveloperPrompt
 {
     private const string INSTRUCTIONS = <<<'TEXT'
         You build one task of a code base in the checkout you work in, and commit your work on its branch with Conventional Commits subjects.

@@ -37,7 +37,7 @@ final class ScriptedDecision implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         $this->asked = $request;
         ++$this->calls;

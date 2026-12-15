@@ -46,7 +46,7 @@ final class ListProjectTiersCommandTest extends TestCase
         self::assertStringContainsString('Project "alpha" maps no model to the "light" tier.', $output);
     }
 
-    public function testEachTierListsWhereItsClaudeCodeCallsRun(): void
+    public function testEachTierListsWhereItsCliCallsRun(): void
     {
         $resolver = self::createStub(TierResolver::class);
         $resolver->method('projects')->willReturn(new ProjectNames('alpha'));
@@ -60,7 +60,7 @@ final class ListProjectTiersCommandTest extends TestCase
 
         self::assertStringContainsString('reviewer docs: review job', $output);
         self::assertStringContainsString('judge: in process', $output);
-        self::assertStringContainsString('Claude Code calls', $output);
+        self::assertStringContainsString('CLI calls', $output);
     }
 
     public function testWithoutProjectsItSaysSo(): void

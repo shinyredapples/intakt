@@ -6,7 +6,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
-use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -36,7 +36,7 @@ final readonly class ReworkPullRequestCommand
     public function __construct(
         private DecideRework $rework,
         private AssembleReworkInput $input,
-        private BuilderPrompt $prompt,
+        private DeveloperPrompt $prompt,
         private BuildTask $builds,
         private PushRemoteCheck $remotes,
         private TaskOfChange $tasks,

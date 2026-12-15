@@ -128,8 +128,9 @@ Once CI passes or is pending 30 minutes and the lane admits it, the **Code revie
 ```mermaid
 flowchart TD
   pr[Pull request, CI green or pending 30 minutes,<br/>let in by the review lane] --> panel[Each reviewer reads it,<br/>on its own]
-  panel --> probes[Planned: reviewers may run small tests<br/>in a sealed sandbox]
-  probes --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
+  panel --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
+  verdicts -. may carry .-> probes[A probe<br/>and its output]
+  probes -.-> judge
   verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings it is given stay on the to-fix list,<br/>a small one is fixed now, later, or not at all;<br/>a reviewer with only small points set aside counts as approving]
   judge --> count[Plain code counts the votes]
   count -- enough reviewers approve --> pass[The Code reviewers approve]
@@ -145,7 +146,7 @@ flowchart TD
 - **Reviews end:** a version sent back at the budget (three reviewed versions, five if risky) hands a proven marked P1 to the Maintainer; any other still goes back (planned: merged).
 - **A finding keeps its name:** each finding gets a short id (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
 - **All reviewers at once:** the core panel reads the same version together.
-- **Evidence beats opinion:** a reviewer will be able to run a small test against the change and attach the result (planned: today reviewers run nothing).
+- **Evidence beats opinion:** a finding can carry a probe (a small test) and its output as proof for the Developer (planned: reviewers running probes themselves).
 - **Second chances, but not endless ones:** if the same serious problem comes back twice, a stronger model builds the fix (planned: today it only changes what `intakt:build:tier` and `intakt:build:model` choose); a third time, the Maintainer decides (planned).
 - **Re-planned:** if a task keeps getting sent back, it is re-planned rather than handed to you: split into smaller tasks, or, the first time it reaches the Maintainer, also made clearer or tried once more with a stronger model. Planned: from the third send-back, once per task, it is split instead of tried again.
 - **When you are asked:** only in four cases: a product choice is needed, the reviewers disagree about what the task asks for, a serious problem touches security, secrets or data integrity, or the task cannot be split and either still fails after its last try with a stronger model or has reached the Maintainer a second time (planned).
@@ -196,7 +197,7 @@ flowchart TD
 | A reviewer's account is over its limit | the same company's next account takes over; when none can serve the model now (over its limit, or its router provider paused), the same model at another free router provider does, else a substitute on another model (with no pause saved, the usual one waits), and a catch-up review by the usual one is noted as owed (running it is planned) |
 | GitHub misses an update | planned: Intakt notices that CI never started, nudges GitHub once, then hands it to the Maintainer (recorded in Intakt's history, the ledger; listed by `intakt:lanes:handed-over`). It will first check for a clash with main, taking the conflicts row below |
 | CI was cancelled | when newer checks replaced the cancelled ones (a push or a restart), Intakt judges the newer checks. When nothing replaced them (timed out or stopped for good), Intakt treats the version like failing checks, and the ledger says the checks were cancelled |
-| The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes it over when the task has no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins or the guide's index), Intakt combines them and runs the checks; the change goes back the same way (to the Developer, or to the Maintainer when no build tries are left) when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's change that clashes with main is never joined or sent to a Developer: it waits for the bot's next version |
-| A check fails on main itself | main's audit fails: a later passing fix and its task get a `blocker` label; other checks and owners planned |
+| The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes it over when the task has no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins), Intakt combines them and runs the checks; the change goes back the same way (to the Developer, or to the Maintainer when no build tries are left) when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's change that clashes with main is never joined or sent to a Developer: it waits for the bot's next version |
+| A check fails on main itself | main's audit fails: its passing fix gets a `blocker` label and is reviewed first; owners (Security engineer, Maintainer) and merging first planned |
 | The same problem keeps coming back | a stronger model, then the Maintainer |
 | Something needs a real decision | you get one message with the options and a recommendation |

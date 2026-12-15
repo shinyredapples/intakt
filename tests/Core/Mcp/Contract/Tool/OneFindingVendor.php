@@ -23,13 +23,13 @@ final readonly class OneFindingVendor implements Vendor
     #[Override]
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
-        $finding = new Finding('A', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null);
+        $finding = new Finding('A', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null);
 
         return new VendorReview(new Verdict(Decision::Changes, [$finding], [], []));
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         return VerdictStepCall::everyBlockingFindingActs($request->findings);
     }

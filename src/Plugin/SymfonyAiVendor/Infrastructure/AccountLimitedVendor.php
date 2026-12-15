@@ -42,9 +42,9 @@ final readonly class AccountLimitedVendor implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return $this->onTheNextAccount($project, self::JUDGE_TIER, fn (): VerdictStepCall => $this->vendor->judge($project, $request));
+        return $this->onTheNextAccount($project, self::VERDICT_STEP_TIER, fn (): VerdictStepCall => $this->vendor->verdictStep($project, $request));
     }
 
     #[Override]

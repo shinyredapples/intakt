@@ -18,10 +18,10 @@ use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\RegressionEvidence;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
@@ -234,7 +234,7 @@ final readonly class BuildTask
 
         try {
             $outcome = $this->builds->run($this->jobOf($request, $run, $task));
-        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
+        } catch (BuildRoutingNotConfigured|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
         } catch (BuildJobEndFailed $failure) {
             return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
@@ -385,7 +385,7 @@ final readonly class BuildTask
         };
     }
 
-    // The title on the first line and the body after it, as BuilderPrompt asks the builder to write them; fixed words for a text without a title, because the forge opens no pull request without one.
+    // The title on the first line and the body after it, as DeveloperPrompt asks the builder to write them; fixed words for a text without a title, because the forge opens no pull request without one.
     private function changeOfText(AcceptedHandBack $accepted, string $text, ?RegressionRuns $runs): AcceptedChange|string
     {
         $title = explode("\n", $text, 2)[0];

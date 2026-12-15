@@ -203,7 +203,7 @@ final readonly class DecideRoundHandler
     private function judged(ReviewRound $round, array $findings): VerdictStepCall
     {
         try {
-            return $this->vendor->judge($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
+            return $this->vendor->verdictStep($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
         } catch (ProviderRateLimited $limited) {
             throw VerdictStepLimited::after($limited->retryAfterSeconds);
         } catch (VendorAccountBusy|ProviderFailedTransiently) {

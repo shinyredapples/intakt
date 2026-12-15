@@ -133,6 +133,7 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
             new FailureInWords(),
             $vendor,
             $fixture->noFailedJudgings(),
+            $fixture->deployAdmission,
         );
 
         return $this->demoOn(new LocalChangeReview($this->onePanel(), $reviews));

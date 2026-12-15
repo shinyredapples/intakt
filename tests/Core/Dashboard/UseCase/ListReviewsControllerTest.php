@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Dashboard\Domain\CancelledCiHead;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
 use Intakt\Core\Dashboard\Domain\ReviewOutcome;
@@ -33,6 +34,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(FailingHead::class)]
 #[UsesClass(HeadFault::class)]
+#[UsesClass(CancelledCiHead::class)]
 #[UsesClass(ReviewSummary::class)]
 #[UsesClass(ReviewRow::class)]
 #[UsesClass(ReviewOutcome::class)]
@@ -343,6 +345,42 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews');
 
         self::assertSame(['No failed pull request for this project'], $crawler->filter('.failing-heads > [data-project-empty][hidden] > .col-empty')->each(static fn ($line): string => $line->text()));
+    }
+
+    public function testTheFailedPullRequestsShowACancelledCiHeadWithItsReason(): void
+    {
+        $this->ledger->cancelCiOfHead('alpha', '7', 'a');
+
+        $card = $this->browser->request('GET', '/reviews')->filter('#failing-heads article[data-project="alpha"]');
+
+        self::assertCount(1, $card);
+        self::assertStringContainsString('Pull request 7', $card->text());
+        self::assertStringContainsString('CI cancelled', $card->text());
+        self::assertStringContainsString('The CI run was cancelled and no newer run replaced it.', $card->text());
+        self::assertStringNotContainsString('Next try', $card->text());
+    }
+
+    public function testOnePullRequestHasOneCardWhenTheWatcherWritesDuringTheRequest(): void
+    {
+        $this->ledger->failHead('alpha', '7', 1);
+        $betweenReads = function (DashboardLedger $ledger) use (&$betweenReads): void {
+            foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+                if (LedgerFailingHeads::class === ($frame['class'] ?? null)) {
+                    $ledger->beforeTheNextFullRead(static function (DashboardLedger $ledger): void {
+                        $ledger->cancelCiOfHead('alpha', '7', 'a');
+                    });
+
+                    return;
+                }
+            }
+
+            $ledger->beforeTheNextFullRead($betweenReads);
+        };
+        $this->ledger->beforeTheNextFullRead($betweenReads);
+
+        $cards = $this->browser->request('GET', '/reviews')->filter('#failing-heads article[data-project="alpha"]');
+
+        self::assertCount(1, $cards);
     }
 
     public function testAnEmptyLedgerShowsNoProjectEmptyLine(): void
