@@ -80,8 +80,8 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 ## A finding you expected is not on the list
 
 - **What you see:** a reviewer mentioned a problem, but it is not under To fix.
-- **Why:** the finding quoted code outside the change and was dropped, or the owl deferred or rejected a P3.
-- **What to do:** look for its card marked **Quote not found in the code** or **Dropped**, and open **Quoted code**.
+- **Why:** the finding quoted code outside the change and was dropped, it said a PHP name is missing that the head's code declares, or the owl deferred or rejected a P3.
+- **What to do:** look for its card marked **Quote not found in the code** (open **Quoted code**), **Refuted by the head's code** (read the reason under it) or **Dropped**.
 
 ## Your agent cannot start a review
 

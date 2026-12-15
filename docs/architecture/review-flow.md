@@ -11,6 +11,7 @@ Worth knowing:
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
+- A finding whose `search_target` has the kind `name` skips the quote check, because its quote is the name it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
 - `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code (a moved claim still `defer`, see [A repeated claim on a new head](#a-repeated-claim-on-a-new-head)), with no model call, and the round records `judge_done` with `path` set to `plain_code`.
@@ -45,7 +46,7 @@ flowchart TD
     verdicts --> complete{"Every reviewer in?"}
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
-    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
+    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, and the declaration check drops a claim that a name is missing when the head declares it, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
     verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are neither a gate gap nor an owner's proposal), follow-ups (the P3s marked defer, and a gate-gap P3 or an owner's proposal marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
@@ -102,11 +103,13 @@ A reviewer without a verdict still votes `blocked`. A reviewer missing from `vot
 
 A `changes` verdict is a failed review when one of its findings carries a reserved failure id such as `no-tools`, which a model can name itself in its answer (`Verdict::isFailedReview()`). It counts as `blocked` because `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
 
-Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when its findings are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap or an owner's proposal. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
+Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when each of its findings is either a P3 the verdict step marked `defer` or `reject` (or `act` for a gate gap or an owner's proposal), or a finding the declaration check refuted (`CountedVote::isRefutedFor()`). Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
+
+A refutation sets a finding aside only for the reviewer whose finding it is: the reviewer's finding must carry the same text and the same search target (kind and value) as the reported finding, and the refuted finding's text must match too. Another reviewer repeating the id with a different claim still counts. `Verdict::mayCountAsApproval()` treats a `changes` verdict whose findings are each a P3 or a `name` search target as one that may become approval, so the guards that refuse an approval (such as the required read guard) refuse it before it is stored.
 
 That rule decides only the vote. Deferred findings, and gate gaps or owner proposals marked `act`, become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
-That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
+That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back; only a refuted finding, never a quote drop, sets a vote aside. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
 
 A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by the fields `Domain\CountedVote` compares, because the ledger gives a new finding an id of its own.
 
@@ -454,6 +457,18 @@ Tests: `tests/Core/Review/Domain/QuotesInChangeTest.php` (also what `countedQuot
 `RoundLedgerReadingTest`: the drops of the round's row are read with their reasons, an older row reads with none and keeps its act ids, and another round's drops are not read.
 
 `ReadRoundToolsTest`: `review_status` of a `judged` round lists a finding quoting a name absent from the change with its reason, lists none for a finding without a quote and an absent symbol, which is on the act list, and none before the verdict step answers.
+
+## Declaration check
+
+`DecideRoundHandler` sends a finding whose `search_target` has the kind `name` (a moved claim apart) past the quote check to the declaration check. `claimOf()` reads the claim with `Domain\MissingNameClaim::of()` and turns it into an `Infrastructure\SoughtName`. Only the reviewer's own plain statement that the name is undeclared counts: a quoted error or diagnostic, a text that also says the name exists, a text that calls the name not implemented, and a missing call ("Authorization bypass: `Thing::guard()` is missing, so any user may save") give no claim, and the finding stays for the verdict step.
+
+For a claim, `DecidedRounds::declarationOf()` asks `Infrastructure\DeclaredNames::find()` in the round's checkout, with the finding's file as the cited path. Only `DeclarationSearch::Declared` refutes the finding; `Uncertain` (also when the checkout is gone) and `NotFound` keep it for the verdict step, where it is judged like any other finding.
+
+A refuted finding is recorded as `DroppedFinding::refuted()`: no `nearest` lines, `kind` `declared_name`, and a reason such as ``the head declares the class `VerdictStepDone` that the finding says is missing``, redacted by the platform `Redactor` because the name comes from the reviewer's text. A quote drop has `kind` `quote` (`Contract\DropKind`), and a row written before the key existed reads as `quote`. The vote rule for a refuted finding is under **The outcome and the act list agree** above.
+
+The review page shows a refuted finding's card as "Refuted by the head's code" with its reason, without the **Quoted code** disclosure (`RoundFinding::isRefuted()`).
+
+Tests: `tests/Core/Review/UseCase/DecideRound/RefutedFindingTest.php` (a refuted class, its reviewer's approve vote, and an uncertain lookup, a quoted error, a text saying the name exists, a missing call and an undeclared name each staying for the verdict step), `tests/Core/Review/Domain/CountedVoteTest.php`, `tests/Core/Review/Contract/VerdictTest.php`, `RoundLedgerPayloadsTest` (the kind round trip and an older row) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round that approves on a declared class and one that still requests changes on a class the head only references).
 
 ## P1 keys
 

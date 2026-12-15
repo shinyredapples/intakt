@@ -55,7 +55,7 @@ Reviewers sometimes report a problem in code that does not exist. Before the owl
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-A finding that says something is missing keeps what the reviewer searched for (a name, a file or a test); nothing shows or checks it yet.
+A finding that says something is missing keeps what the reviewer searched for (a name, a file or a test). When it only says a PHP name (a class, a method, a function and the like) does not exist, the quote check skips it: plain code looks the name up in the head's code instead. If the head declares it for certain, the finding is dropped and its card is marked **Refuted by the head's code**, with the reason, such as "the head declares the class `VerdictStepDone` that the finding says is missing". A reviewer whose only findings were refuted this way counts as approving. When the lookup is not sure, or the text says more (it quotes an error, says a call is missing, or also says the name exists), the finding stays and the owl sees it. Searches for a file or a test are not checked yet.
 
 ## What the owl may drop, and what it may not
 
