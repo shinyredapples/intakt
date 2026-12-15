@@ -496,7 +496,9 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 
 Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged. The `blocker` label is a mirror for people; nothing in Intakt reads it yet.
 
-Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 another pull request): an advisory fix whose audit fails on main's own nightly run is marked with its issue; an audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass and a pull request no build opened mark nothing; a second green look marks nothing again; an unreadable answer leaves the look `Finished`.
+Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 another pull request).
+
+In that test, an advisory fix whose audit fails on main's own nightly run is marked with its issue; an audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass and a pull request no build opened mark nothing; a second green look marks nothing again; an unreadable answer leaves the look `Finished`.
 
 `Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back).
 
