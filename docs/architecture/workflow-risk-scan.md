@@ -29,7 +29,9 @@ Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHis
 
 ## Tying the scan to the exact failed job
 
-`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin and takes the `FailedJobOfChange` the count listed. Its caller is `GitHubCiExcerpt::excerptOf()` (#5106, part 2 of #4895), which cuts the failed step with `CiLogExcerpt` from those same lines and redacts them as one text; `GitHubExactHeadFailedJobs::resultOf()` publishes that as the forge's exact-head result, and the review lane's send-back still carries only the count until #4475 calls it.
+`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin and takes the `FailedJobOfChange` the count listed.
+
+Its caller is `GitHubCiExcerpt::excerptOf()` (#5106, part 2 of #4895), which cuts the failed step with `CiLogExcerpt` from those same lines and redacts them as one text; `GitHubExactHeadFailedJobs::resultOf()` publishes that as the forge's exact-head result, and the review lane's send-back still carries only the count until #4475 calls it.
 
 0. **Before the download:** `CiExcerptEligibility::allowsALogOfRun()` scans the head, main and their pinned merge from the run base (step 2), so a refusal known from those revisions makes no log request.
 1. **The job:** the first failed job of `GitHubFailedJobs::failedJobsOfChange()`, the very list `countOf()` counts: the deciding failed runs of the pull request's exact head, and the failed jobs of each run's listed attempt, so a job of a newer attempt is `ForgeReadFailed`.
