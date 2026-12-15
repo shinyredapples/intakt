@@ -318,7 +318,7 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   Above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
 
-  A pull request whose only CI run was cancelled has a card on `/reviews` too (the board shows no banner for it): "Pull request 7: CI cancelled" with the recorded reason, and no failure count or next try. It goes away when the watcher next reads, queues or forgets that pull request.
+  A pull request whose cancelled CI run no newer run replaced has a card on `/reviews` too (the board shows no banner for it): "Pull request 7: CI cancelled" with the recorded reason, and no failure count or next try. It goes away with the watcher's next line for that pull request, whatever that line records.
 
   The card goes once the head is read, its round is queued or its pull request is closed. When the project filter hides every round or every such card, the list says "No review for this project yet" or "No failed pull request for this project" instead of leaving an empty list. The cause is redacted like a log line, so a configured key or token never appears on it.
 
