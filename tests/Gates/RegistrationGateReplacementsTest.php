@@ -251,7 +251,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         self::assertCount(2, $findings);
         self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
-        self::assertStringStartsWith('Routes of '.self::CONTROLLER.' were loaded past the attribute loaders the gate watches', $findings[1]);
+        self::assertStringStartsWith('Route "probe_show_probe_raw" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[1]);
     }
 
     #[DataProvider('attributeLoaderSubclassesThatMerge')]
