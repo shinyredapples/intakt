@@ -149,6 +149,22 @@ Each sleep is capped at the time left; after it the claim always tries once more
 
 It covers undrain against a live owner or deploy and after a kill (also with a running child), a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge.
 
+### A deploy waits only for running builds
+
+Built in issue #5130 (part 1 of #4969, plan T69). `Budget\UseCase\Drain\DeployIdle::isIdle()` reads every held claim through `Lanes\Contract\CurrentBuildClaims::held()` and asks `Build\Contract\RunningBuildClaims::isRunning()` about each. A held slot whose build is not running, such as a slot kept for a parked rework, counts as idle.
+
+`waitUntilIdle()` reads again every second on the `MonotonicClock` until no held claim's build runs; a failed read or check ends the wait with its failure. Its deadline, the final idle check and the deploy command (`intakt:drain --wait`) are planned (#4970 and part 2 of #4969).
+
+**The held claims.** `Infrastructure\SlotCurrentBuildClaims` reads slot, project, task and claim moment (`claimed_at` back to a UTC time to the microsecond) of every held slot in one transaction. On PostgreSQL, MySQL and MariaDB it takes the admission lock first (`BuildSlots::lockAdmission()`), so an admission still open commits or rolls back before the read.
+
+On SQLite the read sees what was committed: an admission that held the write lock before a hold committed has committed too. A slot held without a claim moment (written before claim moments) is left out, because `holdsClaim()` never lets a build of it start.
+
+**The running marker.** `Build\UseCase\BuildTask\ClaimRunLock` is a `LockFactory` lock per exact claim (`build-claim-running-<sha256 of the length-prefixed project, task, slot and claim moment>`) on the shared file lock store. `BuildClaimedTaskHandler` takes it under the per-task lock, before its claim check under that lock, and gives it back on every exit from the run, a throw included.
+
+`isRunning()` tries the marker without waiting and gives it back at once when it got it, so the handler takes its marker waiting: only such a probe can hold it then. The marker belongs to the claim, not the task, because the per-task lock can outlive its claim.
+
+`DeployDrainTest` covers it across processes: the fixture role `--hold-a-build=parked` holds slot 2 with no build and the deploy reports `idle` at once; `--hold-a-build=running` holds the marker until the test's word, and the deploy reports its first sleep (`waiting`) before the test lets the build stop, then `idle` with the slot still held. A deploy whose read fails gives the deploy lock back and leaves its drain for `intakt:undrain`.
+
 ### A long drain is an owner notice
 
 Built in issue #4632 (part 4 of #351, plan T69). Lanes reads nothing new for it: the Budget module's `OwnerNotices` reads the same two hold tables `sharedInEffect()` reads and adds a `DrainNotice` once the drains in effect, joined with the earlier drains that overlapped them without a gap, began more than two hours before its clock.
@@ -253,7 +269,7 @@ A failure before the build recorded its first step (`NewestBuildStep` unchanged)
 
 A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
 
-Tests: `FillBuildSlotHandlerTest` (the queuing, the failed send, and the claim check on SQLite) and `BuildClaimedTaskHandlerTest` (the redelivery orders, the claim and eligibility checks, and the retries) force each case above.
+Tests: `FillBuildSlotHandlerTest` (the queuing, the failed send, and the claim check on SQLite) and `BuildClaimedTaskHandlerTest` (the redelivery orders, the claim and eligibility checks, the retries, and the claim's running marker during the run) force each case above.
 
 ## Weekly shares and the build-start ledger
 
@@ -486,6 +502,21 @@ It takes its number with `startLook()` before the read and reads the clock (`Clo
 So a failed read never clears or overwrites a `pending_since` another turn wrote, and a head with no CI run never gets one. A `NoRuns` look that got a number goes on to the [missed CI start](#a-missed-ci-start) step.
 
 `Finished` records `ci_finished_at` (only while empty), reports the first-green moment on `LookedHead::$firstGreenAt` from `lookedAt()`, which the admission step calls, so each `LookedHead` it chooses among carries it (`__invoke()` returns only the `HeadLook`), and leaves the times as they are, so the head now holds the review cap. The step takes no review slot and no lane lock: the head stays in its queue.
+
+**Marking a blocker from main's own CI.** Built in issue #5108 (part 2 of #5094). After a look's write reports a first green, and outside that write's transaction, `lookedAt()` hands the head to `UseCase\LookAtQueuedHead\MarkConfirmedBlocker`. A second green look of the same head reports no first green, so it asks nothing again. The step marks the pull request and its issue as a [blocker](../design/05-architecture/08-merge.md#blockers) only when all of these hold, read in this order:
+
+1. The Build contract `IssueOfChange::issueOf(project, ChangeId)` names the issue: the newest passed `pull_request` build step in the ledger that opened this pull request (`TaskOfChange` implements it). A pull request no build of this install opened stops here, before any forge read.
+2. The project's forge lists its default branch (`ProjectForgeBranches`, pinned to the head it lists).
+3. `CiGateEvidence::failedGatesOnBranch()` names the `audit` gate failing at exactly that head, from a run that is not a pull request's.
+4. `CiGateEvidence::gatePassStartedAt()` says the queued head's own `ci.yml` gate step passed in a step that started in a later second than the latest of those audit failures' `failedAt`, so a pass from before a new advisory appeared, or from that same second, marks nothing.
+
+Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged. The `blocker` label is a mirror for people; nothing in Intakt reads it yet.
+
+Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 another pull request).
+
+In that test, an advisory fix whose audit fails on main's own nightly run is marked with its issue; an audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass, a fix whose pass started before or in the second main's audit failed, and a pull request no build opened mark nothing.
+
+A second green look marks nothing again. An unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 
 `Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back).
 
