@@ -8,6 +8,7 @@ Worth knowing:
 
 - `--fast`, `--only=<gate,...>` and `--skip=<gate,...>` narrow a run; `--base=<ref>` sets the base of the change (by default `origin/main`).
 - With `--reuse`, a run that stands on an earlier pass prints only the `audit` line, when that gate is selected, and the result line.
+- With `INTAKT_CHECK_FAILURES_ONLY=1`, which a build job sets for its builder, `bin/check` prints only the lines and stderr of the gates that fail, then the result line.
 - The `journeys` gate is not part of a normal run; it runs only with `bin/check --journeys`.
 - The gates that run the change's code (`tests`, `container`, `routes`, `registration` and `phpstan`, and `journeys` in its own run) start only once every static gate has ended.
 - No gate can be weakened inline: the `comments` gate refuses suppression directives such as `@phpstan-ignore*`.
@@ -95,6 +96,12 @@ The parent prints each gate's line the moment it finds that gate's child ended: 
 
 A run cancelled from outside therefore still shows the line of every gate the parent had found ended and printed before the cancel, and no result line. The result line's `failed` list keeps the gate order whatever order the gates ended in (`CheckCommand::failedGatesOf()`).
 
+#### Lines of failing gates only
+
+When `INTAKT_CHECK_FAILURES_ONLY` is exactly `1` (`ShownGates::chosenIn()`), `GateChildren` hands only a failing gate's report to `afterEachEnd` and queues only a failing gate's stderr, so a passing gate prints nothing; a crashed child fails, so it is shown. Any other value prints every gate. The build job sets it for its builder ([Build job](build-job.md)), because every tool result stays in the session's context for each later turn. The verdict, the `failed` list, the full report, the raw report and the exit code are taken from every gate as before.
+
+`CheckCommand` reads the variable and removes it from its own environment before it takes the fingerprint and starts any child, so a gate child and a nested `bin/check` (the gate tests start many) print every line, and a pass recorded with it is reused without it. `tests/bootstrap.php` removes it too, for the gate tests a builder runs by hand.
+
 A child's line counts only when its output is exactly one line followed by one newline, with no other byte before or after. That line must be byte for byte what `json_encode()` with the flags of `GateResult::toJson()` (`GateResult::JSON_FLAGS`) writes for the object it decodes to, so a repeated key, a `findings` object, an escaped slash or a stray NUL byte or space fails.
 
 It must be a JSON object of that gate with no fields beyond `gate`, `ok`, `findings`, `omitted`, `note` and `slowest`, `ok` must agree with its findings and omitted count, and the exit code with `ok` (`GateReport`).
@@ -153,6 +160,7 @@ Tests:
   - a crashing child; a child's stderr passed on, tagged with its gate; a gate beside the `tests` gate asked to run at low priority with two slots, and none asked with one slot, without the `tests` gate or by an ask `bin/check` inherited; a PHP warning of the real child entry stays off its result line.
 - `tests/Gates/GateLinesAsTheyFinishTest.php`, through a fixture whose `cs` child waits for a release marker the test writes only after it has read another gate's line:
   - with two slots, the line of a gate that ended is on stdout while `cs` still runs, and a `bin/check` stopped at that point keeps that line and prints no result line;
+  - `FailingGatesOnlyTest`: with `INTAKT_CHECK_FAILURES_ONLY=1`, a failing gate's line and stderr are printed (also while `cs` still runs) and a passing gate's are not, the report still holds both gates, an all-green run prints only its result line and exits with 0, the value `0` prints every gate, and a gate child does not see the variable;
   - a `bin/check` stopped while it writes a large stderr into a pipe the test does not read keeps that gate's line; with two slots and stdout and stderr in one pipe, the first gate's large stderr does not come before the line of the gate still running;
   - in a log that merges stdout and stderr, a child's unterminated stderr that forges another gate's line stays one tagged line, and `CheckResultLine` counts only the gate that ran.
 - `tests/Gates/ChildStderrTest.php` (each line tagged and ended by a newline, nothing for an empty stderr, nothing written before every child has ended, two gates' lines in the order their children ended, leading and inner empty lines tagged, a line or a run of empty lines longer than one read kept whole, over 8 MB of short lines and one 12 MiB line written whole, tagged and in order by a child under a low `memory_limit`).
@@ -207,7 +215,7 @@ Before any gate starts, `CheckCommand` takes the fingerprint of every run but on
 - the SHA-256 of `git ls-files --stage -z`, because `--fast` takes its files from the index;
 - every file and folder under the checked folder, ignored or not, with its path, `lstat()` mode, size, times and inode, and the SHA-256 of a file's bytes (`TreeWalk`); a link counts with its target text and with what is behind it;
 - when the home of `bin/check` is another folder, the same for its `bin/check`, `config/gates/`, `composer.lock`, `vendor/`, `ratchet/` (the phpstan configuration includes a list there), `src/`, `migrations/` and `tests/` (its autoloader finds classes there);
-- the options except `--reuse`, the PHP version, extensions and settings, and the environment except `_`, `OLDPWD`, `SHLVL` and `INTAKT_CHECK_RESULT`.
+- the options except `--reuse`, the PHP version, extensions and settings, and the environment except `_`, `OLDPWD`, `SHLVL`, `INTAKT_CHECK_RESULT` and `INTAKT_CHECK_FAILURES_ONLY` (removed before the fingerprint, see [Lines of failing gates only](#lines-of-failing-gates-only)).
 
 #### What the walk leaves out
 
