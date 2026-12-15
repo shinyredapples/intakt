@@ -6,10 +6,10 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use Intakt\Core\Dashboard\Domain\FindingUrgency;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
-use Intakt\Core\Review\Contract\DropKind;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
