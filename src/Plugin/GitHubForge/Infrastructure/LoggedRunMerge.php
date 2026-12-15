@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Generator;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\LogCommitIds;
-use Generator;
 use SensitiveParameter;
 
 // The merge a job checked out, taken from its own log, because the pull request's merge now may differ from the one that ran, and a log naming any other merge of the head was not produced by what the scan read.
@@ -34,7 +34,7 @@ final readonly class LoggedRunMerge
     public function of(string $mirror, #[SensitiveParameter] array $lines, CommitId $head, CommitId $base): ?string
     {
         $named = LogCommitIds::in($this->textsOf($lines), self::MOST_COMMIT_IDS, $head->hash, $base->hash);
-        if (null === $named) {
+        if (!$named instanceof LogCommitIds) {
             return null;
         }
 
