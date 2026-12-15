@@ -20,6 +20,8 @@ use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
+use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
@@ -40,6 +42,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[Group('persistence')]
 #[CoversClass(DrainCommand::class)]
@@ -49,6 +52,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 #[UsesClass(PauseCommand::class)]
 #[UsesClass(ResumeCommand::class)]
 #[UsesClass(OwnerHolds::class)]
+#[UsesClass(DeployOwnership::class)]
+#[UsesClass(DeployReviewAdmissionMark::class)]
 #[UsesClass(OwnerHoldRecord::class)]
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(SharedHold::class)]
@@ -157,6 +162,23 @@ final class OwnerDrainCommandsTest extends KernelTestCase
 
         $undrain->assertCommandIsSuccessful();
         self::assertStringContainsString('No owner drain was in effect', $undrain->getDisplay());
+    }
+
+    public function testTheUndrainCommandRemovesTheDeploysReviewAdmissionMarkWithTheDrain(): void
+    {
+        $share = self::getContainer()->getParameter('kernel.share_dir');
+        self::assertIsString($share);
+        $mark = $share.'/deploy/review-admission-closed';
+        $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+        new Filesystem()->dumpFile($mark, 'the drain a deploy found idle under');
+
+        try {
+            $this->console('intakt:undrain', [])->assertCommandIsSuccessful();
+
+            self::assertFileDoesNotExist($mark);
+        } finally {
+            new Filesystem()->remove($mark);
+        }
     }
 
     protected function setUp(): void

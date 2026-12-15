@@ -53,6 +53,7 @@ if (array_key_exists('lift', $options)) {
     $services->get(DeployOwnership::class)->whileOwned(static function () use ($services): void {
         echo "lifting\n";
         fgets(STDIN);
+        $services->get(DeployReviewAdmissionMark::class)->reopen();
         echo $services->get(OwnerHolds::class)->lift(SharedHold::Drain) ? "lifted\n" : "nothing lifted\n";
     });
 
@@ -132,7 +133,7 @@ if (array_key_exists('deploy', $options)) {
         $claims,
         new ClaimRunLock($services->get(LockFactory::class)),
         $services->get(LockFactory::class),
-        new DeployReviewAdmissionMark($kernel->getContainer()->getParameter('kernel.share_dir').'/deploy', $services->get(OwnerHolds::class)),
+        $services->get(DeployReviewAdmissionMark::class),
         new ReportingClock(false),
     );
 

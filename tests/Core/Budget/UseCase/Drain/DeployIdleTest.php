@@ -10,6 +10,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
@@ -22,6 +23,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -31,6 +33,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(IdleWaitEnd::class)]
 #[UsesClass(SlotClaim::class)]
 #[UsesClass(DeployReviewAdmissionMark::class)]
+#[UsesClass(DeployOwnership::class)]
 #[UsesClass(OwnerHolds::class)]
 #[UsesClass(SharedHold::class)]
 final class DeployIdleTest extends KernelTestCase
@@ -125,6 +128,35 @@ final class DeployIdleTest extends KernelTestCase
         self::assertFalse($this->admission->closedByADeploy());
     }
 
+    public function testADeadlineReachedWhileTheMarkReadsTheDrainWinsOverIdleAndLeavesReviewAdmissionOpen(): void
+    {
+        $connection = self::getContainer()->get(Connection::class);
+        self::assertInstanceOf(Connection::class, $connection);
+        $now = $this->clock->now();
+        $wall = self::createStub(ClockInterface::class);
+        $wall->method('now')->willReturnCallback(function () use ($now): DateTimeImmutable {
+            $this->clock->sleep(self::SECONDS);
+
+            return $now;
+        });
+        $this->admission = $this->markOver(new OwnerHolds($connection, $wall));
+
+        $end = $this->deployIdle([], [])->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
+
+        self::assertSame(IdleWaitEnd::DeadlinePassed, $end);
+        self::assertFileDoesNotExist($this->directory.'/review-admission-closed');
+    }
+
+    public function testAMarkAnEarlierDeployLeftIsRemovedWhenTheWaitStarts(): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/review-admission-closed', 'an earlier deploy\'s drain');
+
+        $end = $this->deployIdle([$this->running()], [true])->closeReviewAdmissionOnceIdle(0, $this->noStop());
+
+        self::assertSame(IdleWaitEnd::DeadlinePassed, $end);
+        self::assertFileDoesNotExist($this->directory.'/review-admission-closed');
+    }
+
     public function testARoundStartHoldingItsLockKeepsTheDeployFromClosingAdmissionUntilTheDeadline(): void
     {
         $roundStart = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
@@ -191,8 +223,8 @@ final class DeployIdleTest extends KernelTestCase
         $holds = new OwnerHolds($connection, $wall);
         $holds->place(SharedHold::Drain, $wall->now()->modify('+2 hours'));
         $this->directory = sys_get_temp_dir().'/intakt-deploy-idle-'.bin2hex(random_bytes(6));
-        $this->admission = new DeployReviewAdmissionMark($this->directory, $holds);
         $this->clock = new MockClock('2026-12-15T10:00:00Z');
+        $this->admission = $this->markOver($holds);
         $this->locks = new LockFactory(new InMemoryStore());
     }
 
@@ -219,6 +251,11 @@ final class DeployIdleTest extends KernelTestCase
     private function idleOver(CurrentBuildClaims $claims, RunningBuildClaims $running): DeployIdle
     {
         return new DeployIdle($claims, $running, $this->locks, $this->admission, $this->clock);
+    }
+
+    private function markOver(OwnerHolds $holds): DeployReviewAdmissionMark
+    {
+        return new DeployReviewAdmissionMark($this->directory, $holds, new DeployOwnership($this->directory, $this->clock));
     }
 
     /**

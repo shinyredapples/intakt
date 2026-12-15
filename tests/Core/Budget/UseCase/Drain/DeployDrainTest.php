@@ -264,8 +264,27 @@ final class DeployDrainTest extends TestCase
 
         self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
         self::assertSame(1, $this->drainsInTheDatabase());
-        self::assertFileExists($this->share.'/test/deploy/review-admission-closed');
+        self::assertFileDoesNotExist($this->share.'/test/deploy/review-admission-closed');
         self::assertSame("round started\n", $round->getOutput(), $round->getErrorOutput());
+    }
+
+    // The deploy ends only on the test's word, so the owner's drain and the first round come while it still owns the install.
+    public function testAnOwnerDrainPlacedWhileTheDeployStillRunsKeepsRoundsHeldBackUntilTheDeployEnds(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle', '--until-told'], self::IDLE, $word);
+
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+        $whileTheDeployRuns = $this->runTheFixture(['--start-a-round']);
+        $word->write("done\n");
+        $word->close();
+        $deploy->wait();
+        $afterTheDeploy = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $whileTheDeployRuns->getOutput(), $whileTheDeployRuns->getErrorOutput());
+        self::assertSame("round started\n", $afterTheDeploy->getOutput(), $afterTheDeploy->getErrorOutput());
     }
 
     public function testADeployWhoseIdleReadFailsGivesUpOwnershipAndLeavesItsDrainForUndrain(): void

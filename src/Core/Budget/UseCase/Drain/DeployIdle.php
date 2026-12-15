@@ -41,6 +41,8 @@ final readonly class DeployIdle
     public function closeReviewAdmissionOnceIdle(int $seconds, Closure $stopRequested): IdleWaitEnd
     {
         $deadline = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+        // A mark an earlier deploy left belongs to a deploy that ended, so this one's wait starts with review admission open until its own final idle read.
+        $this->admission->reopen();
 
         while (true) {
             $end = $this->tryToClose($deadline, $stopRequested);
@@ -103,19 +105,20 @@ final readonly class DeployIdle
         return $this->clock->now() >= $deadline ? IdleWaitEnd::DeadlinePassed : null;
     }
 
-    // Checked again after the read, because the read takes time and a deadline or a stop reached during it must keep the deploy's command from starting.
+    // Checked after the idle read and the mark's write, because both take time and a deadline or a stop reached during either one must keep the deploy's command from starting; the mark is taken back then, so admission stays open.
     /**
      * @param Closure(): bool $stopRequested
      */
     private function closeUnlessEnded(DateTimeImmutable $deadline, Closure $stopRequested): IdleWaitEnd
     {
+        $this->admission->close();
         $end = $this->endedBefore($deadline, $stopRequested);
 
         if ($end instanceof IdleWaitEnd) {
+            $this->admission->reopen();
+
             return $end;
         }
-
-        $this->admission->close();
 
         return IdleWaitEnd::Idle;
     }

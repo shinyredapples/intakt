@@ -83,6 +83,20 @@ final class DeployOwnershipTest extends TestCase
         self::assertSame(0, $clock->sleptMicroseconds());
     }
 
+    public function testTheInstallCountsAsTakenWhileAnotherHandleOwnsTheLock(): void
+    {
+        self::assertTrue(new DeployOwnership($this->directory, $this->clockThatGivesTheLockBackAfter(1))->isTaken());
+    }
+
+    public function testTheInstallIsFreeOnceTheLockIsGivenBackAndTheProbeKeepsNoHoldOfIt(): void
+    {
+        $this->giveTheLockBack();
+        $ownership = new DeployOwnership($this->directory, $this->clockThatGivesTheLockBackAfter(1));
+
+        self::assertFalse($ownership->isTaken());
+        self::assertTrue($ownership->whileOwned(static fn (): bool => true));
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-deploy-ownership-'.bin2hex(random_bytes(6));

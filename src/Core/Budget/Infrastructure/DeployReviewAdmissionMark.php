@@ -6,9 +6,10 @@ namespace Intakt\Core\Budget\Infrastructure;
 
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// The mark names the exact owner drain the deploy found idle under, so lifting that drain or its lapse reopens review admission, and a later manual drain (a new placement) keeps admitting rounds although an old mark is still on disk.
+// The mark names the exact owner drain the deploy found idle under, so after the deploy ends, lifting that drain or its lapse reopens review admission, and a later manual drain (a new placement) keeps admitting rounds; while the deploy still owns its lock, the mark holds admission closed whatever happens to the drain.
 final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
 {
     private const string FILE = 'review-admission-closed';
@@ -16,14 +17,30 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
     public function __construct(
         private string $directory,
         private OwnerHolds $holds,
+        private DeployOwnership $deploys,
     ) {
     }
 
+    // Read under the round-start lock, so the stale mark it removes is never one a deploy writes at the same moment; the deploy lock is probed only for a mark that no longer names the drain, so the probe stays rare.
     public function closedByADeploy(): bool
     {
-        $mark = $this->read();
+        if (!file_exists($this->file())) {
+            return false;
+        }
 
-        return null !== $mark && $mark === $this->holds->placementOf(SharedHold::Drain);
+        $drain = $this->holds->placementOf(SharedHold::Drain);
+
+        if (null !== $drain && $drain === $this->read()) {
+            return true;
+        }
+
+        if ($this->deploys->isTaken()) {
+            return true;
+        }
+
+        $this->reopen();
+
+        return false;
     }
 
     // Called with the round-start lock held, so a round start that comes after it reads the mark.
@@ -34,12 +51,18 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         new Filesystem()->dumpFile($this->file(), $drain);
     }
 
-    private function read(): ?string
+    // Removes whatever stands at the mark's path, also a folder or a FIFO, so lifting the drain recovers from an unusable mark too.
+    public function reopen(): void
     {
-        if (!file_exists($this->file())) {
-            return null;
+        try {
+            new Filesystem()->remove($this->file());
+        } catch (IOException $failure) {
+            throw DeployMarkUnusable::unremovable($this->file(), $failure->getMessage());
         }
+    }
 
+    private function read(): string
+    {
         // Checked first, because reading a folder or a FIFO would answer an empty string or block instead of failing.
         if (!is_file($this->file())) {
             throw DeployMarkUnusable::unreadable($this->file(), 'it is not a regular file');
