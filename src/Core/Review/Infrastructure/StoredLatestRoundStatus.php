@@ -11,6 +11,8 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\Uuid;
@@ -73,19 +75,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         };
     }
 
-    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's approval of that head is recorded, then approved like any approval; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
-    private function protectedStatusOf(string $project, string $change): ReviewStatus
-    {
-        $head = $this->listed->headOf($project, $change);
-        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
-
-        return match (true) {
-            null === $ask => ReviewStatus::InReview,
-            $ask->approved => ReviewStatus::Approved,
-            default => ReviewStatus::WaitingOnYou,
-        };
-    }
-
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.
     /**
      * @return array{round: string, listed: ListedHead}|null
@@ -96,5 +85,18 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         $round = null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
 
         return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
+    }
+
+    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's approval of that head is recorded, then approved like any approval; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    private function protectedStatusOf(string $project, string $change): ReviewStatus
+    {
+        $head = $this->listed->headOf($project, $change);
+        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
+
+        if (!$ask instanceof ProtectedAsk) {
+            return ReviewStatus::InReview;
+        }
+
+        return ProtectedAskState::Approved === $ask->state ? ReviewStatus::Approved : ReviewStatus::WaitingOnYou;
     }
 }

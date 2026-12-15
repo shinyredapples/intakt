@@ -684,7 +684,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $entities->flush();
     }
 
-    // A pending publication of a protected head, its ask recorded as the publisher writes it, and the head listed.
+    // The ask recorded as the publisher writes it and the head listed, because the status of a pending round reads both.
     private function askedRound(OwnerFindings $findings = OwnerFindings::None): string
     {
         $roundId = $this->ownerRound(HeadStatus::Pending, self::HEAD_A, $findings);

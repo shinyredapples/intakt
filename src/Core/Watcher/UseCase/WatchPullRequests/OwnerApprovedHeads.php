@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -49,7 +51,7 @@ final readonly class OwnerApprovedHeads
         $ask = $this->heads->protectedAskAt($project, $change->id->value, $change->head->hash);
         $rounds = [
             $this->heads->ownerFindingsOpenAt($project, $change->id->value, $change->head->hash),
-            null === $ask || $ask->approved ? null : $ask->round,
+            $ask instanceof ProtectedAsk && ProtectedAskState::Open === $ask->state ? $ask->round : null,
         ];
 
         return array_values(array_unique(array_filter($rounds, static fn (?string $round): bool => null !== $round)));

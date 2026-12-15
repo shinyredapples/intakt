@@ -922,6 +922,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
         $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
+        $this->ownerAskedAt($fixture, RoundFixture::CHANGE, $roundId);
 
         $this->tick();
 
@@ -3097,6 +3098,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->tick();
+    }
+
+    // As Review appends it with the ask of a protected head, because a pending round waits on the owner only while the ledger holds the ask for the listed head.
+    private function ownerAskedAt(RoundFixture $fixture, string $change, string $round): void
+    {
+        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode(['project' => 'alpha', 'change' => $change, 'head' => str_repeat(self::GREEN, 40), 'round' => $round, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $round))->succeeded());
     }
 
     // As Review appends it on a publication with open owner findings, because only that line makes the status pass ask the forge for the owner's approval.

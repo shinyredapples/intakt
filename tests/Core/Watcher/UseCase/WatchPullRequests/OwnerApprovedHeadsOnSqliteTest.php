@@ -17,6 +17,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\OwnerFindingsPublished;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Watcher\Contract\ProtectedAsk;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -38,6 +39,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerApprovedHeads::class)]
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(ProtectedAsk::class)]
+#[UsesClass(ProtectedAskState::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(ReviewRounds::class)]
 #[UsesClass(WatcherLedger::class)]
@@ -130,7 +132,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $this->pass();
         $this->pass();
 
-        self::assertSame([true], [$this->protectedAsk()?->approved]);
+        self::assertSame([ProtectedAskState::Approved], [$this->protectedAsk()?->state]);
         self::assertSame([$round], $this->approvedRounds());
         self::assertSame([$round], $this->roundsAsked);
     }
@@ -141,7 +143,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
 
         $this->pass();
 
-        self::assertSame([false, []], [$this->protectedAsk()?->approved, $this->approvedRounds()]);
+        self::assertSame([ProtectedAskState::Open, []], [$this->protectedAsk()?->state, $this->approvedRounds()]);
     }
 
     public function testTwoOverlappingPassesRecordOneApprovalOfAProtectedAsk(): void
@@ -172,7 +174,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $this->pass();
 
         self::assertSame([$found], $this->approvedRounds());
-        self::assertSame([false, null], [$this->protectedAsk()?->approved, $this->awaitedRound()]);
+        self::assertSame([ProtectedAskState::Open, null], [$this->protectedAsk()?->state, $this->awaitedRound()]);
         self::assertContains($asked, $this->roundsAsked);
     }
 

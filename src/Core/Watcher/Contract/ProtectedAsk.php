@@ -9,7 +9,7 @@ final readonly class ProtectedAsk
 {
     public function __construct(
         public string $round,
-        public bool $approved,
+        public ProtectedAskState $state,
     ) {
     }
 }

@@ -56,20 +56,26 @@ final readonly class WatchedHeads
         $round = null;
         $approved = false;
 
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions($head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead) as $line) {
-            if (!$this->names($line, $project, $change) || $head !== PayloadFields::of($line)->text('head')) {
-                continue;
-            }
-
+        foreach ($this->askLinesOf($project, $change, $head) as $line) {
             $named = PayloadFields::of($line)->text('round');
             if (LedgerEventKind::OwnerAsked === $line->event->kind) {
                 $round ??= $named;
-            } elseif (null !== $round && $round === $named) {
-                $approved = true;
             }
+
+            $approved = $approved || (LedgerEventKind::OwnerApprovedHead === $line->event->kind && null !== $round && $round === $named);
         }
 
-        return null === $round ? null : new ProtectedAsk($round, $approved);
+        return null === $round ? null : new ProtectedAsk($round, $approved ? ProtectedAskState::Approved : ProtectedAskState::Open);
+    }
+
+    /**
+     * @return list<RecordedEvent>
+     */
+    private function askLinesOf(string $project, string $change, string $head): array
+    {
+        $lines = $this->ledger->readOfKindsMentioning(new Mentions($head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead);
+
+        return array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head')));
     }
 
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
