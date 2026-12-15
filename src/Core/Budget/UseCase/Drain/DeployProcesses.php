@@ -29,8 +29,9 @@ final readonly class DeployProcesses
     ) {
     }
 
+    // The command is literal arguments, never a shell line, so no word of it is interpreted.
     /**
-     * @param non-empty-list<string> $command       a program and its arguments, run as written and never through a shell
+     * @param non-empty-list<string> $command
      * @param Closure(): bool        $stopRequested
      */
     #[NoDiscard]
@@ -77,18 +78,19 @@ final readonly class DeployProcesses
         return 0 === $process->getExitCode() ? DeployEnd::Succeeded : DeployEnd::Failed;
     }
 
-    // Ends every tracked process: asked politely first, then killed, and true only once none is left, a zombie counting as gone.
+    // Asked politely first and killed after, because a deploy may need to flush; true only once none is left, a zombie counting as gone.
     private function cleanUp(int $group, string $mark): bool
     {
-        if (!$this->stopAll($group, $mark, SIGTERM, self::GRACE_SECONDS)) {
-            return $this->stopAll($group, $mark, SIGKILL, self::KILL_SECONDS);
+        if (!$this->stopAll($group, $mark, SIGTERM)) {
+            return $this->stopAll($group, $mark, SIGKILL);
         }
 
         return true;
     }
 
-    private function stopAll(int $group, string $mark, int $signal, float $seconds): bool
+    private function stopAll(int $group, string $mark, int $signal): bool
     {
+        $seconds = SIGKILL === $signal ? self::KILL_SECONDS : self::GRACE_SECONDS;
         $deadline = $this->clock->now()->modify(sprintf('+%d milliseconds', (int) ($seconds * 1000)));
 
         while (true) {
@@ -119,7 +121,9 @@ final readonly class DeployProcesses
     {
         $alive = [];
 
-        foreach (glob('/proc/[0-9]*', GLOB_ONLYDIR) ?: [] as $directory) {
+        $directories = glob('/proc/[0-9]*', GLOB_ONLYDIR);
+
+        foreach (false === $directories ? [] : $directories as $directory) {
             $pid = (int) basename($directory);
 
             if ($this->isTracked($pid, $group, $mark)) {
