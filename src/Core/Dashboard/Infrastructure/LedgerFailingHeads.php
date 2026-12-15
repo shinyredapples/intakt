@@ -38,9 +38,8 @@ final readonly class LedgerFailingHeads
         return $this->in($this->ledger->readInOrder());
     }
 
+    // Both lists from one read, so a watcher line written meanwhile cannot put a pull request in both.
     /**
-     * Both lists from one read, so a watcher line written meanwhile cannot put a pull request in both.
-     *
      * @return array{list<FailingHead>, list<CancelledCiHead>}
      */
     public function snapshot(): array
@@ -56,37 +55,6 @@ final readonly class LedgerFailingHeads
     public function cancelledNow(): array
     {
         return $this->cancelledIn($this->ledger->readInOrder());
-    }
-
-    // The watcher's newest line of a pull request decides, because a later pending, red, queued or forgotten line of it clears the cancellation.
-    /**
-     * @return list<CancelledCiHead>
-     */
-    private function cancelledIn(RecordedEvents $events): array
-    {
-        /** @var array<string, array<string, CancelledCiHead>> $cancelled */
-        $cancelled = [];
-
-        foreach ($events as $recorded) {
-            $kind = $recorded->event->kind;
-
-            if (!in_array($kind, WatcherLines::ALL, true)) {
-                continue;
-            }
-
-            $payload = PayloadFields::of($recorded);
-            $project = $payload->text('project');
-            $change = $payload->text('change');
-
-            if (null === $project || null === $change) {
-                continue;
-            }
-
-            unset($cancelled[$project][$change]);
-            $cancelled[$project] = ($cancelled[$project] ?? []) + $this->readableCancellation($kind, $project, $payload);
-        }
-
-        return array_merge(...array_map(array_values(...), array_values($cancelled)));
     }
 
     /**
@@ -133,6 +101,37 @@ final readonly class LedgerFailingHeads
             $head === $handedOver => $head,
             default => null,
         };
+    }
+
+    // The watcher's newest line of a pull request decides, because a later pending, red, queued or forgotten line of it clears the cancellation.
+    /**
+     * @return list<CancelledCiHead>
+     */
+    private function cancelledIn(RecordedEvents $events): array
+    {
+        /** @var array<string, array<string, CancelledCiHead>> $cancelled */
+        $cancelled = [];
+
+        foreach ($events as $recorded) {
+            $kind = $recorded->event->kind;
+
+            if (!in_array($kind, WatcherLines::ALL, true)) {
+                continue;
+            }
+
+            $payload = PayloadFields::of($recorded);
+            $project = $payload->text('project');
+            $change = $payload->text('change');
+
+            if (null === $project || null === $change) {
+                continue;
+            }
+
+            unset($cancelled[$project][$change]);
+            $cancelled[$project] = ($cancelled[$project] ?? []) + $this->readableCancellation($kind, $project, $payload);
+        }
+
+        return array_merge(...array_map(array_values(...), array_values($cancelled)));
     }
 
     /**
