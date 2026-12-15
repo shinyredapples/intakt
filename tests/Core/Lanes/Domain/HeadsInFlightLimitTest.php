@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ReviewCap::class)]
 final class HeadsInFlightLimitTest extends TestCase
 {
-    public function testTheLimitHoldsABuilderWhenHeadsWaitingForCiOrLandingFillItBelowTheReviewCap(): void
+    public function testTheLimitHoldsADeveloperWhenHeadsWaitingForCiOrLandingFillItBelowTheReviewCap(): void
     {
         $cap = new ReviewCap(2);
         $limit = new HeadsInFlightLimit(4);
@@ -37,14 +37,14 @@ final class HeadsInFlightLimitTest extends TestCase
         self::assertFalse($limit->admitsABuildBeside(2));
     }
 
-    public function testABuilderMayStartWhileFewerHeadsThanTheLimitAreInFlight(): void
+    public function testADeveloperMayStartWhileFewerHeadsThanTheLimitAreInFlight(): void
     {
         $limit = new HeadsInFlightLimit(3);
 
         self::assertTrue($limit->admitsABuildBeside(2));
     }
 
-    public function testABuilderMayStartWhenNoHeadIsInFlight(): void
+    public function testADeveloperMayStartWhenNoHeadIsInFlight(): void
     {
         $limit = new HeadsInFlightLimit(1);
 

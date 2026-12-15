@@ -58,32 +58,32 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(ChangeReview::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(VisiblePath::class)]
-final class JudgeNoteInReviewOutputTest extends KernelTestCase
+final class VerdictStepNoteInReviewOutputTest extends KernelTestCase
 {
     private const string REJECTED = 'The branch cannot be reached from any caller.';
     private const string DEFERRED = 'This belongs to the follow-up on retries.';
 
     private RoundFixture $fixture;
 
-    public function testAJudgeAnswerThatRejectsAP1LeavesItOnTheActListWithTheJudgesNoteInTextAndJson(): void
+    public function testAVerdictStepAnswerThatRejectsAP1LeavesItOnTheActListWithTheVerdictStepsNoteInTextAndJson(): void
     {
-        $review = $this->reviewWith(new JudgeMarkingByText($this->reviewersReporting(Severity::P1), ['Text of A.' => [Mark::Reject, self::REJECTED]]));
+        $review = $this->reviewWith(new VerdictStepMarkingByText($this->reviewersReporting(Severity::P1), ['Text of A.' => [Mark::Reject, self::REJECTED]]));
 
         self::assertSame(self::REJECTED, $this->judgeNoteAfter($review, 'P1 src/A.php:7: Text of A.'));
         self::assertSame(self::REJECTED, $this->jsonRow($review, 'Text of A.')['verdict_note'] ?? null);
     }
 
-    public function testAJudgeAnswerThatDefersAP2LeavesItOnTheActListWithTheJudgesNoteInTextAndJson(): void
+    public function testAVerdictStepAnswerThatDefersAP2LeavesItOnTheActListWithTheVerdictStepsNoteInTextAndJson(): void
     {
-        $review = $this->reviewWith(new JudgeMarkingByText($this->reviewersReporting(Severity::P2), ['Text of B.' => [Mark::Defer, self::DEFERRED]]));
+        $review = $this->reviewWith(new VerdictStepMarkingByText($this->reviewersReporting(Severity::P2), ['Text of B.' => [Mark::Defer, self::DEFERRED]]));
 
         self::assertSame(self::DEFERRED, $this->judgeNoteAfter($review, 'P2 src/A.php:9: Text of B.'));
         self::assertSame(self::DEFERRED, $this->jsonRow($review, 'Text of B.')['verdict_note'] ?? null);
     }
 
-    public function testAP1WithoutAJudgeAnswerHasNoNoteInTextOrJson(): void
+    public function testAP1WithoutAVerdictStepAnswerHasNoNoteInTextOrJson(): void
     {
-        $review = $this->reviewWith(new JudgeMarkingByText($this->reviewersReporting(Severity::P2), ['Text of B.' => [Mark::Defer, self::DEFERRED]]));
+        $review = $this->reviewWith(new VerdictStepMarkingByText($this->reviewersReporting(Severity::P2), ['Text of B.' => [Mark::Defer, self::DEFERRED]]));
 
         self::assertNull($this->judgeNoteAfter($review, 'P1 src/A.php:7: Text of A.'));
         self::assertArrayNotHasKey('verdict_note', $this->jsonRow($review, 'Text of A.'));
@@ -98,8 +98,8 @@ final class JudgeNoteInReviewOutputTest extends KernelTestCase
     private function reviewersReporting(Severity $second): Vendor
     {
         return new VerdictPerRole([
-            'Look at part 1.' => new Verdict(Decision::Changes, [new Finding('A', Severity::P1, 'src/A.php', 7, null, 'Text of A.', FixableBy::Builder, false, null, null)], [], []),
-            'Look at part 2.' => new Verdict(Decision::Changes, [new Finding('B', $second, 'src/A.php', 9, null, 'Text of B.', FixableBy::Builder, false, null, null)], [], []),
+            'Look at part 1.' => new Verdict(Decision::Changes, [new Finding('A', Severity::P1, 'src/A.php', 7, null, 'Text of A.', FixableBy::Developer, false, null, null)], [], []),
+            'Look at part 2.' => new Verdict(Decision::Changes, [new Finding('B', $second, 'src/A.php', 9, null, 'Text of B.', FixableBy::Developer, false, null, null)], [], []),
         ]);
     }
 

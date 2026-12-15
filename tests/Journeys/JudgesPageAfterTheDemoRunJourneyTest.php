@@ -20,7 +20,7 @@ final class JudgesPageAfterTheDemoRunJourneyTest extends JourneyTestCase
     // Far above the recording's length in seconds, so the replay writes its rows without waiting between them.
     private const string REPLAY_FACTOR = '100000';
 
-    public function testAfterTheDemoRunTheJudgesPageLeadsToTheKeyFormAndTheDemoCommandInsteadOfAButtonThatIsGone(): void
+    public function testAfterTheDemoRunTheVerdictStepsPageLeadsToTheKeyFormAndTheDemoCommandInsteadOfAButtonThatIsGone(): void
     {
         $this->step('create the database', $this->createTheDatabase(...));
         $this->step('play the shipped recording', $this->playTheShippedRecording(...));

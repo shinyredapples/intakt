@@ -67,7 +67,7 @@ final class ReviewReportTest extends TestCase
 
     public function testAnActEntryThatMergesFindingsNamesTheIdsOfTheMergedFindings(): void
     {
-        $merged = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null)->withMerged(new FindingIds('F2', 'F4'));
+        $merged = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null)->withMerged(new FindingIds('F2', 'F4'));
         $review = $this->review(Decision::Changes);
 
         $lines = $this->report()->asLines(new ChangeReview($review->roundId, $review->round, $review->decision, $review->verdicts, [$merged], $review->tokens, $review->cost, $review->reasons));
@@ -75,28 +75,28 @@ final class ReviewReportTest extends TestCase
         self::assertContains('F1+F2+F4 P1 src/Feature.php:3: Missing check.', $lines);
     }
 
-    public function testAnActEntryWithAJudgesNotePrintsTheNoteOnTheLineAfterIt(): void
+    public function testAnActEntryWithAVerdictStepsNotePrintsTheNoteOnTheLineAfterIt(): void
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted('Rejected: unreachable.')));
 
         self::assertSame(['F1 P1 src/Feature.php:3: Missing check.', 'verdict step: Rejected: unreachable.'], array_slice($lines, 5, 2));
     }
 
-    public function testAnActEntryWithoutAJudgesNotePrintsNoJudgeLine(): void
+    public function testAnActEntryWithoutAVerdictStepsNotePrintsNoVerdictStepLine(): void
     {
         $lines = $this->report()->asLines($this->review(Decision::Changes));
 
         self::assertSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'verdict step:')));
     }
 
-    public function testTheJudgesNoteIsPrintedWithItsControlBytesVisible(): void
+    public function testTheVerdictStepsNoteIsPrintedWithItsControlBytesVisible(): void
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted("Rejected.\e[2J<info>")));
 
         self::assertContains('verdict step: Rejected.\x1b[2J\<info\>', $lines);
     }
 
-    public function testTheJsonActListRowCarriesTheJudgesNoteAndValidatesAgainstTheDocumentedSchema(): void
+    public function testTheJsonActListRowCarriesTheVerdictStepsNoteAndValidatesAgainstTheDocumentedSchema(): void
     {
         $review = $this->reviewOf($this->noted('Deferred: belongs to the retry task.'));
 
@@ -104,14 +104,14 @@ final class ReviewReportTest extends TestCase
         self::assertSame([], $this->schemaErrors($this->report()->asJson($review)));
     }
 
-    public function testAJsonActListRowWithoutAJudgesNoteHasNoJudgeNoteKey(): void
+    public function testAJsonActListRowWithoutAVerdictStepsNoteHasNoVerdictStepNoteKey(): void
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
 
         self::assertArrayNotHasKey('verdict_note', $document['act_list'][0]);
     }
 
-    public function testTheSchemaRefusesAnEmptyJudgesNote(): void
+    public function testTheSchemaRefusesAnEmptyVerdictStepsNote(): void
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
         $document['act_list'][0]['verdict_note'] = '';
@@ -275,7 +275,7 @@ final class ReviewReportTest extends TestCase
 
     private function noted(string $note): Finding
     {
-        return new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null)->withJudgeNote($note);
+        return new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null)->withJudgeNote($note);
     }
 
     private function reviewOf(Finding $entry): ChangeReview
@@ -292,7 +292,7 @@ final class ReviewReportTest extends TestCase
 
     private function review(Decision $decision, ?RoundTokens $tokens = null, ?Cost $cost = null): ChangeReview
     {
-        $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Builder, false, null, null);
+        $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 3, null, 'Missing check.', FixableBy::Developer, false, null, null);
         $verdicts = [
             new PanelVerdict(Tier::Strong, new Verdict(Decision::Changes, [$finding], [], [])),
             new PanelVerdict(Tier::Standard, new Verdict(Decision::Approve, [], [], [])),

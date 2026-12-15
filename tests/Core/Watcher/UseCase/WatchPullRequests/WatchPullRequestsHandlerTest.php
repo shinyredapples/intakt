@@ -856,7 +856,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['review:full', 'model:strong'], [...$this->commands->started[0]->start->labels]);
     }
 
-    public function testTheStaleCheckJudgesAnEarlierRoundByTheLabelsItStartedWithNotByTheLabelsReadAgain(): void
+    public function testTheStaleCheckVerdictStepsAnEarlierRoundByTheLabelsItStartedWithNotByTheLabelsReadAgain(): void
     {
         $this->steering = new Labels('review:full');
         $this->startRoundOnGreenHead();

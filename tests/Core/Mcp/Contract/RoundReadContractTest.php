@@ -76,7 +76,7 @@ final class RoundReadContractTest extends KernelTestCase
         self::assertSame('changes', McpServerClient::at($result, 'structuredContent', 'verdicts', '0', 'verdict', 'verdict'));
     }
 
-    public function testTheActListToolAnswersWithTheFindingsTheJudgeMarkedAct(): void
+    public function testTheActListToolAnswersWithTheFindingsTheVerdictStepMarkedAct(): void
     {
         $result = $this->callTool('review_act_list');
 
@@ -132,7 +132,7 @@ final class RoundReadContractTest extends KernelTestCase
         $fixture = new RoundFixture(self::getContainer());
         $round = $fixture->start(2);
         $this->roundId = $round->id()->toRfc4122();
-        $findings = [new Finding('A', Severity::P1, null, null, null, 'Text of A.', FixableBy::Builder, false, null, null)];
+        $findings = [new Finding('A', Severity::P1, null, null, null, 'Text of A.', FixableBy::Developer, false, null, null)];
 
         foreach ($fixture->bus->messages as $message) {
             $fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));

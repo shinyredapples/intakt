@@ -10,7 +10,7 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
-use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildProgress;
@@ -29,7 +29,7 @@ use Intakt\Core\Build\Domain\TrustedBuildFigures;
 use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -78,7 +78,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(RunBuildJob::class)]
 #[CoversClass(BuildJobOutcome::class)]
 #[CoversClass(BuildVerdict::class)]
-#[CoversClass(BuilderNotOnClaudeCode::class)]
+#[CoversClass(DeveloperNotOnClaudeCode::class)]
 #[CoversClass(BuildCloneIsNoFolder::class)]
 #[CoversClass(RecordedBuildStops::class)]
 #[CoversClass(BuildJobEndFailed::class)]
@@ -103,7 +103,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(UsageReading::class)]
 #[UsesClass(BuildJob::class)]
 #[UsesClass(BuildBrief::class)]
-#[UsesClass(BuilderPrompt::class)]
+#[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(QuestionRefused::class)]
 #[UsesClass(GatesAtOnce::class)]
@@ -241,7 +241,7 @@ final class RunBuildJobTest extends TestCase
     #[TestWith([1800])]
     #[TestWith([1])]
     #[TestWith([2999])]
-    public function testTheBuilderSessionIsStartedWithTheToolTimeLimitFromConfiguration(int $seconds): void
+    public function testTheDeveloperSessionIsStartedWithTheToolTimeLimitFromConfiguration(int $seconds): void
     {
         $this->toolTimeLimit = $seconds;
 
@@ -288,7 +288,7 @@ final class RunBuildJobTest extends TestCase
     #[TestWith([12, 2])]
     #[TestWith([12, 3])]
     #[TestWith([2, 3])]
-    public function testABuildJobHandsItsBuilderNoGateCountBecauseSeveralSlotsWouldRaiseTheOneGateItsLimitsAllow(int $processors, int $slots): void
+    public function testABuildJobHandsItsDeveloperNoGateCountBecauseSeveralSlotsWouldRaiseTheOneGateItsLimitsAllow(int $processors, int $slots): void
     {
         $this->gatesAtOnce = new GatesAtOnce($processors, $slots);
 
@@ -307,18 +307,18 @@ final class RunBuildJobTest extends TestCase
         self::assertGreaterThan((int) [...$this->ran->command][9], $this->ran->limits->seconds);
     }
 
-    public function testTheBuildCloneThePromptAndTheBuildersCheckAreTheJobsOnlyInputs(): void
+    public function testTheBuildCloneThePromptAndTheDevelopersCheckAreTheJobsOnlyInputs(): void
     {
         (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
 
         self::assertNotNull($this->ran);
         self::assertSame([$this->folder.'/clone', RunBuildJob::CLONE], [$this->ran->inputs[0]->hostPath, $this->ran->inputs[0]->containerPath]);
         self::assertSame(RunBuildJob::PROMPT, $this->ran->inputs[1]->containerPath);
-        self::assertSame([(string) realpath(self::PRECHECK), BuilderPrompt::PRECHECK], [$this->ran->inputs[2]->hostPath, $this->ran->inputs[2]->containerPath]);
+        self::assertSame([(string) realpath(self::PRECHECK), DeveloperPrompt::PRECHECK], [$this->ran->inputs[2]->hostPath, $this->ran->inputs[2]->containerPath]);
         self::assertCount(3, $this->ran->inputs);
     }
 
-    public function testABuildersCheckThatIsNoFileLeavesNoPromptFileAndNeverReachesTheRunner(): void
+    public function testADevelopersCheckThatIsNoFileLeavesNoPromptFileAndNeverReachesTheRunner(): void
     {
         $this->precheck = $this->folder.'/missing.sh';
         $runner = $this->createMock(JobRunner::class);
@@ -334,7 +334,7 @@ final class RunBuildJobTest extends TestCase
         self::assertDirectoryDoesNotExist($this->folder.'/prompts');
     }
 
-    public function testABuildersCheckThatIsAFolderIsRefusedLikeAMissingOne(): void
+    public function testADevelopersCheckThatIsAFolderIsRefusedLikeAMissingOne(): void
     {
         $this->precheck = $this->folder.'/clone';
 
@@ -397,7 +397,7 @@ final class RunBuildJobTest extends TestCase
         $runner = $this->createMock(JobRunner::class);
         $runner->expects(self::never())->method('run');
 
-        $this->expectExceptionObject(new BuilderNotOnClaudeCode('demo', Tier::Standard, Provider::Anthropic));
+        $this->expectExceptionObject(new DeveloperNotOnClaudeCode('demo', Tier::Standard, Provider::Anthropic));
 
         (void) $this->useCase($runner, new ResolvedModel(Provider::Anthropic, 'claude-sonnet-5-5'))->run($this->job());
     }
@@ -1191,6 +1191,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
     }
 }

@@ -26,13 +26,13 @@ use PHPUnit\Framework\Attributes\Group;
 // Covers nothing because the contract is the act list answer as an agent meets it through the running server, after a round the scripted judge answered.
 #[Group('persistence')]
 #[CoversNothing]
-final class ActListJudgeNoteContractTest extends KernelTestCase
+final class ActListVerdictStepNoteContractTest extends KernelTestCase
 {
     private McpServerClient $client;
 
     private string $roundId;
 
-    public function testARejectedP1StaysOnTheActListWithTheJudgesNoteFenced(): void
+    public function testARejectedP1StaysOnTheActListWithTheVerdictStepsNoteFenced(): void
     {
         $act = $this->actList();
 
@@ -42,7 +42,7 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
         self::assertSame('The discount is applied in Checkout before the total is read.', new Fence()->contentOf(UntrustedSource::ActList, $note));
     }
 
-    public function testAnEntryTheJudgeMarkedActHasNoNote(): void
+    public function testAnEntryTheVerdictStepMarkedActHasNoNote(): void
     {
         $act = $this->actList();
 
@@ -59,8 +59,8 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
         $round = $fixture->start(2);
         $this->roundId = $round->id()->toRfc4122();
         $findings = [
-            new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'The total skips the discount.', FixableBy::Builder, false, null, null),
-            new Finding('B', Severity::P2, 'src/Cart.php', 40, null, 'The rounding is untested.', FixableBy::Builder, false, null, null),
+            new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'The total skips the discount.', FixableBy::Developer, false, null, null),
+            new Finding('B', Severity::P2, 'src/Cart.php', 40, null, 'The rounding is untested.', FixableBy::Developer, false, null, null),
         ];
         $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]);
         foreach ($fixture->bus->messages as $message) {

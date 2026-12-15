@@ -90,18 +90,18 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(Finding::class)]
 #[UsesClass(Fence::class)]
 #[UsesClass(Kernel::class)]
-final class ClaudeCodeJudgeTest extends KernelTestCase
+final class ClaudeCodeVerdictStepTest extends KernelTestCase
 {
     private const string NOW = '2026-11-14 12:00:00.000 UTC';
 
-    public function testTheJudgeCallOnClaudeCodeReadsTheMarksFromTheRecordedStructuredOutput(): void
+    public function testTheVerdictStepCallOnClaudeCodeReadsTheMarksFromTheRecordedStructuredOutput(): void
     {
         $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured'))->judge('alpha', $this->request());
 
         self::assertEquals([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer)], $judgement->marks);
     }
 
-    public function testTheJudgeCallOnClaudeCodeHoldsTheCliToTheJudgementSchema(): void
+    public function testTheVerdictStepCallOnClaudeCodeHoldsTheCliToTheJudgementSchema(): void
     {
         $cli = RecordedClaudeCodeCli::replaying('judgement-structured');
 
@@ -110,7 +110,7 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
         self::assertSame(json_encode(new ResponseFormatFactory()->create(VerdictStepCall::class)['json_schema']['schema'], JSON_THROW_ON_ERROR), $cli->options['json_schema']);
     }
 
-    public function testTheJudgeCallOnClaudeCodeSettlesItsUsageOnce(): void
+    public function testTheVerdictStepCallOnClaudeCodeSettlesItsUsageOnce(): void
     {
         $ledger = new InMemoryLedger();
 
@@ -156,6 +156,6 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Developer, false, null, null);
     }
 }

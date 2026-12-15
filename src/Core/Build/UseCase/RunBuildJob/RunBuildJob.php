@@ -8,7 +8,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildServices;
-use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopRule;
@@ -86,7 +86,7 @@ final readonly class RunBuildJob
 
     public function __construct(
         private TierResolver $tiers,
-        private BuilderPrompt $prompts,
+        private DeveloperPrompt $prompts,
         private JobRunner $jobs,
         private Gate $gate,
         private GatesAtOnce $gatesAtOnce,
@@ -121,7 +121,7 @@ final readonly class RunBuildJob
      * @throws BuildCloneIsNoFolder
      * @throws IOException
      * @throws TierResolutionFailure
-     * @throws BuilderNotOnClaudeCode
+     * @throws DeveloperNotOnClaudeCode
      * @throws JobRefused
      * @throws BuildJobEndFailed
      */
@@ -181,7 +181,7 @@ final readonly class RunBuildJob
         $resolved = $this->tiers->resolve($job->project, $job->tier);
 
         if (Provider::ClaudeCode !== $resolved->provider) {
-            throw new BuilderNotOnClaudeCode($job->project, $job->tier, $resolved->provider);
+            throw new DeveloperNotOnClaudeCode($job->project, $job->tier, $resolved->provider);
         }
 
         return $resolved->model;
@@ -212,7 +212,7 @@ final readonly class RunBuildJob
             throw new IOException(sprintf('The Developer\'s check script "%s" is not a readable file.', $this->precheckScript), path: $this->precheckScript);
         }
 
-        return new JobInput($script, BuilderPrompt::PRECHECK);
+        return new JobInput($script, DeveloperPrompt::PRECHECK);
     }
 
     // A file of its own for each run, readable by the orchestrator's user only, so two builds never share one.
