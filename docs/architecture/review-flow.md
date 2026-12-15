@@ -105,11 +105,17 @@ A `changes` verdict is a failed review when one of its findings carries a reserv
 
 Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when each of its findings is either a P3 the verdict step marked `defer` or `reject` (or `act` for a gate gap or an owner's proposal), or a finding the declaration check refuted. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
 
-A refutation sets a finding aside only for the reviewer whose finding it is: the reviewer's finding must carry the same text, the same search target (kind and value) and the same file as the reported finding, and the refuted finding's text and file must match too, because the file's namespace and imports decide which name the target resolves to. Another reviewer repeating the id with a different claim, or citing another file, still counts. `Verdict::mayCountAsApproval()` treats a `changes` verdict whose findings are each a P3 or a `name` search target as one that may become approval, so the guards that refuse an approval (such as the required read guard) refuse it before it is stored. It does so for every `name` finding, of any severity and also one the declaration check will keep, because the guards run before that check: such an unread `changes` is then shown as `unread-approval` rather than as `changes`, which still never approves.
+A refutation sets a finding aside only for the reviewer whose finding it is: the reviewer's finding must carry the same text, the same search target (kind and value) and the same file as the reported finding, and the refuted finding's text and file must match too, because the file's namespace and imports decide which name the target resolves to. Another reviewer repeating the id with a different claim, or citing another file, still counts.
+
+`Verdict::mayCountAsApproval()` treats a `changes` verdict whose findings are each a P3 or a `name` search target as one that may become approval, so the guards that refuse an approval (such as the required read guard) refuse it before it is stored.
+
+It does so for every `name` finding, of any severity and also one the declaration check will keep, because the guards run before that check: such an unread `changes` is then shown as `unread-approval` rather than as `changes`, which still never approves.
 
 That rule decides only the vote. Deferred findings, and gate gaps or owner proposals marked `act`, become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
-That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back; only a refuted finding, never a quote drop, sets a vote aside. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
+That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back; only a refuted finding, never a quote drop, sets a vote aside.
+
+It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
 
 A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by the fields `Domain\CountedVote` compares, because the ledger gives a new finding an id of its own.
 
@@ -461,7 +467,9 @@ Tests: `tests/Core/Review/Domain/QuotesInChangeTest.php` (also what `countedQuot
 
 ## Declaration check
 
-`DecideRoundHandler` sends a finding whose `search_target` has the kind `name` (a moved claim apart) past the quote check to the declaration check. `claimOf()` reads the claim with `Domain\MissingNameClaim::of()` and turns it into an `Infrastructure\SoughtName`. Only the reviewer's own plain statement that the name is undeclared counts: a quoted error or diagnostic, a text that also says the name exists, a text that calls the name not implemented, and a missing call ("Authorization bypass: `Thing::guard()` is missing, so any user may save") give no claim, and the finding stays for the verdict step.
+`DecideRoundHandler` sends a finding whose `search_target` has the kind `name` (a moved claim apart) past the quote check to the declaration check. `claimOf()` reads the claim with `Domain\MissingNameClaim::of()` and turns it into an `Infrastructure\SoughtName`.
+
+Only the reviewer's own plain statement that the name is undeclared counts: a quoted error or diagnostic, a text that also says the name exists, a text that calls the name not implemented, and a missing call ("Authorization bypass: `Thing::guard()` is missing, so any user may save") give no claim, and the finding stays for the verdict step.
 
 For a claim, `DecidedRounds::declarationOf()` asks `Infrastructure\DeclaredNames::find()` in the round's checkout, with the finding's file as the cited path. Only `DeclarationSearch::Declared` refutes the finding; `Uncertain` (also when the checkout is gone) and `NotFound` keep it for the verdict step, where it is judged like any other finding.
 
