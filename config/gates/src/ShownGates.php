@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 // Because a build job's session carries every tool result into each later turn, its builder sees only the gates that failed; the verdict, the report and the raw result still hold every gate.
-enum ShownGates
+enum ShownGates: string
 {
-    case Every;
-    case FailingOnly;
+    case Every = '';
+    case FailingOnly = '1';
 
     public const string VARIABLE = 'INTAKT_CHECK_FAILURES_ONLY';
 
@@ -17,7 +17,7 @@ enum ShownGates
      */
     public static function chosenIn(array $environment): self
     {
-        return '1' === ($environment[self::VARIABLE] ?? null) ? self::FailingOnly : self::Every;
+        return self::tryFrom($environment[self::VARIABLE] ?? '') ?? self::Every;
     }
 
     public function shows(GateReport $report): bool
