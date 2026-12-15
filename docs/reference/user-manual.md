@@ -2319,7 +2319,9 @@ A deploy takes the same lock before it drains and waits up to two seconds for it
 
 Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it is planned.
 
-Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted (or ends); the head waits in the review queue and starts on a later tick. A review you ask for yourself then (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later. A time limit or a stop reached during that last look wins, and reviews go on.
+Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted (or ends); the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
+
+While a deploy holds reviews back, a review you ask for yourself (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later.
 
 That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back even if that drain ends (a drain of your own is refused then, as above). Once the deploy has ended, `intakt:undrain` (also after a killed deploy) removes it and reopens reviews, and a drain you placed or place later lets them go on.
 
