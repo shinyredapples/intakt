@@ -11,7 +11,7 @@ final readonly class OtherProjectReferences
     private const string OWNER = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})';
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
     // Because GitHub links nothing inside a fenced code block either.
-    private const string FENCE ='/^ {0,3}(`{3,}|~{3,})/';
+    private const string FENCE = '/^ {0,3}(`{3,}|~{3,})/';
     private const string OPT_IN = '/<!--\s*upstream-link:\s*(?!-->)\S.*?-->/';
 
     /**
