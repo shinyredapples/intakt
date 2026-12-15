@@ -97,7 +97,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
-    public function testRoutesThatNameNoControllerAreListedAndCheckedInASingleRunOfTheRouteCommand(): void
+    public function testRoutesThatNameNoControllerAreListedAndCheckedInTheTwoRunsThatReadTheImports(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, '');
@@ -105,7 +105,8 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "file_put_contents(dirname(__DIR__).'/console-runs.log', implode(' ', \$argv).\"\\n\", FILE_APPEND);\n\$input = new ArgvInput();");
 
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
-        self::assertSame(1, substr_count((string) file_get_contents($sandbox->root.'/console-runs.log'), ' debug:router '));
+        self::assertSame(2, substr_count((string) file_get_contents($sandbox->root.'/console-runs.log'), ' debug:router --help '));
+        self::assertSame(2, substr_count((string) file_get_contents($sandbox->root.'/console-runs.log'), ' debug:router '));
     }
 
     public function testAConfigRouteNamingAServiceTheListingHidesWhoseFactoryThrowsFailsTheGate(): void

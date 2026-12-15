@@ -1210,7 +1210,7 @@ A config route under an attribute route's name replaces it, and the finding says
 
 The name is the one the attribute route ends with after every `name_prefix` of its imports: under `name_prefix: p_`, a route named `p_probe_show` replaces it, and a route at the unused bare name `probe_show` does not.
 
-When a loader of your own copies attribute routes into another collection, also beside the import it keeps, the gate cannot tell their final names, so a config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`.
+When a loader of your own copies attribute routes into another collection, also beside the import it keeps, or moves them to other names, the gate cannot tell their final names, so a config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`. The gate loads the routes twice, once following copies of attribute routes; route config that registers other routes in that load fails with `differ when the gate follows copies of attribute routes`.
 
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
 
