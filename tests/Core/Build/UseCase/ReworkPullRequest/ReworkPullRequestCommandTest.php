@@ -92,13 +92,13 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
-use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\EscalationStillPending;
+use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
@@ -1299,7 +1299,20 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         foreach (range(1, 5) as $number) {
             $head = str_repeat(dechex($number), 40);
-            $finding = new Finding('N'.$number, Severity::P1, sprintf('src/Part%d.php', $number), 3, null, sprintf('Part %d loses the order.', $number), FixableBy::Developer, false, 'The task asks for the order.', new Evidence('tests/OrderProbeTest.php', 'FAILURES! Tests: 1, Assertions: 1, Failures: 1.'), kind: FindingKind::Logic, tags: [FindingTag::Security]);
+            $finding = new Finding(
+                'N'.$number,
+                Severity::P1,
+                sprintf('src/Part%d.php', $number),
+                3,
+                null,
+                sprintf('Part %d loses the order.', $number),
+                FixableBy::Developer,
+                false,
+                'The task asks for the order.',
+                new Evidence('tests/OrderProbeTest.php', 'FAILURES! Tests: 1, Assertions: 1, Failures: 1.'),
+                kind: FindingKind::Logic,
+                tags: [FindingTag::Security],
+            );
             $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, [$finding], [], [])->provedBy(ApprovalProof::CheckoutRead)]);
             $sent = count($fixture->bus->messages);
             $judged = count($fixture->judgings());
