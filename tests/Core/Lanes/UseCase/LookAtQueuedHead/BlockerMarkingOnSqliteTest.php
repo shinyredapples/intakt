@@ -402,8 +402,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             ...$this->mainPassing(),
             ...$this->fixChanging('composer.lock'),
             ...$this->bothOthersFailingTheAuditUntouched(),
-            'runs/'.self::BOARD_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::BOARD_HEAD, 4872, self::MAIN_BASE, $other)]),
-            'runs/'.self::GUIDE_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::GUIDE_HEAD, 4873, self::MAIN_BASE, $other)]),
+            ...$this->otherRunAlsoListing(self::BOARD_HEAD, 4872, $other),
+            ...$this->otherRunAlsoListing(self::GUIDE_HEAD, 4873, $other),
             ...$this->fixPassingTheGates('success'),
         ];
 
@@ -418,7 +418,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             ...$this->mainPassing(),
             ...$this->fixChanging('composer.lock'),
             ...$this->bothOthersFailingTheAuditUntouched(),
-            'runs/'.self::BOARD_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::BOARD_HEAD, 4872, self::MAIN_BASE, ['number' => 4873, 'base' => self::MAIN_BASE])]),
+            ...$this->otherRunAlsoListing(self::BOARD_HEAD, 4872, ['number' => 4873, 'base' => self::MAIN_BASE]),
             ...$this->fixPassingTheGates('success'),
         ];
         $this->recording = 'fix-green-sharing-a-head.json';
@@ -799,15 +799,25 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     // Merged into main's pinned head by default, because GitHub lists the base a pull request's run tested against; a null base leaves it out, as an answer without one would.
     /**
      * @param ?array<string, string> $base
-     * @param array<string, mixed>   ...$alsoListed
      *
      * @return array<string, mixed>
      */
-    private function otherRun(string $head, int $number, ?array $base = self::MAIN_BASE, array ...$alsoListed): array
+    private function otherRun(string $head, int $number, ?array $base = self::MAIN_BASE): array
     {
         $entry = null === $base ? ['number' => $number] : ['number' => $number, 'base' => $base];
 
-        return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry, ...$alsoListed]];
+        return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry]];
+    }
+
+    // GitHub lists every open pull request of the run's head branch on the run, so a second entry stands for another pull request from the same branch.
+    /**
+     * @param array<string, mixed> $alsoListed
+     *
+     * @return array<string, string>
+     */
+    private function otherRunAlsoListing(string $head, int $number, array $alsoListed): array
+    {
+        return ['runs/'.$head => $this->listing('workflow_runs', [[...$this->otherRun($head, $number), 'pull_requests' => [['number' => $number, 'base' => self::MAIN_BASE], $alsoListed]]])];
     }
 
     /**
