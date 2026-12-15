@@ -68,7 +68,7 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   Inside an append, SQLite adds a missing row under its write lock, which admits one writer, while another engine first reads whether the row is there without a lock and, when its snapshot shows none, leaves the state and the row to the next `catchUp()`, so the append neither waits nor fails on it. With the row there, it applies every row of the kind above the stored position and stores the last one and the new count.
 
-  An append that finds no row takes no lock a later catch-up waits for, so a reader could apply a newer row before the append's own row commits below it, with no mark. The migration `Version20261215100000` therefore adds the board's build state (`Dashboard\Infrastructure\CurrentBuildState`) at position 0 before any build step is stored, so every append of a build step finds its row and takes its lock (#5085).
+  An append that finds no row takes no lock a later catch-up waits for, so a reader could apply a newer row before the append's own row commits below it, with no mark. The migration `Version20261215110000` therefore adds the board's build state (`Dashboard\Infrastructure\CurrentBuildState`) at position 0 before any build step is stored, so every append of a build step finds its row and takes its lock (#5085).
 
   An upgrade after the state was built keeps its position, and the way back removes only a position nothing applied (test `BuildStatePositionMigrationTest`). Only a state whose row is gone (an emptied table, a renamed class) takes the unlocked path.
 

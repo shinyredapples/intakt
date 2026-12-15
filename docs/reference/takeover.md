@@ -26,7 +26,7 @@ Write down, before the first step:
 Do the steps in this order: the loop and Intakt both stop before the pull requests are settled, so no task is ever built by both and no pull request opens while you settle them.
 
 1. **Drain the earlier loop and stop it, keeping its state.** On the loop's side: let it stop admitting new work, wait until every step in flight has finished, then stop its service. Keep everything it holds: its state, its ledger, its configuration, its labels on GitHub and its Apps. Delete nothing; the rollback starts the loop again from exactly this state.
-2. **Drain Intakt and stop it.** Run `php bin/console intakt:drain "+2 hours"` so no free build slot takes a task (see [Draining and undraining](user-manual.md#draining-and-undraining)). A drain does not stop reviews, so also remove Intakt's eligibility label from every open issue that has no build in flight, so no new task becomes eligible.
+2. **Drain Intakt and stop it.** Run `php bin/console intakt:drain "+2 hours"` so no free build slot takes a task (see [Draining and undraining](user-manual.md#draining-and-undraining)). Go on only once it succeeds: if it fails with `The deploy lock is busy`, nothing was drained, so run it again once the lock is free. A drain does not stop reviews, so also remove Intakt's eligibility label from every open issue that has no build in flight, so no new task becomes eligible.
 
    Write down every issue you remove the label from, and every issue that keeps Intakt's label because a build is in flight: step 5 gives the ones still open the loop's label.
 
