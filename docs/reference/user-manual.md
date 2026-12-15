@@ -1643,7 +1643,7 @@ The last column, `CLI calls`, lists for a tier on `claude_code` or `codex` each 
 
 Every container start checks that CLI: for each project and each tier with an `in process` call on `claude_code` or `codex`, it runs `claude --version` or `codex --version` in Intakt's container. The check gets an empty home folder of its own that is removed afterwards and no environment variable but `PATH` and `HOME`, so it never sees Intakt's secrets or provider keys.
 
-When one cannot run (not on `PATH` or not executable, a failing exit code, or no answer within 30 seconds), nothing starts, and the log names the project, the tier key and the CLI:
+When one cannot run (not on `PATH` or not executable, a failing exit code, ended by a signal, or no answer within 30 seconds), nothing starts, and the log names the project, the tier key and the CLI:
 
 ```
 [ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH, or not executable); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.

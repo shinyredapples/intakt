@@ -14,6 +14,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Exception\ProcessStartFailedException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
@@ -99,17 +100,6 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @param list<string> $clis
-     *
-     * @return array<string, ?string>
-     */
-    // Once per CLI, because every tier that names it gets the same binary from PATH.
-    private function probed(array $clis): array
-    {
-        return array_combine($clis, array_map($this->whyItCannotRun(...), $clis));
-    }
-
-    /**
      * @return array{project: string, tier: Tier, cli: string, callers: list<string>}|null
      */
     private function needOf(string $project, Tier $tier): ?array
@@ -131,6 +121,17 @@ final readonly class CheckStartupClisCommand
         } catch (TierResolutionFailure) {
             return null;
         }
+    }
+
+    /**
+     * @param list<string> $clis
+     *
+     * @return array<string, ?string>
+     */
+    // Once per CLI, because every tier that names it gets the same binary from PATH.
+    private function probed(array $clis): array
+    {
+        return array_combine($clis, array_map($this->whyItCannotRun(...), $clis));
     }
 
     // The same name from PATH that the platform bridge starts, so a CLI that answers here is the one the callers get.
@@ -164,6 +165,8 @@ final readonly class CheckStartupClisCommand
             return 'it could not be started: '.$notStarted->getMessage();
         } catch (ProcessTimedOutException) {
             return sprintf('"%s --version" did not answer within %d seconds', $cli, self::PROBE_SECONDS);
+        } catch (ProcessSignaledException $signaled) {
+            return sprintf('"%s --version" ended on signal %d', $cli, $signaled->getSignal());
         }
 
         return match ($probe->getExitCode()) {

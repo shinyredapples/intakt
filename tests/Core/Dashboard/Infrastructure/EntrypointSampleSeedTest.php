@@ -64,7 +64,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testAFailedCliCheckStopsTheDemoBeforeItIsMarkedReady(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'CLI_CHECK_STATUS' => '1']);
+        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'INTAKT_COMPOSE_SERVICE' => 'intakt', 'CLI_CHECK_STATUS' => '1']);
 
         $this->entrypoint->wait();
 

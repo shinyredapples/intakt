@@ -73,14 +73,39 @@ final class CheckStartupClisCommandTest extends TestCase
 
     public function testTheCheckedCliGetsAnEmptyHomeOfItsOwnThatIsRemovedAfterwards(): void
     {
-        $this->cli('claude', 'echo "$HOME" > "${0%/*}/probe-folder"; ls -A "$HOME" > "${0%/*}/probe-folder-contents"; touch "$HOME/.written"');
+        // Shell built-ins only, because PATH holds nothing but the fixtures.
+        $this->cli('claude', implode("\n", [
+            'echo "$HOME" > "${0%/*}/probe-folder"',
+            'for entry in "$HOME"/* "$HOME"/.[!.]* "$HOME"/..?*; do if [ -e "$entry" ]; then echo "$entry"; fi; done > "${0%/*}/probe-folder-contents"',
+            ': > "$HOME/.written" || exit 9',
+            'if [ -e "$HOME/.written" ]; then echo "$HOME/.written" > "${0%/*}/written"; fi',
+        ]));
 
-        $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
+        $tester = $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
 
+        self::assertSame(0, $tester->getStatusCode(), $tester->getErrorOutput());
         $home = trim((string) file_get_contents($this->clis.'/probe-folder'));
         self::assertNotSame(getenv('HOME'), $home);
         self::assertSame('', file_get_contents($this->clis.'/probe-folder-contents'));
+        self::assertSame($home.'/.written', trim((string) file_get_contents($this->clis.'/written')));
         self::assertDirectoryDoesNotExist($home);
+    }
+
+    public function testACliEndedBySignalFailsNamingTheSignalAndTheOtherClisAreStillChecked(): void
+    {
+        $this->cli('claude', 'kill -TERM $$');
+        $this->cli('codex', 'echo "codex-cli 0.80.0"');
+        $resolver = self::createStub(TierResolver::class);
+        $resolver->method('projects')->willReturn(new ProjectNames('alpha'));
+        $resolver->method('configured')->willReturnCallback(static fn (string $project, Tier $tier): ResolvedModel => new ResolvedModel(Tier::Light === $tier ? Provider::ClaudeCode : Provider::Codex, 'm'));
+        $callSites = self::createStub(CliCallSites::class);
+        $callSites->method('of')->willReturn([new CliCallSite('judge', CliCallLocation::InProcess)]);
+
+        $tester = $this->executeWith($resolver, $callSites);
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container ("claude --version" ended on signal 15); its callers in Intakt\'s own process: judge.', $this->flat($tester->getErrorOutput()));
+        self::assertStringContainsString('the codex CLI runs in Intakt\'s container.', $tester->getDisplay());
     }
 
     public function testAnInProcessTierWhoseCliRunsPasses(): void
