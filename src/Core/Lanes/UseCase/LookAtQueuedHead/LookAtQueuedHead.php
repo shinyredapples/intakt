@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -135,7 +136,14 @@ final readonly class LookAtQueuedHead
             return false;
         }
 
-        $this->heads->recordBlocker($queued);
+        try {
+            $this->heads->recordBlocker($queued);
+        } catch (Exception $failure) {
+            // The first green is already written, so a thrown write would stop the project's admission and no later look would ask again; the head keeps its ordinary place instead.
+            $this->logger->error('Could not record a confirmed blocker in the review lane, so it goes in ordinary order.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'exception' => $failure]);
+
+            return false;
+        }
 
         return true;
     }
