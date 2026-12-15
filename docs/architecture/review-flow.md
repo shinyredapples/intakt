@@ -941,7 +941,7 @@ The line is the boundary the watcher counts the owner's approval from ([Owner ap
 
 The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
 
-`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits, it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)). On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, reads `ownerFindingsOpenAt()` again under it.
+`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits (open owner findings, or an unapproved protected ask from `WatchedHeads::protectedAskAt()`, each by its own round), it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)). On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, reads `ownerFindingsOpenAt()` again under it.
 
 It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits.
 
@@ -977,7 +977,7 @@ A round whose `verdicts_stale` is set keeps its stored status and owner findings
 
 The recovery ignores the stale mark too, so an upgraded round waits the same way (`PublishVerdictTest::testTheRecoveryKeepsTheOpenOwnerFindingsOfAStaleRoundUntilItsWithdrawalIsTaken`). A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
 
-The status, the label and the board read the owner findings too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below).
+The status, the label and the board read the owner findings and the protected-head ask too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
