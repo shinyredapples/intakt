@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
-use Intakt\Gates\DocsRatchetLayout;
 use Intakt\Gates\DocsRatchetList;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -21,35 +20,27 @@ final class DocsRatchetListTest extends TestCase
         ]);
 
         self::assertInstanceOf(DocsRatchetList::class, $list);
-        self::assertSame(DocsRatchetLayout::Split, $list->layout);
         self::assertSame('#7', $list->cleanup);
         self::assertSame(90, $list->paragraphCeiling('docs/a.md', $this->hash()));
         self::assertSame(1600, $list->pageCeiling('docs/user/b.md'));
         self::assertSame('ratchet/docs/docs/a.md.json', $list->fileOf('docs/a.md'));
-        self::assertSame('ratchet/docs/cleanup.json', $list->cleanupFile());
     }
 
-    public function testASplitTreeWithoutItsCleanupFileIsMalformedAndNeverReadsTheLegacyFile(): void
+    public function testAPageFileWithoutTheCleanupFileIsMalformed(): void
     {
-        $list = DocsRatchetList::fromFiles([
-            'ratchet/docs/docs/a.md.json' => '{"pages": 1600}',
-            'ratchet/docs.json' => '{"cleanup": "#1", "paragraphs": {}, "pages": {}}',
-        ]);
-
-        self::assertNull($list);
+        self::assertNull(DocsRatchetList::fromFiles(['ratchet/docs/docs/a.md.json' => '{"pages": 1600}']));
     }
 
-    public function testASplitTreeIgnoresALeftoverLegacyFile(): void
+    public function testTheFormerSharedListFileSuppliesNoList(): void
     {
-        $list = DocsRatchetList::fromFiles([
-            'ratchet/docs/cleanup.json' => '{"cleanup": "#7"}',
-            'ratchet/docs/docs/a.md.json' => '{"pages": 1600}',
-            'ratchet/docs.json' => '{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/b.md": 1700}}',
-        ]);
+        self::assertNull(DocsRatchetList::fromFiles(['ratchet/docs.json' => '{"cleanup": "#1", "paragraphs": {}, "pages": {}}']));
+    }
 
-        self::assertInstanceOf(DocsRatchetList::class, $list);
-        self::assertSame('#7', $list->cleanup);
-        self::assertSame(['docs/a.md' => 1600], $list->pages);
+    public function testTheListedPagesAreThoseWithParagraphsOrACeilingEachOnce(): void
+    {
+        $list = new DocsRatchetList('#1', ['docs/a.md' => [], 'docs/user/b.md' => [$this->hash() => 90]], ['docs/user/b.md' => 1600, 'docs/user/c.md' => 1700]);
+
+        self::assertSame(['docs/a.md', 'docs/user/b.md', 'docs/user/c.md'], $list->listedPages());
     }
 
     public function testACleanupFileAloneIsAnEmptySplitList(): void
@@ -58,18 +49,6 @@ final class DocsRatchetListTest extends TestCase
 
         self::assertInstanceOf(DocsRatchetList::class, $list);
         self::assertSame([], $list->paragraphs);
-    }
-
-    public function testATreeWithoutSplitFilesReadsTheLegacyFileWithTheSameEntries(): void
-    {
-        $list = DocsRatchetList::fromFiles(['ratchet/docs.json' => '{"cleanup": "#1", "paragraphs": {"docs/a.md": {"'.$this->hash().'": 90}}, "pages": {"docs/user/b.md": 1600}}']);
-
-        self::assertInstanceOf(DocsRatchetList::class, $list);
-        self::assertSame(DocsRatchetLayout::Legacy, $list->layout);
-        self::assertSame(90, $list->paragraphCeiling('docs/a.md', $this->hash()));
-        self::assertSame(1600, $list->pageCeiling('docs/user/b.md'));
-        self::assertSame('ratchet/docs.json', $list->fileOf('docs/a.md'));
-        self::assertSame('ratchet/docs.json', $list->cleanupFile());
     }
 
     public function testATreeWithNoListFilesLoadsNothing(): void

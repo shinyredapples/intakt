@@ -34,7 +34,7 @@ final readonly class DocsGate implements Gate
         $list = DocsRatchetList::fromFiles($files);
 
         if (!$list instanceof DocsRatchetList) {
-            return GateResult::failedBecause($this->name(), DocsRatchetList::locationOf($files).': malformed, expected '.DocsRatchetList::SHAPE.' with the cleanup issue as #<number>, each page a path ending in .md and each count a positive whole number');
+            return GateResult::failedBecause($this->name(), DocsRatchetList::DIRECTORY.': malformed, expected '.DocsRatchetList::SHAPE.' with the cleanup issue as #<number>, each page a path ending in .md and each count a positive whole number');
         }
 
         return $this->checked($workspace, $list);
@@ -57,7 +57,7 @@ final readonly class DocsGate implements Gate
                 : GateResult::withFindings($this->name(), $findings);
         }
 
-        $findings = [...$findings, ...$this->targetBranchFindings($workspace, $list)];
+        $findings = [...$findings, ...$this->targetBranchFindings($workspace, $list, $pages)];
 
         return [] === $findings ? GateResult::passed($this->name()) : GateResult::withFindings($this->name(), $findings);
     }
@@ -106,9 +106,11 @@ final readonly class DocsGate implements Gate
     }
 
     /**
+     * @param array<string, MarkdownPage> $pages
+     *
      * @return list<string>
      */
-    private function targetBranchFindings(Workspace $workspace, DocsRatchetList $list): array
+    private function targetBranchFindings(Workspace $workspace, DocsRatchetList $list, array $pages): array
     {
         $mergeBase = $workspace->mergeBase();
 
@@ -130,10 +132,38 @@ final readonly class DocsGate implements Gate
         $base = DocsRatchetList::fromFiles($baseList);
 
         if (!$base instanceof DocsRatchetList) {
-            return [DocsRatchetList::locationOf($baseList).' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];
+            return [DocsRatchetList::DIRECTORY.' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];
         }
 
-        return new DocsListGrowth()->between($base, $list);
+        try {
+            $renamed = new DocsRenamedPages($base, $list)->pairs($pages, fn (array $paths): array => $this->pagesOnBranch($workspace, $mergeBase, $paths));
+        } catch (ScopeFailure $failure) {
+            return ['the renamed pages on the target branch: unreadable, so their move cannot be checked ('.$failure->getMessage().'); fetch the target branch again'];
+        }
+
+        return new DocsListGrowth()->between($base, $list, $renamed);
+    }
+
+    // Because the old text of every moved page arrives in one batch, a change with many renames still costs two git calls.
+    /**
+     * @param list<string> $paths
+     *
+     * @return array<string, MarkdownPage>
+     */
+    private function pagesOnBranch(Workspace $workspace, string $mergeBase, array $paths): array
+    {
+        $tree = new TreeFiles();
+        $entries = array_intersect_key($tree->listed($workspace, $mergeBase, $paths), array_flip($paths));
+        $pages = [];
+
+        foreach ($tree->contents($workspace, $entries) as $path => $contents) {
+            // An old page that is not valid UTF-8 shows no move, so the new file stays refused as growth.
+            if (mb_check_encoding($contents, 'UTF-8')) {
+                $pages[$path] = $this->reader->pageOf($path, $contents);
+            }
+        }
+
+        return $pages;
     }
 
     private function paragraphFinding(string $path, MarkdownParagraph $paragraph, ?DocsRatchetList $list): string

@@ -25,16 +25,9 @@ final readonly class MarkdownReader
         return array_map(fn (string $path): MarkdownPage => $this->page($root, $path), $measured);
     }
 
-    private function page(string $root, string $path): MarkdownPage
+    // Because a page read from a commit must be measured exactly like one in the working tree, both go through here.
+    public function pageOf(string $path, string $contents): MarkdownPage
     {
-        $file = $root.'/'.$path;
-        $contents = is_file($file) && is_readable($file) ? file_get_contents($file) : false;
-
-        // A page that cannot be read must fail the reader, otherwise its paragraphs would silently go unmeasured.
-        if (false === $contents) {
-            throw new MarkdownReadFailure('cannot read '.$path);
-        }
-
         // The word patterns match nothing in invalid UTF-8, so its paragraphs would count no words.
         if (!mb_check_encoding($contents, 'UTF-8')) {
             throw new MarkdownReadFailure($path.' is not valid UTF-8');
@@ -45,5 +38,18 @@ final readonly class MarkdownReader
 
         // The lines the blanking changed are the fenced code lines, so fences are found only once.
         return new MarkdownPage($path, $blanked, array_keys(array_diff_assoc($lines, $blanked)));
+    }
+
+    private function page(string $root, string $path): MarkdownPage
+    {
+        $file = $root.'/'.$path;
+        $contents = is_file($file) && is_readable($file) ? file_get_contents($file) : false;
+
+        // A page that cannot be read must fail the reader, otherwise its paragraphs would silently go unmeasured.
+        if (false === $contents) {
+            throw new MarkdownReadFailure('cannot read '.$path);
+        }
+
+        return $this->pageOf($path, $contents);
     }
 }
