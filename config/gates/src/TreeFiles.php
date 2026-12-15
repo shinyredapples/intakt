@@ -8,7 +8,7 @@ namespace Intakt\Gates;
 final readonly class TreeFiles
 {
     private const array REGULAR_FILE_MODES = ['100644', '100755'];
-    // Git prints "-" for the size of a submodule and "BAD" for a missing object, which fails only when that file is read.
+    // Because git prints "-" for the size of a submodule and "BAD" for a missing object, such an entry fails only when that file is read.
     private const string ENTRY = '/\A([0-7]{6}) [a-z]+ ([0-9a-f]+) +([0-9]+|-|BAD)\t(.+)\z/s';
 
     /**
@@ -63,7 +63,7 @@ final readonly class TreeFiles
             return $contents;
         }
 
-        $shown = $workspace->git(['show', '--no-textconv', ...array_values(array_column($regular, 'object')), '--']);
+        $shown = $workspace->git(['show', '--no-textconv', ...array_column($regular, 'object'), '--']);
         $expected = array_sum(array_column($regular, 'size'));
 
         if (!$shown->succeeded()) {

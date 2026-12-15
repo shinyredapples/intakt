@@ -7,15 +7,16 @@ namespace Intakt\Gates;
 // Because taking the first fitting page lets two renames steal each other's ceiling, each new page takes its preferred page and an earlier pairing moves to its next choice when that frees one (a maximum bipartite matching).
 final readonly class DocsRenamePairing
 {
+    // Because the order of each page's candidates is its preference, the deleted pages it fits come smallest ceilings first.
     /**
-     * @param array<string, list<string>> $candidates each new page with the deleted pages it fits, preferred first
+     * @param array<string, list<string>> $candidates
      */
     public function __construct(private array $candidates)
     {
     }
 
     /**
-     * @return array<string, string> each paired new page with its deleted page
+     * @return array<string, string>
      */
     public function pairs(): array
     {
@@ -28,9 +29,10 @@ final readonly class DocsRenamePairing
         return array_flip($owners);
     }
 
+    // Because a search must not try a deleted page twice, it carries the pages it visited along with the owners of the taken ones.
     /**
-     * @param array<string, string> $owners  each taken deleted page with the new page that holds it
-     * @param array<string, true>   $visited the deleted pages this search already tried
+     * @param array<string, string> $owners
+     * @param array<string, true>   $visited
      *
      * @return array{?array<string, string>, array<string, true>}
      */

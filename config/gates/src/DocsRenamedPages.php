@@ -15,11 +15,12 @@ final readonly class DocsRenamedPages
     ) {
     }
 
+    // Because the old pages are read from the target branch in one go, the closure takes every path at once; the result maps each new page to the deleted page it moved from.
     /**
-     * @param array<string, MarkdownPage>                        $pages       the measured pages of the working tree
-     * @param Closure(list<string>): array<string, MarkdownPage> $pagesOnBase reads the named pages from the target branch in one go
+     * @param array<string, MarkdownPage>                        $pages
+     * @param Closure(list<string>): array<string, MarkdownPage> $pagesOnBase
      *
-     * @return array<string, string> each new page with the deleted page it moved from
+     * @return array<string, string>
      */
     public function pairs(array $pages, Closure $pagesOnBase): array
     {

@@ -7,7 +7,7 @@ namespace Intakt\Gates;
 final readonly class DocsListGrowth
 {
     /**
-     * @param array<string, string> $renamed each new page that carries the entries of a deleted page, with that page
+     * @param array<string, string> $renamed
      *
      * @return list<string>
      */

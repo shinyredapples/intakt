@@ -934,6 +934,17 @@ final class DocsGateTest extends SandboxTestCase
         return $sandbox;
     }
 
+    // Because every paragraph holds its own numbered word, each has a key of its own, while a guide of the same word shares them.
+    private function guide(string $word, int $paragraphs): string
+    {
+        return "# Page\n\n".$this->paragraphs($word, $paragraphs);
+    }
+
+    private function paragraphs(string $word, int $count): string
+    {
+        return implode('', array_map(fn (int $index): string => $this->words(79, $word.$index)."\n\n", range(0, $count - 1)));
+    }
+
     // Because each guide is listed by its page count alone, only the text of the pages can show which guide moved where.
     /**
      * @param array<string, string> $guides
@@ -948,7 +959,7 @@ final class DocsGateTest extends SandboxTestCase
 
         foreach ($guides as $path => $text) {
             $sandbox->write($path, $text);
-            $ceilings[$path] = count(array_filter(preg_split('/\s+/', $text, flags: PREG_SPLIT_NO_EMPTY) ?: [], static fn (string $token): bool => 1 === preg_match('/[\p{L}\p{N}]/u', $token)));
+            $ceilings[$path] = (int) preg_match_all('/\S*[\p{L}\p{N}]\S*/u', $text);
         }
 
         $this->writeList($sandbox, $this->listedParagraph(), $ceilings);
@@ -1024,16 +1035,5 @@ final class DocsGateTest extends SandboxTestCase
         $paragraphs = array_map(static fn (array $chunk): string => implode(' ', $chunk), array_chunk(array_fill(0, $words - 1, 'step'), 79));
 
         return "# Page\n\n".implode("\n\n", $paragraphs)."\n";
-    }
-
-    // Because every paragraph holds its own numbered word, each has a key of its own, while a guide of the same word shares them.
-    private function guide(string $word, int $paragraphs): string
-    {
-        return "# Page\n\n".$this->paragraphs($word, $paragraphs);
-    }
-
-    private function paragraphs(string $word, int $count): string
-    {
-        return implode('', array_map(fn (int $index): string => $this->words(79, $word.$index)."\n\n", range(0, $count - 1)));
     }
 }
