@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -372,8 +371,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $round = $this->fixture->startAtHead(self::PULL, $this->head());
         $this->publish($round, OwnerFindings::None);
-        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => $this->head(), 'round' => $round, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+        $this->fixture->askTheOwnerAt(self::PULL, $this->head(), $round);
 
         return $round;
     }

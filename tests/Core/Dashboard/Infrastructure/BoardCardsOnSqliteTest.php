@@ -461,8 +461,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     private function askedAt(RoundFixture $fixture, string $head): void
     {
         $this->listedAt($head);
-        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => $head, 'round' => Uuid::v7()->toRfc4122(), 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
-        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+        $fixture->askTheOwnerAt(self::PULL, $head, Uuid::v7()->toRfc4122());
     }
 
     private function openAt(string $head): OpenChange

@@ -689,8 +689,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $roundId = $this->ownerRound(HeadStatus::Pending, self::HEAD_A, $findings);
         $this->listedAt(self::HEAD_A);
-        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD_A, 'round' => $roundId, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+        $this->fixture->askTheOwnerAt(self::PULL, self::HEAD_A, $roundId);
 
         return $roundId;
     }

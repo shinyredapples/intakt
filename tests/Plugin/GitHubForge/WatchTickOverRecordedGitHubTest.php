@@ -23,8 +23,6 @@ use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
-use Intakt\Core\Ledger\Contract\LedgerEvent;
-use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -899,8 +897,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     // As the publisher writes it, for the head the recorded listing holds for #8, because a pending publication waits on the owner only while the ledger holds the ask for the listed head.
     private function recordTheAskAtTheGreenHead(RoundFixture $fixture, string $roundId): void
     {
-        $payload = ['project' => 'alpha', 'change' => self::GREEN_PULL, 'head' => self::GREEN, 'round' => $roundId, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
-        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+        $fixture->askTheOwnerAt(self::GREEN_PULL, self::GREEN, $roundId);
     }
 
     // Pending, as an owner ask publishes it, because only a round published so waits on the owner.

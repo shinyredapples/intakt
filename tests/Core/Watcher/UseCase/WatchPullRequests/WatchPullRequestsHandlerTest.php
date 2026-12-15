@@ -3103,7 +3103,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // As Review appends it with the ask of a protected head, because a pending round waits on the owner only while the ledger holds the ask for the listed head.
     private function ownerAskedAt(RoundFixture $fixture, string $change, string $round): void
     {
-        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode(['project' => 'alpha', 'change' => $change, 'head' => str_repeat(self::GREEN, 40), 'round' => $round, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $round))->succeeded());
+        $fixture->askTheOwnerAt($change, str_repeat(self::GREEN, 40), $round);
     }
 
     // As Review appends it on a publication with open owner findings, because only that line makes the status pass ask the forge for the owner's approval.
