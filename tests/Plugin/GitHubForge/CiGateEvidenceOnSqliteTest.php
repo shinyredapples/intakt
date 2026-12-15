@@ -549,6 +549,93 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         }
     }
 
+    public function testAnAuditFailingAloneOnAPullRequestsHeadIsItsSoleFailedGate(): void
+    {
+        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'));
+
+        self::assertSame('audit', $this->soleFailedGate());
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/822', 'logs/9822'], $this->requests);
+    }
+
+    public function testTheAuditFailingBesideTheTestsIsNoSoleFailedGate(): void
+    {
+        $this->answers = $this->candidateFailing($this->summaryLog('{"result":"fail","failed":["audit","tests"]}'));
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testTheAuditFailingInTwoJobsIsStillTheSoleFailedGate(): void
+    {
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure'), $this->job(9823, 822, 'failure')]), 'log/9823' => $this->fixture('audit_failed.log')];
+
+        self::assertSame('audit', $this->soleFailedGate());
+    }
+
+    public function testAFailedRunOfAnotherWorkflowTakesTheSoleFailedGateAway(): void
+    {
+        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'), [...$this->candidateRun(823, 'failure'), 'workflow_id' => 11, 'path' => '.github/workflows/docs.yml']);
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testACancelledRunOfAnotherWorkflowTakesTheSoleFailedGateAway(): void
+    {
+        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'), [...$this->candidateRun(823, 'cancelled'), 'workflow_id' => 11, 'path' => '.github/workflows/docs.yml']);
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testARunOfAnotherWorkflowThatPassedOrStillRunsLeavesTheSoleFailedGate(): void
+    {
+        $this->answers = $this->candidateFailing(
+            $this->fixture('audit_failed.log'),
+            [...$this->candidateRun(823, 'success'), 'workflow_id' => 11, 'path' => '.github/workflows/docs.yml'],
+            [...$this->candidateRun(824, 'failure'), 'workflow_id' => 12, 'path' => '.github/workflows/lint.yml', 'status' => 'in_progress', 'conclusion' => null],
+        );
+
+        self::assertSame('audit', $this->soleFailedGate());
+    }
+
+    public function testACancelledJobBesideTheFailedGatesTakesTheSoleFailedGateAway(): void
+    {
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure'), $this->job(9823, 822, 'cancelled')])];
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testAStepFailingAfterTheFailedGateStepTakesTheSoleFailedGateAway(): void
+    {
+        $cleanup = ['name' => 'Remove the gate container', 'number' => 13, 'status' => 'completed', 'conclusion' => 'failure'];
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'jobs/822' => $this->listing('jobs', [[...$this->job(9822, 822, 'failure'), 'steps' => [$this->gateStep('failure'), $cleanup]]])];
+
+        self::assertNull($this->soleFailedGate());
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/822'], $this->requests);
+    }
+
+    public function testAFailedJobWithoutAVouchedSummaryTakesTheSoleFailedGateAway(): void
+    {
+        $this->answers = $this->candidateFailing("2026-12-11T09:00:01.0000000Z ##[error]No time left for the gates.\n");
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testAHeadWhoseRunPassedHasNoSoleFailedGateAndNoJobIsRead(): void
+    {
+        $this->answers = ['runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(822, 'success')])];
+
+        self::assertNull($this->soleFailedGate());
+        self::assertSame([self::CANDIDATE_RUNS], $this->requests);
+    }
+
+    public function testACompletedJobWithoutItsConclusionFailsTheSoleGateRead(): void
+    {
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'jobs/822' => $this->listing('jobs', [[...$this->job(9822, 822, 'failure'), 'conclusion' => null]])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the completed entry 9822 without its conclusion.'));
+
+        (void) $this->evidence()->soleFailedGateOf('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = [];
@@ -749,6 +836,26 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/851' => $this->listing('jobs', [$this->job(9851, 851, 'failure')]),
             'log/9851' => $log,
         ];
+    }
+
+    // The candidate's CI run 822 failing in job 9822 with this log, beside any other runs on the same head.
+    /**
+     * @param array<string, mixed> ...$otherRuns
+     *
+     * @return array<string, string>
+     */
+    private function candidateFailing(string $log, array ...$otherRuns): array
+    {
+        return [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(822, 'failure'), ...array_values($otherRuns)]),
+            'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure')]),
+            'log/9822' => $log,
+        ];
+    }
+
+    private function soleFailedGate(): ?string
+    {
+        return $this->evidence()->soleFailedGateOf('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     private static function gateStepStart(): DateTimeImmutable

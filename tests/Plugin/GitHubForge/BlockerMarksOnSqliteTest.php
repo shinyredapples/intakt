@@ -7,11 +7,13 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerMarks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOpenBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -28,6 +30,7 @@ use Uri\Rfc3986\Uri;
 // The marking as the SQLite test install wires it, with GitHub scripted in the shape of the advisory case (#4870 the issue, #4871 and #4872 its pull requests), so both writes and the labels they leave are proven through the container.
 #[CoversClass(GitHubBlockerMarks::class)]
 #[CoversClass(GitHubLabelWrites::class)]
+#[CoversClass(GitHubOpenBlockers::class)]
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(PullRequestAddress::class)]
@@ -44,6 +47,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
     private const string PRIVATE_KEY = 'GITHUB_APP_PRIVATE_KEY';
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
+    private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
 
     /** @var array<int, list<string>> */
     private array $labels = [];
@@ -53,6 +57,13 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
     /** @var array<int, int> */
     private array $failures = [];
+
+    // The open items GitHub lists for the blocker label; null answers an object instead of a list.
+    /** @var ?list<array<string, mixed>> */
+    private ?array $listed = [];
+
+    /** @var list<string> */
+    private array $reads = [];
 
     /** @var array<string, mixed> */
     private array $savedServer = [];
@@ -151,9 +162,81 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         }
     }
 
+    public function testAnotherOpenPullRequestMarkedBlockerIsAnOpenBlocker(): void
+    {
+        $this->listed = [$this->markedIssue(4870), $this->marked(4871)];
+
+        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100'], $this->reads);
+    }
+
+    public function testAPullRequestsOwnMarkIsNoOpenBlockerBesidesIt(): void
+    {
+        $this->listed = [$this->markedIssue(4870), $this->marked(4871)];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4871)));
+    }
+
+    public function testAnIssueMarkedWithoutItsPullRequestIsNoOpenBlocker(): void
+    {
+        $this->listed = [$this->markedIssue(4870)];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testListedPullRequestsThatAreClosedOrUnmarkedAreNoOpenBlockers(): void
+    {
+        $this->listed = [[...$this->marked(4871), 'state' => 'closed'], [...$this->marked(4873), 'labels' => [['name' => 'intakt']]]];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testEveryListedBlockerCountsBesidesAPullRequestOfAnotherRepository(): void
+    {
+        $this->listed = [$this->marked(4871)];
+
+        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId('https://github.com/acme/gadget/pull/4871')));
+    }
+
+    public function testAFullPageOfMarkedItemsFailsTheRead(): void
+    {
+        $this->listed = array_map($this->marked(...), range(4801, 4900));
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists 100 or more open items marked blocker, more than this forge reads.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
+    public function testNinetyNineMarkedItemsAreReadWhole(): void
+    {
+        $this->listed = array_map($this->marked(...), range(4802, 4900));
+
+        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testAListingThatIsAnObjectFailsTheRead(): void
+    {
+        $this->listed = null;
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered a listing of the open blocker marks that is not a list.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
+    public function testAListedMarkWithoutItsNumberFailsTheRead(): void
+    {
+        $this->listed = [[...$this->marked(4871), 'number' => 0]];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an open blocker mark without its number.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
     protected function setUp(): void
     {
-        $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
+        $this->listed = [];
+        $this->reads = [];
+        $this->labels =[4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
         $this->savedServer = [];
         $this->savedEnv = [];
         foreach ([...self::SETTINGS, self::PRIVATE_KEY => AppKey::generate()->private] as $name => $value) {
@@ -184,7 +267,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $trust = new RecordedTrust($clock);
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $trust->answer($url, $options), 'https://api.github.com');
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $this->openListing($method, $url) ?? $trust->answer($url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gizmo' => []]));
@@ -233,5 +316,33 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->labels[$number] = array_values(array_unique([...$current, ...$names]));
 
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+
+    private function openListing(string $method, string $url): ?MockResponse
+    {
+        $address = new Uri($url);
+        if ('/repos/acme/widget/issues' !== $address->getPath()) {
+            return null;
+        }
+
+        $this->reads[] = sprintf('%s %s?%s', $method, $address->getPath(), $address->getQuery());
+
+        return new MockResponse(null === $this->listed ? '{"message":"not a list"}' : json_encode($this->listed, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function marked(int $number): array
+    {
+        return [...$this->markedIssue($number), 'pull_request' => ['url' => 'https://api.github.com/repos/acme/widget/pulls/'.$number]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function markedIssue(int $number): array
+    {
+        return ['number' => $number, 'state' => 'open', 'labels' => [['name' => 'intakt'], ['name' => 'blocker']]];
     }
 }

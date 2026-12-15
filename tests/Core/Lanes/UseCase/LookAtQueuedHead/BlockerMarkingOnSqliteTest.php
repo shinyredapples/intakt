@@ -11,8 +11,10 @@ use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\GateFailureOnMain;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -28,6 +30,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOpenBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\RunBaseOfPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -53,6 +56,9 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(ComparedFilesList::class)]
 #[UsesClass(RunBaseOfPullRequest::class)]
 #[CoversClass(LookAtQueuedHead::class)]
+#[CoversClass(HoldForOpenBlocker::class)]
+#[UsesClass(AdmitToReviewLane::class)]
+#[UsesClass(GitHubOpenBlockers::class)]
 #[CoversClass(TaskOfChange::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
 #[UsesClass(GitHubBlockerMarks::class)]
@@ -78,6 +84,11 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const array MAIN_BASE = ['ref' => 'main', 'sha' => self::MAIN_HEAD];
     private const string AMONG_OTHERS = 'fix-green-among-others.json';
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
+    private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
+    private const string PULL_4873 = 'https://github.com/acme/widget/pull/4873';
+    private const string PULL_4874 = 'https://github.com/acme/widget/pull/4874';
+    private const string CLI_HEAD = '4874ffffffffffffffffffffffffffffffffffff';
+    private const string RED_OTHERS = 'others-red-on-the-audit.json';
     private const string LOGS = 'https://logs.example.test/job/';
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
     // Named apart, because a fix's pass counts only when its gate step started in a later second than main's audit step (BEFORE_MAIN_FAILED to MAIN_FAILED) completed.
@@ -115,6 +126,10 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
 
     // Refused by number, because an installation without issues:write fails the issue's write before the pull request's.
     private ?int $rejected = null;
+
+    // The open items GitHub lists with the blocker label, by number, true for a pull request; null answers a listing that is no list.
+    /** @var ?array<int, bool> */
+    private ?array $openMarked = [];
 
     public function testAnAdvisoryFixWhoseAuditFailsOnMainsOwnHeadIsMarkedWithItsIssueAtItsFirstGreenLook(): void
     {
@@ -542,8 +557,76 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI or other heads: GitHub listed the compared files as something other than a list.');
     }
 
+    public function testThreeUnrelatedHeadsFailingOnlyTheAuditStayQueuedWithoutReworkWhileTheMarkedFixIsOpen(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+
+        $admitted = $this->admission()(3);
+
+        self::assertSame([], $admitted);
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([], $this->sentBack());
+    }
+
+    public function testAHeadFailingTheTestsBesideTheAuditIsSentBackWhileTheBlockerIsOpen(): void
+    {
+        $this->answers = [...$this->threeHeadsFailingOnlyTheAudit(), 'log/9873' => (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log') |> (static fn (string $log): string => str_replace('"failed":["audit"]', '"failed":["audit","tests"]', $log))];
+
+        self::assertSame([], $this->admission()(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => false, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([self::PULL_4873], $this->sentBack());
+    }
+
+    public function testAHeadWithASecondJobFailingOutsideTheGatesIsSentBackWhileTheBlockerIsOpen(): void
+    {
+        $outsideTheGates = [...$this->job(9875, 874, 'failure'), 'name' => 'image', 'steps' => [['name' => 'Build the image', 'number' => 3, 'status' => 'completed', 'conclusion' => 'failure'], [...$this->gateStep('skipped')]]];
+        $this->answers = [...$this->threeHeadsFailingOnlyTheAudit(), 'jobs/874' => $this->listing('jobs', [$this->job(9874, 874, 'failure'), $outsideTheGates])];
+
+        self::assertSame([], $this->admission()(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => false], $this->stillQueued());
+        self::assertSame([self::PULL_4874], $this->sentBack());
+    }
+
+    public function testHeldHeadsAreSentBackAtTheirNextLookOnceTheBlockerMerged(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        self::assertSame([], $admission(3), 'A red head takes no review slot.');
+
+        $this->openMarked = [4870 => false];
+        self::assertSame([], $admission(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872 => false, self::PULL_4873 => false, self::PULL_4874 => false], $this->stillQueued());
+        self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->sentBack());
+    }
+
+    public function testAHeadsOwnBlockerMarkHoldsNothingButItHoldsTheOthers(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $this->openMarked = [4870 => false, 4872 => true];
+
+        self::assertSame([], $this->admission()(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872 => false, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([self::PULL_4872], $this->sentBack());
+    }
+
+    public function testAnUnreadableListOfOpenBlockersSendsTheRedHeadsBackAsUsual(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $this->openMarked = null;
+
+        self::assertSame([], $this->admission()(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->sentBack());
+        self::assertLoggedError('warning', 'Could not tell whether an open blocker holds a red head, so it goes back as usual: GitHub answered a listing of the open blocker marks that is not a list.');
+    }
+
     protected function setUp(): void
     {
+        $this->openMarked = [];
         $this->rejected = null;
         $this->recording = 'fix-green.json';
         $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt']];
@@ -598,6 +681,32 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
 
     private function look(?string $task = '4870'): LookAtQueuedHead
     {
+        $clock = $this->bootScripted();
+        $this->openedByABuild($task);
+        $this->queue($clock->now());
+        $look = self::getContainer()->get(LookAtQueuedHead::class);
+        self::assertInstanceOf(LookAtQueuedHead::class, $look);
+
+        return $look;
+    }
+
+    // The three unrelated heads queued, while their fix #4871 is in review and no longer queued, so only the forge's mark tells that the blocker is open.
+    private function admission(): AdmitToReviewLane
+    {
+        $clock = $this->bootScripted();
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
+        foreach ([self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD] as $change => $head) {
+            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $clock->now());
+        }
+        $admission = self::getContainer()->get(AdmitToReviewLane::class);
+        self::assertInstanceOf(AdmitToReviewLane::class, $admission);
+
+        return $admission;
+    }
+
+    private function bootScripted(): ClockInterface
+    {
         self::bootKernel();
         $container = self::getContainer();
         // The fix's own CI recorded green, so the look reaches its first green; the evidence reads go to the scripted GitHub.
@@ -615,12 +724,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(GitHubCalls::class, $calls);
         self::assertInstanceOf(CheckedInstallationTokens::class, $tokens);
         $container->set(GitHubJobLogs::class, new GitHubJobLogs($calls, $tokens, new MockHttpClient($this->download(...))));
-        $this->openedByABuild($task);
-        $this->queue($clock->now());
-        $look = $container->get(LookAtQueuedHead::class);
-        self::assertInstanceOf(LookAtQueuedHead::class, $look);
 
-        return $look;
+        return $clock;
     }
 
     /**
@@ -642,7 +747,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/compare/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$#', $path, $range) => $this->comparedAt($range[1]),
             1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->answered('jobs/'.$run[1]),
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
-            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
+            '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
+            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) =>$this->labelsAdded($method.' '.$path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
     }
@@ -677,6 +783,66 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
 
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+
+    // Answered only to the query the read must send, so a listing without the label filter fails the test.
+    private function openBlockers(string $query): MockResponse
+    {
+        parse_str($query, $asked);
+        if (['state' => 'open', 'labels' => 'blocker', 'per_page' => '100'] !== $asked) {
+            throw new LogicException('Open blockers asked as '.$query);
+        }
+        if (null === $this->openMarked) {
+            return new MockResponse('{"message":"not a list"}');
+        }
+
+        $listed = array_map(
+            static fn (int $number, bool $pullRequest): array => ['number' => $number, 'state' => 'open', 'labels' => [['name' => 'intakt'], ['name' => 'blocker']], ...($pullRequest ? ['pull_request' => ['url' => 'https://api.github.com/repos/acme/widget/pulls/'.$number]] : [])],
+            array_keys($this->openMarked),
+            $this->openMarked,
+        );
+
+        return new MockResponse(json_encode($listed, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function threeHeadsFailingOnlyTheAudit(): array
+    {
+        $this->recording = self::RED_OTHERS;
+        $this->openMarked = [4870 => false, 4871 => true];
+        $failed = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log');
+
+        return [...$this->otherFailing(self::BOARD_HEAD, 4872, $failed), ...$this->otherFailing(self::GUIDE_HEAD, 4873, $failed), ...$this->otherFailing(self::CLI_HEAD, 4874, $failed)];
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function stillQueued(): array
+    {
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
+
+        return array_map(static fn (string $change): bool => $heads->queued('widget', new ChangeId($change)) instanceof ReviewLaneHead, [self::PULL_4872 => self::PULL_4872, self::PULL_4873 => self::PULL_4873, self::PULL_4874 => self::PULL_4874]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sentBack(): array
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $changes = [];
+        foreach ($ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, 'widget') as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            $changes[] = is_array($payload) && is_string($payload['change'] ?? null) ? $payload['change'] : throw new LogicException('A send-back without its change.');
+        }
+        sort($changes);
+
+        return $changes;
     }
 
     private function download(string $method, string $url): ResponseInterface

@@ -558,6 +558,6 @@ final class HandleMissedCiStartTest extends KernelTestCase
 
     private function looking(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), $this->ledger, self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), NoBlockerDetection::create());
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), $this->ledger, self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding());
     }
 }

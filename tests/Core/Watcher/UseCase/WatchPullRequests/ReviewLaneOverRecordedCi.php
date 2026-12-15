@@ -49,7 +49,7 @@ final readonly class ReviewLaneOverRecordedCi
 
     public function admission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->checks, $this->heads(), $this->clock, $this->logger, new HandleMissedCiStart($this->nudges, $this->heads(), new InMemoryLedger(), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), new InMemoryLedger(), $this->requests, $this->holds, StoredSerializerFactory::create(), $this->logger), $this->changes, NoBlockerDetection::create());
+        $look = new LookAtQueuedHead($this->checks, $this->heads(), $this->clock, $this->logger, new HandleMissedCiStart($this->nudges, $this->heads(), new InMemoryLedger(), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), new InMemoryLedger(), $this->requests, $this->holds, StoredSerializerFactory::create(), $this->logger), $this->changes, NoBlockerDetection::create(), NoBlockerDetection::holding());
         $cycles = new ReviewCycles($this->requests, $this->holds, $this->heads(), new InMemoryLedger(), $this->logger, 3);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, $this->laneLock, $this->clock);
