@@ -12,7 +12,9 @@ namespace Intakt\Core\Budget\UseCase\Drain {
             EarlyLeader::waitUntilTheLeaderExited();
         }
 
-        $status = \proc_get_status($process);
+        // Called by its global name as a string, because the bare name resolves to this function.
+        $read = 'proc_get_status';
+        $status = $read($process);
 
         if (EarlyLeader::$reportNoPid) {
             EarlyLeader::$reportNoPid = false;
@@ -30,7 +32,10 @@ namespace Intakt\Core\Budget\UseCase\Drain {
             return false;
         }
 
-        return \posix_kill($process_id, $signal);
+        // Called by its global name as a string, because the bare name resolves to this function.
+        $kill = 'posix_kill';
+
+        return $kill($process_id, $signal);
     }
 }
 

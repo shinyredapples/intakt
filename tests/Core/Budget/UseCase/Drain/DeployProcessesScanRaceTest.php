@@ -8,7 +8,9 @@ namespace Intakt\Core\Budget\UseCase\Drain {
     // Lets the leader fork a child and exit after the cleanup listed the processes and before it reads them, a moment no test can time otherwise; with nothing armed it passes through, so it is harmless to every later test in the process.
     function glob(string $pattern, int $flags = 0): array|false
     {
-        $listing = \glob($pattern, $flags);
+        // Called by its global name as a string, because the bare name resolves to this function.
+        $glob = 'glob';
+        $listing = $glob($pattern, $flags);
 
         if (ScanRace::$armed) {
             ScanRace::$armed = false;
