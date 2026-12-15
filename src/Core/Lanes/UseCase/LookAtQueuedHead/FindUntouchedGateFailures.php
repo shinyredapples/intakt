@@ -12,6 +12,7 @@ use Intakt\Plugin\Forge\Contract\ChangedFilesBetween;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
@@ -53,41 +54,21 @@ final readonly class FindUntouchedGateFailures
         }
 
         $failures = [];
+        // Kept by base commit, because the other heads' runs mostly share a few bases and each comparison costs a forge read.
+        $basesHolding = [];
         foreach ($this->peersOf($fix) as $peer) {
-            if ($this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $peer->head), $inputs)) {
-                $failures = [...$failures, ...$this->failuresOn($fix->project, $peer, $gate)];
-            }
-        }
-
-        return $this->latestWhenSeenOnEnoughHeads($this->testedOnMainsInputs($fix->project, $failures, $main, $inputs));
-    }
-
-    // A pull request's run tests its head merged into its base, so the base must be main and hold the inputs as main's pinned head does; a run that names no base proves nothing.
-    /**
-     * @param list<FailedCiGate> $failures
-     * @param list<string>       $inputs
-     *
-     * @return list<FailedCiGate>
-     *
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function testedOnMainsInputs(string $project, array $failures, ForgeBranch $main, array $inputs): array
-    {
-        $holding = [];
-        $tested = [];
-        foreach ($failures as $failed) {
-            if (!$failed->base instanceof TestedBase || $failed->base->branch !== $main->name) {
+            if (!$this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $peer->head), $inputs)) {
                 continue;
             }
-            $commit = $failed->base->commit;
-            $holding[$commit->hash] ??= $commit->equals($main->head) || $this->holdsInputsAsMain($project, new CommitRange($main->head, $commit), $inputs);
-            if ($holding[$commit->hash]) {
-                $tested[] = $failed;
+            foreach ($this->failuresOn($fix->project, $peer, $gate) as $failed) {
+                $base = $this->mainBaseOf($failed, $main);
+                if ($base instanceof CommitId && ($basesHolding[$base->hash] ??= $this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $base), $inputs))) {
+                    $failures[] = $failed;
+                }
             }
         }
 
-        return $tested;
+        return $this->latestWhenSeenOnEnoughHeads($failures);
     }
 
     // A list the forge could not give whole says nothing (null), because a cut-off list proves no path untouched.
@@ -135,7 +116,8 @@ final readonly class FindUntouchedGateFailures
      */
     private function holdsInputsAsMain(string $project, CommitRange $mainToPeer, array $inputs): bool
     {
-        return false === $this->touches($project, $mainToPeer, $inputs)
+        return $mainToPeer->base->equals($mainToPeer->head)
+            || false === $this->touches($project, $mainToPeer, $inputs)
             && false === $this->touches($project, new CommitRange($mainToPeer->head, $mainToPeer->base), $inputs);
     }
 
@@ -153,6 +135,12 @@ final readonly class FindUntouchedGateFailures
             $this->evidence->failedGatesOfChange($project, $peer->id, $peer->head),
             static fn (FailedCiGate $failed): bool => $gate === $failed->gate && $failed->head->equals($peer->head) && $failed->origin->change instanceof ChangeId && $failed->origin->change->value === $peer->id->value,
         ));
+    }
+
+    // A pull request's run tests its head merged into its base, so only a run merged into main says anything about main; a run that names no base proves nothing.
+    private function mainBaseOf(FailedCiGate $failed, ForgeBranch $main): ?CommitId
+    {
+        return $failed->base instanceof TestedBase && $failed->base->branch === $main->name ? $failed->base->commit : null;
     }
 
     /**

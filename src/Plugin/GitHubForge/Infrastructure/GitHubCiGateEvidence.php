@@ -13,7 +13,6 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use Intakt\Plugin\Forge\Contract\TestedBase;
 use Override;
 
 // Reads the failed jobs' logs here and hands out only validated gate names, so no log text leaves the plugin.
@@ -32,6 +31,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         private CheckSummary $summary,
         private LogStamps $stamps,
         private WatchedRepositories $repositories,
+        private RunBaseOfPullRequest $bases,
     ) {
     }
 
@@ -40,7 +40,10 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $repository = $this->repositories->addressOf($project);
 
-        return $this->evidenceAt($branch->head, null, $this->gatesOfFailedRuns($repository, $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS)));
+        return $this->evidenceOf(
+            $this->gatesOfFailedRuns($repository, $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS)),
+            fn (array $run, string $gate, DateTimeImmutable $failedAt): FailedCiGate => new FailedCiGate($gate, $branch->head, $this->ci->originOf($run, null), $failedAt),
+        );
     }
 
     #[Override]
@@ -48,7 +51,10 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $repository = $this->repositories->addressOf($project);
 
-        return $this->evidenceAt($head, $change, $this->gatesOfFailedRuns($repository, $this->gateRunsOfChange($repository, $change, $head)), fn (array $run): ?TestedBase => $this->ci->testedBaseOf($repository, $run, $change));
+        return $this->evidenceOf(
+            $this->gatesOfFailedRuns($repository, $this->gateRunsOfChange($repository, $change, $head)),
+            fn (array $run, string $gate, DateTimeImmutable $failedAt): FailedCiGate => new FailedCiGate($gate, $head, $this->ci->originOf($run, $change), $failedAt, $this->bases->testedBaseOf($repository, $run, $change)),
+        );
     }
 
     #[Override]
@@ -84,19 +90,17 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     /**
-     * @param iterable<array<mixed>, array<string, DateTimeImmutable>> $gatesByRun
-     * @param ?Closure(array<mixed>): ?TestedBase                      $baseOf
+     * @param iterable<array<mixed>, array<string, DateTimeImmutable>>  $gatesByRun
+     * @param Closure(array<mixed>, string, DateTimeImmutable): FailedCiGate $failure
      *
      * @return list<FailedCiGate>
      */
-    private function evidenceAt(CommitId $head, ?ChangeId $change, iterable $gatesByRun, ?Closure $baseOf = null): array
+    private function evidenceOf(iterable $gatesByRun, Closure $failure): array
     {
         $evidence = [];
         foreach ($gatesByRun as $run => $gates) {
-            $origin = $this->ci->originOf($run, $change);
-            $base = $baseOf instanceof Closure ? $baseOf($run) : null;
             foreach ($gates as $gate => $failedAt) {
-                $evidence[] = new FailedCiGate($gate, $head, $origin, $failedAt, $base);
+                $evidence[] = $failure($run, $gate, $failedAt);
             }
         }
 

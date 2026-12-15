@@ -29,6 +29,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\RunBaseOfPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
@@ -59,6 +60,7 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(WatchedRepositories::class)]
 #[UsesClass(CiRunOrigin::class)]
 #[UsesClass(TestedBase::class)]
+#[CoversClass(RunBaseOfPullRequest::class)]
 final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 {
     private const array SETTINGS = [
@@ -218,7 +220,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'log/9822' => $this->summaryLog('{"result":"fail","failed":["audit"],"report":"var/check/report.md"}'),
         ];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the base of pull request 4871 on run 822 without its branch or commit.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the base of pull request 4871 on a run without its branch or commit.'));
 
         (void) $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }

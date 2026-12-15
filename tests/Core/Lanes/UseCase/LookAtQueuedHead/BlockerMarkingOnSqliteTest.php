@@ -20,6 +20,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\ComparedFilesList;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerMarks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
@@ -27,6 +28,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\RunBaseOfPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
@@ -47,6 +49,8 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(FindUntouchedGateFailures::class)]
 #[CoversClass(GateFailureOnMain::class)]
 #[UsesClass(GitHubForge::class)]
+#[CoversClass(ComparedFilesList::class)]
+#[UsesClass(RunBaseOfPullRequest::class)]
 #[CoversClass(LookAtQueuedHead::class)]
 #[CoversClass(TaskOfChange::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
@@ -757,18 +761,17 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         ];
     }
 
-    // Merged into main's pinned head by default, as GitHub lists the base of a pull request's run; a null base leaves it out of the run's entry.
+    // Merged into main's pinned head by default, because GitHub lists the base a pull request's run tested against; a null base leaves it out, as an answer without one would.
     /**
-     * @param array<string, mixed>   $override
      * @param ?array<string, string> $base
      *
      * @return array<string, mixed>
      */
-    private function otherRun(string $head, int $number, array $override = [], ?array $base = self::MAIN_BASE): array
+    private function otherRun(string $head, int $number, ?array $base = self::MAIN_BASE): array
     {
         $entry = null === $base ? ['number' => $number] : ['number' => $number, 'base' => $base];
 
-        return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry], ...$override];
+        return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry]];
     }
 
     /**
@@ -780,8 +783,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private function bothOtherRunsWith(array $override = [], ?array $base = self::MAIN_BASE): array
     {
         return [
-            'runs/'.self::BOARD_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::BOARD_HEAD, 4872, $override, $base)]),
-            'runs/'.self::GUIDE_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::GUIDE_HEAD, 4873, $override, $base)]),
+            'runs/'.self::BOARD_HEAD => $this->listing('workflow_runs', [[...$this->otherRun(self::BOARD_HEAD, 4872, $base), ...$override]]),
+            'runs/'.self::GUIDE_HEAD => $this->listing('workflow_runs', [[...$this->otherRun(self::GUIDE_HEAD, 4873, $base), ...$override]]),
         ];
     }
 }

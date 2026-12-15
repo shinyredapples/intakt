@@ -121,12 +121,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     {
         $body = $this->get($this->repositories->addressOf($project)->path().'/compare/'.$commits->base->hash.'...'.$commits->head->hash, self::JSON) ?? throw new ForgeReadFailed('GitHub has no comparison of the two commits.');
         $comparison = $this->decode($body);
-
-        // Decoded again as objects, because the associative decoding turns an object in place of the list into an empty or numbered list, which would show a head untouched.
-        $files = json_decode($body)?->files ?? null;
-        if (null !== $files && !is_array($files)) {
-            throw new ForgeReadFailed('GitHub listed the compared files as something other than a list.');
-        }
+        ComparedFilesList::check($body);
 
         return $this->completeFilesOf($comparison);
     }
