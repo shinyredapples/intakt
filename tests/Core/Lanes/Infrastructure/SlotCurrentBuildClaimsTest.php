@@ -113,7 +113,7 @@ final class SlotCurrentBuildClaimsTest extends KernelTestCase
         return $this->manager()->getConnection();
     }
 
-    // In the fill's order: the admission lock first, then the claim.
+    // The admission lock first, as the fill takes it, so the claim waits where a real admission waits.
     private function admit(SlotClaim $claim): void
     {
         $slots = new BuildSlots($this->first());

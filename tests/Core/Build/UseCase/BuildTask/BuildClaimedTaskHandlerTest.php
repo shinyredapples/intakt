@@ -259,29 +259,6 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     /** @var list<bool> */
     private array $runningWhileCloned = [];
 
-    public function testTheBuildMarksItsExactClaimRunningWhileItRunsAndFreesItAfter(): void
-    {
-        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
-        $own = new SlotClaim('alpha', 7, 1, $this->claimedAt());
-        $this->probedWhileCloned = [$own, new SlotClaim('alpha', 7, 1, $this->claimedAt()->modify('+1 microsecond')), new SlotClaim('alpha', 7, 2, $this->claimedAt())];
-
-        $this->handler(new InMemoryLedger())($claimed);
-
-        self::assertSame([true, false, false], $this->runningWhileCloned);
-        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($own));
-    }
-
-    public function testABuildThatFailsAfterAStepFreesItsClaimsMarker(): void
-    {
-        $own = new SlotClaim('alpha', 7, 1, $this->claimedAt());
-        $this->probedWhileCloned = [$own];
-
-        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
-
-        self::assertSame([true], $this->runningWhileCloned);
-        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($own));
-    }
-
     public function testAClaimedTaskRecordsTheSameStepsInTheLedgerAsABuildStartedByHand(): void
     {
         $ledger = new InMemoryLedger();
@@ -647,6 +624,29 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
         self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 ran, but its end could not be recorded, so it is not retried:', $thrown->getMessage());
         self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
+    }
+
+    public function testTheBuildMarksItsExactClaimRunningWhileItRunsAndFreesItAfter(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
+        $own = new SlotClaim('alpha', 7, 1, $this->claimedAt());
+        $this->probedWhileCloned = [$own, new SlotClaim('alpha', 7, 1, $this->claimedAt()->modify('+1 microsecond')), new SlotClaim('alpha', 7, 2, $this->claimedAt())];
+
+        $this->handler(new InMemoryLedger())($claimed);
+
+        self::assertSame([true, false, false], $this->runningWhileCloned);
+        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($own));
+    }
+
+    public function testABuildThatFailsAfterAStepFreesItsClaimsMarker(): void
+    {
+        $own = new SlotClaim('alpha', 7, 1, $this->claimedAt());
+        $this->probedWhileCloned = [$own];
+
+        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
+
+        self::assertSame([true], $this->runningWhileCloned);
+        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($own));
     }
 
     protected function setUp(): void

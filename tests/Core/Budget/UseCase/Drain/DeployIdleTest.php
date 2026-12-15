@@ -70,16 +70,17 @@ final class DeployIdleTest extends TestCase
         $claims = self::createStub(CurrentBuildClaims::class);
         $claims->method('held')->willReturn([$this->running()]);
         $running = self::createStub(RunningBuildClaims::class);
-        $running->method('isRunning')->willThrowException(new RuntimeException('lock store unreadable'));
+        $failure = new RuntimeException('lock store unreadable');
+        $running->method('isRunning')->willThrowException($failure);
 
-        $this->expectExceptionMessage('lock store unreadable');
+        $this->expectExceptionObject($failure);
 
         new DeployIdle($claims, $running, new MockClock())->waitUntilIdle();
     }
 
     /**
      * @param list<SlotClaim> $held
-     * @param list<bool>      $answers in turn
+     * @param list<bool>      $answers
      */
     private function deployIdle(array $held, array $answers, MockClock $clock = new MockClock()): DeployIdle
     {

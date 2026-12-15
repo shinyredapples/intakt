@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception as DBALException;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
@@ -110,7 +109,9 @@ if (array_key_exists('deploy', $options)) {
         echo 'refused: ', $refused->getMessage(), "\n";
 
         exit(1);
-    } catch (DBALException $failed) {
+    }
+    // Boundary: the deploy's idle wait, reported as one line, so the test reads why it ended.
+    catch (Throwable $failed) {
         echo 'failed: ', $failed->getMessage(), "\n";
 
         exit(1);

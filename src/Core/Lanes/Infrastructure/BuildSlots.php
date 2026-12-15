@@ -221,7 +221,7 @@ final readonly class BuildSlots
             is_scalar($row['project']) ? (string) $row['project'] : '',
             is_numeric($row['task']) ? (int) $row['task'] : 0,
             is_numeric($row['number']) ? (int) $row['number'] : 0,
-            new DateTimeImmutable(sprintf('@%d.%06d', intdiv($moment, 1_000_000), $moment % 1_000_000))->setTimezone(new DateTimeZone('UTC')),
+            new DateTimeImmutable('@0')->setTimestamp(intdiv($moment, 1_000_000))->setMicrosecond($moment % 1_000_000)->setTimezone(new DateTimeZone('UTC')),
         );
     }
 

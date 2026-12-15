@@ -61,13 +61,15 @@ final class ClaimRunLockTest extends TestCase
     public function testABuildThatThrowsGivesItsMarkerBack(): void
     {
         $claim = $this->claim('alpha', 7, 1);
+        $thrown = null;
 
         try {
-            $this->lock()->whileRunning($claim, static fn (): never => throw new RuntimeException('the job failed'));
-            self::fail('The build did not fail.');
-        } catch (RuntimeException) {
+            $this->lock()->whileRunning($claim, static fn (): string => 7 === $claim->task ? throw new RuntimeException('the job failed') : 'built');
+        } catch (RuntimeException $failure) {
+            $thrown = $failure;
         }
 
+        self::assertNotNull($thrown);
         self::assertFalse($this->lock()->isRunning($claim));
     }
 
@@ -82,14 +84,14 @@ final class ClaimRunLockTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
+    private function claim(string $project, int $task, int $slot): SlotClaim
+    {
+        return new SlotClaim($project, $task, $slot, new DateTimeImmutable('2026-12-15T10:00:00.123456Z'));
+    }
+
     // A new factory per call, so the probe never shares a lock object with the build it probes.
     private function lock(): ClaimRunLock
     {
         return new ClaimRunLock(new LockFactory(new FlockStore($this->directory)));
-    }
-
-    private function claim(string $project, int $task, int $slot): SlotClaim
-    {
-        return new SlotClaim($project, $task, $slot, new DateTimeImmutable('2026-12-15T10:00:00.123456Z'));
     }
 }
