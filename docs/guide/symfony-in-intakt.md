@@ -130,8 +130,6 @@ Keeping the application loaded has one catch: anything a part remembers would le
 
 As a second safety net, a worker (one loaded copy of Intakt) does not live forever: it is swapped for a fresh one after it has answered a set number of requests (500 by default), or as soon as it holds more memory than allowed (256 MB by default). The swap happens after the answer has gone out, so nobody sees an error, and a small leak that slips past the reset can never grow without end. *(built in the container image's configuration; every release publishes the image, see [Releasing](../releasing.md#the-container-image))*
 
-The image gives PHP itself a higher hard limit (512 MB), so a worker always reaches its own 256 MB mark first. It then finishes the page or the background job in hand and is swapped, instead of being cut off by an out-of-memory error in the middle of it.
-
 ## Keeping it honest
 
 - **Clock:** all time comes from one clock, so tests can freeze or fast-forward it; a check refuses code that reads the system time directly. *(in use)*

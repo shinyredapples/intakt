@@ -59,7 +59,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task stays taken, also after its build (see [Running a build](#running-a-build)).
-- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. On each watcher pass a step picks that project's heads, without reading another project's CI: finished CI first, then one pending for 30 minutes.
+- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. On each watcher pass a step picks that project's heads, without reading another project's CI: a marked blocker first (see [The blocker label](#the-blocker-label)), then finished CI, then one pending for 30 minutes.
 
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing, and no review starts.
 
@@ -674,7 +674,7 @@ The Needs-you item appears on the Waiting on you page before the push. A failed 
 
 ## Running the container image
 
-The `Dockerfile` builds an image with Intakt on FrankenPHP in worker mode, with the live-update hub built in. To check an image you built, run `docker/smoke-test.sh <image>`: it starts the image with throwaway secrets and checks that the dashboard answers, that MCP requests go to their own worker, that PHP's memory limit sits above the worker memory ceiling, that the server runs as an unprivileged user and that the admin port stays inside the container, then removes what it started. CI builds the image and runs this check on main and on every pull request that changes more than `docs/`, `tests/` or `upstream/` (the `image` job in `.github/workflows/ci.yml`). Every release also publishes a checked image, `ghcr.io/shinyredapples/intakt:<version>` and `:latest` (see [Releasing](../releasing.md#the-container-image)); use it instead of `docker build` when you run a release. Between two requests the worker clears the signed-in user, the database entities it loaded and the other per-request state of Intakt's own services, so one browser never sees another's flash messages or data. Each request also starts with the file permission mask (`umask`), locale and environment variables the worker started with, whatever the request before changed. The same reset runs between two messages of a consumer, so a reviewer's model, tools and conversation stay with its own review: the next one connects to the review tools again and sends only its own model, tools and messages (checked by `tests/Application/SymfonyAiResetTest.php`). A test in the repository (`tests/Application/WorkerModeTest.php`) checks the rest, both as the image runs and with `FRANKENPHP_RESET_KERNEL=1` (a fresh copy of Intakt's kernel for each request). The image does not set it.
+The `Dockerfile` builds an image with Intakt on FrankenPHP in worker mode, with the live-update hub built in. To check an image you built, run `docker/smoke-test.sh <image>`: it starts the image with throwaway secrets and checks that the dashboard answers, that MCP requests go to their own worker, that the server runs as an unprivileged user and that the admin port stays inside the container, then removes what it started. CI builds the image and runs this check on main and on every pull request that changes more than `docs/`, `tests/` or `upstream/` (the `image` job in `.github/workflows/ci.yml`). Every release also publishes a checked image, `ghcr.io/shinyredapples/intakt:<version>` and `:latest` (see [Releasing](../releasing.md#the-container-image)); use it instead of `docker build` when you run a release. Between two requests the worker clears the signed-in user, the database entities it loaded and the other per-request state of Intakt's own services, so one browser never sees another's flash messages or data. Each request also starts with the file permission mask (`umask`), locale and environment variables the worker started with, whatever the request before changed. The same reset runs between two messages of a consumer, so a reviewer's model, tools and conversation stay with its own review: the next one connects to the review tools again and sends only its own model, tools and messages (checked by `tests/Application/SymfonyAiResetTest.php`). A test in the repository (`tests/Application/WorkerModeTest.php`) checks the rest, both as the image runs and with `FRANKENPHP_RESET_KERNEL=1` (a fresh copy of Intakt's kernel for each request). The image does not set it.
 
 ```
 docker build -t intakt .
@@ -701,7 +701,9 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 
   When one of them stops, for any reason, it is started again a second later and the container logs `intakt: async ended with status 137, starting it again` (`scheduler_watcher` for the scheduler, `scheduler_resume` for the resume worker).
 
-  A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. The image sets PHP's own `memory_limit` to 512M, above the ceiling, so a worker past the ceiling finishes its message before it ends; keep the ceiling below that limit if you raise it. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
+  A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
+
+  The image sets PHP's own `memory_limit` to 512M, above the ceiling, so a worker past the ceiling finishes its message before it ends. Keep the ceiling below that limit if you raise it; the smoke test fails when it is not.
 - Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
 - The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy; in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
@@ -1782,9 +1784,13 @@ When main's own CI shows no audit failure, Intakt also marks such a head that ch
 
 A run GitHub also lists for a pull request into another base does not count, because it cannot show which merge it tested, and two pull requests on one commit count once.
 
-Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
+Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue.
 
-Planned: marking for other gates, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
+Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other.
+
+Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes nothing, and a new push of the pull request is reviewed first only once it is marked again.
+
+Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
 ### Project mode
 
@@ -3116,7 +3122,7 @@ The push never forces: a branch that moved since the clone is refused and keeps 
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
-Before the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run. When the latest round's head or its recorded verdict step cannot be read, or new rounds keep opening on that head while it is checked, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
+Before `nothing_to_rework` and the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run, also when a later round approved that head and its CI is green. When the latest round's head or its recorded verdict step cannot be read, or new rounds keep opening on that head while it is checked, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
 
 Each refusal at the limit or the round budget then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
 
