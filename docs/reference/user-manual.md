@@ -1778,7 +1778,9 @@ A run GitHub also lists for a pull request into another base does not count, bec
 
 Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue.
 
-Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other. Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes nothing, and a new push of the pull request is reviewed first only once it is marked again.
+Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other.
+
+Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes nothing, and a new push of the pull request is reviewed first only once it is marked again.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
