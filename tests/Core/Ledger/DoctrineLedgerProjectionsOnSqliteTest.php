@@ -33,6 +33,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LedgerEventKind::class)]
 final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
 {
+    // Converted on insert, because the ledger stores its id as a UUID and its time in UTC.
+    private const array ROW_TYPES = ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable'];
+
     private Connection $connection;
 
     private DoctrineLedger $ledger;
@@ -334,7 +337,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $this->storeWithoutTheListener(1, 'first');
         $this->projections->catchUp($this->projection);
         // Stored at its position like the first row, because an append would take the ledger's own next position, which on PostgreSQL's sequence is still 1.
-        $this->storeOfKind(LedgerEventKind::JudgeDone, 2, 'other kind', $this->connection);
+        $this->connection->insert('ledger_event', $this->rowOf(LedgerEventKind::JudgeDone, 2, 'other kind'), self::ROW_TYPES);
 
         self::assertTrue($this->projections->isCaughtUp($this->projection));
     }
@@ -430,12 +433,15 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
     private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null): void
     {
-        $this->storeOfKind(LedgerEventKind::ReviewStarted, $position, $payload, $connection ?? $this->connection);
+        ($connection ?? $this->connection)->insert('ledger_event', $this->rowOf(LedgerEventKind::ReviewStarted, $position, $payload), self::ROW_TYPES);
     }
 
-    private function storeOfKind(LedgerEventKind $kind, int $position, string $payload, Connection $connection): void
+    /**
+     * @return array<string, mixed>
+     */
+    private function rowOf(LedgerEventKind $kind, int $position, string $payload): array
     {
-        $connection->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => $kind->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+        return ['position' => $position, 'id' => Uuid::v7(), 'kind' => $kind->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null];
     }
 
     private function rowsUpToTheAppliedPosition(): int
