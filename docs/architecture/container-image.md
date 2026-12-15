@@ -24,6 +24,10 @@ A failed rebuild ends the start. `EntrypointSampleSeedTest` rebuilds with `INTAK
 
 It ends the start on a dotenv file that cannot be parsed, an `APP_CACHE_DIR` or `APP_ENV` of two lines, an `APP_BUILD_DIR` with a carriage return, a read that prints other than the four named lines, an `INTAKT_CONTAINER_ENGINE` of two lines, and a failed warmup.
 
+Right after the last warmup (after the second one in the demo, so before `intakt:demo:create`, the provider notes and the ready mark), it runs `intakt:ai:check-startup-clis --no-interaction` in the foreground: for every project and tier with a call in Intakt's own process on `claude_code` or `codex`, it runs that CLI's `--version` ([Capability tiers](capability-tiers.md)). A CLI that cannot run prints the project, the tier key and the CLI, then `intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above`, and ends the start. A judge or sizing call without its CLI is a setup error, which would otherwise fail every reviewed head. The image ships `claude` but not `codex`.
+
+`EntrypointProcessesTest` runs the real check on a SQLite install with fixture CLIs on a fixture-only `PATH`: a missing `claude`, and a missing `codex` whose reviewers run in review jobs, end the start before the recovery, and a runnable `claude` boots after its `--version` call. `EntrypointSampleSeedTest` shows the demo checking after its second warmup, and a failed check ending the demo before the ready mark.
+
 Then, when the last read gave `INTAKT_CONTAINER_ENGINE=docker`, it runs `intakt:job:sweep --no-interaction` in the foreground, so the job containers, egress proxies and networks a stopped, killed or rebooted start left are removed before any worker can start a job ([Job containers](job-containers.md#the-sweep-at-start)). A failed sweep prints its reason and ends the start; an empty, unset or other value skips it, so an install without an engine needs no Docker socket.
 
 `EntrypointProcessesTest` shows the sweep ending before any consumer starts, no sweep without `docker`, and a failed sweep starting nothing. `EntrypointSampleSeedTest` shows a `docker` value from `.env.test.local` sweeping after the warmup, and an empty value in the environment winning over it.
@@ -73,6 +77,8 @@ SQLite, the hub's Bolt file and the queue's delivery locks ([Queue recovery](que
   The stand-ins are bash scripts that loop over `sleep` without `exec`, so `/proc` keeps their arguments. They end on SIGTERM and can be stopped with SIGSTOP. A `sleep` stand-in runs the entrypoint's one second poll for a tenth of a second and leaves its 0.1 second stop steps, so the 8 second grace stays.
 
   The `php` stand-in ends at once the migration, the start's inline `php -r` that reads the kernel's environment and folders (it prints `APP_ENV=test`, `APP_CACHE_DIR` with the test's folder, an empty `APP_BUILD_DIR` and the `INTAKT_CONTAINER_ENGINE` the test sets), and the start's `cache:warmup`. `APP_CACHE_DIR` points into the test's own folder, so the rebuild removes nothing in the checkout.
+
+  Its `intakt:ai:check-startup-clis` notes its start and ends at once, unless `REAL_CLI_CHECK` is set: then it runs the real console command with only the test's fixture CLI folder on `PATH`.
 
   Its `intakt:job:sweep` notes its start and end, waits while `HOLD_SWEEP` is set until the test releases it, and fails with `SWEEP_FAILURE`; its `intakt:messenger:recover-async-deliveries` does the same with `HOLD_RECOVERY` and `RECOVERY_FAILURE`. Each consumer notes whether the sweep and the recovery had ended when it started.
 

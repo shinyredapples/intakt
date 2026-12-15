@@ -1639,7 +1639,16 @@ An edited title or description counts as a new task, so once the pull request ge
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
-The last column, `Claude Code calls`, lists for a tier on `claude_code` each reviewer, the judge (`light` tier), sizing (`standard`) and the escalation review (`strong`), each with where its call runs: `review job` for a reviewer when `INTAKT_CONTAINER_ENGINE` names an engine, `in process` otherwise and always for the judge, sizing and the escalation review. A tier on another provider shows `-`.
+The last column, `CLI calls`, lists for a tier on `claude_code` or `codex` each reviewer, the judge (`light` tier), sizing (`standard`) and the escalation review (`strong`), each with where its call runs: `review job` for a reviewer when `INTAKT_CONTAINER_ENGINE` names an engine, `in process` otherwise and always for the judge, sizing and the escalation review. A tier on another provider shows `-`.
+
+Every container start checks that CLI: for each project and each tier with an `in process` call on `claude_code` or `codex`, it runs `claude --version` or `codex --version` in Intakt's container. When one cannot run (not on `PATH`, a failing exit code, or no answer within 30 seconds), nothing starts, and the log names the project, the tier key and the CLI:
+
+```
+[ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.
+intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above
+```
+
+The image ships `claude` but not `codex`. A call that runs in a review job is not checked here, because it needs the CLI in the review image instead. Since the judge, sizing and the escalation review each use one of the three tiers, a project that maps any tier to `codex` needs `codex` in Intakt's container. `php bin/console intakt:ai:check-startup-clis` runs the same check by hand.
 
 A GitHub pause caught while the network is offline leaves the head due as it was, with no reset time stored.
 
