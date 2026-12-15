@@ -21,6 +21,9 @@ final readonly class BuildRun
         public string $id,
         // Only in a run that reworks the task's open pull request, because it is what the builder is told to fix there.
         public ?Rework $rework = null,
+        // Only in a rework: the pull request and the accepted head the run was sent to fix, because a question it parks holds up exactly that head.
+        public ?ChangeId $change = null,
+        public ?string $head = null,
     ) {
     }
 
@@ -32,7 +35,7 @@ final readonly class BuildRun
 
     public static function reworking(BuildTaskRequest $request, Rework $rework): self
     {
-        return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework);
+        return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework, $request->change, $request->head);
     }
 
     // After the task, which the start reads and records under its lock; a rework ends at the push, because its open pull request shows the new head (#4396, D3).
@@ -78,7 +81,13 @@ final readonly class BuildRun
     // The run too, as in its steps, so a reader can tell which of a task's runs parked it; never the question, because it stays in the row the readers redact.
     public function parkedPayload(): string
     {
-        return json_encode(['project' => $this->project, 'task' => (string) $this->task, 'run' => $this->id], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        return json_encode([
+            'project' => $this->project,
+            'task' => (string) $this->task,
+            'run' => $this->id,
+            // Only in a rework that names both, because the status of a pull request waits on the owner only for the head its question holds up, and readers treat a missing pair as no head.
+            ...($this->change instanceof ChangeId && null !== $this->head ? ['change' => $this->change->value, 'head' => $this->head] : []),
+        ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     // Length-prefixed, so no project name can make the key of another project's task.

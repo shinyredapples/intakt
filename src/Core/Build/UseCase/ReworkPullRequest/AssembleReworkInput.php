@@ -46,7 +46,7 @@ final readonly class AssembleReworkInput
     public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkInput
     {
         $rework = $this->reworkOf($request, $change, $failedChecks);
-        $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, $change->head->hash);
+        $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, $change->head->hash, $change->id);
 
         $this->record($request, $change, $rework);
 

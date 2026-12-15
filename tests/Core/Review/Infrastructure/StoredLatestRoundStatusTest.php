@@ -8,6 +8,14 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Build\Contract\QuestionedHead;
+use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -33,6 +41,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
@@ -44,11 +53,20 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(ListedHead::class)]
 #[UsesClass(SeenChange::class)]
 #[UsesClass(WatcherLedger::class)]
+#[UsesClass(StoredParkedQuestions::class)]
+#[UsesClass(QuestionedHead::class)]
+#[UsesClass(ParkedTasks::class)]
+#[UsesClass(ParkedTaskRecord::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(BuildQuestion::class)]
+#[UsesClass(Rework::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const string REWORK_RUN = '5e0c1d2a-3b4f-4a6e-9c8d-7f1a2b3c4d5e';
+    private const string QUESTION = '{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
 
     private RoundFixture $fixture;
 
@@ -126,6 +144,42 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->listedAt(self::HEAD_B);
 
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAnUnansweredQuestionOfTheReworkOfTheListedHeadIsWaitingOnYou(): void
+    {
+        $roundId = $this->questionedRound();
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->latestStatus()->of('alpha', self::PULL), $this->latestStatus()->ofRound('alpha', self::PULL, $roundId)]);
+    }
+
+    public function testAQuestionAnsweredOnTheSameHeadMovesTheStatusOnAtTheNextRead(): void
+    {
+        $this->questionedRound();
+        $waiting = $this->latestStatus()->of('alpha', self::PULL);
+
+        $this->parkedTasks()->clear($this->reworkRun());
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WithBuilder], [$waiting, $this->latestStatus()->of('alpha', self::PULL)]);
+    }
+
+    public function testAReplacementHeadEndsTheQuestionsWaitAsSoonAsItIsListed(): void
+    {
+        $this->questionedRound();
+
+        $this->listedAt(self::HEAD_B);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAQuestionOfAFirstBuildOfTheSameTaskHoldsUpNoHead(): void
+    {
+        $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+
+        $this->parkedTasks()->park(new BuildRun('alpha', 12, self::REWORK_RUN), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
     }
 
     public function testAPendingRoundWithoutARecordedAskIsInReview(): void
@@ -692,6 +746,29 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->askTheOwnerAt(self::PULL, self::HEAD_A, $roundId);
 
         return $roundId;
+    }
+
+    // A request for changes at the listed head whose rework run asked the owner instead of building, parked through the real store as the rework writes it.
+    private function questionedRound(): string
+    {
+        $roundId = $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+        $this->parkedTasks()->park($this->reworkRun(), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        return $roundId;
+    }
+
+    private function reworkRun(): BuildRun
+    {
+        return new BuildRun('alpha', 12, self::REWORK_RUN, new Rework([], null, ''), new ChangeId(self::PULL), self::HEAD_A);
+    }
+
+    private function parkedTasks(): ParkedTasks
+    {
+        $doctrine = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+
+        return new ParkedTasks(self::getContainer()->get(EntityManagerInterface::class)->getConnection(), $this->fixture->ledger(), $doctrine, new MockClock('2026-12-15 12:00:00'));
     }
 
     private function ownerApproved(string $head, string $roundId): void

@@ -10,7 +10,9 @@ use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushResult;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -30,6 +32,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(BuildTaskRequest::class)]
+#[UsesClass(Rework::class)]
 final class BuildRunTest extends TestCase
 {
     private const string RUN = '0b6f3a52-6c1e-4d0f-9a43-8d2b7e1f5c90';
@@ -49,6 +53,23 @@ final class BuildRunTest extends TestCase
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::Mirror, 'the mirror failed'));
 
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"mirror","outcome":"failed","failure":"the mirror failed","stop_cause":null,"usage":null}', $payload);
+    }
+
+    public function testTheParkingOfAReworkNamesThePullRequestAndTheAcceptedHeadItWasSentToFix(): void
+    {
+        $request = new BuildTaskRequest('alpha', 7, 'origin', 'feat/task-7', 'checkout', 'image', str_repeat('a', 40), change: new ChangeId('https://github.com/acme/alpha/pull/3'));
+
+        $payload = json_decode(BuildRun::reworking($request, new Rework([], null, ''))->parkedPayload(), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($payload);
+        self::assertSame(['alpha', '7', 'https://github.com/acme/alpha/pull/3', str_repeat('a', 40)], [$payload['project'], $payload['task'], $payload['change'], $payload['head']]);
+    }
+
+    public function testTheParkingOfAFirstBuildNamesNoPullRequestOrHead(): void
+    {
+        $payload = BuildRun::startedFor(new BuildTaskRequest('alpha', 7, 'origin', 'feat/task-7', 'checkout', 'image'))->parkedPayload();
+
+        self::assertSame(['project', 'task', 'run'], array_keys((array) json_decode($payload, true, flags: JSON_THROW_ON_ERROR)));
     }
 
     public function testAPassedPullRequestStepRecordsThePullRequestItOpened(): void

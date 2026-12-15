@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\ObjectIdMalformed;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 
 final readonly class BuildTaskRequest
 {
@@ -21,6 +22,8 @@ final readonly class BuildTaskRequest
         public ?string $head = null,
         // Only from a lane's claim: the update time of the issue revision the claim check vouched for, so admission refuses any other.
         public ?DateTimeImmutable $revision = null,
+        // Only in a rework: the pull request the accepted head belongs to, so a question the run parks names what it holds up.
+        public ?ChangeId $change = null,
     ) {
     }
 

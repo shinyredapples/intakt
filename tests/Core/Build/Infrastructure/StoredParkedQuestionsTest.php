@@ -9,17 +9,36 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedTask;
+use Intakt\Core\Build\Contract\QuestionedHead;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(StoredParkedQuestions::class)]
+#[CoversClass(QuestionedHead::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(ChangeAddress::class)]
+#[UsesClass(LedgerEvent::class)]
+#[UsesClass(RecordedEvent::class)]
+#[UsesClass(RecordedEvents::class)]
+#[UsesClass(PayloadFields::class)]
 #[CoversClass(ParkedQuestion::class)]
 #[CoversClass(ParkedChoice::class)]
 #[CoversClass(ParkedTask::class)]
@@ -30,13 +49,21 @@ final class StoredParkedQuestionsTest extends TestCase
 {
     private const string RUN = '3c9a7b52-1e4d-4f6a-8b2c-5d7e9f0a1b3c';
 
+    private const string NEWER_RUN = '7d1e2f30-4a5b-4c6d-8e9f-0a1b2c3d4e5f';
+
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+
+    private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    private const string KEEP = '{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
+
     private Connection $connection;
 
     public function testAParkedTaskGivesItsQuestionChoicesRecommendationAndTime(): void
     {
         $this->park('alpha', 7, '{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}');
 
-        $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
+        $question = $this->questions()->of('alpha', 7);
 
         self::assertEquals(new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN), $question);
     }
@@ -45,7 +72,7 @@ final class StoredParkedQuestionsTest extends TestCase
     {
         $this->park('alpha', 7, '{"question":"Which one?","choices":["zeta","alpha","mid"],"recommendation":"mid"}');
 
-        $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
+        $question = $this->questions()->of('alpha', 7);
 
         self::assertInstanceOf(ParkedQuestion::class, $question);
         self::assertSame(['zeta', 'alpha', 'mid'], array_map(static fn (ParkedChoice $choice): string => $choice->text, $question->choices));
@@ -55,7 +82,7 @@ final class StoredParkedQuestionsTest extends TestCase
     {
         $this->park('alpha', 7, '{"question":"Keep the old flag?","choices":["a","b"],"recommendation":"a"}');
 
-        $questions = new StoredParkedQuestions($this->connection);
+        $questions = $this->questions();
 
         self::assertSame([null, null], [$questions->of('alpha', 8), $questions->of('beta', 7)]);
     }
@@ -67,7 +94,7 @@ final class StoredParkedQuestionsTest extends TestCase
         $handBack = (string) json_encode(['question' => $question, 'choices' => ['a', 'b'], 'recommendation' => 'a']);
         $this->park('alpha', 7, $handBack);
 
-        self::assertSame([BuildQuestion::MAX_BYTES, $question], [strlen($handBack), new StoredParkedQuestions($this->connection)->of('alpha', 7)?->question]);
+        self::assertSame([BuildQuestion::MAX_BYTES, $question], [strlen($handBack), $this->questions()->of('alpha', 7)?->question]);
     }
 
     public function testTheTasksParkedInAProjectComeLowestFirstAndNoneOfAnotherProject(): void
@@ -76,7 +103,7 @@ final class StoredParkedQuestionsTest extends TestCase
             $this->park($project, $task, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
         }
 
-        self::assertEquals([new ParkedTask(4), new ParkedTask(12)], new StoredParkedQuestions($this->connection)->tasksOf('alpha'));
+        self::assertEquals([new ParkedTask(4), new ParkedTask(12)], $this->questions()->tasksOf('alpha'));
     }
 
     /**
@@ -120,7 +147,50 @@ final class StoredParkedQuestionsTest extends TestCase
         $this->park('alpha', 7, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
         $this->connection->update(ParkedTaskRecord::TABLE, $broken, ['project' => 'alpha']);
 
-        self::assertNull(new StoredParkedQuestions($this->connection)->of('alpha', 7));
+        self::assertNull($this->questions()->of('alpha', 7));
+    }
+
+    public function testTheReworkQuestionOfAStoredRowHoldsUpTheHeadItsRunWasSentToFix(): void
+    {
+        $this->park('alpha', 7, self::KEEP);
+
+        self::assertEquals([new QuestionedHead(self::HEAD)], $this->questions($this->parkedOnThePull())->headsHeldUpOn('alpha', 'https://github.com/Acme/Widgets/pull/7#top'));
+    }
+
+    public function testAParkingLineOfARunWhoseQuestionWasReplacedHoldsUpNoHead(): void
+    {
+        $this->park('alpha', 7, self::KEEP, self::NEWER_RUN);
+
+        self::assertSame([], $this->questions($this->parkedOnThePull())->headsHeldUpOn('alpha', self::PULL));
+    }
+
+    public function testAParkingLineThatNamesNoPullRequestHoldsUpNoHead(): void
+    {
+        $this->park('alpha', 7, self::KEEP);
+
+        self::assertSame([], $this->questions(new BuildRun('alpha', 7, self::RUN)->parkedPayload())->headsHeldUpOn('alpha', self::PULL));
+    }
+
+    public function testAQuestionOfAnotherPullRequestHoldsUpNoHeadOfThisOne(): void
+    {
+        $this->park('alpha', 7, self::KEEP);
+
+        self::assertSame([], $this->questions($this->parkedOnThePull(change: 'https://github.com/acme/widgets/pull/8'))->headsHeldUpOn('alpha', self::PULL));
+    }
+
+    public function testAParkingLineOfAnotherTaskOrProjectHoldsUpNoHead(): void
+    {
+        $this->park('alpha', 7, self::KEEP);
+        $otherProject = (string) json_encode(['project' => 'beta', 'task' => '7', 'run' => self::RUN, 'change' => self::PULL, 'head' => self::HEAD]);
+
+        self::assertSame([], $this->questions($this->parkedOnThePull(task: 8), $otherProject)->headsHeldUpOn('alpha', self::PULL));
+    }
+
+    public function testAProjectWithoutAStoredQuestionHoldsUpNoHead(): void
+    {
+        $this->park('beta', 7, self::KEEP);
+
+        self::assertSame([], $this->questions($this->parkedOnThePull())->headsHeldUpOn('alpha', self::PULL));
     }
 
     protected function setUp(): void
@@ -133,9 +203,24 @@ final class StoredParkedQuestionsTest extends TestCase
         return '"'.str_repeat('x', $bytes).'"';
     }
 
-    private function park(string $project, int $task, string $question): void
+    private function park(string $project, int $task, string $question, string $run = self::RUN): void
     {
-        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN);
+        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), $run);
         $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
+    }
+
+    // The ledger hands back every line it is given, whatever the read asks, so the store's own checks decide which lines count.
+    private function questions(string ...$parkingPayloads): StoredParkedQuestions
+    {
+        $lines = array_map(static fn (string $payload): RecordedEvent => new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::TaskParked, $payload), new DateTimeImmutable('2026-11-20 10:00:00')), array_values($parkingPayloads));
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKindsMentioning')->willReturn(new RecordedEvents($lines));
+
+        return new StoredParkedQuestions($this->connection, $ledger);
+    }
+
+    private function parkedOnThePull(string $run = self::RUN, string $change = self::PULL, int $task = 7): string
+    {
+        return new BuildRun('alpha', $task, $run, change: new ChangeId($change), head: self::HEAD)->parkedPayload();
     }
 }

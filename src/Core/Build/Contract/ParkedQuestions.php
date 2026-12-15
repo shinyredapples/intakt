@@ -14,4 +14,10 @@ interface ParkedQuestions
      * @return list<ParkedTask>
      */
     public function tasksOf(string $project): array;
+
+    // Only the head a rework run was sent to fix and asked about instead, and only while that run's question is the stored one, because an answer clears or replaces the row and the head must then move on (docs/architecture/dashboard.md).
+    /**
+     * @return list<QuestionedHead>
+     */
+    public function headsHeldUpOn(string $project, string $change): array;
 }

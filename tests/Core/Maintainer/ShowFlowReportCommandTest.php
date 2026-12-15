@@ -15,6 +15,7 @@ use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
 use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\HandOver;
@@ -444,7 +445,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $rounds = self::createStub(LatestRoundStatus::class);
         $rounds->method('of')->willReturnCallback(fn (string $project, string $change): ?ReviewStatus => $this->rounds[$change] ?? null);
         $application = new Application();
-        $application->addCommand(new ShowFlowReportCommand($source, $parked ?? new StoredParkedQuestions($this->connection), $rounds, new MockClock('2026-11-20 10:00:00'), $urgentShare));
+        $application->addCommand(new ShowFlowReportCommand($source, $parked ?? new StoredParkedQuestions($this->connection, self::createStub(Ledger::class)), $rounds, new MockClock('2026-11-20 10:00:00'), $urgentShare));
         $tester = new CommandTester($application->find('intakt:maintainer:flow-report'));
         $tester->execute(['project' => 'alpha'], ['capture_stderr_separately' => true]);
 

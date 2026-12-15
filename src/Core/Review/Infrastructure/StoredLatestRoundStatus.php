@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\QuestionedHead;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -24,6 +26,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         private ReviewRounds $rounds,
         private WatchedHeads $heads,
         private ListedHeads $listed,
+        private ParkedQuestions $questions,
     ) {
     }
 
@@ -55,6 +58,11 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return ReviewStatus::InReview;
         }
 
+        // Before every other wait, because the rework run sent to fix the listed head asked the owner instead, so nobody else can act on that head until the answer; read again on each pass, so the status moves on at the same head once the question is gone.
+        if ($this->heldUpByAQuestion($project, $change)) {
+            return ReviewStatus::WaitingOnYou;
+        }
+
         // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so every other card costs no read more.
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 
@@ -73,6 +81,20 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Pending => $this->protectedStatusOf($project, $change),
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
+    }
+
+    // At the head of the newest listing, read only when a question holds up some head of the pull request, so every other card costs no read of the listing, and a replacement head ends the wait as soon as it is listed.
+    private function heldUpByAQuestion(string $project, string $change): bool
+    {
+        $questioned = $this->questions->headsHeldUpOn($project, $change);
+
+        if ([] === $questioned) {
+            return false;
+        }
+
+        $head = $this->listed->headOf($project, $change);
+
+        return array_any($questioned, static fn (QuestionedHead $questionedHead): bool => $questionedHead->head === $head);
     }
 
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.

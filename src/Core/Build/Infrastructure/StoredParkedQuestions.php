@@ -12,8 +12,14 @@ use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Contract\ParkedTask;
+use Intakt\Core\Build\Contract\QuestionedHead;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Symfony\Component\Uid\Uuid;
 use ValueError;
 
@@ -22,6 +28,7 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
 {
     public function __construct(
         private Connection $connection,
+        private Ledger $ledger,
     ) {
     }
 
@@ -45,6 +52,31 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         );
 
         return array_map(static fn (mixed $task): ParkedTask => new ParkedTask(is_int($task) || is_string($task) ? (int) $task : 0), $tasks);
+    }
+
+    // The rows first, so a project without a stored question costs no read of the ledger; then the parking lines of exactly the stored rows' runs, because a parking line of a run whose question was answered or replaced holds up nothing.
+    public function headsHeldUpOn(string $project, string $change): array
+    {
+        $runs = $this->openRunsOf($project);
+
+        if ([] === $runs) {
+            return [];
+        }
+
+        $heads = [];
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions(...array_keys($runs)), LedgerEventKind::TaskParked) as $line) {
+            $payload = PayloadFields::of($line);
+            $run = $payload->text('run') ?? '';
+            $parkedOn = $payload->text('change');
+            $head = $payload->text('head');
+
+            if (isset($runs[$run]) && $project === $payload->text('project') && (string) $runs[$run] === $payload->text('task') && null !== $parkedOn && null !== $head && ChangeAddress::sameChange($parkedOn, $change)) {
+                $heads[$head] = new QuestionedHead($head);
+            }
+        }
+
+        return array_values($heads);
     }
 
     /**
@@ -87,5 +119,30 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
     private function choicesOf(BuildQuestion $question): array
     {
         return array_map(static fn (string $choice): ParkedChoice => new ParkedChoice($choice), $question->choices);
+    }
+
+    // Only rows the readers can vouch for, as of() reads them, keyed by the run that parked each.
+    /**
+     * @return array<string, int>
+     */
+    private function openRunsOf(string $project): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            sprintf('SELECT task, question, choices, recommendation, parked_at, run FROM %s WHERE project = ?', ParkedTaskRecord::TABLE),
+            [$project],
+            [ParameterType::STRING],
+        );
+        $runs = [];
+
+        foreach ($rows as $row) {
+            $question = $this->questionIn($row);
+            $task = $row['task'] ?? null;
+
+            if ($question instanceof ParkedQuestion && (is_int($task) || is_string($task))) {
+                $runs[$question->run] = (int) $task;
+            }
+        }
+
+        return $runs;
     }
 }

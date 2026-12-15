@@ -9,6 +9,13 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Build\Contract\QuestionedHead;
+use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
@@ -170,6 +177,13 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 
 // One tick over recorded GitHub answers for two pull requests, because the ledger of a real tick is the evidence: #7 with CI still running, #8 with CI finished and green.
 #[CoversNothing]
+#[UsesClass(StoredParkedQuestions::class)]
+#[UsesClass(QuestionedHead::class)]
+#[UsesClass(ParkedTasks::class)]
+#[UsesClass(ParkedTaskRecord::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(BuildQuestion::class)]
+#[UsesClass(Rework::class)]
 #[Group('persistence')]
 final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 {
@@ -440,6 +454,24 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $board = $this->pages()->cardRead()->board();
         self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1, []], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::Done), $this->status->comments]);
+    }
+
+    // Evidence E1 of #4922 over the recorded listing and the real label adapter, because a build has no forge access: the question of the rework of the listed head shows waiting on you in the label and the board until the pass after its answer, which moves both on at the same head.
+    public function testAnUnansweredQuestionOnTheListedHeadWaitsOnYouUntilThePassAfterItsAnswerAtTheSameHead(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->questionedRoundAtTheGreenHead($fixture);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $waiting = [$this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
+        $this->parkedTasks($fixture)->clear($this->reworkOfTheGreenHead());
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $board = $this->pages()->cardRead()->board();
+        self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1, []], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview), $this->status->comments]);
     }
 
     /**
@@ -908,6 +940,29 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $rounds = $fixture->transactions();
         $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
         $this->recordTheAskAtTheGreenHead($fixture, $roundId);
+    }
+
+    // A request for changes at the head the recorded listing holds for #8, whose rework run asked the owner instead of building, parked through the real store as the rework writes it.
+    private function questionedRoundAtTheGreenHead(RoundFixture $fixture): void
+    {
+        $roundId = $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
+        $this->judge($fixture);
+        $rounds = $fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
+        $this->parkedTasks($fixture)->park($this->reworkOfTheGreenHead(), BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}'), null);
+    }
+
+    private function reworkOfTheGreenHead(): BuildRun
+    {
+        return new BuildRun('alpha', 12, '5e0c1d2a-3b4f-4a6e-9c8d-7f1a2b3c4d5e', new Rework([], null, ''), new ChangeId(self::GREEN_PULL), self::GREEN);
+    }
+
+    private function parkedTasks(RoundFixture $fixture): ParkedTasks
+    {
+        $doctrine = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+
+        return new ParkedTasks($fixture->entities->getConnection(), $fixture->ledger(), $doctrine, new MockClock('2026-12-15 12:00:00'));
     }
 
     private function judge(RoundFixture $fixture): void

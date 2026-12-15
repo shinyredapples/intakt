@@ -9,9 +9,10 @@ use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 
-// The task, branch, fixes and decided head, because the rework run builds exactly that.
+// The task, branch, fixes, decided head and its pull request, because the rework run builds exactly that.
 final readonly class ReworkInput
 {
     public function __construct(
@@ -19,6 +20,7 @@ final readonly class ReworkInput
         public string $branch,
         public Rework $rework,
         public string $head,
+        public ChangeId $change,
     ) {
     }
 
