@@ -110,7 +110,7 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         self::assertSame(WithdrawalCause::CiCancelled, $this->fixture->round($round)->staleCause());
     }
 
-    // Marked as migration Version20261215161000 leaves a round marked before it: stale, without a cause.
+    // Written in the database, because migration Version20261215161000 leaves a round marked before it stale without a cause, which no code path stores any more.
     public function testARoundMarkedBeforeCausesWereKeptKeepsItsFailedCheckWhenACancellationMarksItAgain(): void
     {
         $round = $this->fixture->start(2)->id()->toRfc4122();

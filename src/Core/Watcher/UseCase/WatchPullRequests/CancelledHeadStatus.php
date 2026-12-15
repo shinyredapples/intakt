@@ -62,7 +62,7 @@ final readonly class CancelledHeadStatus
         }
 
         if ($published && $line instanceof Uuid) {
-            $this->remember($project, $decision->change, $line, $taken);
+            $this->remember($taken ?? new CancelledStatus($project, $decision->change, $line), $decision->change, $line);
         }
     }
 
@@ -78,14 +78,10 @@ final readonly class CancelledHeadStatus
         return new ReviewToken(self::TOKEN_PREFIX.hash('sha256', json_encode([$project, $change->id->value, $change->head->hash], JSON_THROW_ON_ERROR)));
     }
 
-    private function remember(string $project, OpenChange $change, Uuid $line, ?CancelledStatus $taken): void
+    private function remember(CancelledStatus $record, OpenChange $change, Uuid $line): void
     {
-        if ($taken instanceof CancelledStatus) {
-            $taken->publishedOn($change, $line);
-        } else {
-            $this->entities->persist(new CancelledStatus($project, $change, $line));
-        }
-
+        $record->publishedOn($change, $line);
+        $this->entities->persist($record);
         $this->entities->flush();
     }
 }

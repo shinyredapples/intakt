@@ -166,23 +166,6 @@ final class CancelledHeadStatusTest extends TestCase
         $this->lines = new WatcherLedger(new InMemoryLedger());
     }
 
-    // The head's line first, as SettleHead writes it before the status.
-    private function settle(CancelledHeadStatus $status, HeadDecision $decision): void
-    {
-        $this->lines->headDecided('alpha', $decision);
-        $status->publishFor('alpha', $decision);
-    }
-
-    private function recordedCancellation(string $head): Uuid
-    {
-        $decision = $this->decided(HeadAdmission::CiCancelled, $head);
-        $this->lines->headDecided('alpha', $decision);
-        $line = $this->lines->standingCancellation('alpha', $decision);
-        self::assertInstanceOf(Uuid::class, $line);
-
-        return $line;
-    }
-
     private function publisher(string $mode, ?string $handedOver = null): CancelledHeadStatus
     {
         $openings = self::createStub(Ledger::class);
@@ -208,10 +191,27 @@ final class CancelledHeadStatusTest extends TestCase
         return new HeadDecision(new OpenChange(new ChangeId('4'), new CommitId($head), new DateTimeImmutable('2026-11-02T09:30:00Z')), $admission, new DateTimeImmutable('2026-11-02T10:01:00Z'));
     }
 
+    // The head's line first, because SettleHead writes it before the status and the status record names that line.
+    private function settle(CancelledHeadStatus $status, HeadDecision $decision): void
+    {
+        $this->lines->headDecided('alpha', $decision);
+        $status->publishFor('alpha', $decision);
+    }
+
     private function onlyPublished(): PublishedVerdict
     {
         self::assertCount(1, $this->forge->published);
 
         return $this->forge->published[0]['verdict'];
+    }
+
+    private function recordedCancellation(string $head): Uuid
+    {
+        $decision = $this->decided(HeadAdmission::CiCancelled, $head);
+        $this->lines->headDecided('alpha', $decision);
+        $line = $this->lines->standingCancellation('alpha', $decision);
+        self::assertInstanceOf(Uuid::class, $line);
+
+        return $line;
     }
 }
