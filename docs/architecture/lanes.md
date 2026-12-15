@@ -611,7 +611,7 @@ A failed admission is logged as an error and counts as none: red, pending and fa
 
 `SettleHeads` matches each decision to an admission of the same project, change and commit that fits the watcher's own read, because the lane reads CI after it: `AdmittedBy::FinishedCi` fits only a head read green, `AdmittedBy::Age` a head read green or pending, and none fits a head read red or cancelled.
 
-It settles the heads in the order the lane admitted them (a blocker first, then finished CI, then age), and heads without an admission after them, so a finished-CI head of the project starts before one admitted by age even when the watcher read both heads green.
+It settles the heads in the order the lane admitted them (a blocker first, then finished CI, then age), and heads without an admission after them, so among blockers, and among the other heads, a finished-CI head of the project starts before one admitted by age even when the watcher read both heads green.
 
 A matched head the boot gate let through starts its round only with that admission: `RoundStarts` hands it to `StartedRounds::takingAfterStart()`, whose take calls `takeAdmitted()` inside the round start's transaction, and runs that start through `startWithCyclesLeft()`, which counts the change's review cycles again first.
 
