@@ -52,7 +52,7 @@ final readonly class LookAtQueuedHead
         $firstGreenAt = null !== $number ? $this->record($queued, $ci, $number) : null;
 
         // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again.
-        if (null !== $firstGreenAt) {
+        if ($firstGreenAt instanceof DateTimeImmutable) {
             ($this->blockers)($queued);
         }
 
