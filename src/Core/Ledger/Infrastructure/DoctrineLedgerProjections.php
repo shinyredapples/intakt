@@ -66,6 +66,12 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return $this->storedOf($projection) === $this->appliedOf($projection);
     }
 
+    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
+    private function readsEveryCommitOnceLocked(): bool
+    {
+        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
+    }
+
     /**
      * @return array{int, int}
      */
@@ -84,12 +90,6 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $applied = $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
 
         return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
-    }
-
-    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
-    private function readsEveryCommitOnceLocked(): bool
-    {
-        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
     // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read. Only SQLite adds a missing position inside the append, because its write lock admits one writer; on another engine two locking reads of a missing row take gap locks that let neither insert it (InnoDB's repeatable read), so a missing position is not locked there, and the state is left for catchUp(), which adds the position outside any transaction.
