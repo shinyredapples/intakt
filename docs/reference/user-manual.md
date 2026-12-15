@@ -69,7 +69,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A review frees its slot when it ends: its verdict is saved, its judging fails for good, a newer push replaces its head, its pull request closes or merges, its head is handed over, or it runs past its time limit (each reviewer's limit plus the judge's) (see [Review slots](../architecture/lanes.md#review-slots)).
 - The same queue's step for a missed CI start runs when that step looks at a head: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
-- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
+- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look, and so does a head whose only failure is the dependency audit while a blocker is open (see [The blocker label](#the-blocker-label)).
 - When an unreplaced cancelled CI run made the head red (a job ran out of time, or someone stopped the run), that row has the cause `ci_cancelled` and the builder's line says the run was cancelled.
 - The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
 - The count is taken again when the picked head's review starts, so a review that asked for changes in between and used the last cycle hands the head over instead of starting it.
@@ -1786,7 +1786,11 @@ Only pull requests a build of this install opened are marked, because Intakt's r
 
 Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other.
 
-Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes nothing, and a new push of the pull request is reviewed first only once it is marked again.
+For the review order Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes no order, and a new push of the pull request is reviewed first only once it is marked again.
+
+While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. Here the label on GitHub counts, so one you add by hand to an open pull request holds such heads too; remove it to let them go back.
+
+Once no open pull request carries the label (the fix merged or closed), the next pass sends a held head back as red CI. Planned: running its CI again once the fix merges (#4884).
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 

@@ -56,6 +56,8 @@ When main fails the dependency audit and a pull request a build of Intakt opened
 
 Intakt sees main failing in main's own CI, or in two other pull requests that leave the dependency files and the checks themselves alone and still fail the audit.
 
+While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure. Once the fix merges or closes, Intakt sends it back as usual. Any other failure beside the audit sends it back at once.
+
 When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
 
 Building tasks on its own is planned; for now you can check one task by hand, and Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)). This guide sticks to what works now.

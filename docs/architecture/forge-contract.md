@@ -177,6 +177,7 @@ Its production caller is the lane's blocker detection (#5108, part 2 of #5094): 
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them, and only of `.github/workflows/ci.yml` (as `gatePassStartedAt` reads them); a pull request of another repository is `ChangeNotFound` with nothing read.
+- **`soleFailedGateOf(project, ChangeId, CommitId)`** (#5167, part 1 of #4884): the one gate a red head failed on alone, or null, for the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker). It reads the same runs as `failedGatesOfChange`, but of every workflow, and keeps the newest of each `workflow_id` and `event`. A run still going or concluded `success`, `neutral` or `skipped` adds nothing. Any other conclusion than `failure`, or a failed run of another workflow than `.github/workflows/ci.yml`, is null. In each failed run, every job of the listed attempt that did not pass must have concluded `failure` with its gate step failed, no other step failed, and a vouched summary (as below); otherwise null. The answer is the gate when all those summaries together name exactly one.
 - **The runs and jobs:** `GitHubCiJobs` picks the runs of both reads (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
 - **The gate step:** only a failed job whose `steps` list `Run the gates` (the step of `.github/workflows/ci.yml` that runs `bin/check`) with conclusion `failure` is read; any other failed job names no gate and its log is not downloaded. A job listed without its `steps`, or whose failed gate step has no `started_at` or `completed_at`, is `ForgeReadFailed`.
 - **The gates:** `CheckSummary` reads that job's log through `GitHubJobLogs`, each line's GitHub timestamp read by `LogStamps` (shared with `CiLogExcerpt`). Inside the step whose `##[group]Run ` header echoes `bin/check`, it takes a line starting with `{"result":` only when nothing but runner lines (`##[...]`) follow it up to the step's own `##[error]Process completed with exit code 1.`, the exit `bin/check` gives after its summary.
@@ -203,7 +204,7 @@ On a pull request's head it was not: that head's code can print a summary and so
 
 A pass is the step's own conclusion, not a log line, and only `ci.yml` can give it, because a pull request's head can add a workflow of its own. A head that edits `ci.yml` also controls that step; that trust question belongs to #4880.
 
-Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
+Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`. For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`; the audit beside the tests, another workflow failed or cancelled, a cancelled job, a step failing after the gate step and a job without a vouched summary give null; another workflow that passed or still runs leaves the answer; a passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
 
 ### Changed files between two commits
 
@@ -223,6 +224,16 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
 Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+
+### Open blockers
+
+`BlockerMarks::hasOpenBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884) says whether another open pull request of the project carries the `blocker` label. Its caller is the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker).
+
+- **GitHub:** `Infrastructure/GitHubOpenBlockers` asks `GET /repos/<owner>/<repo>/issues?state=open&labels=blocker&per_page=100` once, through `github.client`. It keeps the entries that GitHub lists as pull requests (`pull_request` present), `open` and labeled `blocker`, checked again on the answer.
+- **Besides:** the asked pull request's own number is left out; a change outside the project's repository leaves every listed pull request in. An issue's label alone counts for nothing.
+- **Failures:** 100 entries or more (a page that may continue), an answer that is not a JSON list of objects, an entry without its labels or a positive number, any status but 200, an unreachable GitHub or no installation token is `ForgeReadFailed`.
+
+Tests: in `BlockerMarksOnSqliteTest.php`: another open marked pull request, the asked pull request's own mark, an issue marked alone, closed or unmarked entries, another repository's change, 99 and 100 entries, an object answer and an entry without its number.
 
 ### Forge budget
 
