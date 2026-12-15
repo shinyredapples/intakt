@@ -50,11 +50,14 @@ final readonly class MarkdownVisibleText
             return $this->codeSpanAt($text, $position);
         }
 
-        if (str_starts_with(substr($text, $position), self::COMMENT_OPENING)) {
+        if (0 === substr_compare($text, self::COMMENT_OPENING, $position, strlen(self::COMMENT_OPENING))) {
             return $this->commentAt($text, $position);
         }
 
-        return [$text[$position], $position + 1, null];
+        // Because only a backslash, a backtick or "<" can start something else, plain text is taken in one run up to the next of them.
+        $run = max(1, strcspn($text, '\\`<', $position));
+
+        return [substr($text, $position, $run), $position + $run, null];
     }
 
     /**

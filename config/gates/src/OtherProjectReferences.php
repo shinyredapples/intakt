@@ -42,8 +42,9 @@ final readonly class OtherProjectReferences
         $references = [];
 
         foreach ($this->visibleText->of($paragraph) as $number => [$line, $comments]) {
-            $found = $this->optedIn($comments) ? [] : $this->referencesOn($line);
-            $references = [...$references, ...array_map(static fn (string $reference): array => [$number, $reference], $found)];
+            foreach ($this->optedIn($comments) ? [] : $this->referencesOn($line) as $reference) {
+                $references[] = [$number, $reference];
+            }
         }
 
         return $references;
