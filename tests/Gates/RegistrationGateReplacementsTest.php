@@ -414,6 +414,55 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testAControllerlessRouteAtARecordedNameWhoseMarkedAliasConfigRenamedOntoASecondAttributeRouteFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe')]\n    #[Route('/x', name: 'x_probe_show_probe')]");
+        $sandbox->write('config/routes/moved.php', <<<'PHP'
+            <?php
+            $routes = $loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');
+            $index = array_search('probe_show_probe', array_keys($routes->all()), true);
+            foreach ($routes->getAliases() as $name => $alias) {
+                if (str_contains($name, "\0") && str_ends_with($name, '.'.$index)) {
+                    $routes->remove($name);
+                    $routes->addAlias('x_'.$name, $alias->getId());
+                }
+            }
+            $routes->add('probe_show_probe', new \Symfony\Component\Routing\Route('/replacement'));
+
+            return $routes;
+            PHP);
+        self::assertSame('/replacement', $this->listedPathIn($sandbox));
+
+        self::assertSame([self::replacementOf('probe_show_probe')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testASecondAttributeRouteAtTheStalePrefixedNameHidesNoReplacementAtTheBareNameALoaderMovedTheRouteBackTo(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe')]\n    #[Route('/other', name: 'p_probe_show_probe')]");
+        $sandbox->write('config/routes/moved.php', <<<'PHP'
+            <?php
+            $routes = $loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');
+            $originals = $routes->all();
+            $routes->addNamePrefix('p_');
+            foreach ($originals as $name => $route) {
+                $routes->remove('p_'.$name);
+            }
+            foreach ($originals as $name => $route) {
+                $routes->add($name, $route);
+            }
+            $routes->add('probe_show_probe', new \Symfony\Component\Routing\Route('/replacement'));
+
+            return $routes;
+            PHP);
+        self::assertSame('/replacement', $this->listedPathIn($sandbox));
+
+        self::assertSame([self::replacementOf('probe_show_probe')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testAConfigRouteRegisteredOnlyWhenNoAliasOfTheImportDanglesFailsTheGate(): void
     {
         $sandbox = $this->routeSandbox();
