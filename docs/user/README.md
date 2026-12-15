@@ -106,6 +106,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
 `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` (all required) reworks this install's sent-back pull request, three times at most, never a head the reviewed-head budget handed over (`review_budget_reached`, even approved). It builds on its branch with the task, findings, failed checks and reviews, then pushes signed, never forced ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
+
 Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
