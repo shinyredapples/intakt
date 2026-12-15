@@ -64,7 +64,6 @@
       "05bed1a7362e4b5d": 100,
       "0f2634d3d1e3f007": 239,
       "340239a993926314": 196,
-      "6c1284a572167cda": 1726,
       "71a9228a9a751467": 323,
       "888df2793b8502cd": 177,
       "8f66273f52aac97d": 699,
@@ -81,7 +80,6 @@
       "6f5fb9c505cf592c": 327,
       "6fabd801f0829523": 215,
       "83ec88b3e0253b7b": 502,
-      "862856e9fdb9c386": 872,
       "9d52cfdd81f302e3": 263,
       "a1cb007e92e225ce": 331,
       "ba726c5e328d53e4": 770,
@@ -97,7 +95,6 @@
       "d1c6a2fe22ad88b7": 114
     },
     "docs/architecture/builder-prompt.md": {
-      "74eec47bf1cf081b": 207,
       "8d5158e0878f6e96": 149
     },
     "docs/architecture/capability-tiers.md": {
@@ -492,7 +489,6 @@
     },
     "docs/architecture/model-choice.md": {
       "028d76cb5f537d71": 154,
-      "3ace47c7908b0e21": 307,
       "66babda97e8c7615": 130,
       "a93e40aeddd308c0": 111
     },
@@ -1842,13 +1838,13 @@
   },
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14692,
-    "docs/guide/accounts-and-costs.md": 2980,
+    "docs/guide/accounts-and-costs.md": 2976,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2234,
     "docs/guide/how-intakt-works.md": 4437,
-    "docs/guide/steering-intakt.md": 2366,
+    "docs/guide/steering-intakt.md": 2364,
     "docs/guide/symfony-in-intakt.md": 2640,
-    "docs/guide/the-engine-room.md": 6109,
+    "docs/guide/the-engine-room.md": 6105,
     "docs/guide/the-journey-of-a-task.md": 5321,
     "docs/guide/why-isnt-anything-happening.md": 2926,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,

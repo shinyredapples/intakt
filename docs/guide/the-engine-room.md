@@ -37,7 +37,7 @@ A pause or drain stops new slot assignments, urgent ones too; an occupied slot s
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-A killed worker loses nothing: another worker takes its job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer's job still waits 90 minutes. A built task keeps its slot: freeing it after the build is not built yet.
+Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. A built task keeps its slot: freeing it after the build is not built yet.
 
 ## Time limits: one command and the whole session
 

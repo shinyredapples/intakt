@@ -69,6 +69,18 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(length: 32, nullable: true, enumType: Provider::class)]
     private ?Provider $substitute = null;
 
+    // The async queue row whose consumer took the current attempt, so a startup recovery that proves that very delivery abandoned ends this hold and no other; null for a direct call and for holds taken before it was kept, which keep the ceiling.
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $deliveryId = null;
+
+    // The conversation of the attempt that delivery took, because an earlier-release consumer starts a new attempt without knowing delivery_id, which then still names the delivery of the attempt before; a start time would not tell two attempts of one stored second apart.
+    #[ORM\Column(type: 'uuid', nullable: true)]
+    private ?UuidV7 $deliveryConversationId = null;
+
+    // When a startup recovery ended the hold, so the next delivery counts the worker as stopped at once instead of waiting out the ceiling.
+    #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $holdEndedAt = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
@@ -103,6 +115,32 @@ final class RoundReviewer implements HasPlace
         ++$this->restarts;
         $this->agentSessionId = null;
         $this->agentSessionAccount = null;
+    }
+
+    // Only a running reviewer is held; every attempt names its own delivery, also none, so a recovery of the delivery behind an earlier attempt cannot end this one's hold.
+    public function recordHolder(?string $deliveryId): void
+    {
+        if (ReviewerState::Running !== $this->state) {
+            return;
+        }
+
+        $this->deliveryId = $deliveryId;
+        $this->deliveryConversationId = null === $deliveryId ? null : $this->conversationId;
+        $this->holdEndedAt = null;
+    }
+
+    // Only the attempt this very delivery took, so the hold of a live consumer or of an attempt taken since stays; an attempt whose conversation differs from the one stored with the delivery was taken since, by an earlier-release consumer. A hold that names no delivery keeps its ceiling: an earlier-release consumer may still run it during an update while a duplicate delivery of the same reviewer is given back, and nothing proves which one held it.
+    public function endHoldOf(string $deliveryId, DateTimeImmutable $now): void
+    {
+        if (ReviewerState::Running === $this->state && $deliveryId === $this->deliveryId && $this->isAttemptOfTheDelivery()) {
+            $this->holdEndedAt = $now;
+        }
+    }
+
+    // The delivery that took the current attempt, or null when none did or the attempt was started since, so a worker that starts its own attempt over can carry its hold along.
+    public function holdingDelivery(): ?string
+    {
+        return $this->isAttemptOfTheDelivery() ? $this->deliveryId : null;
     }
 
     public function recordInterruption(): void
@@ -174,10 +212,26 @@ final class RoundReviewer implements HasPlace
         return $this->state->isFinished();
     }
 
-    // Null unless running, because only a reviewer a worker is reviewing is held by one.
+    // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on. An end stored beside another conversation belongs to an attempt before: an earlier-release consumer starts a new attempt without knowing the column, and its hold must keep the full ceiling. Told apart by the conversation and not by comparing the end with the start, because a clock that steps back between the take and the recovery stores an end before the start of the very attempt it ended.
     public function heldUntil(): ?DateTimeImmutable
     {
-        return ReviewerState::Running === $this->state ? $this->startedAt?->add(new DateInterval(self::REVIEW_CEILING)) : null;
+        if (ReviewerState::Running !== $this->state || !$this->startedAt instanceof DateTimeImmutable) {
+            return null;
+        }
+
+        $ceiling = $this->startedAt->add(new DateInterval(self::REVIEW_CEILING));
+
+        if (!$this->holdEndedAt instanceof DateTimeImmutable || !$this->isAttemptOfTheDelivery()) {
+            return $ceiling;
+        }
+
+        return min($ceiling, $this->holdEndedAt);
+    }
+
+    // Over whatever the clock says, because a clock that steps back after the recovery would put the stored end ahead of now and bring the ended hold back.
+    public function holdHasEnded(): bool
+    {
+        return ReviewerState::Running === $this->state && $this->holdEndedAt instanceof DateTimeImmutable && $this->isAttemptOfTheDelivery();
     }
 
     public function agentSessionId(): ?string
@@ -241,5 +295,10 @@ final class RoundReviewer implements HasPlace
     public function moveTo(string $place): void
     {
         $this->state = ReviewerState::from($place);
+    }
+
+    private function isAttemptOfTheDelivery(): bool
+    {
+        return $this->deliveryConversationId?->equals($this->conversationId) ?? false;
     }
 }
