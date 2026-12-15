@@ -53,7 +53,7 @@ A CLI that is not executable (shell status 126, `found on PATH but not executabl
 
 The error names the project, the tier key, the CLI, the reason and the in-process callers, and the command exits with 1, which stops the start.
 
-Tests: `tests/Core/Ai/UseCase/CheckStartupClisCommandTest.php` (fixture CLIs on a fixture-only `PATH`) and the real check in `tests/Core/Dashboard/Infrastructure/EntrypointProcessesTest.php`.
+Tests: `tests/Core/Ai/UseCase/CheckStartupClisCommandTest.php` (fixture CLIs on a fixture-only `PATH`, a stub review image), `tests/Core/Job/UseCase/BuildJobImage/ManifestReviewImageClisTest.php` and `CliManifestTest.php` (fixture manifests and locks), and the real check in `tests/Core/Dashboard/Infrastructure/EntrypointProcessesTest.php`.
 
 **Output limit.** `ProjectsConfiguration` gives each tier an integer `max_output` (minimum 1, default `Tier::defaultMaxOutput()`: 16000 strong, 8000 standard, 4000 light), kept at the tier level so its substitutes share it. `ConfiguredTierResolver` puts it into `ResolvedModel::$maxOutput` (null when a mapping carries none, which sends no limit), and `TierPlatform::invoke()` adds it to the Platform options as `PlatformOptions::MAX_OUTPUT_TOKENS`, which the Anthropic and generic bridges map to their own parameter; an option the caller already set wins, and a provider with `Provider::limitsOutput()` false (`claude_code`, `codex`) gets none. A reviewer's retry after a stop at the limit runs on `ResolvedModel::withMaxOutput()` with twice that limit, so it needs no setting of its own (see [Review flow](review-flow.md)). Tests: `TierPlatformTest.php` (the limit of each tier reaches the vendor call of that tier through a recording platform) and `ProjectsConfigurationTest.php`.
 
