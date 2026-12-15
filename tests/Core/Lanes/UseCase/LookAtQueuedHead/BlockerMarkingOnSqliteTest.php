@@ -69,6 +69,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string FIX_HEAD = '4871cccccccccccccccccccccccccccccccccccc';
     private const string BOARD_HEAD = '4872dddddddddddddddddddddddddddddddddddd';
     private const string GUIDE_HEAD = '4873eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    private const string OLDER_MAIN = '4869bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const array MAIN_BASE = ['ref' => 'main', 'sha' => self::MAIN_HEAD];
     private const string AMONG_OTHERS = 'fix-green-among-others.json';
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string LOGS = 'https://logs.example.test/job/';
@@ -209,7 +211,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertNotNull($looked->firstGreenAt);
         self::assertSame([self::WRITES[0]], $this->writes);
-        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI: '.self::REJECTED_WRITE);
+        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI or other heads: '.self::REJECTED_WRITE);
     }
 
     public function testAPullRequestNoBuildOfThisInstallOpenedIsNotMarkedAndNothingIsRead(): void
@@ -232,7 +234,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertNotNull($looked->firstGreenAt);
         self::assertSame([], $this->writes);
-        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI: '.self::UNREADABLE_MAIN);
+        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI or other heads: '.self::UNREADABLE_MAIN);
     }
 
     public function testAnAdvisoryFixIsMarkedWhenTheAuditFailsOnTwoOtherHeadsThatLeaveItsInputsUntouched(): void
@@ -371,6 +373,105 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
 
         self::assertContains('runs@'.self::FIX_HEAD, $this->reads);
         self::assertSame([], $this->writes);
+    }
+
+    public function testAuditFailuresOfRunsMergedIntoAnotherBranchMarkNothing(): void
+    {
+        $this->answers = [
+            ...$this->mainPassing(),
+            ...$this->fixChanging('composer.lock'),
+            ...$this->bothOthersFailingTheAuditUntouched(),
+            ...$this->bothOtherRunsWith(base: ['ref' => 'maintenance', 'sha' => self::OLDER_MAIN]),
+            ...$this->fixPassingTheGates('success'),
+        ];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        self::assertNotContains(self::MAIN_HEAD.'...'.self::OLDER_MAIN, $this->comparisons);
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAuditFailuresOfRunsThatListNoBaseMarkNothing(): void
+    {
+        $this->answers = [
+            ...$this->mainPassing(),
+            ...$this->fixChanging('composer.lock'),
+            ...$this->bothOthersFailingTheAuditUntouched(),
+            ...$this->bothOtherRunsWith(base: null),
+            ...$this->fixPassingTheGates('success'),
+        ];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAuditFailuresFromAWorkflowOtherThanTheProjectsCiMarkNothingAndReadNoJobs(): void
+    {
+        $this->answers = [
+            ...$this->mainPassing(),
+            ...$this->fixChanging('composer.lock'),
+            ...$this->bothOthersFailingTheAuditUntouched(),
+            ...$this->bothOtherRunsWith(['workflow_id' => 11, 'path' => '.github/workflows/experimental.yml']),
+            ...$this->fixPassingTheGates('success'),
+        ];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame(['runs@'.self::MAIN_HEAD, 'runs@'.self::BOARD_HEAD, 'runs@'.self::GUIDE_HEAD], $this->reads);
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAuditFailuresOfRunsMergedIntoAnOlderMainWhoseLockFileChangedSinceMarkNothing(): void
+    {
+        $this->answers = [
+            ...$this->mainPassing(),
+            ...$this->fixChanging('composer.lock'),
+            ...$this->bothOthersFailingTheAuditUntouched(),
+            ...$this->bothOtherRunsWith(base: ['ref' => 'main', 'sha' => self::OLDER_MAIN]),
+            ...$this->compared(self::MAIN_HEAD, self::OLDER_MAIN, []),
+            ...$this->compared(self::OLDER_MAIN, self::MAIN_HEAD, $this->changed('composer.lock')),
+            ...$this->fixPassingTheGates('success'),
+        ];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAuditFailuresOfRunsMergedIntoAnOlderMainThatHeldTheInputsMarkTheFix(): void
+    {
+        $this->answers = [
+            ...$this->mainPassing(),
+            ...$this->fixChanging('composer.lock'),
+            ...$this->bothOthersFailingTheAuditUntouched(),
+            ...$this->bothOtherRunsWith(base: ['ref' => 'main', 'sha' => self::OLDER_MAIN]),
+            ...$this->compared(self::MAIN_HEAD, self::OLDER_MAIN, []),
+            ...$this->compared(self::OLDER_MAIN, self::MAIN_HEAD, $this->changed('docs/guide.md')),
+            ...$this->fixPassingTheGates('success'),
+        ];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        $compared = array_count_values($this->comparisons);
+        self::assertSame([1, 1], [$compared[self::MAIN_HEAD.'...'.self::OLDER_MAIN] ?? 0, $compared[self::OLDER_MAIN.'...'.self::MAIN_HEAD] ?? 0]);
+        self::assertSame(self::WRITES, $this->writes);
+    }
+
+    public function testAComparisonListingItsFilesAsAnObjectShowsNoHeadUntouched(): void
+    {
+        $this->answers = [
+            ...$this->mainPassing(),
+            ...$this->fixChanging('composer.lock'),
+            ...$this->bothOthersFailingTheAuditUntouched(),
+            'compare/'.self::MAIN_HEAD.'...'.self::BOARD_HEAD => '{"status":"diverged","files":{}}',
+            ...$this->fixPassingTheGates('success'),
+        ];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame([], $this->writes);
+        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI or other heads: GitHub listed the compared files as something other than a list.');
     }
 
     protected function setUp(): void
@@ -650,9 +751,37 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $run = $number - 4000;
 
         return [
-            'runs/'.$head => $this->listing('workflow_runs', [[...$this->workflowRun($run, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [['number' => $number]]]]),
+            'runs/'.$head => $this->listing('workflow_runs', [$this->otherRun($head, $number)]),
             'jobs/'.$run => $this->listing('jobs', [$this->job($run + 9000, $run, 'failure')]),
             'log/'.($run + 9000) => $log,
+        ];
+    }
+
+    // Merged into main's pinned head by default, as GitHub lists the base of a pull request's run; a null base leaves it out of the run's entry.
+    /**
+     * @param array<string, mixed>   $override
+     * @param ?array<string, string> $base
+     *
+     * @return array<string, mixed>
+     */
+    private function otherRun(string $head, int $number, array $override = [], ?array $base = self::MAIN_BASE): array
+    {
+        $entry = null === $base ? ['number' => $number] : ['number' => $number, 'base' => $base];
+
+        return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry], ...$override];
+    }
+
+    /**
+     * @param array<string, mixed>   $override
+     * @param ?array<string, string> $base
+     *
+     * @return array<string, string>
+     */
+    private function bothOtherRunsWith(array $override = [], ?array $base = self::MAIN_BASE): array
+    {
+        return [
+            'runs/'.self::BOARD_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::BOARD_HEAD, 4872, $override, $base)]),
+            'runs/'.self::GUIDE_HEAD => $this->listing('workflow_runs', [$this->otherRun(self::GUIDE_HEAD, 4873, $override, $base)]),
         ];
     }
 }

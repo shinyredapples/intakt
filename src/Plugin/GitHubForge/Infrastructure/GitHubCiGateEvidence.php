@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\TestedBase;
 use Override;
 
 // Reads the failed jobs' logs here and hands out only validated gate names, so no log text leaves the plugin.
@@ -45,17 +48,27 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $repository = $this->repositories->addressOf($project);
 
-        return $this->evidenceAt($head, $change, $this->gatesOfFailedRuns($repository, $this->ci->runsOfChange($repository, $change, $head)));
+        return $this->evidenceAt($head, $change, $this->gatesOfFailedRuns($repository, $this->gateRunsOfChange($repository, $change, $head)), fn (array $run): ?TestedBase => $this->ci->testedBaseOf($repository, $run, $change));
     }
 
     #[Override]
     public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
     {
         $repository = $this->repositories->addressOf($project);
-        $gateRuns = array_values(array_filter($this->ci->runsOfChange($repository, $change, $head), fn (array $run): bool => self::GATE_WORKFLOW === $this->ci->workflowPathOf($run)));
-        $starts = array_merge(...array_map(fn (array $run): array => $this->passStartsIn($repository, $run), $this->ci->newest($gateRuns)));
+        $starts = array_merge(...array_map(fn (array $run): array => $this->passStartsIn($repository, $run), $this->ci->newest($this->gateRunsOfChange($repository, $change, $head))));
 
         return [] === $starts ? null : max($starts);
+    }
+
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    private function gateRunsOfChange(RepositoryAddress $repository, ChangeId $change, CommitId $head): array
+    {
+        return array_values(array_filter($this->ci->runsOfChange($repository, $change, $head), fn (array $run): bool => self::GATE_WORKFLOW === $this->ci->workflowPathOf($run)));
     }
 
     /**
@@ -72,16 +85,18 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
 
     /**
      * @param iterable<array<mixed>, array<string, DateTimeImmutable>> $gatesByRun
+     * @param ?Closure(array<mixed>): ?TestedBase $baseOf
      *
      * @return list<FailedCiGate>
      */
-    private function evidenceAt(CommitId $head, ?ChangeId $change, iterable $gatesByRun): array
+    private function evidenceAt(CommitId $head, ?ChangeId $change, iterable $gatesByRun, ?Closure $baseOf = null): array
     {
         $evidence = [];
         foreach ($gatesByRun as $run => $gates) {
             $origin = $this->ci->originOf($run, $change);
+            $base = $baseOf instanceof Closure ? $baseOf($run) : null;
             foreach ($gates as $gate => $failedAt) {
-                $evidence[] = new FailedCiGate($gate, $head, $origin, $failedAt);
+                $evidence[] = new FailedCiGate($gate, $head, $origin, $failedAt, $base);
             }
         }
 

@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\TestedBase;
 use JsonException;
 
 // Shared by the failed-job count and the gate evidence, because both must pick the same runs of one head and the jobs of the same attempt.
@@ -153,6 +154,31 @@ final readonly class GitHubCiJobs
     public function originOf(array $run, ?ChangeId $change): CiRunOrigin
     {
         return new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), $change);
+    }
+
+    // Read from the run's own entry for the pull request, because another pull request listed on the same run may target another base; null when GitHub lists no base, a base that is not an object of a branch name and a full hash fails the read.
+    /**
+     * @param array<mixed> $run
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function testedBaseOf(RepositoryAddress $repository, array $run, ChangeId $change): ?TestedBase
+    {
+        $number = $this->pullRequestNumberIn($repository, $change);
+        $pulls = $run['pull_requests'] ?? null;
+        $entry = is_array($pulls) ? array_find($pulls, static fn (mixed $pull): bool => is_array($pull) && $number === ($pull['number'] ?? null)) : null;
+        if (!is_array($entry) || !array_key_exists('base', $entry)) {
+            return null;
+        }
+
+        $base = $entry['base'];
+        $branch = is_array($base) ? ($base['ref'] ?? null) : null;
+        $commit = is_array($base) ? ($base['sha'] ?? null) : null;
+
+        return is_string($branch) && '' !== $branch && is_string($commit) && 1 === preg_match('/^[0-9a-f]{40}\z/', $commit)
+            ? new TestedBase($branch, new CommitId($commit))
+            : throw new ForgeReadFailed(sprintf('GitHub listed the base of pull request %d on run %d without its branch or commit.', $number, $this->idOf($run)));
     }
 
     // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.

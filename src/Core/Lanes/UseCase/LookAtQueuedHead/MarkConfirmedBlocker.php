@@ -49,7 +49,7 @@ final readonly class MarkConfirmedBlocker
             $this->markWhenMainConfirms($fix);
         } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed|ChangeNotFound|ChangeIdEmpty $failure) {
             // Logged and left, because the mark is a mirror for people and the look's admission must go on unchanged.
-            $this->logger->warning('Could not decide or mark a blocker from main\'s own CI: {reason}', ['project' => $fix->project, 'change' => $fix->change, 'head' => $fix->head, 'reason' => $failure->getMessage()]);
+            $this->logger->warning('Could not decide or mark a blocker from main\'s own CI or other heads: {reason}', ['project' => $fix->project, 'change' => $fix->change, 'head' => $fix->head, 'reason' => $failure->getMessage()]);
         }
     }
 

@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\TestedBase;
 
 // The second blocker route: a gate failing on other pull requests' heads that hold its inputs exactly as main does fails because of main (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class FindUntouchedGateFailures
@@ -58,7 +59,35 @@ final readonly class FindUntouchedGateFailures
             }
         }
 
-        return $this->latestWhenSeenOnEnoughHeads($failures);
+        return $this->latestWhenSeenOnEnoughHeads($this->testedOnMainsInputs($fix->project, $failures, $main, $inputs));
+    }
+
+    // A pull request's run tests its head merged into its base, so the base must be main and hold the inputs as main's pinned head does; a run that names no base proves nothing.
+    /**
+     * @param list<FailedCiGate> $failures
+     * @param list<string>       $inputs
+     *
+     * @return list<FailedCiGate>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function testedOnMainsInputs(string $project, array $failures, ForgeBranch $main, array $inputs): array
+    {
+        $holding = [];
+        $tested = [];
+        foreach ($failures as $failed) {
+            if (!$failed->base instanceof TestedBase || $failed->base->branch !== $main->name) {
+                continue;
+            }
+            $commit = $failed->base->commit;
+            $holding[$commit->hash] ??= $commit->equals($main->head) || $this->holdsInputsAsMain($project, new CommitRange($main->head, $commit), $inputs);
+            if ($holding[$commit->hash]) {
+                $tested[] = $failed;
+            }
+        }
+
+        return $tested;
     }
 
     // A list the forge could not give whole says nothing (null), because a cut-off list proves no path untouched.
