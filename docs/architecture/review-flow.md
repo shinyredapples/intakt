@@ -131,6 +131,7 @@ Tests: `tests/Core/Review/Domain/CountedVoteTest.php` covers both sides of each 
 
 - Deferred or rejected P3s approve; a P3 on the act list or a P2 gives `changes`.
 - A dropped P2, a dropped P3, an unmatched P3 or a P3 without a mark gives `blocked`; a dropped finding beside an act one gives `changes`.
+- A refuted finding approves for its own reviewer, also as an exact repeat of its id; a repeat with other text or another search target, a quote drop of a name claim, and a refuted finding beside an act one do not.
 - A repeat is matched by its shown id only; a repeat of an id not shown is matched by content, because the ledger gives each new finding an id of its own.
 - A deferred P3 approves beside another reviewer's P2 of the same text, and that P2 still gives `changes`.
 - Through a real `FindingLedger`, a deferred P3 approves beside another reviewer's P3 on the act list that differs only in its evidence, or only in `regression`, or only in `gate_gap`, and that one gives `changes`.
@@ -412,7 +413,7 @@ A run of the same length in prose may pair with its run, so it is such a span as
 
 `Finding::$symbol` is never read: it is place, like file and line, so a finding without a checked quote goes to the verdict step whatever its symbol. A round whose every finding is dropped is recorded as decided (state `judged`) without a verdict step call. `ReviewRound::reportedFindingsJson()` keeps every finding as reported.
 
-The handler keeps the reason `reasonToDrop()` returns (such as `none of its 1 quoted code fragments is in the change`) with the finding as a `Contract\DroppedFinding` (`id`, `severity`, `text`, `file`, `line`, `reason`, `nearest`, `gateGap`) and hands the list to `DecidedFindings::of()` as `dropped`.
+The handler keeps the reason `reasonToDrop()` returns (such as `none of its 1 quoted code fragments is in the change`) with the finding as a `Contract\DroppedFinding` (`id`, `severity`, `text`, `file`, `line`, `reason`, `nearest`, `gateGap`, and `kind` `quote`) and hands the list to `DecidedFindings::of()` as `dropped`.
 
 `RoundLedger::judgeDone()` writes it under `dropped` in the round's `judge_done` event (empty when nothing was dropped; a row written before the key existed reads with none, through the default of `VerdictStepDone::$dropped`).
 

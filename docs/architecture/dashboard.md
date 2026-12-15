@@ -1591,7 +1591,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A dropped finding is not in `findings`, so `ReviewSummary`'s finding count leaves it out. A round with only dropped findings no longer reads "The reviewers reported no findings".
 
-  Tests: `LedgerRoundsTest`, `JudgedRoundFindingsPageTest`, and `MergedActEntryPageTest`. The last runs a round through `ReviewChange` with a finding quoting an absent name, shown as dropped with its reason, and one with only an absent symbol, which is judged.
+  Tests: `LedgerRoundsTest`, `JudgedRoundFindingsPageTest`, and `MergedActEntryPageTest`. The last runs a round through `ReviewChange` with a finding quoting an absent name, shown as dropped with its reason, and one with only an absent symbol, which is judged. It also replays a round whose only finding says a class is missing: it approves with a "Refuted by the head's code" card when the head declares the class, and still requests changes when the head only references it.
 
   Since #4378 the reason line reads `Dropped before the verdict step: <reason>`, and the list of dropped findings is labeled "Findings of round N dropped before the verdict step".
 
