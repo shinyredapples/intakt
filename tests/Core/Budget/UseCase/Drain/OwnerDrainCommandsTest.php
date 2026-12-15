@@ -166,9 +166,7 @@ final class OwnerDrainCommandsTest extends KernelTestCase
 
     public function testTheUndrainCommandRemovesTheDeploysReviewAdmissionMarkWithTheDrain(): void
     {
-        $share = self::getContainer()->getParameter('kernel.share_dir');
-        self::assertIsString($share);
-        $mark = $share.'/deploy/review-admission-closed';
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
         $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
         new Filesystem()->dumpFile($mark, 'the drain a deploy found idle under');
 
@@ -179,6 +177,26 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         } finally {
             new Filesystem()->remove($mark);
         }
+    }
+
+    public function testTheUndrainCommandLeavesTheDrainInPlaceWhenTheDeploysMarkCannotBeRemoved(): void
+    {
+        $deploy = self::getContainer()->getParameter('kernel.share_dir').'/deploy';
+        $files = new Filesystem();
+        $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+        $files->dumpFile($deploy.'/review-admission-closed', 'the drain a deploy found idle under');
+        $files->touch($deploy.'/intakt-deploy.lock');
+        chmod($deploy, 0o500);
+
+        try {
+            $undrain = $this->console('intakt:undrain', []);
+        } finally {
+            chmod($deploy, 0o700);
+            $files->remove($deploy.'/review-admission-closed');
+        }
+
+        self::assertSame([Command::FAILURE, StartDecision::Draining], [$undrain->getStatusCode(), $this->decide()]);
+        self::assertStringContainsString('Permission denied', $undrain->getDisplay());
     }
 
     protected function setUp(): void

@@ -52,6 +52,9 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
     }
 
     // Removes whatever stands at the mark's path, also a folder or a FIFO, so lifting the drain recovers from an unusable mark too.
+    /**
+     * @throws DeployMarkUnusable
+     */
     public function reopen(): void
     {
         try {
@@ -59,6 +62,11 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         } catch (IOException $failure) {
             throw DeployMarkUnusable::unremovable($this->file(), $failure->getMessage());
         }
+    }
+
+    private function file(): string
+    {
+        return $this->directory.'/'.self::FILE;
     }
 
     private function read(): string
@@ -75,10 +83,5 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         }
 
         return $mark;
-    }
-
-    private function file(): string
-    {
-        return $this->directory.'/'.self::FILE;
     }
 }
