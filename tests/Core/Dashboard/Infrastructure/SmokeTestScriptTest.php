@@ -189,7 +189,7 @@ final class SmokeTestScriptTest extends TestCase
 
     public function testTheMemoryLimitStepFailsWithoutAWorkerCeiling(): void
     {
-        // False drops the variable the test run itself has from .env.
+        // False, because the test run has the variable from .env and the step would otherwise inherit it.
         $process = $this->memoryLimitStep('512M', ['WORKER_MEMORY_CEILING_MB' => false]);
 
         self::assertSame(1, $process->getExitCode());

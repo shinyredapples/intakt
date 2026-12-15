@@ -51,7 +51,10 @@ final class ReleaseImageMemoryTest extends TestCase
 
         self::assertSame(0, $consumer->getExitCode(), $consumer->getOutput().$consumer->getErrorOutput());
         self::assertStringNotContainsString('Allowed memory size', $consumer->getOutput().$consumer->getErrorOutput());
-        self::assertSame(1, preg_match('/^handled a message holding (\d+) bytes$/m', $consumer->getOutput(), $held), $consumer->getOutput());
+        if (1 !== preg_match('/^handled a message holding (\d+) bytes$/m', $consumer->getOutput(), $held)) {
+            self::fail('The consumer handled no message: '.$consumer->getOutput());
+        }
+
         self::assertGreaterThan($ceiling * self::MEGABYTE, (int) $held[1]);
         self::assertLessThan(ini_parse_quantity($limit), (int) $held[1]);
         self::assertStringContainsString("left in the queue: 1\n", $consumer->getOutput());

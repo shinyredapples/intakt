@@ -17,7 +17,8 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 // A consumer for ReleaseImageMemoryTest: run as `php -d memory_limit=<limit> memory-ceiling-consumer.php <bytes> messenger:consume memory --memory-limit=<ceiling>M`, it queues two messages whose handler keeps <bytes> allocated, so the worker holds them when it checks its ceiling after the first message.
 require dirname(__DIR__, 5).'/vendor/autoload.php';
 
-$bytes = (int) ($argv[1] ?? 0);
+$arguments = $argv ?? [];
+$bytes = (int) ($arguments[1] ?? 0);
 $kept = new ArrayObject();
 $transport = new InMemoryTransport();
 $transport->send(new Envelope(new stdClass()));
@@ -37,7 +38,7 @@ $application->addCommand(new ConsumeMessagesCommand(
     new ServiceLocator(['memory' => static fn (): InMemoryTransport => $transport]),
     new EventDispatcher(),
 ));
-$exit = $application->run(new ArgvInput([$argv[0], ...array_slice($argv, 2)]));
+$exit = $application->run(new ArgvInput([__FILE__, ...array_slice($arguments, 2)]));
 
 echo 'left in the queue: ', count($transport->getSent()) - count($transport->getAcknowledged()), "\n";
 
