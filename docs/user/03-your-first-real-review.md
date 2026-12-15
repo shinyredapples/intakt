@@ -33,6 +33,7 @@ A restart while a review runs usually costs its reviewers only the restart: the 
 
 - A reviewer that was running during the first update to this release waits once, up to an hour, because the earlier release did not record which message it took.
 - A reviewer whose worker was killed before it took its lock or during a keepalive waits for the 90-minute transport timeout.
+- A reviewer whose message was taken by a worker of an earlier release that did not date its locks also waits for the 90-minute transport timeout, because the next start cannot tell that worker was killed.
 - A worker that stops while the containers keep running is different too: its reviewer waits until 90 minutes have passed since its message's latest delivery time.
 
 See [Restarts and the queue](../reference/user-manual.md#restarts-and-the-queue).

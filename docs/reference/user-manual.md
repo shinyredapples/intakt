@@ -3172,7 +3172,7 @@ During an update, a worker of this release and a worker of an earlier release th
 
 Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. A reviewer the killed worker was running starts again at once too, as after any stopped worker: once in a new conversation, and a second stop blocks it. When it fails, the start prints its reason and starts nothing.
 
-A reviewer a worker of an earlier release was running still waits out its one-hour hold, because that worker did not record which message it took.
+A reviewer a worker of an earlier release was running still waits out its one-hour hold, because that worker did not record which message it took. When that worker's release did not date its locks either, its message also waits for the 90-minute wait, because the start cannot tell that the worker was killed.
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 
