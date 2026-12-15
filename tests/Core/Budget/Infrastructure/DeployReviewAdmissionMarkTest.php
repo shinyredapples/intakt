@@ -29,6 +29,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
+use Throwable;
 
 #[Group('persistence')]
 #[CoversClass(DeployReviewAdmissionMark::class)]
@@ -410,6 +411,41 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         $answer = $this->mark()->startWhileOpen(fn (): bool => $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false));
 
         self::assertFalse($answer);
+    }
+
+    public function testADeploysIdleCheckAskingForTheRoundStartLockDuringAStartsTransactionGetsItOnlyAfterTheCommit(): void
+    {
+        $params = $this->connection()->getParams();
+        $configuration = $this->connection()->getConfiguration();
+        $this->connection()->close();
+        $deploy = SecondProcess::forked(function (SecondProcess $self) use ($params, $configuration): string {
+            $lock = new LockFactory(new FlockStore($this->directory.'/locks'))->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+            $self->waitFor('transaction open');
+            $during = $lock->acquire(false) ? 'taken' : 'busy';
+            $self->mark('asked during the transaction');
+            $self->waitFor('start returned');
+            $after = $lock->acquire(false) ? 'taken' : 'busy';
+            $holds = new OwnerHolds(DriverManager::getConnection($params, $configuration), $this->clock);
+
+            return sprintf('%s during the transaction / %s after it, the start\'s write %s', $during, $after, $holds->inEffect(SharedHold::Drain) ? 'committed' : 'missing');
+        });
+
+        try {
+            $this->mark()->startWhileOpen(function () use ($deploy): void {
+                $this->connection()->transactional(function () use ($deploy): void {
+                    $this->holds->place(SharedHold::Drain, $this->later('+1 hour'));
+                    $deploy->mark('transaction open');
+                    $deploy->waitFor('asked during the transaction');
+                });
+            });
+            $deploy->mark('start returned');
+        } catch (Throwable $failure) {
+            $deploy->abandon();
+
+            throw $failure;
+        }
+
+        self::assertSame('busy during the transaction / taken after it, the start\'s write committed', $deploy->outcome());
     }
 
     public function testAStartWhileADeployHoldsRoundsBackIsRefusedAndNeverRuns(): void
