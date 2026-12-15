@@ -67,7 +67,7 @@ The `ReviewToken` is `ci-cancelled-` and the SHA-256 of the JSON list of project
 
 So a write GitHub refuses (`ForgeWriteFailed`) writes no line: the head backs off and the next tick tries again, also over an unchanged listing. Once the line stands, the reads of the head every minute (#4780) post nothing more. A head whose cancelled line an earlier release wrote gets no status.
 
-A cancelled run a newer run of the same origin replaced, and a head a push moved on before its confirmation, decide no `CiCancelled`, so they get no status. The status stays on the head it names after a later push. Tests: `CancelledHeadStatusTest`, `WatchPullRequestsHandlerTest` and `WatchTickOverRecordedGitHubTest`.
+A cancelled run a newer run of the same origin replaced, and a head a push moved on before its confirmation, decide no `CiCancelled`, so they get no status. A cancelled head that `StartedRounds::roundAt()` finds a round for (a rerun of a head that was green) gets none either, because its round's withdrawal already turns its status to `failure`. The status stays on the head it names after a later push. Tests: `CancelledHeadStatusTest`, `WatchPullRequestsHandlerTest` and `WatchTickOverRecordedGitHubTest`.
 
 **Publishing the verdict** (issue #1251, part 2, D1). The `judge` transition of the `review_round` workflow runs inside the transaction of `DecidedRounds::record()`, once per round. `Review/UseCase/PublishVerdict/QueuePublicationOfDecidedRound` (`#[AsCompletedListener]` on `judge`) dispatches `PublishVerdict(roundId)` there, routed to the `async` transport, so a decided round is queued once with its decision record and a redelivered verdict step queues nothing.
 

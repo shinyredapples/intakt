@@ -25,6 +25,7 @@ final readonly class CancelledHeadStatus
         private HandedOverChanges $handed,
         private WatcherLedger $ledger,
         private ForgeWrites $forge,
+        private StartedRounds $rounds,
     ) {
     }
 
@@ -32,6 +33,11 @@ final readonly class CancelledHeadStatus
     public function publishFor(string $project, HeadDecision $decision): void
     {
         if (HeadAdmission::CiCancelled !== $decision->admission || $this->ledger->stillRed($project, $decision) || !$this->isPublishedFor($project, $decision->change)) {
+            return;
+        }
+
+        // A head with a round has its status from Review, whose withdrawal turns it to failure, so a second status would race it.
+        if (null !== $this->rounds->roundAt($project, $decision->change)) {
             return;
         }
 

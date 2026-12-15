@@ -2748,6 +2748,25 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued, LedgerEventKind::HeadRed, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
     }
 
+    public function testACancelledRerunOfAHeadWithARoundLeavesItsStatusToTheWithdrawal(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+31 minutes');
+        $this->rerunBetweenTheWatcherAndTheLane('green', 'green-rerun-pending');
+        $this->tick();
+        $this->watcherChecks = null;
+        $this->handler = $this->handler();
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-cancelled');
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([], $this->publishedStatuses());
+    }
+
     public function testAHeadTheLaneAdmitsByAgeAfterTheWatcherReadItRedStartsNoRound(): void
     {
         $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');
@@ -3492,7 +3511,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)));
-        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger()), $ledger, $this->forgeWrites);
+        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger()), $ledger, $this->forgeWrites, $rounds);
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts, $cancelled), $starts, $backOff, $decisions);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));
