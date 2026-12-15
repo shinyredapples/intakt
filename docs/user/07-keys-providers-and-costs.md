@@ -14,7 +14,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
 | `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
-| `codex` | a reviewer on a Codex subscription | a login file, see the reference |
+| `codex` | a reviewer or another caller on a Codex subscription; needs `codex` installed in Intakt's container (see below) | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
 
@@ -108,7 +108,11 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 ## Running on a subscription
 
-A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works for reviewers too.
+A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works through the `codex` tool.
+
+Some callers run inside Intakt's own process: the owl (the judge, `light` tier), sizing (`standard`) and the escalation review (`strong`), and a reviewer when no container engine is set. At start, Intakt checks the tool of every tier that such a caller uses on `claude_code` or `codex`. If that tool cannot run in Intakt's container, the start stops, and the log names the project, the tier and the tool.
+
+The image ships `claude` but not `codex`. So a tier mapped to `codex` with such a caller needs `codex` installed in the container. Calls of reviewers in review jobs are not checked, so they alone never stop the start. Today the three callers above cover all three tiers, though, so any tier on `codex` needs it. The [reference](../reference/user-manual.md#capability-tiers-per-project) shows the message and how to run the check by hand.
 
 A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude or job reviewer is asked again first.
 
