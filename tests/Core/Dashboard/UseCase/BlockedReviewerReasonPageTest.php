@@ -180,6 +180,7 @@ final class BlockedReviewerReasonPageTest extends WebTestCase
             new FailureInWords(),
             $vendor,
             $fixture->noFailedJudgings(),
+            $fixture->deployAdmission,
         );
     }
 }

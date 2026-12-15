@@ -80,6 +80,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
@@ -188,7 +189,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnArgument(0);
         $installWide = new DoctrineInstallWideFailures($entities, $doctrine, new DoctrineHolds($entities, $clock), $clock, $logger);
-        $slots = new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds());
+        $slots = new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission());
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $entities->getConnection(), $installWide, $logger, $doctrine, $slots), $pending, $doctrine, $logger, $connectivity);
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, $this->listing, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $labels = self::createStub(ChangeLabels::class);

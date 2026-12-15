@@ -63,7 +63,7 @@ final readonly class WaitingItem
     {
         return new self(
             'A drain has held new builds since '.$notice->placedAt->format('Y-m-d H:i').' UTC, more than two hours',
-            'No free build slot takes a task until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC; builds already running finish, and review rounds and queued reviewers go on. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
+            'No free build slot takes a task until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC; builds already running finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until intakt:undrain lifts the drain. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
             $notice->noticedAt,
             'See the queue on the board',
             null,

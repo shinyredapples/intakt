@@ -474,6 +474,11 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::HeadRed, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => null]);
     }
 
+    public function cancelCiOfHead(string $project, string $change, string $head): void
+    {
+        $this->add(LedgerEventKind::HeadRed, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => null, 'cause' => 'ci_cancelled', 'reason' => 'The CI run was cancelled and no newer run replaced it.']);
+    }
+
     public function queueRoundOf(string $project, string $change, string $head): string
     {
         $round = Uuid::v7()->toRfc4122();

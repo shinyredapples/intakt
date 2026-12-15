@@ -72,6 +72,7 @@ final class FailedReviewerReportTest extends KernelTestCase
             new FailureInWords(),
             $vendor,
             $fixture->noFailedJudgings(),
+            $fixture->deployAdmission,
         );
 
         $review = $reviewChange->review($this->request(), new IgnoredProgress());

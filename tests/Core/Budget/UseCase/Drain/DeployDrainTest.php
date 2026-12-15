@@ -7,9 +7,11 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -25,6 +27,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(UndrainCommand::class)]
 #[CoversClass(DrainCommand::class)]
 #[CoversClass(DeployIdle::class)]
+#[CoversClass(DeployReviewAdmissionMark::class)]
+#[CoversClass(ReviewSlots::class)]
 final class DeployDrainTest extends TestCase
 {
     private const int SECONDS_TO_WAIT = 60;
@@ -267,6 +271,97 @@ final class DeployDrainTest extends TestCase
         self::assertSame("claimed\nwaiting\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
         self::assertSame(1, $this->heldSlots());
         self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
+    // The deploy reports from inside its final idle read, while it holds the round-start lock, and goes on only on the test's word; it ends only on the next word, so each round is asked at a forced point.
+    public function testARoundAskedToStartAfterTheFinalIdleReadIsHeldBackUntilTheDeployEndsAndItsDrainIsLifted(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle', '--pause-in-the-idle-read', '--until-told'], '/^reading idle\n/m', $word);
+
+        $duringTheRead = $this->runTheFixture(['--start-a-round']);
+        $word->write("read\n");
+        $deploy->waitUntil(static fn (): bool => 1 === preg_match(self::IDLE, $deploy->getOutput()));
+        $afterTheRead = $this->runTheFixture(['--start-a-round']);
+        $word->write("done\n");
+        $word->close();
+        $deploy->wait();
+        $afterTheDeploy = $this->runTheFixture(['--start-a-round']);
+        $undrain = $this->console(['intakt:undrain']);
+        $afterTheLift = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame("claimed\nreading idle\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        self::assertStringStartsWith('round held back: Another round start is counting', $duringTheRead->getOutput(), $duringTheRead->getErrorOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $afterTheRead->getOutput(), $afterTheRead->getErrorOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $afterTheDeploy->getOutput(), $afterTheDeploy->getErrorOutput());
+        self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertSame("round started\n", $afterTheLift->getOutput(), $afterTheLift->getErrorOutput());
+    }
+
+    // The owner asks for a drain while the deploy still waits for a running build; the build stops and the deploy ends only on the test's words, so the refused drain cannot have taken the deploy's drain from it.
+    public function testADrainAskedWhileTheDeployWaitsForABuildIsRefusedAndTheDeploysDrainHoldsRoundsBackAfterItEnds(): void
+    {
+        $this->migrateTheInstall();
+        $buildWord = new InputStream();
+        $build = $this->start(['--hold-a-build=running'], '/^running\n/m', $buildWord);
+        $deployWord = new InputStream();
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle', '--until-told'], self::WAITING, $deployWord);
+
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+        $buildWord->write("stop\n");
+        $buildWord->close();
+        $build->wait();
+        $deploy->waitUntil(static fn (): bool => 1 === preg_match(self::IDLE, $deploy->getOutput()));
+        $whileTheDeployRuns = $this->runTheFixture(['--start-a-round']);
+        $deployWord->write("done\n");
+        $deployWord->close();
+        $deploy->wait();
+        $afterTheDeploy = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringContainsString('The deploy lock is busy', $drain->getOutput());
+        self::assertSame("claimed\nwaiting\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $whileTheDeployRuns->getOutput(), $whileTheDeployRuns->getErrorOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $afterTheDeploy->getOutput(), $afterTheDeploy->getErrorOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
+    public function testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds(): void
+    {
+        $this->migrateTheInstall();
+        $deploy = $this->runTheFixture(['--deploy=+1 hour', '--wait-idle', '--until-told']);
+        self::assertSame("claimed\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        $undrain = $this->console(['intakt:undrain']);
+        self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+
+        $drain = $this->console(['intakt:drain', '+2 hours']);
+        $round = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+        self::assertFileDoesNotExist($this->share.'/test/deploy/review-admission-closed');
+        self::assertSame("round started\n", $round->getOutput(), $round->getErrorOutput());
+    }
+
+    // The deploy ends only on the test's word, so the first drain and the first round come while it still owns the install; the second drain comes after it ended and replaces the deploy's drain.
+    public function testADrainRefusedWhileTheDeployRunsTakesItsEndOnceTheDeployEndedAndRoundsStartAgain(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle', '--until-told'], self::IDLE, $word);
+
+        $refused = $this->console(['intakt:drain', '+3 hours']);
+        $whileTheDeployRuns = $this->runTheFixture(['--start-a-round']);
+        $word->write("done\n");
+        $word->close();
+        $deploy->wait();
+        $placed = $this->console(['intakt:drain', '+3 hours']);
+        $afterTheDeploy = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame([1, 0], [$refused->getExitCode(), $placed->getExitCode()], $refused->getOutput().$placed->getOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $whileTheDeployRuns->getOutput(), $whileTheDeployRuns->getErrorOutput());
+        self::assertSame("round started\n", $afterTheDeploy->getOutput(), $afterTheDeploy->getErrorOutput());
     }
 
     public function testADeployWhoseIdleReadFailsGivesUpOwnershipAndLeavesItsDrainForUndrain(): void

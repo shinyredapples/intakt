@@ -183,6 +183,7 @@ final class BlockedWithFindingsPageTest extends WebTestCase
             new FailureInWords(),
             $vendor,
             $fixture->noFailedJudgings(),
+            $fixture->deployAdmission,
         );
     }
 

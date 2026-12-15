@@ -187,7 +187,11 @@ Each lane links to the review page of the round it is working on. In a narrow la
 
 The project filter hides the lanes of other projects, but the count stays the total over all projects. Build slots, runners and budgets are not part of it yet, so there is no idle count and no total.
 
-Above the status line, the board shows one red banner for each pull request whose head failed in the watcher (the same heads as "Pull requests that failed" on `/reviews`): "Pull request 7 of alpha failed.", then how many failures in a row and the next try (UTC), or that it was handed over to the Maintainer, and the cause, with any credential in it replaced by `[redacted]`. **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner. The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
+Above the status line, the board shows one red banner for each pull request whose head failed in the watcher (the failed heads of "Pull requests that failed" on `/reviews`; cancelled CI heads appear only there): "Pull request 7 of alpha failed.", then how many failures in a row and the next try (UTC), or that it was handed over to the Maintainer, and the cause, with any credential in it replaced by `[redacted]`.
+
+**See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner.
+
+The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
 **Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)) and usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), and a drain older than two hours.
 
@@ -212,10 +216,10 @@ A drain is meant for the minutes an update takes, so one that has held new build
 
 - A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
 - "All projects" and how long it has waited, counted from two hours after the drain's start.
-- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and review rounds and queued reviewers go on. Check whether the update it was placed for has stalled.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
-The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. Nothing places a drain yet ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so the card waits for the drain control.
+The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. You place a drain with `intakt:drain` ([Draining and undraining](#draining-and-undraining)).
 
 A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
 
@@ -317,6 +321,8 @@ The project filter is hidden on a phone, so every project is shown (History is t
   The whole row is one link to the round's review, at least 44 px tall. The round id is below the link in small type; one click selects it for copying. `/reviews?project=<name>` chooses that project in the top bar's project filter (below); each project on the first page links there.
 
   Above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
+
+  A pull request whose cancelled CI run no newer run replaced has a card on `/reviews` too (the board shows no banner for it): "Pull request 7: CI cancelled" with the recorded reason, and no failure count or next try. Any later watcher line for that pull request clears it.
 
   The card goes once the head is read, its round is queued or its pull request is closed. When the project filter hides every round or every such card, the list says "No review for this project yet" or "No failed pull request for this project" instead of leaving an empty list. The cause is redacted like a log line, so a configured key or token never appears on it.
 
@@ -771,6 +777,8 @@ Set `APP_SECRET` and `MERCURE_JWT_SECRET` (at least 32 bytes each) in the shell 
 
 `JobMountSourcesTest` keeps this list in step with the folders the job-building classes take from their settings, and fails when another class starts building job folders. It reads those settings, not the mounts a job gets at run time. A folder you pass yourself, such as the mirror and bundle arguments of the check commands, must sit at the same path on the host too.
 
+To see whether the engine finds every folder before a job needs one, run `docker compose exec intakt php bin/console intakt:doctor`: its [job mounts check](#checking-the-server) prints one `job mount <folder>` line per folder, and a `fail:` line names a folder the engine cannot see at the same path.
+
 Keep `var/codex` (the Codex logins) and a project's own clone on a volume as well if they should survive a new container; jobs never mount them. The image ships the `claude` CLI, so the judge of a round on `claude_code` runs in Intakt's container without anything mounted from the host.
 
 ## Checking the server
@@ -794,7 +802,15 @@ The board shows the same reading in a row under its columns, read once each time
 unhealthy: the hub reports unhealthy
 ```
 
-`php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds two the board cannot report about itself: the `web server` and the background `workers`. It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers` and `forge`: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. It changes nothing and calls no model. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
+`php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds three the board cannot report: the `web server`, the background `workers` and the job mounts. It calls no model, and changes nothing except the short-lived marker files and probe containers of the job mounts check, which it removes again.
+
+It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers`, `forge`, then one `job mount <folder>` per job folder: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
+
+The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-containers) the container engine cannot see at the same path, before a job fails on it. For each of the eight folders it writes a marker file, then starts one short container from the egress proxy image with only that folder mounted at its own path, a read-only root, no network and all capabilities dropped, which looks for the marker.
+
+A folder it sees prints `pass: job mount <folder>`. Any other fails with the engine's error (such as `bind source path does not exist`), `marker not found` or `the folder does not exist`, and its fix says the engine must see the folder at the same path. Each folder is checked even when one before it failed.
+
+Without a container engine (`INTAKT_CONTAINER_ENGINE` empty) jobs need no mounts, so the check is skipped with one line, `skip: job mounts: no container engine is configured (INTAKT_CONTAINER_ENGINE is empty), so jobs run in the app's own process and need no mounts`, which does not change the exit code. Any nonempty value other than `docker` fails as `job mounts: cannot run`.
 
 The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
 
@@ -2262,6 +2278,8 @@ Nothing checks a hold before a call or a merge yet either, the failure back-off 
 
 The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute.
 
+Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
+
 To see what Intakt would decide over a day, write a script and replay it:
 
 ```
@@ -2325,7 +2343,15 @@ A drain takes the same lock before it writes its end, so a drain during a deploy
 
 A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
 
-Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it, with its time limit, is planned.
+Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it is planned.
+
+Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted (or ends); the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
+
+While a deploy holds reviews back, a review you ask for yourself (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later.
+
+That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back even if that drain ends (a drain of your own is refused then, as above). Once the deploy has ended, `intakt:undrain` (also after a killed deploy) removes it and reopens reviews, and a drain you placed or place later lets them go on.
+
+If something else stands at that path (a symbolic link, a folder, a file Intakt did not write), or Intakt cannot read it, reviews stay held back, and `intakt:drain` and `intakt:undrain` fail and say why without changing the drain; remove what stands there yourself, as Intakt never deletes or writes through it.
 
 Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and drain and undrain work again. A command the deploy started does not keep the lock, even while it runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), both fail with `cannot be checked` and the reason, and nothing changes: fix the folder and run it again.
 

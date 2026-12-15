@@ -253,6 +253,7 @@ final class MergedActEntryPageTest extends WebTestCase
             new FailureInWords(),
             $vendor,
             $fixture->noFailedJudgings(),
+            $fixture->deployAdmission,
         );
 
         return $reviewChange->review($this->request(count($findings), $diff), new IgnoredProgress());

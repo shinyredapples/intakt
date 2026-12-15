@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
+use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
@@ -14,6 +16,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
+use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
 use Intakt\Core\Dashboard\UseCase\StartReview\ReviewStarts;
 use Intakt\Core\Dashboard\UseCase\StartReview\StartReviewController;
@@ -25,6 +28,8 @@ use Intakt\Core\Review\Contract\PanelWithoutReviewers;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\RoundNotNext;
 use Intakt\Core\Review\Contract\StartReview;
+use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -53,6 +58,9 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 #[UsesClass(RoundSource::class)]
 #[UsesClass(ShowReviewController::class)]
 #[CoversClass(RoundLock::class)]
+#[UsesClass(ReviewAdmissionClosed::class)]
+#[UsesClass(ReviewAdmissionUnknown::class)]
+#[UsesClass(NoFreeReviewSlot::class)]
 final class StartReviewControllerTest extends DashboardPageTestCase
 {
     public function testTheButtonStartsTheNextRoundOfTheListedChangeAndRedirectsBackWithAToastNamingItsNumber(): void
@@ -360,6 +368,50 @@ final class StartReviewControllerTest extends DashboardPageTestCase
         self::assertSelectorTextContains('.flash-error', 'Another press for this review is still running, so nothing was started.');
     }
 
+    public function testAStartWhileADeployHoldsRoundsBackDispatchesNothingAndSaysWhyAsTheWatcherDoes(): void
+    {
+        $this->ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $commands = $this->commandBus();
+        $commands->expects(self::never())->method('dispatch');
+        $admission = new DeployAdmission();
+        $admission->close();
+        $this->startsUnder($commands, $admission);
+
+        $this->browser->request('POST', '/reviews/round-1/start', ['_token' => $this->token(), 'number' => '2']);
+
+        self::assertResponseRedirects('/reviews/round-1', 303);
+        $this->browser->followRedirect();
+        self::assertSelectorTextSame('.flash-error', NoFreeReviewSlot::whileADeployRuns()->getMessage());
+    }
+
+    public function testAStartWhileTheDeploysMarkCannotBeReadDispatchesNothingAndSaysWhy(): void
+    {
+        $this->ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $commands = $this->commandBus();
+        $commands->expects(self::never())->method('dispatch');
+        $admission = new DeployAdmission();
+        $admission->becomeUnreadable(ReviewAdmissionUnknown::because(new RuntimeException('the mark is a folder')));
+        $this->startsUnder($commands, $admission);
+
+        $this->browser->request('POST', '/reviews/round-1/start', ['_token' => $this->token(), 'number' => '2']);
+        $this->browser->followRedirect();
+
+        self::assertSelectorTextContains('.flash-error', 'Whether a deploy holds review rounds back cannot be read, so no round starts now: the mark is a folder');
+    }
+
+    public function testAStartWhileNoDeployHoldsRoundsBackStillStartsTheRound(): void
+    {
+        $this->ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $commands = $this->commandBus();
+        $commands->expects(self::once())->method('dispatch')->willReturn(new Envelope(new stdClass(), [new HandledStamp('round-2', 'handler')]));
+        $this->startsUnder($commands, new DeployAdmission());
+
+        $this->browser->request('POST', '/reviews/round-1/start', ['_token' => $this->token(), 'number' => '2']);
+        $this->browser->followRedirect();
+
+        self::assertSelectorTextSame('.toast', 'Started round 2.');
+    }
+
     public function testTheRoundStaysLockedUntilTheStartAnswerIsBuilt(): void
     {
         $this->ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
@@ -487,6 +539,13 @@ final class StartReviewControllerTest extends DashboardPageTestCase
         self::getContainer()->set('command.bus', $commands);
 
         return $commands;
+    }
+
+    // Built by hand, because the deploy's mark on disk is the install's and a test must not close it for the other tests.
+    private function startsUnder(MessageBusInterface $commands, DeployAdmission $admission): void
+    {
+        $container = self::getContainer();
+        $container->set(ReviewStarts::class, new ReviewStarts($container->get(LedgerReviewPages::class), $commands, $container->get(SampleChangeSource::class), $container->get(RoundLock::class), $admission));
     }
 
     /**

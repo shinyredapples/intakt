@@ -3,18 +3,20 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
-use Intakt\Core\Budget\Infrastructure\OwnerHolds;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
+use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\SlotCurrentBuildClaims;
+use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -23,7 +25,7 @@ use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
-// A process of the install for DeployDrainTest, in one of four roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it, places its drain until <end> and, with --wait-idle, waits until no held build claim runs; a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does; or a build (--hold-a-build=parked|running) that claims build slot 2 for task 7 and, when running, holds that claim's run marker until the test's word.
+// A process of the install for DeployDrainTest, in one of five roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it, places its drain until <end> and, with --wait-idle, waits until no held build claim runs and closes review admission (with --pause-in-the-idle-read, it stops inside that read until the test's word); a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does; a build (--hold-a-build=parked|running) that claims build slot 2 for task 7 and, when running, holds that claim's run marker until the test's word; or a round (--start-a-round) that asks the container's review slots to start one review round.
 require dirname(__DIR__, 6).'/vendor/autoload.php';
 
 new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
@@ -31,7 +33,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:']);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round']);
 assert(false !== $options);
 
 // Told to end through a line on stdin, so the test decides when the claim is given back.
@@ -49,8 +51,21 @@ if (array_key_exists('lift', $options)) {
     $services->get(DeployOwnership::class)->whileOwned(static function () use ($services): void {
         echo "lifting\n";
         fgets(STDIN);
-        echo $services->get(OwnerHolds::class)->lift(SharedHold::Drain) ? "lifted\n" : "nothing lifted\n";
+        echo $services->get(DeployReviewAdmissionMark::class)->liftTheDrain() ? "lifted\n" : "nothing lifted\n";
     });
+
+    exit(0);
+}
+
+// Through the container's review slots, so the round start reads the mark exactly as the watcher does.
+if (array_key_exists('start-a-round', $options)) {
+    try {
+        $services->get(ReviewSlots::class)->startInAFreeSlot(static function (): void {
+            echo "round started\n";
+        });
+    } catch (NoFreeReviewSlot $held) {
+        echo 'round held back: ', $held->getMessage(), "\n";
+    }
 
     exit(0);
 }
@@ -90,17 +105,42 @@ if (array_key_exists('deploy', $options)) {
         ? new DeployOwnership($kernel->getContainer()->getParameter('kernel.share_dir').'/deploy', new ReportingClock(true))
         : $services->get(DeployOwnership::class);
 
-    // Built on the install's connection and lock store, with a clock that reports the first sleep, so the test sees the deploy wait for a running build.
-    $idle = new DeployIdle(new SlotCurrentBuildClaims($services->get(Connection::class)), new ClaimRunLock($services->get(LockFactory::class)), new ReportingClock(false));
+    $claims = new SlotCurrentBuildClaims($services->get(Connection::class));
+
+    // Stops inside the final idle read until the test's word, so the test can ask for a round while the deploy holds the round-start lock.
+    if (array_key_exists('pause-in-the-idle-read', $options)) {
+        $claims = new readonly class($claims) implements CurrentBuildClaims {
+            public function __construct(private CurrentBuildClaims $claims)
+            {
+            }
+
+            public function held(): array
+            {
+                $held = $this->claims->held();
+                echo "reading idle\n";
+                fgets(STDIN);
+
+                return $held;
+            }
+        };
+    }
+
+    // Built on the install's connection, lock store and deploy folder, with a clock that reports the first sleep, so the test sees the deploy wait for a running build and the container's review slots read the mark it writes.
+    $idle = new DeployIdle(
+        $claims,
+        new ClaimRunLock($services->get(LockFactory::class)),
+        $services->get(LockFactory::class),
+        $services->get(DeployReviewAdmissionMark::class),
+        new ReportingClock(false),
+    );
 
     try {
         $ownership->claim(static function () use ($services, $end, $holdTheClaim, $options, $idle): void {
-            $services->get(OwnerHolds::class)->place(SharedHold::Drain, $end);
+            $drain = $services->get(DeployReviewAdmissionMark::class)->placeTheDeploysDrain($end);
             echo "claimed\n";
 
             if (array_key_exists('wait-idle', $options)) {
-                $idle->waitUntilIdle();
-                echo "idle\n";
+                echo $idle->closeReviewAdmissionOnceIdle(600, $drain, static fn (): bool => false)->value, "\n";
             }
 
             $holdTheClaim();

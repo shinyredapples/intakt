@@ -562,7 +562,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `Domain/WaitingItem::ofLongDrain()` (issue #4632) turns a drain notice into a Maintainer item for all projects with the lead "A drain has held new builds since <placed at> UTC, more than two hours". It waits since the drain became a notice, two hours after its start.
 
-  Its consequence says that no free build slot takes a task until the drain's end (UTC), that running builds finish and review rounds and queued reviewers go on (the review lane reads no drain, see [Lanes](lanes.md#pause-and-drain-in-the-fill)), and that the owner should check whether the update stalled. Its action is the general board link "See the queue on the board" (`/?board=1`) with "Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends."
+  Its consequence says that no free build slot takes a task until the drain's end (UTC), that running builds and review rounds already started finish, that once a deploy finds the install idle it holds new review rounds back until `intakt:undrain` lifts the drain ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)), and that the owner should check whether the update stalled.
+
+  Its action is the general board link "See the queue on the board" (`/?board=1`) with "Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends."
+
+  `ReviewStarts` (the Start next round button) dispatches inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so while a deploy holds rounds back the press starts nothing and shows the watcher's message as an error line.
 
   `Domain/WaitingItem::ofOutage()` turns a notice into the item's one shape: the lead ("No usage of account ... has been read since ... UTC"), the consequence (below), the time it waits since (`waitingFor()`, whole units rounded down), the character (`Character::Maintainer`), and one link with its label and an outcome line.
 
@@ -617,6 +621,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   The `GET` routes include `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
 
   `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round and failing head stays on the page, so the filter can switch to any project it offers.
+
+  The controller reads `LedgerFailingHeads::snapshot()` once, so `failing` and `cancelled` (`Domain/CancelledCiHead`) come from one ledger read and a pull request is never in both. The newest watcher line per project and pull request decides: a `head_red` line with cause `ci_cancelled` shows its recorded `reason` as a "CI cancelled" card in `#failing-heads`, and any later watcher line for that pull request clears it. `in()` and the board banners are unchanged. Tests: `LedgerFailingHeadsTest`, `ListReviewsControllerTest`.
 
   Its rows link to `dashboard_show_review` at `/reviews/{round}` (`UseCase/ShowReview/ShowReviewController`, `templates/dashboard/review.html.twig`), which answers `404` when `reviewOf()` is `null`. Its Full record is `dashboard_show_review_record` at `/reviews/{round}/record` (see Review page main view and Full record below). The parts listed in the next paragraphs are on the Full record.
 

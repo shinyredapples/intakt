@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
 use Closure;
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\EscalationFailed;
 use Intakt\Core\Review\Contract\EscalationOutcome;
@@ -47,6 +49,7 @@ final readonly class EscalateRecurringP1Handler
         private HolderReReviews $reReviews,
         private LockFactory $locks,
         private RejectedFindings $rejected,
+        private DeployReviewAdmission $admission,
     ) {
     }
 
@@ -136,14 +139,20 @@ final readonly class EscalateRecurringP1Handler
         });
     }
 
-    // Asked again and started under the round's and change's locks, because the judging writing a hand-over holds the change's lock.
+    // Asked again and started under the round's and change's locks, because the judging writing a hand-over holds the change's lock. The deploy's admission is taken around that transaction and not inside it, so the round-start lock is released only after the re-review and its queued work have committed, and a deploy's final idle read that comes after sees them; while a deploy holds rounds back, the message comes back and starts the re-review once the drain is lifted.
     private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
     {
-        $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
-            if (!$this->recorded->handedOver($locked)) {
-                $this->reReviews->startAfterRejectionIn($command->round);
-            }
-        });
+        try {
+            $this->admission->startWhileOpen(function () use ($command): void {
+                $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
+                    if (!$this->recorded->handedOver($locked)) {
+                        $this->reReviews->startAfterRejectionIn($command->round);
+                    }
+                });
+            });
+        } catch (ReviewAdmissionClosed $closed) {
+            throw ReReviewHeldBack::because($closed);
+        }
     }
 
     private function review(ReviewRound $round, EscalateRecurringP1 $command): void
