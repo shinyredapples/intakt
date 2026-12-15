@@ -131,7 +131,7 @@ The claim reads the holds again inside its transaction, right after the claim an
 
 On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends.
 
-On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain.
+On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain; only a deploy that found the install idle holds new rounds back ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
 ### A deploy owns its drain
 
@@ -153,7 +153,7 @@ It covers undrain against a live owner or deploy and after a kill (also with a r
 
 Built in issue #5130 (part 1 of #4969, plan T69). `Budget\UseCase\Drain\DeployIdle::isIdle()` reads every held claim through `Lanes\Contract\CurrentBuildClaims::held()` and asks `Build\Contract\RunningBuildClaims::isRunning()` about each. A held slot whose build is not running, such as a slot kept for a parked rework, counts as idle.
 
-`waitUntilIdle()` reads again every second on the `MonotonicClock` until no held claim's build runs; a failed read or check ends the wait with its failure. Its deadline, the final idle check and the deploy command (`intakt:drain --wait`) are planned (#4970 and part 2 of #4969).
+`closeReviewAdmissionOnceIdle(<seconds>, <stop>)` reads again every second on the `MonotonicClock` until no held claim's build runs, then closes review admission ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)) and answers `IdleWaitEnd::Idle`. A failed read or check ends the wait with its failure. Its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
 
 **The held claims.** `Infrastructure\SlotCurrentBuildClaims` reads slot, project, task and claim moment (`claimed_at` back to a UTC time to the microsecond) of every held slot in one transaction. On PostgreSQL, MySQL and MariaDB it takes the admission lock first (`BuildSlots::lockAdmission()`), so an admission still open commits or rolls back before the read.
 
@@ -164,6 +164,22 @@ On SQLite the read sees what was committed: an admission that held the write loc
 `isRunning()` tries the marker without waiting and gives it back at once when it got it, so the handler takes its marker waiting: only such a probe can hold it then. The marker belongs to the claim, not the task, because the per-task lock can outlive its claim.
 
 `DeployDrainTest` covers it across processes: the fixture role `--hold-a-build=parked` holds slot 2 with no build and the deploy reports `idle` at once; `--hold-a-build=running` holds the marker until the test's word, and the deploy reports its first sleep (`waiting`) before the test lets the build stop, then `idle` with the slot still held. A deploy whose read fails gives the deploy lock back and leaves its drain for `intakt:undrain`.
+
+### A deploy closes review admission at its final idle check
+
+Built in issue #5131 (part 2 of #4969, plan T69). Each pass of the wait first checks the stop (a `Closure(): bool`, which wins) and the deadline (`<seconds>` after the start). Either one ends the wait as `Stopped` or `DeadlinePassed`, with nothing written.
+
+Otherwise the pass tries the review round-start lock (`Budget\Contract\DeployReviewAdmission::ROUND_START_LOCK`, the lock `ReviewSlots` takes) without waiting; a busy lock is one more pass. Holding it, the pass reads idle, checks the stop and the deadline again, since either one reached during the read wins over idle, and only then writes the mark and gives the lock back. Sleeps happen outside the lock, capped at the time left.
+
+**The mark.** `Budget\Infrastructure\DeployReviewAdmissionMark` writes `review-admission-closed` in the deploy lock's folder (`%kernel.share_dir%/deploy`) with Filesystem's atomic `dumpFile()`. It holds the owner drain's placement and end as stored (`OwnerHolds::placementOf()`, a JSON list); with no drain in effect it writes nothing and throws `DeployMarkUnusable`.
+
+`closedByADeploy()` is true only while that exact drain is in effect. Lifting it (`intakt:undrain`, which also recovers a killed deploy) or its lapse reopens admission, and a later owner's drain is a new placement, so the review lane goes on through it. A mark path that is not a regular file or cannot be read throws `DeployMarkUnusable`.
+
+**The round start.** `ReviewSlots::startInAFreeSlot()` reads `closedByADeploy()` under the round-start lock, before its slot count, and throws `NoFreeReviewSlot::whileADeployRuns()`. `RoundStarts` catches it like a full count, so the admitted head stays queued and due for a later tick.
+
+`DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none writes a mark. `DeployReviewAdmissionMarkTest` covers lift, lapse, re-placement and a bad mark path.
+
+`DeployDrainTest::testARoundAskedToStartAfterTheFinalIdleReadIsHeldBackUntilTheDeployEndsAndItsDrainIsLifted` forces the order across processes: a round asked during the read (`--pause-in-the-idle-read`) is held back by the lock, one asked after `idle` and one after the deploy ended are held back by the mark, and one after `intakt:undrain` starts. `testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds` keeps the manual drain's review lane.
 
 ### A long drain is an owner notice
 
@@ -612,7 +628,7 @@ The free slots are that number minus the rounds the watcher started that have no
 
 `LookAtHeads` passes `ReviewSlots::free()` to `admit()`. With no slot free, no head is admitted and the due heads stay queued.
 
-The start counts again (`ReviewSlots::startInAFreeSlot()`, outermost around the start) under the install-wide lock `watcher-review-slots`, tried without waiting and held until the start commits or rolls back, because another project's tick may have filled the last slot. Full or busy, it throws `Domain\NoFreeReviewSlot`, a wait for `RoundStarts`: the admitted head stays queued and due.
+The start counts again (`ReviewSlots::startInAFreeSlot()`, outermost around the start) under the install-wide lock `watcher-review-slots`, tried without waiting and held until the start commits or rolls back, because another project's tick may have filled the last slot. Full, busy or closed by a deploy's mark ([A deploy closes review admission](#a-deploy-closes-review-admission-at-its-final-idle-check)), it throws `Domain\NoFreeReviewSlot`, a wait for `RoundStarts`: the admitted head stays queued and due.
 
 **Freeing a slot.** A round frees its slot in the transaction that records its end, so a rollback keeps it held. `Watcher\Contract\ReviewRoundEnds::ended(roundId)` sets `round_ended` by round id, so a late end of an earlier round never frees a newer one:
 
