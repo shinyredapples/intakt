@@ -11,6 +11,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -24,10 +26,14 @@ final readonly class OverrideCeilingCommand
     private const string EXPIRY_FORMAT = 'Y-m-d\TH:i:s\Z';
     private const int LOWEST_CEILING = 1;
     private const int HIGHEST_CEILING = 100;
+    // Longer than any write should stall, because the store checks the expiry only once before its commit, so a shorter override could expire and still end the back-off.
+    private const int BACK_OFF_END_MARGIN_SECONDS = 300;
 
     public function __construct(
         private DoctrineCeilingOverrides $overrides,
         private ClockInterface $clock,
+        private CeilingStartGuard $guard,
+        private AccountReadingLock $lock,
     ) {
     }
 
@@ -43,13 +49,16 @@ final readonly class OverrideCeilingCommand
             return Command::FAILURE;
         }
 
-        $this->overrides->record($override);
+        $ended = $this->lock->around(new Account($override->provider, $override->account), fn (): bool => $this->record($override));
         $io->success(sprintf(
-            'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.',
+            'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling. %s A crash back-off can still hold the account until it ends.',
             $override->usageWindow->value,
             $override->ceiling,
             $input->account,
             $override->until->format('Y-m-d H:i:s'),
+            $ended
+                ? 'It lifts the ceiling that held the account, so it ended the budget back-off.'
+                : sprintf('It ended no budget back-off: an override ends one in effect only when it lifts the ceiling holding the account and runs for at least %d minutes.', intdiv(self::BACK_OFF_END_MARGIN_SECONDS, 60)),
         ));
 
         return Command::SUCCESS;
@@ -108,5 +117,23 @@ final readonly class OverrideCeilingCommand
         }
 
         return $expiry;
+    }
+
+    // The positions are read before the decision and the lock is held until the write commits, so a reading recorded meanwhile cannot change what the decision saw, and a back-off placed after the read keeps its end.
+    private function record(CeilingOverrideRecord $override): bool
+    {
+        $positions = $this->overrides->budgetBackOffPositions($override->placedAt);
+        if (!$this->outlastsTheMargin($override) || !$this->guard->relievedBy($override)) {
+            $this->overrides->record($override);
+
+            return false;
+        }
+
+        return $this->overrides->recordEndingBudgetBackOff($override, $positions);
+    }
+
+    private function outlastsTheMargin(CeilingOverrideRecord $override): bool
+    {
+        return $override->placedAt->modify(sprintf('+%d seconds', self::BACK_OFF_END_MARGIN_SECONDS)) <= $override->until;
     }
 }
