@@ -223,7 +223,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
 
         $this->projections->catchUp($this->projection);
 
-        // Built once more when the append marked the state behind, which is how the late row reaches it.
+        // Built once more when the append marked the state behind, because a rebuild is how the late row reaches a state that already applied a newer one.
         self::assertSame([$behind ? 2 : 1, $rows], [$this->projection->forgotten, $this->projection->applied]);
         self::assertSame([3, count($rows)], [$this->appliedPosition(), $this->appliedRows()]);
     }
@@ -334,7 +334,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $this->storeWithoutTheListener(1, 'first');
         $this->projections->catchUp($this->projection);
         // Stored at its position like the first row, because an append would take the ledger's own next position, which on PostgreSQL's sequence is still 1.
-        $this->storeWithoutTheListener(2, 'other kind', kind: LedgerEventKind::JudgeDone);
+        $this->storeOfKind(LedgerEventKind::JudgeDone, 2, 'other kind', $this->connection);
 
         self::assertTrue($this->projections->isCaughtUp($this->projection));
     }
@@ -428,9 +428,14 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     }
 
     // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
-    private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null, LedgerEventKind $kind = LedgerEventKind::ReviewStarted): void
+    private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null): void
     {
-        ($connection ?? $this->connection)->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => $kind->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+        $this->storeOfKind(LedgerEventKind::ReviewStarted, $position, $payload, $connection ?? $this->connection);
+    }
+
+    private function storeOfKind(LedgerEventKind $kind, int $position, string $payload, Connection $connection): void
+    {
+        $connection->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => $kind->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
     private function rowsUpToTheAppliedPosition(): int
