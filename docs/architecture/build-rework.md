@@ -47,7 +47,7 @@ A round still queued for publication asks for nothing yet and hides no round pub
 
 ## The builder input
 
-After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch and a `Rework` that holds what #4395 D2 names. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
+After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch, a `Rework` that holds what #4395 D2 names, the accepted head and the pull request's id. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
 
 - **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request (`TaskOfChange::numberOf()`, which the hand-over at the run limit uses too), then reads the open issue (`ListedIssue`) through `IssueReads::readOpen()`. No such row, or an issue that is closed, ends as `rework input not assembled`.
 - **Branch:** `BranchOfChange` takes the `branch` of the newest of this install's own `change_opened` rows of the project that names the pull request (`ChangeAddress::sameChange()`). No such row, or a newest one without a branch (also when an older row names one), ends as `rework input not assembled` with `No branch is recorded for pull request <n> ...`.
@@ -73,7 +73,7 @@ The failures (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ReworkIn
 
 ## The rework run
 
-After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the decision's head (`ReworkDecision::$change`), with the input's task and its `Rework` (#4396).
+After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>`, the decision's head and its pull request (`ReworkDecision::$change`, through `ReworkInput::$head` and `ReworkInput::$change`), with the input's task and its `Rework` (#4396).
 
 The task, the branch and the head come from the input and the decision, never from the operator or a later read, because both were made for exactly this head of this pull request: the clone is made only when the branch is still at that head, and the build job's brief and the `-v` preview come from the same task.
 
