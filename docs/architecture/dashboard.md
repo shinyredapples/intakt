@@ -135,7 +135,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `BoardComingNextTemplateTest` renders `board.html.twig` with `Building` in `columns` at its enum position and left out of `coming_next`: Building renders between Waiting on you and In review, and the line no longer names it; it does the same with `Planned` (#3155), which renders between Waiting on you and In review with its `h3` head and count, while the line names the other five.
 
-  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask or open owner findings), In review or Done ([Shared status](#shared-status-of-a-published-review)).
+  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask, open owner findings or a rework's open question), In review or Done ([Shared status](#shared-status-of-a-published-review)).
 
   `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page, the status, the Projects page and Meanwhile still read that board.
 
@@ -211,7 +211,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, or open owner findings on the listed head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, open owner findings on the listed head, or an open question of the rework sent to fix the listed head) to Waiting on you. The `status:waiting-on-you` label means the same, because `RoundStatusMirror` maps the same `LatestRoundStatus`, so the label and the column cannot disagree.
+
+  <a id="rework-questions-in-the-shared-status"></a>**Rework questions in the shared status (#4922, part 4 of #4889):** when the latest round is judged, `StoredLatestRoundStatus` asks `Build\Contract\ParkedQuestions::headsHeldUpOn(project, change)` first. A non-empty answer is compared with `ListedHeads::headOf()`, and a match is `WaitingOnYou` ahead of owner findings, red CI and the published status; the listing is read only then.
+
+  `StoredParkedQuestions` reads the project's stored parked rows (only rows `of()` would give) and then the `task_parked` lines of exactly those rows' runs, keeping a line whose project and task match its row, whose `change` names the pull request (`ChangeAddress::sameChange()`) and which has a `head` ([Build task](build-task.md#the-parked-task-record)). Only a rework run writes `change` and `head`, so a first build's or sizing question holds up no head.
+
+  Clearing or replacing the row (a later build of the task past its build job) or listing another head ends the wait at the next read, so the next watcher pass moves the label and the card on at the same head.
 
   <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#5128, part 2 of #5041):** when the latest round is judged and `WatchedHeads::ownerFindingsOpenAt()` gives a round whose open owner findings (`OwnerFindings::Open`, an owner floor or owner-only P1 or P2) wait at the pull request's listed head, the status is `WaitingOnYou` whatever status the forge took and whichever round is the latest, unless that head has red CI since that round (`WithBuilder`) ([Review flow](review-flow.md#owner-approvals)).
 

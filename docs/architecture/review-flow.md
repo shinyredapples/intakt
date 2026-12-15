@@ -979,7 +979,7 @@ A round whose `verdicts_stale` is set keeps its stored status and owner findings
 
 The recovery ignores the stale mark too, so an upgraded round waits the same way (`PublishVerdictTest::testTheRecoveryKeepsTheOpenOwnerFindingsOfAStaleRoundUntilItsWithdrawalIsTaken`). A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
 
-The status, the label and the board read the owner findings and the protected-head ask too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below).
+The status, the label and the board read the owner findings and the protected-head ask too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below). So is an open question of the rework sent to fix the listed head, which comes before every other wait of a judged round ([Dashboard](dashboard.md#rework-questions-in-the-shared-status)).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -1042,6 +1042,8 @@ The same test covers a protected ask at the listed head (waiting on you, approve
 The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
 
 It also covers an unlisted pull request, other spellings of the address but not `/pull/70` for `/pull/7` or another project, red CI on the listed head sending it to the builder, and no listing read for a change without open owner findings.
+
+The same test covers a rework's question at the listed head (issue #4922), parked and cleared through the real `ParkedTasks`: waiting on you for `of()` and `ofRound()`, moved on to the builder at the same head once the question is cleared, ended by a replacement head, and no wait for a first build's question of the same task. `WatchTickOverRecordedGitHubTest` runs the same over the recorded listing and label adapter: `status:waiting-on-you` and one card in Waiting on you, then `status:in-review` and In review on the pass after the clear, with no comment.
 
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 
