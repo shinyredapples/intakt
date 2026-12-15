@@ -10,7 +10,7 @@ use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Severity;
 
 // One reviewer's own vote and worst finding in the verdict block, so a consumer can apply its own convergence rule per reviewer (issue #4807); lane, tier, vote and severity only, never a provider, a model or a finding's text.
-final readonly class ReviewerOutcome
+final readonly class OwnVerdict
 {
     public function __construct(
         public ReviewLane $lane,

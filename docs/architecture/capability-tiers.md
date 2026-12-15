@@ -85,7 +85,7 @@ Then the whole finding line, and only it, is run through the shared `Redaction` 
 
 So a loop that holds the owner's approval of the head can tell an owner-only `changes` from one a rework settles; the verdict itself ignores `fixable_by` (issue #4872).
 
-`reviewers` holds one `{"lane":"code|docs","tier":"strong|standard|light","verdict":"approve|changes|blocked","highest":"P1|P2|P3"|null}` per reviewer of the round, in the round's reviewer order (`ReviewRound::reviewers()`), as `ReviewerOutcome` values that `VerdictForTheLoop` builds. `verdict` is the vote `RoundDecision::votesOf()` counts, so a reviewer without a verdict is `blocked`. `highest` is the highest severity among the reviewer's own findings as stored for the round (`StoredVerdicts::ofReviewer()`), `null` when it listed none, so a finding the act list merged or dropped still counts for its reviewer.
+`reviewers` holds one `{"lane":"code|docs","tier":"strong|standard|light","verdict":"approve|changes|blocked","highest":"P1|P2|P3"|null}` per reviewer of the round, in the round's reviewer order (`ReviewRound::reviewers()`), as `PublishVerdict\OwnVerdict` values that `VerdictForTheLoop` builds. `verdict` is the vote `RoundDecision::votesOf()` counts, so a reviewer without a verdict is `blocked`. `highest` is the highest severity among the reviewer's own findings as stored for the round (`StoredVerdicts::ofReviewer()`), `null` when it listed none, so a finding the act list merged or dropped still counts for its reviewer.
 
 No provider, model, account or finding text goes into an entry; each value passes `Redaction` on its own, as the finding ids do, since a redaction of the whole block could run past a closing quote. So a consumer can apply its own rule per reviewer, for example tell a reviewer's P2-only `changes` from one with a P1 (issue #4807); the panel `verdict` keeps its meaning.
 
@@ -121,7 +121,7 @@ There the loop's `LoopReviewReader` reads the published comment as the verdict o
 
 `tests/Plugin/GitHubForge/PostedCommentsTest.php`: also a marker in a person's or another App's comment, and one quoted in a finding of this App's comment of another round. `tests/Plugin/GitHubForge/GitHubForgeVerdictDeliveriesTest.php`: two deliveries that both reach the read post one comment; a failed post frees the lock.
 
-`tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker; the block's `findings` entries for an owner finding, a developer finding beside an owner one in list order, and an empty list.
+`tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker; the block's `findings` entries for an owner finding, a developer finding beside an owner one in list order, and an empty list; the block's `reviewers` entries in the order given.
 
 Since #4609, an approval on a split vote (see [Review flow](review-flow.md)) also carries its open P2s (`PublishedVerdict::$openFindings`), scanned for secrets with the comment. `PullRequestOpenFindings` writes them into the pull request text between the comment and the status, only while the pull request's head is the verdict's head (see [Forge contract](forge-contract.md)). That write reads the head first; the comment and the status still read none, as they name the head they judge.
 

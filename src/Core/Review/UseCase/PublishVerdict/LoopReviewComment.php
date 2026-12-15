@@ -35,7 +35,7 @@ final readonly class LoopReviewComment
         private string $summary,
         // The P2 entries of the merged act list (one per place and cause) that the judge step recorded as left open by a split approval, so only those are named, never another approval's act items, and an entry that merged a P2 with a P3 shows the P2's id and text.
         private array $openP2s = [],
-        /** @var list<ReviewerOutcome> */
+        /** @var list<OwnVerdict> */
         private array $reviewers = [],
     ) {
     }
@@ -127,7 +127,7 @@ final readonly class LoopReviewComment
     /**
      * @return array{lane: string, tier: string, verdict: string, highest: ?string}
      */
-    private function entryOf(ReviewerOutcome $reviewer): array
+    private function entryOf(OwnVerdict $reviewer): array
     {
         $redaction = new Redaction();
 

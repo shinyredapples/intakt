@@ -141,12 +141,12 @@ final readonly class VerdictForTheLoop
     /**
      * @param list<PanelVerdict> $votes
      *
-     * @return list<ReviewerOutcome>
+     * @return list<OwnVerdict>
      */
     private function outcomesOf(ReviewRound $round, array $votes): array
     {
         return array_map(
-            fn (RoundReviewer $reviewer, PanelVerdict $vote): ReviewerOutcome => new ReviewerOutcome($vote->lane, $vote->tier, $vote->verdict->verdict, $this->highestOf($this->verdicts->ofReviewer($reviewer)->findings ?? [])),
+            fn (RoundReviewer $reviewer, PanelVerdict $vote): OwnVerdict => new OwnVerdict($vote->lane, $vote->tier, $vote->verdict->verdict, $this->highestOf($this->verdicts->ofReviewer($reviewer)->findings ?? [])),
             $round->reviewers(),
             $votes,
         );

@@ -43,12 +43,12 @@ use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsk;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskNotRecorded;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishHandedOverChangeHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\QueuePublicationOfDecidedRound;
-use Intakt\Core\Review\UseCase\PublishVerdict\ReviewerOutcome;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RecoverOwnerFindings\OwnerFindingsRecovery;
@@ -114,7 +114,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerFindingsRecovery::class)]
 #[CoversClass(RecoverOwnerFindingsCommand::class)]
 #[CoversClass(LoopPublication::class)]
-#[CoversClass(ReviewerOutcome::class)]
+#[CoversClass(OwnVerdict::class)]
 #[CoversClass(LoopReviewComment::class)]
 #[CoversClass(OwnerAsks::class)]
 #[CoversClass(OwnerAsk::class)]

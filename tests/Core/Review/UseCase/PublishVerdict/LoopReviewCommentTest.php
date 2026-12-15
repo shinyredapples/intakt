@@ -15,7 +15,7 @@ use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
-use Intakt\Core\Review\UseCase\PublishVerdict\ReviewerOutcome;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnVerdict;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
@@ -33,7 +33,7 @@ use UnexpectedValueException;
 #[UsesClass(QuorumPolicy::class)]
 #[UsesClass(PanelVerdict::class)]
 #[UsesClass(Verdict::class)]
-#[UsesClass(ReviewerOutcome::class)]
+#[UsesClass(OwnVerdict::class)]
 final class LoopReviewCommentTest extends TestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -192,9 +192,9 @@ final class LoopReviewCommentTest extends TestCase
     {
         $finding = new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Rounds down.', FixableBy::Developer, false, null, null);
         $reviewers = [
-            new ReviewerOutcome(ReviewLane::Code, Tier::Strong, Decision::Changes, Severity::P2),
-            new ReviewerOutcome(ReviewLane::Code, Tier::Standard, Decision::Approve, null),
-            new ReviewerOutcome(ReviewLane::Docs, Tier::Light, Decision::Blocked, null),
+            new OwnVerdict(ReviewLane::Code, Tier::Strong, Decision::Changes, Severity::P2),
+            new OwnVerdict(ReviewLane::Code, Tier::Standard, Decision::Approve, null),
+            new OwnVerdict(ReviewLane::Docs, Tier::Light, Decision::Blocked, null),
         ];
 
         $lines = explode("\n", new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$finding], 's', [], $reviewers)->text());
