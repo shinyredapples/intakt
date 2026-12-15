@@ -491,12 +491,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
-        $waiting = [$this->latest?->of('alpha', self::GREEN_PULL), $this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
+        $waiting = [$this->latest->of('alpha', self::GREEN_PULL), $this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
         $this->parkedTasks($fixture)->clear($this->reworkOfTheGreenHead());
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
         $board = $this->pages()->cardRead()->board();
-        self::assertSame([[ReviewStatus::WaitingOnYou, ['status:waiting-on-you'], 1], ReviewStatus::InReview, ['status:in-review'], 0, 1], [$waiting, $this->latest?->of('alpha', self::GREEN_PULL), $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview)]);
+        self::assertSame([[ReviewStatus::WaitingOnYou, ['status:waiting-on-you'], 1], ReviewStatus::InReview, ['status:in-review'], 0, 1], [$waiting, $this->latest->of('alpha', self::GREEN_PULL), $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview)]);
     }
 
     /**
