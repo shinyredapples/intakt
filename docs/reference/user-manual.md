@@ -2281,7 +2281,7 @@ A drain takes the same lock before it writes its end, so a drain during a deploy
 
 A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
 
-Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and drain and undrain work again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), drain and undrain fail with `cannot be checked` and the reason, and nothing changes: fix the folder and run it again.
+Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and drain and undrain work again. A command the deploy started does not keep the lock, even while it runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), both fail with `cannot be checked` and the reason, and nothing changes: fix the folder and run it again.
 
 ### Overriding a ceiling
 
