@@ -35,7 +35,7 @@ final readonly class DeployProcesses
     {
         $deploy = $this->canBeLaunched($command[0]) ? LaunchedDeploy::start($command) : null;
 
-        if (null === $deploy) {
+        if (!$deploy instanceof LaunchedDeploy) {
             return DeployEnd::LaunchFailed;
         }
 
