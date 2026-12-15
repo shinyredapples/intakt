@@ -3146,6 +3146,8 @@ When the branch moved or was deleted after the decision, the clone step fails an
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
 
+A question a rework parks is stored with the pull request and the sent-back head the decision accepted, never a head read later. As for any task, a later run of the issue whose build job passes removes it, and a newer run's question replaces it: on the same head it keeps that pull request and head, on another head it names that head, and from a first build it names none.
+
 The push never forces: a branch that moved since the clone is refused and keeps its head, and a branch deleted meanwhile is refused and not recreated. Each step is a `build_step_ended` event; the passed `push` event holds the branch and the new head.
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.

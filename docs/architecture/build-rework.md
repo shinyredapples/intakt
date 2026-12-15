@@ -83,7 +83,7 @@ The command prints `<step> passed` for each step that passed, then:
 
 - `rework pushed: the new head is on <branch>, the branch of pull request <n>`, exit 0;
 - `<step> failed: <message>`, exit 1, the message escaped for the console formatter;
-- `build_job asked: the task is parked until its question is answered`, exit 0, never the question;
+- `build_job asked: the task is parked until its question is answered`, exit 0, never the question; the stored question names the decided pull request and head ([The parked-task record](build-task.md#the-parked-task-record));
 - `rework not built: <message>`, exit 1, for a step the ledger did not record (`BuildStepNotRecorded`), after the accepted decision was counted; the same line for a remote outside the configured repository is printed before the decision, which records nothing then.
 
 The decision and the input stay recorded whatever the run does, and a run that failed counts as a run.
