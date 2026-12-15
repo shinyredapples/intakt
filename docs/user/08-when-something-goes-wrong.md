@@ -23,7 +23,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
-- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a key set there by mistake is not printed.
+- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a stray key is not printed.
 - **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
 
 ## The setup wizard says no provider has a key
@@ -54,8 +54,8 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 ## A CI run was cancelled
 
-- **What you see:** no review; Reviews shows "CI cancelled" and the reason, and a pull request Intakt reviews for the loop gets a failed `intakt/review` [status](../reference/user-manual.md#a-cancelled-head).
-- **Why:** an unreplaced cancelled CI run counts as red.
+- **What you see:** no review; Reviews shows "CI cancelled"; the loop gets a failed `intakt/review` [status](../reference/user-manual.md#a-cancelled-head).
+- **Why:** unreplaced, it counts as red.
 - **What to do:** rerun CI or push again.
 
 ## The network is down
