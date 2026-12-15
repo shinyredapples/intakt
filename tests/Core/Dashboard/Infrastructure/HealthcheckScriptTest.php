@@ -220,8 +220,10 @@ final class HealthcheckScriptTest extends TestCase
     {
         $process = $this->check(['DASHBOARD_PORT' => self::PUBLISHED_PORT, 'MERCURE_PUBLIC_URL' => $publicHub]);
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
-        self::assertSame(1, preg_match('/-H Host: (\S+) http:/', (string) file_get_contents($this->directory.'/calls'), $sent));
-        $request = Request::create('http://'.$sent[1].'/');
+        preg_match('/-H Host: (\S+) http:/', (string) file_get_contents($this->directory.'/calls'), $sent);
+        $host = $sent[1] ?? '';
+        self::assertNotSame('', $host, 'the health check sent no Host header');
+        $request = Request::create('http://'.$host.'/');
         $tokens = self::createStub(TokenFactoryInterface::class);
         $tokens->method('create')->willReturn('token');
         $hub = new Hub('http://localhost:7781/.well-known/mercure', new StaticTokenProvider('token'), $tokens, false === $publicHub ? null : $publicHub, cookieName: 'mercure_access_token');
@@ -229,7 +231,7 @@ final class HealthcheckScriptTest extends TestCase
         $cookie = new Authorization(new HubRegistry($hub))->createCookie($request);
 
         self::assertSame('token', $cookie->getValue());
-        self::assertTrue(new DashboardHost((int) self::PUBLISHED_PORT, [$listedHost])->isNamedBy($request), $sent[1]);
+        self::assertTrue(new DashboardHost((int) self::PUBLISHED_PORT, [$listedHost])->isNamedBy($request), $host);
     }
 
     /**
