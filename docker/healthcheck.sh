@@ -7,8 +7,27 @@ admin=${CADDY_ADMIN:-localhost:2019}
 [[ $admin == :* ]] && admin="localhost${admin}"
 export FRANKENPHP_ADMIN_URL="http://${admin}"
 php bin/console intakt:server:health --no-ansi
+
+# The board is asked for under the host it is served under (the host and port of MERCURE_PUBLIC_URL), because the hub refuses its cookie to a page on another domain and the board then logs that it rendered without live updates (#4757); a hub on a loopback name keeps the published dashboard port, the only loopback address the dashboard answers.
+dashboard_host="localhost:${DASHBOARD_PORT:-7781}"
+public_hub=${MERCURE_PUBLIC_URL:-}
+if [[ $public_hub == *://* ]]; then
+    authority=${public_hub#*://}
+    authority=${authority%%[/?#]*}
+    authority=${authority##*@}
+    if [[ $authority == \[* ]]; then
+        name="${authority%%]*}]"
+    else
+        name=${authority%%:*}
+    fi
+    case ${name,,} in
+        '' | localhost | 127.0.0.1 | '[::1]') ;;
+        *) dashboard_host=$authority ;;
+    esac
+fi
+
 # The board renders the whole ledger, so a slow but working page must not turn the container red: curl waits 10 seconds, and the Docker timeout of 20 seconds leaves room for the server health command before it, so only a dashboard that does not answer in that time fails.
-curl --fail --silent --show-error --max-time 10 --output /dev/null -H "Host: localhost:${DASHBOARD_PORT:-7781}" "http://localhost:${SERVER_PORT:-7781}/"
+curl --fail --silent --show-error --max-time 10 --output /dev/null -H "Host: ${dashboard_host}" "http://localhost:${SERVER_PORT:-7781}/"
 
 if [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} && ! -e var/sample-ready ]]; then
     echo "intakt: the sample is not seeded yet" >&2

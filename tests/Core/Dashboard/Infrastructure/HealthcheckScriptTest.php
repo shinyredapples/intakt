@@ -155,6 +155,67 @@ final class HealthcheckScriptTest extends TestCase
         self::assertStringContainsString('-H Host: localhost:7781 http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
     }
 
+    public function testTheBoardRequestNamesTheHostOfAPublicHubOnAnotherHost(): void
+    {
+        $process = $this->check(['MERCURE_PUBLIC_URL' => 'http://intakt.example/.well-known/mercure']);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('-H Host: intakt.example http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+    }
+
+    public function testTheBoardRequestKeepsThePortOfAPublicHubOnAnotherHost(): void
+    {
+        $process = $this->check(['MERCURE_PUBLIC_URL' => 'https://intakt.example:8443/.well-known/mercure?x=1']);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('-H Host: intakt.example:8443 http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+    }
+
+    public function testTheRealBoardRequestArrivesWithTheHostOfThePublicHub(): void
+    {
+        $dashboard = $this->listen();
+        $process = $this->startWithRealCurl($dashboard, ['MERCURE_PUBLIC_URL' => 'http://intakt.example/.well-known/mercure']);
+
+        $request = $this->accept($dashboard);
+        fwrite($request, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nboard");
+        fclose($request);
+        $process->wait();
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertSame('Host: intakt.example', $this->receivedHost);
+    }
+
+    #[DataProvider('publicHubsOfTheDefaultInstall')]
+    public function testTheDefaultInstallStillChecksTheLocalDashboardAddress(false|string $publicHub): void
+    {
+        $process = $this->check(['MERCURE_PUBLIC_URL' => $publicHub]);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('-H Host: localhost:7781 http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+    }
+
+    /**
+     * @return iterable<string, array{false|string}>
+     */
+    public static function publicHubsOfTheDefaultInstall(): iterable
+    {
+        yield 'no public hub URL' => [false];
+        yield 'an empty public hub URL' => [''];
+        yield 'the default public hub URL' => ['http://localhost:7781/.well-known/mercure'];
+        yield 'a hub on localhost without a port' => ['http://localhost/.well-known/mercure'];
+        yield 'a hub on the IPv4 loopback address' => ['http://127.0.0.1:7781/.well-known/mercure'];
+        yield 'a hub on the IPv6 loopback address' => ['http://[::1]:7781/.well-known/mercure'];
+        yield 'a URL without a host' => ['/.well-known/mercure'];
+    }
+
+    public function testAHubOnLocalhostFollowsThePublishedDashboardPort(): void
+    {
+        $process = $this->check(['DASHBOARD_PORT' => self::PUBLISHED_PORT, 'MERCURE_PUBLIC_URL' => 'http://localhost:'.self::PUBLISHED_PORT.'/.well-known/mercure']);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('-H Host: localhost:'.self::PUBLISHED_PORT.' http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-healthcheck-'.bin2hex(random_bytes(6));
@@ -194,6 +255,7 @@ final class HealthcheckScriptTest extends TestCase
             'CADDY_ADMIN' => false,
             'FRANKENPHP_ADMIN_URL' => false,
             'INTAKT_SAMPLE_REPOSITORY' => false,
+            'MERCURE_PUBLIC_URL' => false,
             'FAIL_ON' => '-none-',
             ...$environment,
         ]);
@@ -212,13 +274,14 @@ final class HealthcheckScriptTest extends TestCase
     }
 
     /**
-     * @param resource $dashboard
+     * @param resource                    $dashboard
+     * @param array<string, false|string> $environment
      */
-    private function startWithRealCurl($dashboard): Process
+    private function startWithRealCurl($dashboard, array $environment = []): Process
     {
         new Filesystem()->remove($this->directory.'/stubs/curl');
         $port = (string) parse_url('tcp://'.stream_socket_get_name($dashboard, false), PHP_URL_PORT);
-        $process = $this->healthcheck(['SERVER_PORT' => $port, 'DASHBOARD_PORT' => self::PUBLISHED_PORT]);
+        $process = $this->healthcheck(['SERVER_PORT' => $port, 'DASHBOARD_PORT' => self::PUBLISHED_PORT, ...$environment]);
         $process->start();
 
         return $process;

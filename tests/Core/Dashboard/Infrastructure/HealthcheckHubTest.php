@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Tests\Support\Log\LogRecords;
+use Intakt\Tests\Support\ProjectCopy;
 use Intakt\Tests\Support\WorkerPorts;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\AssetMapper\ImportMap\ImportMapType;
+use Symfony\Component\AssetMapper\ImportMap\RemotePackageStorage;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\Process\ExecutableFinder;
@@ -25,9 +29,24 @@ final class HealthcheckHubTest extends TestCase
 
     private const string PUBLISHED_PORT = '8080';
 
+    // The reverse-proxy setup of #4489: the hub, and the dashboard the proxy forwards, on a name of their own.
+    private const array PUBLIC_HUB_ON_ITS_OWN_HOST = [
+        'MERCURE_PUBLIC_URL' => 'http://intakt.example/.well-known/mercure',
+        'DASHBOARD_HOSTS' => 'intakt.example',
+    ];
+
+    private const string WITHOUT_LIVE_UPDATES = 'rendered without live updates';
+
+    private const string MARKER_PATH = '/the-log-has-caught-up';
+
     private Process $server;
 
+    /** @var array<string, string> */
+    private array $settings = [];
+
     private string $directory;
+
+    private string $project;
 
     private string $port;
 
@@ -37,9 +56,7 @@ final class HealthcheckHubTest extends TestCase
     {
         $this->start();
 
-        // From the project root, as the image's working directory, because the script runs bin/console; the admin URL follows CADDY_ADMIN there.
-        $process = new Process([dirname(__DIR__, 4).'/docker/healthcheck.sh'], dirname(__DIR__, 4), [...$this->environment(), 'FRANKENPHP_ADMIN_URL' => false]);
-        $process->run();
+        $process = $this->healthCheck();
 
         self::assertSame(0, $process->getExitCode(), $process->getOutput().$process->getErrorOutput());
         self::assertSame("healthy\n", $process->getOutput());
@@ -54,6 +71,27 @@ final class HealthcheckHubTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
     }
 
+    public function testTheHealthCheckLogsNoBoardWithoutLiveUpdatesWhenThePublicHubHasItsOwnHost(): void
+    {
+        $this->start(self::PUBLIC_HUB_ON_ITS_OWN_HOST);
+
+        $process = $this->healthCheck();
+
+        self::assertSame(0, $process->getExitCode(), $process->getOutput().$process->getErrorOutput());
+        self::assertStringNotContainsString(self::WITHOUT_LIVE_UPDATES, $this->serverLogUpToAMarker());
+    }
+
+    public function testAVisitorOnAnotherHostThanThePublicHubStillLogsTheBoardWithoutLiveUpdates(): void
+    {
+        $this->start(self::PUBLIC_HUB_ON_ITS_OWN_HOST);
+
+        // On a host that shares no domain with the public hub, the way a visitor who skips the reverse proxy opens the board.
+        $response = HttpClient::create()->request('GET', 'http://localhost:'.$this->port.'/', ['headers' => ['Host' => 'localhost:'.self::PUBLISHED_PORT]]);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString(self::WITHOUT_LIVE_UPDATES, $this->serverLogUpToAMarker());
+    }
+
     protected function tearDown(): void
     {
         if (isset($this->server)) {
@@ -65,8 +103,12 @@ final class HealthcheckHubTest extends TestCase
         }
     }
 
-    private function start(): void
+    /**
+     * @param array<string, string> $settings
+     */
+    private function start(array $settings = []): void
     {
+        $this->settings = $settings;
         $frankenphp = new ExecutableFinder()->find('frankenphp');
 
         if (null === $frankenphp) {
@@ -78,12 +120,30 @@ final class HealthcheckHubTest extends TestCase
         $this->admin = 'localhost:'.$ports->next();
         $this->directory = sys_get_temp_dir().'/intakt-healthcheck-hub-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->directory);
+        $this->copyTheProjectWithTheDownloadedScripts();
         $php = new PhpExecutableFinder()->find();
         self::assertNotFalse($php);
-        new Process([$php, 'bin/console', 'doctrine:migrations:migrate', '--no-interaction'], dirname(__DIR__, 4), $this->environment())->mustRun();
-        $this->server = new Process([$frankenphp, 'run', '--config', 'Caddyfile', '--adapter', 'caddyfile'], dirname(__DIR__, 4), $this->environment());
+        new Process([$php, 'bin/console', 'doctrine:migrations:migrate', '--no-interaction'], $this->project, $this->environment())->mustRun();
+        $this->server = new Process([$frankenphp, 'run', '--config', 'Caddyfile', '--adapter', 'caddyfile'], $this->project, $this->environment());
         $this->server->start();
         $this->waitForTheServer();
+    }
+
+    // A copy, because the board renders its import map only with the scripts importmap:install downloads (which needs the network), and empty stand-ins in the checkout's assets/vendor would reach every other test's asset mapper.
+    private function copyTheProjectWithTheDownloadedScripts(): void
+    {
+        $this->project = sys_get_temp_dir().'/intakt-healthcheck-hub-project-'.getmypid();
+        $filesystem = new Filesystem();
+        $filesystem->mkdir($this->project);
+        ProjectCopy::refresh(dirname(__DIR__, 4), $this->project, 'assets', 'bin', 'config', 'migrations', 'public', 'src', 'templates', 'composer.json', 'importmap.php', 'Caddyfile', '.env', '.env.test');
+        $filesystem->remove($this->project.'/config/reference.php');
+        $storage = new RemotePackageStorage($this->project.'/assets/vendor');
+
+        /** @var array<string, array{version?: string}> $entries */
+        $entries = require $this->project.'/importmap.php';
+        foreach (array_keys(array_filter($entries, static fn (array $entry): bool => isset($entry['version']))) as $package) {
+            $filesystem->dumpFile($storage->getDownloadPath($package, ImportMapType::JS), '');
+        }
     }
 
     /**
@@ -100,6 +160,10 @@ final class HealthcheckHubTest extends TestCase
             'MERCURE_JWT_ISSUER' => 'http://localhost:'.$this->port,
             'MERCURE_BOLT_PATH' => $this->directory.'/hub.db',
             'INTAKT_SAMPLE_REPOSITORY' => false,
+            'MERCURE_PUBLIC_URL' => false,
+            // Off, so the server logs to its stderr as an install does, because that log is what these tests read.
+            LogRecords::FILE_VARIABLE => false,
+            ...$this->settings,
         ];
     }
 
@@ -120,5 +184,31 @@ final class HealthcheckHubTest extends TestCase
         }
 
         self::fail('FrankenPHP did not start: '.$this->server->getErrorOutput());
+    }
+
+    // The checkout's script, from the served project's root as the image's working directory, because the script runs bin/console; the admin URL follows CADDY_ADMIN there.
+    private function healthCheck(): Process
+    {
+        $process = new Process([dirname(__DIR__, 4).'/docker/healthcheck.sh'], $this->project, [...$this->environment(), 'FRANKENPHP_ADMIN_URL' => false]);
+        $process->run();
+
+        return $process;
+    }
+
+    // A request for a missing page, whose warning names its path, so the log read up to that line holds every record of the requests before it.
+    private function serverLogUpToAMarker(): string
+    {
+        $response = HttpClient::create()->request('GET', 'http://localhost:'.$this->port.self::MARKER_PATH, ['headers' => ['Host' => 'localhost:'.self::PUBLISHED_PORT]]);
+        self::assertSame(404, $response->getStatusCode());
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && !str_contains($this->server->getErrorOutput(), self::MARKER_PATH)) {
+            usleep(100_000);
+        }
+
+        $log = $this->server->getErrorOutput();
+        self::assertStringContainsString(self::MARKER_PATH, $log);
+
+        return $log;
     }
 }
