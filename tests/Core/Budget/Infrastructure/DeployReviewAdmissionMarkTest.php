@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ConnectionException;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
@@ -19,6 +20,7 @@ use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -262,7 +264,35 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         self::assertFalse($this->holds->inEffect(SharedHold::Drain));
     }
 
-    public function testAnOwnersDrainThatCannotBePlacedPutsTheDeploysMarkBack(): void
+    public function testAnOwnersDrainWhoseProcessDiesBetweenTheDrainAndTheMarkKeepsAdmissionClosed(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $params = $this->connection()->getParams();
+        $configuration = $this->connection()->getConfiguration();
+        $this->connection()->close();
+
+        $owner = SecondProcess::forked(function () use ($params, $configuration): string {
+            $database = DriverManager::getConnection($params, $configuration);
+            $dying = self::createStub(Connection::class);
+            $dying->method('update')->willReturnCallback(static function (mixed ...$arguments) use ($database): int {
+                $database->update(...$arguments);
+                posix_kill(posix_getpid(), SIGKILL);
+
+                return 1;
+            });
+            $this->markOver(new OwnerHolds($dying, $this->clock))->placeAnOwnersDrain($this->later('+3 hours'));
+
+            return 'the owner\'s drain finished';
+        });
+        $owner->waitForItsEndAtMost(10.0);
+        $owner->abandon();
+
+        $this->clock->sleep(2 * 3600);
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+        self::assertTrue($this->mark()->closedByADeploy());
+    }
+
+    public function testAnOwnersDrainThatCannotBePlacedLeavesTheDeploysMarkAsItWas(): void
     {
         $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
         $before = (string) file_get_contents($this->file());

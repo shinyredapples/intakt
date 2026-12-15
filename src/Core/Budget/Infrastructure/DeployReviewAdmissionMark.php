@@ -147,23 +147,31 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         }
     }
 
-    // The mark is written before the drain is placed, and put back when the placement fails, so a failure on either side leaves the earlier drain and the mark that names it as they were.
+    // An earlier mark is written again unchanged before the drain moves, so a mark that cannot be written refuses the change while nothing has moved yet, and its new state lands only after the drain: a process that stops between the two leaves the earlier mark, which holds rounds back while a drain is in effect instead of letting them through. With no earlier mark, the new one is written first, as it is never closed, and removed again when the placement fails.
     /**
      * @throws DeployMarkUnusable
      */
     private function placeWithTheMark(DateTimeImmutable $until, ?DeployMark $before, ?DeployMark $after): void
     {
-        if ($after instanceof DeployMark) {
-            $this->write($after);
+        $first = $before ?? $after;
+
+        if ($first instanceof DeployMark) {
+            $this->write($first);
         }
 
         try {
             $this->holds->place(SharedHold::Drain, $until);
-            // Boundary: puts the earlier mark back and rethrows, because whatever failed the placement must leave the mark naming the drain still in effect.
+            // Boundary: removes the mark this change wrote first and rethrows, because whatever failed the placement must leave no mark that names a drain never placed.
         } catch (Throwable $failure) {
-            $before instanceof DeployMark ? $this->write($before) : $this->remove();
+            if (!$before instanceof DeployMark && $after instanceof DeployMark) {
+                $this->remove();
+            }
 
             throw $failure;
+        }
+
+        if ($before instanceof DeployMark && $after instanceof DeployMark) {
+            $this->write($after);
         }
     }
 
