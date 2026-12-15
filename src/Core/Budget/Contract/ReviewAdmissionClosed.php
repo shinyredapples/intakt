@@ -7,7 +7,7 @@ namespace Intakt\Core\Budget\Contract;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
 
-// A wait and not a fault of the round that asked: the dashboard shows the message, and a queued re-review comes back later.
+// Reportable, because it is a wait and not a fault of the round that asked: the dashboard shows the message, and a queued re-review comes back later.
 final class ReviewAdmissionClosed extends RuntimeException implements ReportableFailure
 {
     // One text for every door, so the watcher and the dashboard say the same thing.
