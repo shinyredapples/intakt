@@ -9,10 +9,13 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedTask;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,9 +29,16 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ParkedTaskRecord::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
+#[CoversClass(PullRequestHead::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
 final class StoredParkedQuestionsTest extends TestCase
 {
     private const string RUN = '3c9a7b52-1e4d-4f6a-8b2c-5d7e9f0a1b3c';
+
+    private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
+
+    private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
 
     private Connection $connection;
 
@@ -39,6 +49,25 @@ final class StoredParkedQuestionsTest extends TestCase
         $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
 
         self::assertEquals(new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN), $question);
+    }
+
+    public function testAReworkQuestionGivesThePullRequestAndHeadItWasParkedOn(): void
+    {
+        $this->park('alpha', 7, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}', new PullRequestHead(new ChangeId(self::CHANGE), new CommitId(self::HEAD)));
+
+        $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
+
+        self::assertEquals(new PullRequestHead(new ChangeId(self::CHANGE), new CommitId(self::HEAD)), $question?->pullRequestHead);
+    }
+
+    public function testARowWithARunAndNoPullRequestOrHeadStillGivesItsQuestionByTask(): void
+    {
+        $this->park('alpha', 7, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
+        $this->connection->update(ParkedTaskRecord::TABLE, ['change_id' => null, 'head_hash' => null], ['project' => 'alpha']);
+
+        $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
+
+        self::assertSame(['Keep?', self::RUN, null], [$question?->question, $question?->run, $question?->pullRequestHead]);
     }
 
     public function testAParkedTaskGivesItsChoicesAsParkedChoicesInStoredOrder(): void
@@ -109,6 +138,11 @@ final class StoredParkedQuestionsTest extends TestCase
         yield 'a recommendation longer than a hand-back' => [['choices' => '['.self::textOf(8193).']', 'recommendation' => self::textOf(8193)]];
         yield 'texts that are together longer than a hand-back' => [['question' => self::textOf(4000), 'choices' => '["a",'.self::textOf(4192).']']];
         yield 'texts whose shortest hand-back escapes them past the limit' => [['question' => '"'.str_repeat('\\"', 4096).'"']];
+        yield 'a pull request without its head' => [['change_id' => self::CHANGE]];
+        yield 'a head without its pull request' => [['head_hash' => self::HEAD]];
+        yield 'a pull request that is empty' => [['change_id' => ' ', 'head_hash' => self::HEAD]];
+        yield 'a head that is no full commit id' => [['change_id' => self::CHANGE, 'head_hash' => 'abc123']];
+        yield 'a head in capitals' => [['change_id' => self::CHANGE, 'head_hash' => strtoupper(self::HEAD)]];
     }
 
     /**
@@ -133,9 +167,9 @@ final class StoredParkedQuestionsTest extends TestCase
         return '"'.str_repeat('x', $bytes).'"';
     }
 
-    private function park(string $project, int $task, string $question): void
+    private function park(string $project, int $task, string $question, ?PullRequestHead $pullRequestHead = null): void
     {
-        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN);
+        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN, $pullRequestHead);
         $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
     }
 }

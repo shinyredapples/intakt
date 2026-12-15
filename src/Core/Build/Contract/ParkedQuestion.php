@@ -18,6 +18,8 @@ final readonly class ParkedQuestion
         public string $recommendation,
         public DateTimeImmutable $parkedAt,
         public string $run,
+        // Null for a question of a first build, and for a row parked before rows named their head.
+        public ?PullRequestHead $pullRequestHead = null,
     ) {
     }
 }

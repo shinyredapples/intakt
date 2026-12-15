@@ -12,8 +12,13 @@ use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Contract\ParkedTask;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Symfony\Component\Uid\Uuid;
 use ValueError;
 
@@ -28,7 +33,7 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
     public function of(string $project, int $task): ?ParkedQuestion
     {
         $row = $this->connection->fetchAssociative(
-            sprintf('SELECT question, choices, recommendation, parked_at, run FROM %s WHERE project = ? AND task = ?', ParkedTaskRecord::TABLE),
+            sprintf('SELECT question, choices, recommendation, parked_at, run, change_id, head_hash FROM %s WHERE project = ? AND task = ?', ParkedTaskRecord::TABLE),
             [$project, $task],
             [ParameterType::STRING, ParameterType::INTEGER],
         );
@@ -67,12 +72,37 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         }
 
         $question = BuildQuestion::fromStored($this->decoded($row['question'] ?? null), $this->decoded($row['choices'] ?? null), $this->decoded($row['recommendation'] ?? null));
+        $pullRequestHead = $this->pullRequestHeadIn($row);
 
-        if (!$question instanceof BuildQuestion || !$parkedAt instanceof DateTimeImmutable) {
+        if (!$question instanceof BuildQuestion || !$parkedAt instanceof DateTimeImmutable || false === $pullRequestHead) {
             return null;
         }
 
-        return new ParkedQuestion($question->question, $this->choicesOf($question), $question->recommendation, $parkedAt, $run);
+        return new ParkedQuestion($question->question, $this->choicesOf($question), $question->recommendation, $parkedAt, $run, $pullRequestHead);
+    }
+
+    // Null when neither column is set, as for a first build or a row parked before them; false for only one of them or a value no forge id takes, because such a row is outside the shape the parking writes.
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function pullRequestHeadIn(array $row): PullRequestHead|false|null
+    {
+        $change = $row['change_id'] ?? null;
+        $head = $row['head_hash'] ?? null;
+
+        if (null === $change && null === $head) {
+            return null;
+        }
+
+        if (!is_string($change) || !is_string($head)) {
+            return false;
+        }
+
+        try {
+            return new PullRequestHead(new ChangeId($change), new CommitId($head));
+        } catch (ChangeIdEmpty|CommitIdMalformed) {
+            return false;
+        }
     }
 
     // Decoded to objects and not with the connection's json type, because an associative decoding turns {"0":"a"} into a list and so an object into choices.
