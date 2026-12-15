@@ -127,7 +127,7 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 ## Docker says the container is unhealthy
 
 - **What you see:** `docker ps` or `docker inspect` shows Intakt as `unhealthy`.
-- **Why:** the health check failed three times in a row: the dashboard gave no answer within 10 seconds (a slow answer is fine), the live-update hub reported a problem, no worker was ready, or the server's figures were unreadable.
+- **Why:** the health check failed three times in a row: the dashboard gave no answer within 10 seconds (a slow answer is fine), the live-update hub reported a problem, no worker was ready, or the server's figures were unreadable. Behind a reverse proxy, the check opens the dashboard under the name in `MERCURE_PUBLIC_URL`, so that name must also be in `DASHBOARD_HOSTS`.
 - **What to do:** run `docker compose exec intakt php bin/console intakt:doctor`; each `fail:` line names one problem and what to do. `docker compose exec intakt php bin/console intakt:server:health` shows what the health check sees, one `unhealthy:` line per problem.
 
 ## The dashboard says "Open the dashboard on localhost"
