@@ -585,6 +585,11 @@ final readonly class RoundFixture
         return $this->ledger;
     }
 
+    public function recordingLedger(): RoundLedger
+    {
+        return $this->roundLedger($this->ledger);
+    }
+
     public function ledgerPayloads(): LedgerPayloads
     {
         return new LedgerPayloads($this->serializer);

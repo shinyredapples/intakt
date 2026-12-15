@@ -36,6 +36,8 @@ final readonly class BootedConsole
 
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
+    private const string NO_LISTED_ROUTES = 'the booted console answered no route list in JSON, so the routes cannot be read';
+
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
     public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
@@ -50,14 +52,14 @@ final readonly class BootedConsole
             return $result;
         }
 
-        $listed = $this->decoded($result->output);
+        // Because Symfony prints a router whose names are 0, 1, ... as a JSON list, a list is read like an object keyed 0, 1, ..., and the rule refuses those numeric names; a listing in the wrong shape is valid JSON, so it is named without an error line.
+        return $this->routesFrom($this->decoded($result->output)) ?? $this->unreadable(self::NO_ROUTE_LIST, $result);
+    }
 
-        if (!is_array($listed)) {
-            return $this->unreadable(self::NO_ROUTE_LIST, $result);
-        }
-
-        // Because Symfony prints a router whose names are 0, 1, ... as a JSON list, a list is read like an object keyed 0, 1, ..., and the rule refuses those numeric names.
-        return $this->routesFrom($listed) ?? self::NO_ROUTE_LIST;
+    // Because a hook that lists the routes the router serves sends that listing as a JSON text of its own, it is read here like the output of debug:router.
+    public function listedRoutesIn(string $listing): RouteCollection|string
+    {
+        return $this->routesFrom($this->decoded($listing)) ?? self::NO_LISTED_ROUTES;
     }
 
     /**
@@ -195,19 +197,12 @@ final readonly class BootedConsole
         }
     }
 
-    private function unreadable(string $failure, ProcessResult $result): string
+    private function routesFrom(mixed $listed): ?RouteCollection
     {
-        $line = ConsoleErrors::Repeated === $this->errors ? $result->firstErrorLine() : '';
+        if (!is_array($listed)) {
+            return null;
+        }
 
-        // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
-        return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;
-    }
-
-    /**
-     * @param array<mixed> $listed
-     */
-    private function routesFrom(array $listed): ?RouteCollection
-    {
         $routes = new RouteCollection();
 
         // Because JSON decoding turns a numeric route name such as "123" into an integer key, which still names a route.
@@ -242,6 +237,14 @@ final readonly class BootedConsole
 
         // Because JsonDescriptor lists a route without a host as ANY, and the matcher merges a host's variables over the defaults just like the path's.
         return self::ANY_HOST === $host ? '' : $host;
+    }
+
+    private function unreadable(string $failure, ProcessResult $result): string
+    {
+        $line = ConsoleErrors::Repeated === $this->errors ? $result->firstErrorLine() : '';
+
+        // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
+        return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;
     }
 
     /**

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Watcher\Contract\ListedHeadsChanged;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
@@ -13,6 +15,9 @@ use Symfony\Contracts\Service\ResetInterface;
 // The board's columns read what CI said of each head (red CI sends a card back to In review), so a watch tick that wrote a state line pushes the board. Once the worker is done with the tick, not at each line, because the watcher writes its lines inside transactions and a push from inside one could show a state that is rolled back.
 final class BoardWatcherUpdates implements ResetInterface
 {
+    // An owner's approval is no state line (the views that show the watcher's state ignore it), but it settles the owner findings a card waits on, so it moves the card as well.
+    private const array BOARD_LINES = [...WatcherLines::ALL, LedgerEventKind::OwnerApprovedHead];
+
     private bool $moved = false;
 
     public function __construct(private readonly LiveBoardHeadline $headline)
@@ -22,7 +27,14 @@ final class BoardWatcherUpdates implements ResetInterface
     #[AsEventListener]
     public function noted(WatcherLineRecorded $line): void
     {
-        $this->moved = $this->moved || in_array($line->kind, WatcherLines::ALL, true);
+        $this->moved = $this->moved || in_array($line->kind, self::BOARD_LINES, true);
+    }
+
+    // A replacement head can end a card's wait on the owner without any watcher line, so a listing that moved a head pushes the board too.
+    #[AsEventListener(ListedHeadsChanged::class)]
+    public function listed(): void
+    {
+        $this->moved = true;
     }
 
     // Also after a failed tick, because the lines it committed before it failed stay in the ledger.

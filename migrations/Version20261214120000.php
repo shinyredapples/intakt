@@ -5,42 +5,67 @@ declare(strict_types=1);
 namespace DoctrineMigrations;
 
 use Doctrine\DBAL\Schema\Column;
+use Doctrine\DBAL\Schema\Name\UnqualifiedName;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Schema;
-use Doctrine\DBAL\Schema\TableDiff;
+use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
-use Symfony\Bridge\Doctrine\Types\UuidType;
 
 final class Version20261214120000 extends AbstractMigration
 {
-    private const string DELIVERY = 'delivery_id';
-    private const string DELIVERY_CONVERSATION = 'delivery_conversation_id';
-    private const string HOLD_ENDED = 'hold_ended_at';
-
     public function getDescription(): string
     {
-        return 'Add the async delivery that holds a reviewer\'s attempt, the conversation of that attempt, and when a startup recovery ended that hold, to round_reviewer';
+        return 'Create ledger_projection, how far each projection has applied the ledger, and dashboard_build_task, the current build state of each task';
     }
 
-    // Nullable and not backfilled, because a hold taken before has no known delivery and keeps the review ceiling.
+    // Empty and without a backfill, because the first read or build step after the upgrade applies every stored build step, and a rollback keeps both tables, which the release before neither reads nor writes (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
-        $delivery = Column::editor()->setUnquotedName(self::DELIVERY)->setTypeName(Types::STRING)->setLength(20)->setNotNull(false)->create();
-        $deliveryConversation = Column::editor()->setUnquotedName(self::DELIVERY_CONVERSATION)->setTypeName(UuidType::NAME)->setNotNull(false)->create();
-        $holdEnded = Column::editor()->setUnquotedName(self::HOLD_ENDED)->setTypeName('utc_datetime_immutable')->setNotNull(false)->create();
-
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('round_reviewer'), addedColumns: [$delivery, $deliveryConversation, $holdEnded])) as $sql) {
-            $this->addSql($sql);
+        foreach ([$this->projectionPosition(), $this->buildTask()] as $table) {
+            foreach ($this->platform->getCreateTableSQL($table) as $sql) {
+                $this->addSql($sql);
+            }
         }
     }
 
     public function down(Schema $schema): void
     {
-        $table = $schema->getTable('round_reviewer');
-        $dropped = [$table->getColumn(self::DELIVERY), $table->getColumn(self::DELIVERY_CONVERSATION), $table->getColumn(self::HOLD_ENDED)];
+        $this->addSql($this->platform->getDropTableSQL('dashboard_build_task'));
+        $this->addSql($this->platform->getDropTableSQL('ledger_projection'));
+    }
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: $dropped)) as $sql) {
-            $this->addSql($sql);
-        }
+    private function projectionPosition(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('ledger_projection')
+            ->setColumns(
+                Column::editor()->setUnquotedName('name')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('position')->setTypeName(Types::BIGINT)->create(),
+                Column::editor()->setUnquotedName('applied_rows')->setTypeName(Types::BIGINT)->create(),
+            )
+            ->setPrimaryKeyConstraint(
+                PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('name'))->create(),
+            )
+            ->create();
+    }
+
+    private function buildTask(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('dashboard_build_task')
+            ->setColumns(
+                Column::editor()->setUnquotedName('task_key')->setTypeName(Types::STRING)->setLength(64)->create(),
+                Column::editor()->setUnquotedName('project')->setTypeName(Types::TEXT)->create(),
+                Column::editor()->setUnquotedName('task')->setTypeName(Types::TEXT)->create(),
+                Column::editor()->setUnquotedName('runs')->setTypeName(Types::TEXT)->create(),
+                Column::editor()->setUnquotedName('in_flight')->setTypeName(Types::BOOLEAN)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('shown_first')->setTypeName(Types::BIGINT)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('shown_last')->setTypeName(Types::BIGINT)->setNotNull(false)->create(),
+            )
+            ->setPrimaryKeyConstraint(
+                PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('task_key'))->create(),
+            )
+            ->create();
     }
 }

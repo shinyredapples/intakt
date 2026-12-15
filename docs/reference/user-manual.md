@@ -524,7 +524,7 @@ Every page gets the same permission, which covers the shell, Waiting on you and 
 
 Published on the shell topic are the project filter's list (when a project starts its first review round), the board, the project cards, the Health page's pieces and its broken count, the Trends page's figures and Up next, the setup wizard's first review and, in the demo, the demo's caption.
 
-The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI): its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
+The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI), a new commit or the owner's approval: its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
 
 It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
 
@@ -1206,7 +1206,7 @@ The `registration` gate checks that application code is registered with Symfony'
 
 A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
-A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller or a function included. This finding names only the route and appears only when no other finding names it.
+A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller, a function or no controller at all included. This finding names only the route and appears only when no other finding names it.
 
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
 
@@ -1629,6 +1629,8 @@ An edited title or description counts as a new task, so once the pull request ge
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
+The last column, `Claude Code calls`, lists for a tier on `claude_code` each reviewer, the judge (`light` tier), sizing (`standard`) and the escalation review (`strong`), each with where its call runs: `review job` for a reviewer when `INTAKT_CONTAINER_ENGINE` names an engine, `in process` otherwise and always for the judge, sizing and the escalation review. A tier on another provider shows `-`.
+
 A GitHub pause caught while the network is offline leaves the head due as it was, with no reset time stored.
 
 A tier you leave out has no model. Before a review round starts, Intakt checks that the project maps a model to every tier the round needs: each reviewer's tier and the `light` tier of the Code reviewers' verdict step.
@@ -1674,6 +1676,14 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
 
   A review published by a release before this record existed has none stored. After upgrading, run `php bin/console intakt:review:recover-owner-findings` once: it works the record out from the findings each such review published, by the same rule, stores it, and prints how many reviews it filled.
+
+  It also records, for each review an earlier release published with an owner finding open, the entry the watcher needs to wait for your `approve <sha>`, unless a later review of the same version was published, and prints how many it recorded. If a verdict of the same pull request is being published at that moment, it stops with `Another verdict of <pull request> is being published.`; run it again, and it fills the reviews it has not filled yet.
+
+  While a published review leaves an owner finding open, every watcher pass reads the pull request's comments for your approval of it: a comment whose whole text is `approve <full commit id of the head>`, written by you (`GITHUB_OWNER_LOGIN`) as a person, never edited, and posted after Intakt's own comment of that review. Intakt records it once in the ledger as `owner_approved_head`, naming the review.
+
+  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board do not read the approval yet.
+
+  A review whose record the recovery command filled before this release is not asked about until a later publication changes its owner findings: publishing the same open findings again does not make it count.
 
   A filled record stays open the same way until the forge takes the withdrawal. One exception: if that older release already posted the withdrawal itself, its record cannot show it, so the findings are stored as open. A review published before Intakt kept the status, and a record an older release overwrote after a rollback, stay unknown.
 
@@ -1743,6 +1753,18 @@ That pass posts one comment saying so when a person's change was undone. The com
 A step that finds another writer holding the change's lock writes nothing and leaves the label to that writer and the next pass; a failed label write never fails the round or its publication.
 
 A watcher pass that starts while the network is offline reconciles no labels and leaves the pending heads as they were.
+
+### The blocker label
+
+A pull request that fixes a gate failing on main's own head is a blocker (see [Merge](../design/05-architecture/08-merge.md#blockers)). Intakt marks such a pair with the label `blocker`: the issue first, then its pull request, keeping their other labels. If GitHub refuses the second write, the issue keeps its label and marking the same pair again completes it.
+
+Labeling the issue needs the GitHub App installation's `issues:write` permission; labeling the pull request needs only `pull_requests:write` (see [Forge contract](../architecture/forge-contract.md#marking-a-blocker-pair)). Grant `issues:write` before relying on the marks: without it, the issue's write fails, nothing is marked and Intakt logs a warning. If the repository has no `blocker` label yet, GitHub creates it on the first mark, with its default color and no description. To give it a color or description, create the label beforehand; no other label set-up is needed.
+
+Intakt marks a pair on its own when a pull request's head turns green for the first time while main's own CI fails the dependency audit (`audit`), and that head's own gate step passed after main's audit failed (a pass from before the failure does not count).
+
+Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
+
+Planned: marking for other gates and from heads that leave a gate's inputs untouched, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
 
 ### Project mode
 
@@ -2268,6 +2290,8 @@ It says whether a drain was lifted; with none in effect it changes nothing and s
 A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `A deploy is running`, and the drain stays.
 
 A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
+
+Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it, with its time limit, is planned.
 
 Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
 

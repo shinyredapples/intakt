@@ -895,7 +895,39 @@ A later write for the same round, such as a stale mark's withdrawal, sets all fi
 
 Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`; a status time in whole seconds, which is all the release before writes, gets one microsecond added to both columns, see below), under the round's row lock, which the publication's record takes too.
 
+Each round is recovered while the command holds the change's publication lock (`ChangePublications::whileHeld()`), which a publication of any round of the change holds through its record. The round's row lock alone would let another round of the head publish between the check for a later publication (`ReviewRounds::recordRecoveredPublication()`) and the recovered `owner_findings_published` line, which would then come last.
+
+The lock is not waited for: a change whose publication is on the way stops the run with `PublicationBusy` (`Another verdict of <change> is being published.`). Rounds recovered before it stay committed, so running the command again finishes the rest. For a round of the same change spelled the old way, the later rounds checked include the canonical sequence's on the same head (`ReviewRounds::laterRoundsOnItsHead()`), as `laterOnItsHead()` counts them.
+
+The same command then writes the missing `owner_findings_published` line (`OwnerFindingsRecovery::listUnlisted()`): a release before that line existed stored open owner findings in the columns only, and the watcher awaits no approval of a round without its line.
+
+It takes each round whose kept owner findings are `open` (`ReviewRounds::idsPublishedWithOpenOwnerFindings()`) and has no line naming its id (`RoundLedger::listsOwnerFindingsOf()`), under the same publication lock and then the round's row lock (`ReviewRounds::listUnlistedOwnerFindings()`), and skips it when a later round of its head was published. It prints how many lines it wrote.
+
 It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
+
+<a id="owner-findings-published"></a>Both writes also append an `owner_findings_published` ledger line (issue #5040; `RoundLedger::ownerFindingsPublished()`, payload `OwnerFindingsPublished`: round, project, change as stored, head and `findings` `open` or `none`) in the same transaction, under the round's row lock, but only when the stored owner findings change.
+
+So a publication taken again with the same value (a Messenger retry, an owner ask's `pending` over its approval) writes no line, and a round whose head cannot be read writes none.
+
+A recovery writes no line once a later round of the same change on the same head has been published (`ReviewRounds::recoverOwnerFindings()`), because the watcher takes the head's newest line as the one in force and an older round's line would replace the newer round's findings; the later round's own line, or its own recovery, stands for the head.
+
+The line is the boundary the watcher counts the owner's approval from ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has no line, so no approval is recorded for it until its next publication changes them.
+
+<a id="owner-approvals"></a>**Owner approvals** (issue #5040, part 3 of #4920). `Watcher/Contract/WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose open owner findings still wait on the owner at that head, or null. It reads the change's `owner_findings_published` and `owner_approved_head` lines in append order (every spelling, compared canonically, only that head).
+
+The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
+
+`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits, it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)). On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, reads `ownerFindingsOpenAt()` again under it.
+
+It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits.
+
+So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The status, the label and the board do not read these lines yet.
+
+Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock.
+
+They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the newer round's approval), which changes neither.
+
+`WatchPullRequestsHandlerTest` runs it in a tick: an approval recorded beside the label, an approval read that fails for one pull request while the next is still approved and both labeled (logged, and rethrown at the end), and a label read that fails while the approval is still recorded and the label's failure is the one the tick reports.
 
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
