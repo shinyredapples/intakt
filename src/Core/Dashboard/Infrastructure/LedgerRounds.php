@@ -10,6 +10,7 @@ use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Dashboard\Domain\ReworkQuestion;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -426,7 +427,7 @@ final class LedgerRounds
 
         $status = $this->statusOf(array_last($rounds), $timeline);
 
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $status, $this->closedAfter(array_last($rounds)), $this->questioned(array_last($rounds), $status));
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $status, $this->closedAfter(array_last($rounds)), $this->questionOf(array_last($rounds), $status));
     }
 
     /**
@@ -438,13 +439,7 @@ final class LedgerRounds
 
         $status = $this->statusOf(array_last($rounds), $timeline);
 
-        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $status, $this->closedAfter(array_last($rounds)), $this->questioned(array_last($rounds), $status));
-    }
-
-    // Asked only for a waiting status of a round the read does not show judged, because only that card needs to know where the wait comes from, and every other card costs no read of the parked questions.
-    private function questioned(ReviewedRound $latest, ?ReviewStatus $status): bool
-    {
-        return ReviewStatus::WaitingOnYou === $status && !$latest->isChecked() && true === $this->statuses?->heldUpByAQuestion($latest->project, $latest->change);
+        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $status, $this->closedAfter(array_last($rounds)), $this->questionOf(array_last($rounds), $status));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
@@ -459,20 +454,26 @@ final class LedgerRounds
         return $keptApart ? Timeline::HistoryOnly : Timeline::Current;
     }
 
-    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
-    {
-        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
-    }
-
     // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows; asked for the review's latest round, so a ledger snapshot that does not hold the stored latest round yet places its card by the judge's call.
     private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
     {
         return Timeline::Current === $timeline ? $this->statuses?->ofRound($latest->project, $latest->change, $latest->round) : null;
     }
 
+    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
+    {
+        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+    }
+
     private function closedAfter(ReviewedRound $latest): ChangeState
     {
         return $this->closed->stateAfter($latest->project, $latest->change, $this->startedAs[$latest->round] ?? PHP_INT_MAX);
+    }
+
+    // Asked only for a waiting status of a round the read does not show judged, because only that card needs to know where the wait comes from, and every other card costs no read of the parked questions.
+    private function questionOf(ReviewedRound $latest, ?ReviewStatus $status): ReworkQuestion
+    {
+        return ReviewStatus::WaitingOnYou === $status && !$latest->isChecked() && true === $this->statuses?->heldUpByAQuestion($latest->project, $latest->change) ? ReworkQuestion::Open : ReworkQuestion::None;
     }
 
     // Each round keeps its own mark, never one of its review, because a replay round opened after a live round of the same change is still a replay; kept per round for one read, because the board and a review page may ask for the same round more than once.

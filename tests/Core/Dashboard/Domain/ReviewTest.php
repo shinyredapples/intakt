@@ -11,6 +11,7 @@ use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Domain\ReworkQuestion;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
@@ -30,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ReviewedRound::class)]
 #[UsesClass(RoundFinding::class)]
 #[UsesClass(ChangeState::class)]
+#[UsesClass(ReworkQuestion::class)]
 #[UsesClass(RoundPlace::class)]
 #[UsesClass(RoundStart::class)]
 #[UsesClass(TokenFigures::class)]
@@ -205,12 +207,12 @@ final class ReviewTest extends TestCase
 
     public function testAFirstRoundRunningWhileAReworkQuestionHoldsTheHeadIsWaitingOnYou(): void
     {
-        self::assertSame(BoardColumn::WaitingOnYou, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::WaitingOnYou, questioned: true)->column());
+        self::assertSame(BoardColumn::WaitingOnYou, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::WaitingOnYou, question: ReworkQuestion::Open)->column());
     }
 
     public function testARereviewRunningWhileAReworkQuestionHoldsTheHeadIsWaitingOnYou(): void
     {
-        self::assertSame(BoardColumn::WaitingOnYou, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou, questioned: true)->column());
+        self::assertSame(BoardColumn::WaitingOnYou, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou, question: ReworkQuestion::Open)->column());
     }
 
     // Because only a question holds whatever the running round decides; any status read after the ledger, an owner ask too, can still name that round's publication.
@@ -233,12 +235,12 @@ final class ReviewTest extends TestCase
 
     public function testARunningRoundSitsInReviewOnceTheStatusNoLongerWaitsOnYou(): void
     {
-        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, questioned: true)->column());
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, question: ReworkQuestion::Open)->column());
     }
 
     public function testARereviewRunningOnAClosedPullRequestStaysInReview(): void
     {
-        self::assertSame(BoardColumn::InReview, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou, ChangeState::Closed, true)->column());
+        self::assertSame(BoardColumn::InReview, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou, ChangeState::Closed, ReworkQuestion::Open)->column());
     }
 
     #[DataProvider('statusesAClosedPullRequestLeavesBehind')]

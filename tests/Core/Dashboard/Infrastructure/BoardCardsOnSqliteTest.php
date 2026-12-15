@@ -14,6 +14,7 @@ use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Domain\ReworkQuestion;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerClosedChanges;
@@ -69,6 +70,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(BoardCardRows::class)]
 #[CoversClass(LedgerClosedChanges::class)]
 #[UsesClass(ChangeState::class)]
+#[UsesClass(ReworkQuestion::class)]
 #[CoversClass(Review::class)]
 #[UsesClass(StoredLatestRoundStatus::class)]
 #[UsesClass(WatchedHeads::class)]
