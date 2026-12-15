@@ -103,7 +103,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A judged round whose start recorded a `quorum` (`ReviewedRound::$quorum`) gets `ReviewedRound::$outcome` from `Review\Contract\ChangeDecision`, the rule `intakt:review` decides with. Each answered reviewer votes its `decision`. Every other one (failed, blocked, stopped, still running, or counted in `reviewers` but never started) votes `blocked`, so a failed reviewer never helps a quorum.
 
-  An unjudged round, or one started before the quorum was recorded, has no outcome. Like `intakt:review`, the page counts each answered reviewer's vote as the round's `judge_done` row records it under `votes`. A `changes` verdict of only P3 findings the Code reviewers' verdict step deferred or rejected votes `approve`; one whose findings are on no list votes `blocked`.
+  An unjudged round, or one started before the quorum was recorded, has no outcome. Like `intakt:review`, the page counts each answered reviewer's vote as the round's `judge_done` row records it under `votes`. A `changes` verdict of only P3 findings the Code reviewers' verdict step deferred or rejected and findings the declaration check refuted votes `approve`; one whose findings are on no list votes `blocked`.
 
   When the `judge_done` row holds no vote for a reviewer (a row written before votes were counted), the page counts the decision its `verdict_received` row records. The reviewer's own row still shows its own decision (see [The outcome and the act list agree](review-flow.md)). `ReviewedRound::failedReviewers()` counts the `failed` ones.
 
