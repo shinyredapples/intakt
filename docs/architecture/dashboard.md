@@ -283,7 +283,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `apply()` reads the task's row with `SELECT ... FOR UPDATE` outside SQLite, so a stale snapshot cannot overwrite another writer's update. Because `BuildTaskRuns` shares the run rules, a late step of an older run, a second row of a step, a malformed first row of a new run and legacy rows without a run give the same task, state and order as `LedgerBuildSteps::in()`.
 
-  `Infrastructure/CurrentBuildTasks::all()` catches the projection up (`catchUp()`), then reads `current()`: one `BuildTask` per task with a shown step, active and ended alike (so an ended build's project stays in `Board::idleProjects()`), projects ordered by their first shown position and tasks newest first.
+  `Infrastructure/CurrentBuildTasks::all()` first asks `LedgerProjections::isCaughtUp()`; a warm state is read from the kept rows at once, with no catch-up and no second check. Otherwise it catches the projection up (`catchUp()`) and reads `current()`: one `BuildTask` per task with a shown step, active and ended alike (so an ended build's project stays in `Board::idleProjects()`), projects ordered by their first shown position and tasks newest first.
 
   `current()` first asks `LedgerProjections::isCaughtUp()` ([Projections](ledger.md)). That check seeks the newest `build_step_ended` position and counts no rows, so a warm board's build read does not grow with the build history (`BoardLedgerReadStatementsTest` checks that no `ledger_event` statement it sends steps through rows to aggregate them).
 
@@ -527,7 +527,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `in()` is one walk. It checks a line's kind before decoding its payload, so other kinds cost no decoding. It keeps the failing and seen maps in its own loop, so cost grows with the ledger's lines, not the square of the boot lines.
 
-  It does not shrink the events it walks: removing the shared full-ledger read is #4835.
+  It does not shrink the events it walks: the read it shares with the other banners leaves out the build steps since #5085, and removing the rest of that full-ledger read is #4835.
 
   A late computed `booted` line of a pair already seen still keeps the banner and a stored `booted` line still clears it (tests `FailingMainsTest`, `ShowBoardControllerTest`). The setup wizard and Add a project use the same `in()`.
 
