@@ -160,8 +160,11 @@ A pull request is a **blocker** when the gate it fixes fails on main's own head:
 - **In the lane's look, not the watcher's tick.** The look's ordered write decides the first green of the exact queued head, so one look per head asks, after that write and outside its transaction. A failed read or write is logged and leaves admission unchanged.
 - **Owners.** The Security engineer owns an advisory blocker from the audit finding to the merge ([Reviews](07-reviews.md#the-security-engineer)). The Maintainer owns the stall check of every blocker ([The Maintainer](09-maintainer-agent.md)).
 - **Built so far.** The forge's gate evidence reads (#4891, part 1 of #4882; #5093, part 1 of #5000), the forge's marking of a supplied pair (#4999), the lane's first-green recognition (#5107, part 1 of #5094), the marking from main's own CI above (#5108, part 2 of #5094) and the marking from other heads that hold the audit's inputs as main does (#4893, part 3 of #4882).
-- **The mark.** The `blocker` mark is a mirror for people: nothing reads it yet, and the later reader of review and merge priority (#4880) treats it as a hint and checks again before acting.
-- **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' review and merge priority, rework suppression and CI retry for heads a blocker holds red, and the Maintainer's stall check are planned parts of #4880.
+- **The mark is a hint for the order.** The `blocker` mark is a mirror for people and a hint for review admission, nothing more. Once both labels are written, the look records the mark on the queued head's own entry, and review admission puts such a head first among the heads it would take anyway, ahead of other urgent work; each group keeps its order. Reason: a fix every other pull request waits on should not wait behind them.
+- **The mark never lets a head past a check.** Every admission check still applies: finished CI or the pending age, the free review slots, the review cycle limit and the guarded choice.
+- **Only the lane's own record counts.** Admission reads the record of its own detection, never the label on the forge, so a `blocker` label a person adds by hand orders nothing. A push that replaces the head starts unmarked, and its first green look decides again. A failed or half-written mark records nothing.
+- **Review priority is built** (#4883, part 2 of #4880). The watcher starts the admitted heads in the lane's order.
+- **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' merge priority (#5147, after the merge step #344), rework suppression and CI retry for heads a blocker holds red, and the Maintainer's stall check are planned parts of #4880.
 
 ## Hands-off and take-over
 
