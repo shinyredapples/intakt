@@ -141,7 +141,7 @@ It opens the file with mode `ce` (close-on-exec) and calls `flock()` itself, not
 
 Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place.
 
-`intakt:drain <until>` (issue #4968, part 1 of #4717) reads its end first, then writes it with `OwnerHolds::place()` inside `whileOwned()`, so a drain never replaces the end of a running deploy's drain: while another process holds the lock, or the lock cannot be checked, it prints the same failure, exits 1 and writes nothing. A deploy that starts meanwhile waits in `claim()` and places its own end after the write.
+`intakt:drain <until>` (issue #4968, part 1 of #4717) reads its end first, then writes it with `OwnerHolds::place()` inside `whileOwned()`, so a drain never replaces the end of a running deploy's drain: while another process holds the lock, or the lock cannot be checked, it prints the same failure, exits 1 and writes nothing. A deploy that starts meanwhile waits in `claim()` for up to two seconds and places its own end after the write only if it acquires the lock within that wait.
 
 A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. An undrain holds the lock only through its delete, so `claim()` retries every 50 ms for up to two seconds on the `MonotonicClock`: a deploy that starts during the lift drains after it.
 

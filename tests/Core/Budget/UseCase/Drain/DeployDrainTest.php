@@ -52,7 +52,7 @@ final class DeployDrainTest extends TestCase
         $undrain = $this->console(['intakt:undrain']);
 
         self::assertSame(1, $undrain->getExitCode(), $undrain->getOutput());
-        self::assertStringContainsString('A deploy is running', $this->oneLine($undrain->getOutput()));
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($undrain->getOutput()));
         self::assertSame(1, $this->drainsInTheDatabase());
         self::assertFileExists($this->share.'/test/deploy/intakt-deploy.lock');
     }
@@ -66,7 +66,7 @@ final class DeployDrainTest extends TestCase
         $undrain = $this->console(['intakt:undrain']);
 
         self::assertSame(1, $undrain->getExitCode(), $undrain->getOutput());
-        self::assertStringContainsString('A deploy is running', $this->oneLine($undrain->getOutput()));
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($undrain->getOutput()));
         self::assertSame($placed, $this->drainEnd());
     }
 
@@ -79,7 +79,7 @@ final class DeployDrainTest extends TestCase
         $drain = $this->console(['intakt:drain', '+3 hours']);
 
         self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
-        self::assertStringContainsString('A deploy is running', $this->oneLine($drain->getOutput()));
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($drain->getOutput()));
         self::assertSame($placed, $this->drainEnd());
     }
 

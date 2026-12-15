@@ -2275,9 +2275,9 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
-A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `A deploy is running` and exit code 1, and the drain stays.
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `The deploy lock is busy` and exit code 1, and the drain stays.
 
-A drain takes the same lock before it writes its end, so a drain during a deploy is refused the same way: `intakt:drain` fails at once with `A deploy is running` and exit code 1, and the deploy's drain keeps its end. Run it again once that deploy has ended.
+A drain takes the same lock before it writes its end, so a drain during a deploy is refused the same way: `intakt:drain` fails at once with `The deploy lock is busy` and exit code 1, and the deploy's drain keeps its end. Run it again once that deploy has ended.
 
 A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
 
