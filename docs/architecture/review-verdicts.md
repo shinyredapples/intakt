@@ -43,7 +43,7 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
   `VerdictReceived` has `fallback_model` and `fallback_for` (issue #3125): the router model that answered and the configured model it stood in for, when a pinned fallback answered; both are left out otherwise, and a row written before reads with both null. It has `proof` (#3402): the `ApprovalProof` code (`checkout-read` or `change-cited`) of a verdict a proof check counted, left out otherwise, so a row without it, written before or not, reads with `null` (see [Review flow](review-flow.md#the-proof-of-an-approval)).
 
-  `VerdictStepDone` has its `VerdictStepDoneFinding` list, its `DroppedFinding` list (`dropped`: each finding the quote check dropped before the verdict step, with its `reason`; a row written before the list existed reads with none) and `fallback` (true when the verdict step left a finding without its mark, as the fallback for an unreadable answer does; absent on rows written before, which read as null).
+  `VerdictStepDone` has its `VerdictStepDoneFinding` list, its `DroppedFinding` list (`dropped`: each finding the quote check or the declaration check dropped before the verdict step, with its `reason` and its `kind`, `quote` or `declared_name`; a row written before the list existed reads with none) and `fallback` (true when the verdict step left a finding without its mark, as the fallback for an unreadable answer does; absent on rows written before, which read as null).
 
   `ReviewerFindingsRecorded` has its `findings` as one `FindingIds` and `severities` (a map from each reported id to the `Severity` of the reviewer's stored verdict, stored as its value; absent on rows written before, which read as null).
 
