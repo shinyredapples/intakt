@@ -33,19 +33,6 @@ final readonly class RemoveReplayedEventsHandler
         });
     }
 
-    // In the transaction that removes the rows, because a reader checks a projection by its newest row and no count, so rows removed below it show only through this mark; the next catch-up then builds each state again from the rows that remain (#5085).
-    /**
-     * @param list<Uuid> $events
-     */
-    private function leaveProjectionsBehind(Connection $connection, array $events): void
-    {
-        if ([] === $events) {
-            return;
-        }
-
-        $connection->executeStatement('UPDATE '.ProjectionPosition::TABLE.' SET applied_rows = ?', [ProjectionPosition::BEHIND]);
-    }
-
     // Read from the schema, not written again here, so the restored trigger is the one the migration created; null where there is none.
     private function liftDeleteRefusal(Connection $connection): ?string
     {
@@ -81,5 +68,18 @@ final readonly class RemoveReplayedEventsHandler
         }
 
         $connection->executeStatement($refusal);
+    }
+
+    // In the transaction that removes the rows, because a reader checks a projection by its newest row and no count, so rows removed below it show only through this mark; the next catch-up then builds each state again from the rows that remain (#5085).
+    /**
+     * @param list<Uuid> $events
+     */
+    private function leaveProjectionsBehind(Connection $connection, array $events): void
+    {
+        if ([] === $events) {
+            return;
+        }
+
+        $connection->executeStatement('UPDATE '.ProjectionPosition::TABLE.' SET applied_rows = ?', [ProjectionPosition::BEHIND]);
     }
 }

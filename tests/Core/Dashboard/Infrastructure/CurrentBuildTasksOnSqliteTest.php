@@ -306,7 +306,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $demo = array_map(fn (mixed $id): mixed => $this->connection->convertToPHPValue($id, 'uuid'), $this->connection->fetchFirstColumn("SELECT id FROM ledger_event WHERE payload LIKE '%\"demo\"%'"));
         self::assertContainsOnlyInstancesOf(Uuid::class, $demo);
 
-        new RemoveReplayedEventsHandler($this->connection)(new RemoveReplayedEvents(array_values($demo)));
+        new RemoveReplayedEventsHandler($this->connection)(new RemoveReplayedEvents($demo));
 
         self::assertEquals([new BuildTask('widgets', '1', true)], $this->current());
         self::assertEquals($this->boardInput(), $this->current());
