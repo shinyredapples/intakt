@@ -107,7 +107,7 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 |---|---|---|
 | `docker` (CLI, a running daemon and the `buildx` plugin) | `volume create`, `run`, `port`, `inspect`, `exec`, `logs`, `rm -f`, `volume rm -f`, `image inspect` for the image digest, `buildx imagetools inspect` for the base image tag's digest | for a run against an image |
 | `bash`, `curl`, `grep`, `awk`, `od`, `tr`, `dirname`, `env`, `timeout`, `sleep` | the HTTP and admin API checks from the host, reading the `FROM` tag, the base image digest and the published port (`awk` reads each to the end, because under `pipefail` a reader that stops early kills its writer by SIGPIPE), the run's random secrets, the time limits | yes |
-| `php`, `curl` inside the image (or on the host with `--local`) | reading the `mcp.php` request count from the admin API's `/frankenphp/threads`, asking the admin API where the server runs | yes (both are in the image) |
+| `php`, `curl` inside the image (or on the host with `--local`) | reading the `mcp.php` request count from the admin API's `/frankenphp/threads`, asking the admin API where the server runs, comparing PHP's `memory_limit` with `WORKER_MEMORY_CEILING_MB` (`php` only, in the image) | yes (both are in the image) |
 
 ## To check the demo's first start
 
