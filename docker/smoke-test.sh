@@ -98,6 +98,7 @@ smoke_image() {
     wait_until_migrated
     in_server=(docker exec "$web")
     check_server "$origin" localhost:2019 127.0.0.1:2019
+    check_memory_limit
     check_admin_unpublished
     check_user
     check_instance
@@ -159,6 +160,21 @@ wait_until_migrated() {
     done
     docker logs "$web" >&2 || true
     fail "not migrated and answering after 120 seconds"
+}
+
+# Read in one PHP process of the server's container, because a ceiling at or above memory_limit never triggers: PHP kills the worker mid-message first.
+check_memory_limit() {
+    local verdict
+    begin memory-limit
+    verdict=$("${in_server[@]}" php -r '
+        $limit = (string) ini_get("memory_limit");
+        $ceiling = getenv("WORKER_MEMORY_CEILING_MB");
+        if (!is_string($ceiling) || 1 !== preg_match("/^[1-9][0-9]*$/", $ceiling)) { echo "WORKER_MEMORY_CEILING_MB is not a whole number of megabytes"; exit(1); }
+        $bytes = ini_parse_quantity($limit);
+        if (-1 !== $bytes && $bytes <= (int) $ceiling * 1048576) { echo "memory_limit $limit is not above the worker ceiling of {$ceiling}M"; exit(1); }
+        echo "memory_limit $limit is above the worker ceiling of {$ceiling}M";
+    ') || fail "${verdict:-PHP in the container did not report memory_limit}"
+    echo "$verdict"
 }
 
 check_admin_unpublished() {

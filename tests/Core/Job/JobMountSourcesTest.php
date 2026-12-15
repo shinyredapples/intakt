@@ -11,6 +11,7 @@ use Intakt\Core\HandBack\Contract\HandBackServices;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\DependencyJobs;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\HandBack\UseCase\RunRegressionTests\RunRegressionTests;
+use Intakt\Core\Job\Infrastructure\DockerJobMountProbe;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
@@ -52,6 +53,14 @@ final class JobMountSourcesTest extends TestCase
     public function testTheManualListsEveryFolderAJobIsHanded(): void
     {
         self::assertSame($this->foldersInTheCode(), $this->foldersListedInTheManual());
+    }
+
+    public function testTheMountProbeChecksEveryFolderAJobIsHanded(): void
+    {
+        $probed = DockerJobMountProbe::FOLDERS;
+        sort($probed);
+
+        self::assertSame($this->foldersInTheCode(), $probed);
     }
 
     public function testTheComposeExampleMountsEveryListedFolderAtTheSamePath(): void

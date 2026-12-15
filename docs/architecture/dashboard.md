@@ -211,7 +211,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head, or open owner findings on the listed head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, or open owner findings on the listed head) to Waiting on you.
 
   <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#5128, part 2 of #5041):** when the latest round is judged and `WatchedHeads::ownerFindingsOpenAt()` gives a round whose open owner findings (`OwnerFindings::Open`, an owner floor or owner-only P1 or P2) wait at the pull request's listed head, the status is `WaitingOnYou` whatever status the forge took and whichever round is the latest, unless that head has red CI since that round (`WithBuilder`) ([Review flow](review-flow.md#owner-approvals)).
 
@@ -240,6 +240,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `BoardCardsOnSqliteTest` covers published pull requests on SQLite: a request for changes with a P1, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. With watcher CI lines, a request for changes with red CI (a pending line appended before the red one in the same second) and an approval whose CI turned red are in In review, and an approval whose red CI a newer pending line replaced is in Done.
 
   All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
+
+  It also gives a protected head whose `owner_asked` line is on the listed head the same label and card, and the owner's approval of that head (an `owner_approved_head` line naming the ask's round) moves both on to Done at the same head, without a new head ([Review flow](review-flow.md#the-status-of-a-protected-head), `WatchTickOverRecordedGitHubTest`).
 
   It also gives an owner-only finding under an approval and an owner floor finding under a request for changes, open on the listed head, `status:waiting-on-you` and a Waiting on you card; the owner's approval at the same head moves both on (Done, or In review for the request for changes). A replacement head listed without a state line ends the wait, and the reviewed head listed again after a pending line of the replacement brings it back.
 

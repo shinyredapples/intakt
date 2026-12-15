@@ -159,6 +159,43 @@ final class SmokeTestScriptTest extends TestCase
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
     }
 
+    public function testTheMemoryLimitStepFailsWhenPhpKeepsItsDefaultOf128mUnderA256mCeiling(): void
+    {
+        $process = $this->memoryLimitStep('128M');
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertStringContainsString("smoke test failed at step 'memory-limit': memory_limit 128M is not above the worker ceiling of 256M", $process->getErrorOutput());
+    }
+
+    public function testTheMemoryLimitStepFailsWhenTheLimitEqualsTheCeiling(): void
+    {
+        $process = $this->memoryLimitStep('256M');
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertStringContainsString("failed at step 'memory-limit': memory_limit 256M is not above", $process->getErrorOutput());
+    }
+
+    public function testTheMemoryLimitStepPassesWithTheLimitTheImageInstalls(): void
+    {
+        $settings = parse_ini_file(dirname(__DIR__, 4).'/docker/php-memory.ini');
+        self::assertIsArray($settings);
+        self::assertIsString($settings['memory_limit']);
+
+        $process = $this->memoryLimitStep($settings['memory_limit']);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('memory_limit '.$settings['memory_limit'].' is above the worker ceiling of 256M', $process->getOutput());
+    }
+
+    public function testTheMemoryLimitStepFailsWithoutAWorkerCeiling(): void
+    {
+        // False, because the test run has the variable from .env and the step would otherwise inherit it.
+        $process = $this->memoryLimitStep('512M', ['WORKER_MEMORY_CEILING_MB' => false]);
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertStringContainsString("failed at step 'memory-limit': WORKER_MEMORY_CEILING_MB is not a whole number of megabytes", $process->getErrorOutput());
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-smoke-'.bin2hex(random_bytes(6));
@@ -200,14 +237,28 @@ final class SmokeTestScriptTest extends TestCase
         );
     }
 
+    // The docker exec stub runs the local PHP with the given memory_limit, so the step reads what the container's PHP would report.
+    /**
+     * @param array<string, string|false> $container
+     */
+    private function memoryLimitStep(string $limit, array $container = ['WORKER_MEMORY_CEILING_MB' => '256']): Process
+    {
+        new Filesystem()->dumpFile($this->directory.'/docker', "#!/bin/bash\n".'[[ $1 == exec ]] || exit 0; shift 3; exec "$LOCAL_PHP" -d memory_limit="$LIMIT" "$@"');
+
+        return $this->script(
+            ['bash', '-c', 'source docker/smoke-test.sh; in_server=(docker exec w); check_memory_limit'],
+            ['LOCAL_PHP' => PHP_BINARY, 'LIMIT' => $limit, ...$container],
+        );
+    }
+
     private function smokeTest(string ...$arguments): Process
     {
         return $this->script(['bash', 'docker/smoke-test.sh', ...array_values($arguments)], []);
     }
 
     /**
-     * @param list<string>          $command
-     * @param array<string, string> $environment
+     * @param list<string>                $command
+     * @param array<string, string|false> $environment
      */
     private function script(array $command, array $environment): Process
     {
