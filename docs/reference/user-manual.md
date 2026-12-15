@@ -1665,10 +1665,18 @@ When one cannot run (not on `PATH` or not executable, a failing exit code, ended
 
 ```
 [ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH, or not executable); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.
-intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above
+intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), so nothing is started; the project, tier and CLI are named above
 ```
 
-The image ships `claude` but not `codex`. A call that runs in a review job is not checked here, because it needs the CLI in the review image instead. Since the judge, sizing and the escalation review each use one of the three tiers, a project that maps any tier to `codex` needs `codex` in Intakt's container. `php bin/console intakt:ai:check-startup-clis` runs the same check by hand.
+The image ships `claude` but not `codex`. Since the judge, sizing and the escalation review each use one of the three tiers, a project that maps any tier to `codex` needs `codex` in Intakt's container.
+
+A tier whose only calls run in a review job is checked against the review image instead, not against Intakt's container: its CLI must be one of the commands the packages in `docker/job/cli/package.json` install into every review image (today `claude` and `codex`, as `docker/job/cli/package-lock.json` records them). When it is not, nothing starts either:
+
+```
+[ERROR] Project "alpha", tier "standard": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs. Add a package that provides codex to the review image's CLIs (docker/job/cli/package.json), or map the tier to another provider.
+```
+
+A manifest or lock that cannot be read names its file in place of the reason. `php bin/console intakt:ai:check-startup-clis` runs the same checks by hand.
 
 A GitHub pause caught while the network is offline leaves the head due as it was, with no reset time stored.
 
