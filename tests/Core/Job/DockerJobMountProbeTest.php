@@ -18,8 +18,11 @@ use Intakt\Core\Job\Infrastructure\MountProbeRun;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Process\Process;
 
@@ -117,8 +120,43 @@ final class DockerJobMountProbeTest extends TestCase
 
         $failures = $this->failuresByFolder();
 
-        self::assertStringContainsString($this->folder('var/hand-backs'), (string) $failures[$this->folder('var/hand-backs')]);
+        self::assertSame('the folder does not exist', $failures[$this->folder('var/hand-backs')]);
         self::assertCount(count(DockerJobMountProbe::FOLDERS) - 1, $this->fake->mountProbeDefinitions());
+    }
+
+    public function testAFolderThatDoesNotExistIsReportedAndNotCreated(): void
+    {
+        new Filesystem()->remove($this->folder('var/mirrors'));
+
+        $failures = $this->failuresByFolder();
+
+        self::assertSame('the folder does not exist', $failures[$this->folder('var/mirrors')]);
+        self::assertDirectoryDoesNotExist($this->folder('var/mirrors'));
+        self::assertNull($failures[$this->folder('var/hand-backs')]);
+    }
+
+    public function testAMarkerThatCannotBeRemovedIsReportedAndTheNextFoldersAreStillProbed(): void
+    {
+        $filesystem = $this->createStub(Filesystem::class);
+        $filesystem->method('remove')->willThrowException(new IOException('cannot remove the marker'));
+
+        $results = $this->probe($filesystem);
+
+        self::assertCount(count(DockerJobMountProbe::FOLDERS), $results);
+        self::assertSame(array_fill(0, count($results), 'cannot remove the marker'), array_map(static fn (JobMountProbeResult $result): ?string => $result->failure, $results));
+    }
+
+    public function testALockBackendFailureIsReportedPerFolderAndTheNextFoldersAreStillProbed(): void
+    {
+        $store = $this->createStub(PersistingStoreInterface::class);
+        $store->method('exists')->willReturn(false);
+        $store->method('save')->willThrowException(new LockAcquiringException('the lock store is down'));
+        $this->locks = new LockFactory($store);
+
+        $results = $this->probe();
+
+        self::assertCount(count(DockerJobMountProbe::FOLDERS), $results);
+        self::assertCount(count($results), array_filter($results, static fn (JobMountProbeResult $result): bool => str_starts_with((string) $result->failure, 'Failed to acquire the')));
     }
 
     public function testEveryFolderReportsTheEngineErrorWhenTheEngineIsDown(): void
@@ -182,11 +220,11 @@ final class DockerJobMountProbeTest extends TestCase
     /**
      * @return list<JobMountProbeResult>
      */
-    private function probe(): array
+    private function probe(?Filesystem $filesystem = null): array
     {
         $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
 
-        return new DockerJobMountProbe($engine, new JobLocks($this->locks), new Filesystem(), $this->project, 'intakt-egress-proxy')->probeEveryFolder();
+        return new DockerJobMountProbe($engine, new JobLocks($this->locks), $filesystem ?? new Filesystem(),$this->project, 'intakt-egress-proxy')->probeEveryFolder();
     }
 
     private function folder(string $folder): string

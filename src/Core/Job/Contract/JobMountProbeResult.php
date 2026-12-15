@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Contract;
 
-// No failure means a container saw the marker Intakt wrote into the folder; otherwise it holds the engine's error or `marker not found`.
+// A null failure stands for success, so a caller tests one field to tell a visible folder from every kind of failure.
 final readonly class JobMountProbeResult
 {
     public function __construct(

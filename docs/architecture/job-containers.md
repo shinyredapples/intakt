@@ -194,7 +194,7 @@ The engine looks for a bind mount's source on its own host, so a job folder that
 4. It starts the container, waits at most 30 seconds and reads its state.
 5. It removes the container and the marker, also after a failure.
 
-A folder's failure is the message of `DockerEngineFailed` (the engine's refusal with its message, an engine that does not answer), the message of Symfony Filesystem's exception when the marker cannot be written, `marker not found` when the check exits with anything but 0, or `the probe container did not finish within 30 seconds`. A failure never stops the folders after it. `tests/Core/Job/JobMountSourcesTest.php` keeps `FOLDERS` equal to the folders the job-building classes take from their settings.
+A folder that does not exist is reported as `the folder does not exist` and is never created, because the classes that own these folders create them owner-only. Any other failure is the message of `DockerEngineFailed` (the engine's refusal with its message, an engine that does not answer), of Symfony Filesystem's exception when the marker cannot be written or removed, of Symfony Lock's exception when the lock store fails, `the lock of <job> is held by another process`, `marker not found` when the check exits with anything but 0, or `the probe container did not finish within 30 seconds`. A failure never stops the folders after it. `tests/Core/Job/JobMountSourcesTest.php` keeps `FOLDERS` equal to the folders the job-building classes take from their settings.
 
 ## The engine client
 
