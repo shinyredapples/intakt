@@ -530,6 +530,27 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([[], 0], [$this->github->writes, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round')]);
     }
 
+    // Evidence of #5089: #8 stays open, but its head has the base's tree, so the real start handler reads an empty diff; the tick records it as the head's failure and stores no round, so no finding is written against the change.
+    public function testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding(): void
+    {
+        $checkout = $this->checkout();
+        $head = $checkout->commitEmpty('chore: nothing changes');
+        $commands = new RecordingCommandBus();
+        $commands->whileStarting = function (StartReviewAtHead $start) use ($head): void {
+            $this->startRoundOf([$start], $head);
+        };
+
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+        } finally {
+            $checkout->remove();
+        }
+
+        self::assertSame(1, preg_match_all('/ head_failed \{[^}]*pull\\\\\/8[^}]*review input is empty/', $this->recordedEvents()));
+        self::assertSame(0, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round'));
+        self::assertSame([], $this->github->writes);
+    }
+
     // Evidence E1 of #5088 in a forced order, because repeated runs prove no interleaving: #8 is open when its start reads it, its round is judged, and it is merged before the publication, which then posts neither the verdict comment nor the intakt/review status.
     public function testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus(): void
     {

@@ -1751,6 +1751,8 @@ If the pull request was open at the start but is merged or closed by the time th
 
 When GitHub cannot be read at that moment, the publication fails and is tried again later, as with any other refused write.
 
+An open pull request whose diff is empty (for example an empty commit) is a fault of the review input, not a finding against the change. `LocalChangeReview::startAt()` refuses it before a panel is chosen: the start fails with `The review input is empty: the diff of <address> at <head> has no changes to review.`, the watcher records that cause in `head_failed`, with no round or forge write. A binary or mode-only change is not empty.
+
 The status and the comment always tell the same verdict, as the loop reads it. The loop counts an open P1 or P2 as changes, so an approval whose act list still holds a P1 (for example from the reviewer who was outvoted) is published as changes, with `failure` and `"verdict":"changes"`.
 
 An approval with only P2 or P3 findings lists them under a `Follow-ups:` line, which the loop reads as an approval with follow-ups. A reviewer that asked for changes only with P3 findings the Code reviewers' verdict step deferred or rejected counts as approving here too, so it is among the approvals the comment counts (`2 of 2 Code reviewers approve`).
