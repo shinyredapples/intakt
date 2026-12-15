@@ -12,6 +12,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
@@ -29,6 +30,7 @@ final readonly class RecordFailedVerdictStepHandler
         private MessageBusInterface $commands,
         private LoggerInterface $logger,
         private LiveRoundProgress $progress,
+        private ReviewRoundEnds $ends,
     ) {
     }
 
@@ -47,6 +49,8 @@ final readonly class RecordFailedVerdictStepHandler
             // Recorded with the failure, because the failed round no longer waits and the later rounds it held back have no other judging that would decide them.
             $this->recurringP1s->of($round);
             $this->commands->dispatch(new PublishVerdict($round->id()->toRfc4122()));
+            // In the same transaction, because a judging failed for good ends the round, so its review slot is free exactly when the failure commits.
+            $this->ends->ended($round->id()->toRfc4122());
             $recorded = true;
         });
 

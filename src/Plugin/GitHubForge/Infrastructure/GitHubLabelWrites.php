@@ -10,7 +10,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-// One home for adding and removing a label, because the status label and an outvoted steering label are written the same way.
+// One home for adding and removing a label, because the status label, an outvoted steering label and the blocker mark are written the same way.
 final readonly class GitHubLabelWrites
 {
     private const int NOT_FOUND = 404;

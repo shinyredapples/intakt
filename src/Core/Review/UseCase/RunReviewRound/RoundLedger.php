@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -42,6 +43,7 @@ use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Contract\VerdictStepFailed;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OnePerPlace;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
@@ -88,6 +90,27 @@ final readonly class RoundLedger
     public function reviewerStarted(RoundReviewer $reviewer): void
     {
         $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $this->subjectOf($reviewer));
+    }
+
+    // Only when the stored owner findings change, so a publication taken again (a retry, an owner ask) keeps the moment an approval is counted from; skipped for a round whose head cannot be read, which no owner can approve.
+    public function ownerFindingsPublished(ReviewRound $round, ?OwnerFindings $before): void
+    {
+        $now = $round->publishedOwnerFindings();
+        $head = $round->headHash();
+
+        if ($before === $now || !$now instanceof OwnerFindings || null === $head) {
+            return;
+        }
+
+        $this->append(LedgerEventKind::OwnerFindingsPublished, new OwnerFindingsPublished($round->id()->toRfc4122(), $round->project(), $round->change(), $head, $now->value));
+    }
+
+    // By the round's id as the payload stores it, because a release before this line existed published rounds without one, and the watcher awaits no approval of a round without its line.
+    public function listsOwnerFindingsOf(ReviewRound $round): bool
+    {
+        $mention = new Mentions('"round":'.json_encode($round->id()->toRfc4122(), JSON_THROW_ON_ERROR));
+
+        return [] !== iterator_to_array($this->ledger->readOfKindsMentioning($mention, LedgerEventKind::OwnerFindingsPublished), false);
     }
 
     // The mode goes with each verdict, because the mode of its moment is lost once the project is switched; so does a pinned fallback, because no catch-up row names the router provider that answered.
@@ -314,7 +337,7 @@ final readonly class RoundLedger
         return $reviewer->round()->id()->toRfc4122();
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

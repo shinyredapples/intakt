@@ -924,15 +924,8 @@ final class PublishVerdictTest extends KernelTestCase
     public function testAPublicationOfAChangeWhoseLockIsHeldIsRefusedForMessengerToBringBack(): void
     {
         $roundId = $this->judgedRound(self::PULL, []);
-        $refused = null;
 
-        new ChangePublications($this->locks)->whileHeld('alpha', self::PULL, function () use ($roundId, &$refused): void {
-            try {
-                $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId));
-            } catch (PublicationBusy $busy) {
-                $refused = $busy;
-            }
-        });
+        $refused = $this->refusedWhilePublishing(fn () => $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId)));
 
         self::assertInstanceOf(PublicationBusy::class, $refused);
         self::assertTrue($refused->forceRetry());
@@ -1377,6 +1370,49 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([1, 0], [$this->recovery()->recover(), $this->recovery()->recover()]);
     }
 
+    // Run while a publication of the change holds its lock, because that forces the order in which another round's publication would commit between the recovery's check for a later publication and its ledger line.
+    public function testARecoveryDuringAPublicationOfTheChangeRecordsNothingAndIsLeftForTheNextRun(): void
+    {
+        $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
+        $this->forgetOwnerFindings($roundId);
+
+        self::assertInstanceOf(PublicationBusy::class, $this->refusedWhilePublishing($this->recovery()->recover(...)));
+        self::assertNull($this->fixture->transactions()->stored($roundId)->publishedOwnerFindings());
+        self::assertSame([1, [HeadStatus::Success, OwnerFindings::Open]], [$this->recovery()->recover(), $this->recordedPublication($roundId)]);
+    }
+
+    public function testOpenOwnerFindingsAnEarlierReleasePublishedGetTheirLedgerLineOnce(): void
+    {
+        $roundId = $this->publishedWithoutALedgerLine(self::PULL, 'open');
+
+        self::assertSame([1, 0, [$roundId]], [$this->recovery()->listUnlisted(), $this->recovery()->listUnlisted(), $this->roundsWithAnOwnerFindingsLine()]);
+    }
+
+    public function testNoOwnerFindingsAnEarlierReleasePublishedGetNoLedgerLine(): void
+    {
+        $this->publishedWithoutALedgerLine(self::PULL, 'none');
+
+        self::assertSame([0, []], [$this->recovery()->listUnlisted(), $this->roundsWithAnOwnerFindingsLine()]);
+    }
+
+    public function testAnUnlistedRoundIsNotListedAfterALaterPublicationOfItsHead(): void
+    {
+        $older = $this->publishedWithoutALedgerLine(self::PULL, 'open');
+        $newer = $this->judgedRound(self::PULL, []);
+        $this->fixture->transactions()->recordPublication($this->fixture->transactions()->stored($newer), HeadStatus::Success, OwnerFindings::None);
+
+        self::assertSame([0, [$newer]], [$this->recovery()->listUnlisted(), $this->roundsWithAnOwnerFindingsLine()]);
+        self::assertNotSame($older, $newer);
+    }
+
+    public function testListingDuringAPublicationOfTheChangeWritesNoLine(): void
+    {
+        $this->publishedWithoutALedgerLine(self::PULL, 'open');
+
+        self::assertInstanceOf(PublicationBusy::class, $this->refusedWhilePublishing($this->recovery()->listUnlisted(...)));
+        self::assertSame([], $this->roundsWithAnOwnerFindingsLine());
+    }
+
     public function testTheRecoveryCommandReportsTheRoundsItRecovered(): void
     {
         $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
@@ -1389,6 +1425,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertThat($tester->getDisplay(), ConsoleDisplay::shows('Published rounds whose owner findings were recovered: 1.'));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows('Published rounds with open owner findings whose ledger line was written: 0.'));
         self::assertSame([HeadStatus::Success, OwnerFindings::Open], $this->recordedPublication($roundId));
     }
 
@@ -1831,8 +1868,45 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL');
     }
 
+    // Under the change's publication lock, because that is how a publication on the way looks to every other writer of the change.
+    private function refusedWhilePublishing(Closure $work): ?PublicationBusy
+    {
+        $lock = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL) ?? self::fail('The publication lock was held already.');
+
+        try {
+            $work();
+
+            return null;
+        } catch (PublicationBusy $busy) {
+            return $busy;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // In the columns alone, because the release before the owner_findings_published line stored a publication without one.
+    private function publishedWithoutALedgerLine(string $change, string $ownerFindings): string
+    {
+        $roundId = $this->judgedRound($change, []);
+        $this->publicationColumns(
+            $roundId,
+            'r.publication.at = :mark, r.publication.status = :status, r.publication.statusAt = :at, r.publication.ownerFindings = :ownerFindings, r.publication.ownerFindingsAt = :at',
+            ['mark' => new DateTimeImmutable('1970-01-01 00:00:00'), 'status' => HeadStatus::Success, 'at' => new DateTimeImmutable('2026-10-30 12:00:00'), 'ownerFindings' => OwnerFindings::from($ownerFindings)],
+        );
+
+        return $roundId;
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function roundsWithAnOwnerFindingsLine(): array
+    {
+        return array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('round'), iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerFindingsPublished), false));
+    }
+
     private function recovery(): OwnerFindingsRecovery
     {
-        return new OwnerFindingsRecovery($this->fixture->transactions(), $this->verdicts());
+        return new OwnerFindingsRecovery($this->fixture->transactions(), $this->verdicts(), new ChangePublications($this->locks), $this->fixture->recordingLedger());
     }
 }

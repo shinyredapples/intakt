@@ -311,6 +311,40 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame([HeadLook::Finished, null, [HeadWait::ForCi]], [$look, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
     }
 
+    public function testAnAcceptedGreenLookReportsTheFirstGreenMomentItSets(): void
+    {
+        $this->queue();
+
+        $looked = $this->lookWith($this->answering(CiRunState::Succeeded))->lookedAt($this->queued());
+
+        self::assertSame([HeadLook::Finished, '10:00:00', '10:00:00'], [$looked->look, $looked->firstGreenAt?->format('H:i:s'), $this->queued()->ciFinishedAt?->format('H:i:s')]);
+    }
+
+    public function testASecondGreenLookReportsNoFirstGreenAndKeepsTheFirstMoment(): void
+    {
+        $this->queue();
+        $look = $this->lookWith($this->answering(CiRunState::Succeeded, CiRunState::Succeeded));
+        $look->lookedAt($this->queued());
+        $this->clock->sleep(60);
+
+        $second = $look->lookedAt($this->queued());
+
+        self::assertSame([HeadLook::Finished, null, '10:00:00'], [$second->look, $second->firstGreenAt, $this->queued()->ciFinishedAt?->format('H:i:s')]);
+    }
+
+    public function testAGreenLookOutrunByANewerRedLookReportsNoFirstGreen(): void
+    {
+        $this->queue();
+        $green = $this->ciRun(CiRunState::Succeeded);
+        $red = new CiRun($green->origin, CiRunState::Failed, $green->startedAt);
+        $newer = $this->lookWith($this->answeringInTurn([$red]));
+        $older = $this->lookWith($this->answeringAfter($newer, $this->queued(), [$green]));
+
+        $looked = $older->lookedAt($this->queued());
+
+        self::assertSame([HeadLook::Finished, null, null, [HeadWait::ForCi]], [$looked->look, $looked->firstGreenAt, $this->queued()->ciFinishedAt, $this->heads()->waits()]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -376,7 +410,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), $this->listingTheHead());
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), $this->listingTheHead(), NoBlockerDetection::create());
     }
 
     private function listingTheHead(): ChangeHeads

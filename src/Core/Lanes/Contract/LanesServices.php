@@ -11,4 +11,5 @@ final readonly class LanesServices
     public const string HEADS_IN_FLIGHT = 'intakt.lanes.heads_in_flight';
     public const string REVIEW_CAP = 'intakt.lanes.review_cap';
     public const string REVIEW_CYCLE_LIMIT = 'intakt.lanes.review_cycle_limit';
+    public const string REVIEW_SLOTS = 'intakt.lanes.review_slots';
 }

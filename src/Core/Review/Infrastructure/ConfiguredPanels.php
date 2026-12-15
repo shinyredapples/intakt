@@ -67,6 +67,34 @@ final readonly class ConfiguredPanels implements Panels
         );
     }
 
+    public function reachableReviewers(string $project): array
+    {
+        $panel = $this->panels[$project] ?? throw new PanelNotConfigured($project);
+        $quorum = QuorumPolicy::from($panel['quorum']);
+        $reviewers = [...$panel['reviewers']];
+
+        foreach ($panel['rules'] ?? [] as $rule) {
+            $reviewers = [...$reviewers, ...$rule['reviewers']];
+        }
+
+        $writer = $panel['technical_writer'] ?? null;
+
+        if (null !== $writer) {
+            $reviewers[] = ['role' => ReviewerRole::TECHNICAL_WRITER, 'tier' => $writer['tier'], 'provider' => $writer['provider'], 'prompt' => $writer['prompt'], 'budget' => $writer['budget']];
+        }
+
+        $reachable = [];
+
+        foreach ($reviewers as $reviewer) {
+            foreach ([null, ...Tier::cases()] as $labelled) {
+                $tier = $this->tierOf($reviewer, $this->onOwnProvider($project, $reviewer, $labelled), $quorum);
+                $reachable[$reviewer['role'].'|'.$tier->value] = $this->reviewer($reviewer, $tier);
+            }
+        }
+
+        return array_values($reachable);
+    }
+
     /**
      * @param array{min_lines?: positive-int, paths?: list<string>} $rule
      */

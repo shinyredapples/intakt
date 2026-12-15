@@ -28,6 +28,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(Workspace::class)]
 final class RegistrationGateTest extends RegistrationGateTestCase
 {
+    private const string UNREADABLE_IN_CONSOLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
+
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
         $run = $this->attributeSandbox()->check('--only=registration');
@@ -42,7 +44,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $sandbox = $this->routeSandbox();
         $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add(".$name.", '/bytes')->defaults(['_controller' => ".$controller."]);\n};\n");
 
-        self::assertStringContainsString('debug:router printed no route list in JSON', $sandbox->check('--only=registration')->findingsOf('registration'));
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255', $sandbox->check('--only=registration')->findingsOf('registration'));
     }
 
     /**
@@ -61,6 +63,49 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $sandbox->write('config/routes/probe.yaml', "probe_none:\n    path: /none\n");
 
         self::assertTrue($sandbox->check('--only=registration')->passed('registration'));
+    }
+
+    // Because Symfony's own router and its route listing both walk every default, only the routing component's router, with no attribute route left to read, brings such a default to the gate's own listing.
+    public function testARouteWhoseOtherDefaultHoldsItselfBehindTheRoutingComponentsRouterPassesTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
+        $this->replaceIn($kernel, '    protected function configureContainer', "    public static function componentRouter(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\Router\n    {\n        return new \\Symfony\\Component\\Routing\\Router(new \\Symfony\\Component\\Routing\\Loader\\ClosureLoader(), static fn (): \\Symfony\\Component\\Routing\\RouteCollection => \$loader->load('kernel::loadRoutes', 'service'));\n    }\n\n    protected function configureContainer");
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$tree = [];\n    \$tree['self'] = &\$tree;\n    \$routes->add('probe_recursive', '/recursive')->defaults(['tree' => \$tree]);\n};\n");
+        $this->importControllerWith($sandbox, '');
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testConfigRoutesWithoutAControllerThatReplaceBothAttributeRoutesFailTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        self::assertSame([self::REPLACEMENT, str_replace('"probe_show_probe"', '"probe_show_probe_raw"', self::REPLACEMENT)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteWithoutAControllerOnlyTheBootsFirstLoadRegistersFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+        $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.yaml', 'glob');\n        }\n");
+        $sandbox->write('config/first-load/probe.yaml', "probe_show_probe:\n    path: /probe\n");
+
+        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testRoutesThatNameNoControllerAreListedAndCheckedInASingleRunOfTheRouteCommand(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', "probe_none:\n    path: /none\n");
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "file_put_contents(dirname(__DIR__).'/console-runs.log', implode(' ', \$argv).\"\\n\", FILE_APPEND);\n\$input = new ArgvInput();");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame(1, substr_count((string) file_get_contents($sandbox->root.'/console-runs.log'), ' debug:router '));
     }
 
     public function testAConfigRouteNamingAServiceTheListingHidesWhoseFactoryThrowsFailsTheGate(): void
@@ -129,7 +174,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: debug:router exited with 1', $run->findingsOf('registration'));
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 1', $run->findingsOf('registration'));
         self::assertStringNotContainsString('fixture error', $run->findingsOf('registration'));
     }
 
@@ -141,7 +186,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:router exited with 1', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
         self::assertStringNotContainsString('kernel broke', $run->findingsOf('registration'));
     }
 
@@ -153,7 +198,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:container printed no service list in JSON, so the services cannot be read', $run->findingsOf('registration'));
         self::assertStringNotContainsString('boom', $run->findingsOf('registration'));
     }
 

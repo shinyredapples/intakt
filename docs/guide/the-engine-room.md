@@ -7,7 +7,7 @@ The dashboard and the logs use a handful of words for the loop's machinery: lane
 Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
-- The **review lane** is where finished work is reviewed, then handed to the landing step. It has as many **review workers** as your settings allow, so reviews keep up with the Developers: each worker reviews a different piece of work, and two workers never review the same one.
+- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
 - The **landing step** merges approved work into main, one piece at a time for the whole install, whichever worker approved it.
 
 The benches work **independently**: while one task is being reviewed, the next one is already being built. They hand work to each other, like an assembly line.
@@ -37,7 +37,7 @@ A pause or drain stops new slot assignments, urgent ones too; an occupied slot s
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-A killed worker loses nothing: another worker takes its job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer's job still waits 90 minutes. A built task keeps its slot: freeing it after the build is not built yet.
+Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. A built task keeps its slot: freeing it after the build is not built yet.
 
 ## Time limits: one command and the whole session
 
@@ -205,11 +205,11 @@ A held account starts at the exact second Intakt names; old readings still count
 
 The same decision knows an account's **cooldown** (once the AI company says its limit is reached, that account waits for the named reset; others carry on) and holds that stop every account: a budget back-off or a pause still lets approved work merge, a failure back-off or a drain stops merges too.
 
-Intakt starts a 15-minute failure back-off itself only for a problem no single pull request causes: GitHub refusing its credentials, a full disk, a failed lock or unlock of a pull request, two pull requests failing the same way within an hour, or a hand-over it cannot record. One pull request that keeps failing only waits itself.
+Intakt starts a 15-minute failure back-off itself only for a problem no single pull request causes, such as GitHub refusing its credentials or a full disk ([all causes](why-isnt-anything-happening.md#common-reasons)). One pull request that keeps failing only waits itself.
 
 When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
 
-`intakt:pause` and `intakt:drain` hold everything; `intakt:resume` and `intakt:undrain` end each early. Reading AI companies' windows, asking that decision before each job, dashboard controls for holds, and the pace's slots and models below are planned.
+`intakt:pause` holds builds and reviews, `intakt:drain` new builds (running builds finish, reviews continue; merge holds planned); `intakt:resume` and `intakt:undrain` end each early, but drain and undrain are refused while a deploy holds its lock. Reading windows, asking that decision before each job, dashboard hold controls, and the pace's slots and models below are planned.
 
 Three rules, the first two planned. An extra Developer starts only while your accounts would still have more than one build's worth of the week left when they refill, and no reviewing AI company is about to use up its week.
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -148,16 +147,12 @@ final readonly class LedgerReviewPages
         return $started;
     }
 
-    // A task is in flight while its latest step passed short of its run's last step, because a build run stops at its first failed step and ends with its pull request step (a run recorded before that step ends with its push), so either leaves the task at rest (#2732).
     /**
      * @return list<BuildTask>
      */
     private function tasks(RecordedEvents $events): array
     {
-        return array_map(
-            static fn (array $step): BuildTask => new BuildTask($step['project'], $step['task'], BuildStepOutcome::Passed->value === $step['outcome'] && !$step['final']),
-            $this->buildSteps->in($events),
-        );
+        return array_map(BuildTaskOfStep::of(...), $this->buildSteps->in($events));
     }
 
     private function rounds(RecordedEvents $events): LedgerRounds

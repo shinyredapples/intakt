@@ -103,7 +103,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A judged round whose start recorded a `quorum` (`ReviewedRound::$quorum`) gets `ReviewedRound::$outcome` from `Review\Contract\ChangeDecision`, the rule `intakt:review` decides with. Each answered reviewer votes its `decision`. Every other one (failed, blocked, stopped, still running, or counted in `reviewers` but never started) votes `blocked`, so a failed reviewer never helps a quorum.
 
-  An unjudged round, or one started before the quorum was recorded, has no outcome. Like `intakt:review`, the page counts each answered reviewer's vote as the round's `judge_done` row records it under `votes`. A `changes` verdict of only P3 findings the Code reviewers' verdict step deferred or rejected votes `approve`; one whose findings are on no list votes `blocked`.
+  An unjudged round, or one started before the quorum was recorded, has no outcome. Like `intakt:review`, the page counts each answered reviewer's vote as the round's `judge_done` row records it under `votes`. A `changes` verdict of only P3 findings the Code reviewers' verdict step deferred or rejected and findings the declaration check refuted votes `approve`; one whose findings are on no list votes `blocked`.
 
   When the `judge_done` row holds no vote for a reviewer (a row written before votes were counted), the page counts the decision its `verdict_received` row records. The reviewer's own row still shows its own decision (see [The outcome and the act list agree](review-flow.md)). `ReviewedRound::failedReviewers()` counts the `failed` ones.
 
@@ -135,7 +135,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `BoardComingNextTemplateTest` renders `board.html.twig` with `Building` in `columns` at its enum position and left out of `coming_next`: Building renders between Waiting on you and In review, and the line no longer names it; it does the same with `Planned` (#3155), which renders between Waiting on you and In review with its `h3` head and count, while the line names the other five.
 
-  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask), In review or Done ([Shared status](#shared-status-of-a-published-review)).
+  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask or open owner findings), In review or Done ([Shared status](#shared-status-of-a-published-review)).
 
   `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page, the status, the Projects page and Meanwhile still read that board.
 
@@ -193,6 +193,12 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   For each workload it prints the sizes, the board's status and median render time, and the median time of `LedgerReviewPages::tasks()` (the board's build input through `LedgerBuildSteps::in()`, by reflection) on one ledger read, and stops unless that read finds 25 active and 25 ended tasks. After each rollback it compares the event, build-step and stored-round counts, every column's card count and the Done page's cards with their state before, and stops if any differ.
 
+  With `--verify-build-state` (#5084), it stores the same two workloads straight into `ledger_event`, as rows from before the kept build state, each inside a transaction it rolls back. `CurrentBuildTasks::all()` then applies them on its first read, and the script stops unless every task, its active flag and the order equal `LedgerReviewPages::tasks()` (by reflection).
+
+  It then appends one more `task` step of an ended task through the ledger and stops if the append fails. Before any catch-up it checks that `ledger_projection` already holds the new position and row count, and that the task's kept row shows it active at that position, so only the append's own flush can have written it.
+
+  Then it compares again and prints the kept rows. After each rollback it also compares the row counts of `dashboard_build_task` and `ledger_projection` with their counts before (0 on the default fixture).
+
   With `--measure-main-banners`, it adds 10,004 boot lines in a transaction of its own that it rolls back, so the head banner seed keeps its baseline: 2,000 settled cycles of `widgets` (a `main_boot_failed`, a computed failure, a crash, a computed and a stored `booted` line), then a failing `widgets` main with a late computed `booted` line of an old pair, and a stored failure of `gadgets`.
 
   It times `FailingMains::in()` over the whole ledger and prints the banners of a board request.
@@ -205,7 +211,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head, or open owner findings on the listed head) to Waiting on you.
+
+  <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#5128, part 2 of #5041):** when the latest round is judged and `WatchedHeads::ownerFindingsOpenAt()` gives a round whose open owner findings (`OwnerFindings::Open`, an owner floor or owner-only P1 or P2) wait at the pull request's listed head, the status is `WaitingOnYou` whatever status the forge took and whichever round is the latest, unless that head has red CI since that round (`WithBuilder`) ([Review flow](review-flow.md#owner-approvals)).
+
+  The listed head is the `watcher_seen_change` row of the newest listing (`Watcher\Contract\ListedHeads::headOf()`, which reads the change and head columns of the project's rows and matches it canonically), not the newest CI line. A replacement head ends the wait before CI writes a line of it, and a listing back at the reviewed head brings it back even after a pending line, red CI or an approved round of the head between. A change no listing holds does not wait.
+
+  Only for a change one of whose kept publications left owner findings open, each status read adds that listing read and one ledger read of the change's `owner_findings_published` and `owner_approved_head` lines; every other card reads neither. The status read selects the two owner-findings columns beside the status.
 
   <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
 
@@ -229,6 +241,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
 
+  It also gives an owner-only finding under an approval and an owner floor finding under a request for changes, open on the listed head, `status:waiting-on-you` and a Waiting on you card; the owner's approval at the same head moves both on (Done, or In review for the request for changes). A replacement head listed without a state line ends the wait, and the reviewed head listed again after a pending line of the replacement brings it back.
+
   A request for changes published before its status was kept is in Done, read with only the replay mark and status reads. A closed request for changes and a merged owner ask are in Done, a pull request reopened with a new round is not closed, and a board read from a snapshot without the stored latest round ignores its status (cards and full board).
 
   `Board::pageOf(column, project, page)` selects a bounded page of a column from the same cards (#4874, part 1 of #4861): the first `Board::PAGE_LIMIT` (12) across every project, plus each project's own first 12, so a quieter project keeps its cards while a busy one fills the first 12. Each card appears once, in `cardsIn()` order.
@@ -248,6 +262,24 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `LedgerReviewPages::boardOf()` and `cardReadOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
+
+  The same build input is also kept as each step is stored (#5084, part 1 of #5054; the board still reads it from the whole ledger until part 2 moves it over).
+
+  `Infrastructure/CurrentBuildState` is a ledger projection of `build_step_ended` ([Projections](ledger.md)): it reads each row with `LedgerBuildSteps::taskRowOf()` and `stepOf()` and keeps one `Domain/CurrentBuildTask` row per task (table `dashboard_build_task`, keyed by a digest of the length-prefixed project and task). Outside SQLite, a step stored before the projection's first catch-up is applied by that catch-up instead ([Projections](ledger.md)).
+
+  The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id.
+
+  `BuildTaskRuns` holds the run rules in `startedBy()` (the first row of a named run) and `continuedBy()` (every other row); `placed()` picks one from the kept set, and `LatestBuildRun::of()` tells it from one set of its own while it folds a task's rows, so the replay copies no set per run and the replay and the kept state share one implementation.
+
+  The row also holds `in_flight` (`Infrastructure/BuildTaskOfStep::of()`, the rule `LedgerReviewPages` maps with) and the first and last position of a row equal to the shown step.
+
+  For steps without a run it also keeps the first position of each distinct step (`firsts`), because a legacy retry in the same second can repeat an earlier step exactly and `LedgerBuildSteps::in()` places the project by the first equal row. Legacy rows are no longer written, so this map does not grow with new runs.
+
+  `apply()` reads the task's row with `SELECT ... FOR UPDATE` outside SQLite, so a stale snapshot cannot overwrite another writer's update. Because `BuildTaskRuns` shares the run rules, a late step of an older run, a second row of a step, a malformed first row of a new run and legacy rows without a run give the same task, state and order as `LedgerBuildSteps::in()`.
+
+  `Infrastructure/CurrentBuildTasks::all()` catches the projection up, then returns one `BuildTask` per task with a shown step, active and ended alike (so an ended build's project stays in `Board::idleProjects()`), projects ordered by their first shown position and tasks newest first.
+
+  A row with `in_flight` and both positions null is a task whose latest run shows no step and is left out; a kept row missing only some of them, or without a text project and task, fails the read with a `LogicException` instead of guessing a task. Test: `CurrentBuildTasksOnSqliteTest` compares it with `LedgerBuildSteps::in()` case by case.
 
   `Board::mascot()` is `MascotPose::Waiting` on the first day, `MascotPose::Asleep` while no task is in flight and every card is in Done (idle as `docs/design/05-architecture/08-merge.md`, Adaptive intervals, defines it: no build or review job running, so a running build keeps the octopus awake), and null otherwise; `Board::idleProjects()` lists the projects of the cards and tasks that have no card outside Done and no task in flight (#2732). Tests: `BoardTest`, `BoardColumnTest`, `LedgerReviewPagesTest`.
 - **Reviewer lanes (#1705, part 1 of #1698, decisions D1 and D4 in part):** `Board::whoIsWorking()` returns the `Domain/WhoIsWorking` the board builds once from its cards, newest review first, and the time it was read. `LedgerReviewPages` passes its `ClockInterface`'s `now()` into `Board`. Neither object keeps the time, so the live board's serialized signature only changes when the lanes do.
@@ -331,6 +363,12 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   Two more triggers push the board (#4933): `BoardHeadlineRoundUpdates::verdictPublished()` listens for `Review\Contract\VerdictPublished`, which `PublishVerdictHandler` dispatches after the publication's record committed, and `Infrastructure/BoardWatcherUpdates` calls `publishTheBoard()` once the worker is done with a watch tick that wrote a watcher state line (`WatcherLines::ALL`), as `ProjectCardsWatcherUpdates` does for the project cards.
 
   Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line).
+
+  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
+
+  `ChangedHeads` dispatches that event once the listing's transaction committed, before it queues the review lane, and only when a listed pull request's commit differs from the one listed before (a first listing counts; a title edit or timestamp at the same commit does not). The push still waits for the worker's end, and `LiveBoardHeadline` skips a board equal to the last one pushed.
+
+  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
 
   A pushed column is rendered from `Board::pageOf(column)` (#4862, part 2 of #4857): the stream passes that page and `pushed: true` (which only keeps the start fold). The column holds the first `Board::PAGE_LIMIT` (12) across every project and each project's own first 12, deduplicated, newest first, each card with its scopes, so a quieter project keeps its cards. No diff is loaded.
 
@@ -1381,7 +1419,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `outcome_chip.html.twig` with `plain: true` shows `ReviewOutcome::plainWords()` ("Changes needed" for Changes requested) with the outcome's value as the chip's `title`, on the review page's round and reviewer chips (the owl verdict card of #3360 words the outcome itself, without a chip). `components/term.html.twig` with `ask: true` adds `span.term-q` ("?", `aria-hidden`) to a term (`.term-ask`, 44 px tall below 761 px, because it is a control on its own).
 
-  The state block's "To fix" heading (was "Open findings") and the `checked` that `round_judged` puts in `round-<id>-now-phase` use it, with `GlossaryTerm::ReviewPass` (`pass`), `Checked` (`checked`) and `ToFix` (`fix`), whose explanations name "round", "judged" and "act list" (every P1 and P2 finding that passed the quote check whatever the verdict step marked, and the P3 findings it kept; a P3 gate gap goes to the follow-ups instead).
+  The state block's "To fix" heading (was "Open findings") and the `checked` that `round_judged` puts in `round-<id>-now-phase` use it, with `GlossaryTerm::ReviewPass` (`pass`), `Checked` (`checked`) and `ToFix` (`fix`), whose explanations name "round", "judged" and "act list" (every P1 and P2 finding that passed the quote check and that no declaration in the head refuted, whatever the verdict step marked, and the P3 findings it kept; a P3 gate gap goes to the follow-ups instead).
 
   The board card's "Round N" keeps `GlossaryTerm::Round`. A judged round's `<summary>` heading gets no "?", because a focusable term would nest a control in the summary. `TourStage::RoundEnds` reads "Checked: To fix lists what still needs changing." The board and Trends keep their words; the reviews list's state chip says "Checked" too (#4377). Tests: `GlossaryTermTest`, `ReviewOutcomeTest`, `ReviewVerdictCardTest`, `ShowReviewControllerTest`, `ReviewPageLiveUpdatesTest`, `MercureRoundUpdatesTest`, `DemoTourTest`.
 - **Review path (#3359, part 1 of #3328):** `Domain/ReviewPath::of()` (through `Review::path()`) gives the latest round's place as a list of `Domain/PathStep`s (a label, a `PathStepState` of `done`, `now` or `next`, and on the current step a `Domain/StepRole`). Every earlier round comes first as a done pass, read from its recorded outcome (`ReviewedRound::reviewOutcome()`): a pass that ended with changes requested is followed by a done "Fix"; one that failed, was blocked or has no recorded outcome has no Fix after it. A round in review adds "Pass N" (now, code reviewer) and "Merge" (next); Approved adds "Pass N" (done) and "Merge" (now, maintainer); Changes requested adds "Pass N" (done), "Fix" (now, developer), "Pass N+1" and "Merge" (next); Blocked, Failed or no outcome give no steps. So pass 2 in review reads `Pass 1, Fix, Pass 2 (now), Merge`, step 3 of 4. `review.html.twig` includes `_review_path.html.twig` under the task sentence: `ol#review-path.review-path` with an `aria-label` such as "Progress: Fix, step 2 of 4", the current step carrying `aria-current="step"`, bold with an amber ring and the role standing on it (`_role_image.html.twig`, both theme images of `images/characters/<role>-<theme>.webp`, alt such as "Developer (beaver), now on Fix"), each other step with its state in `.sr-only`; with no steps an empty, hidden `div#review-path`. `stream/round_judged.stream.html.twig` replaces `review-path` from the stream's `review`, so a page open while the pass is judged moves on to the fix or the merge without a reload (test `ReviewPageLiveUpdatesTest`); `stream/round_changed.stream.html.twig` replaces it with the empty, hidden holder when the round ended without a call (blocked or judging failed), so an open page stops showing the pass as current (test `ReviewPageLiveUpdatesTest`). The rules are in `assets/styles/review.css`, which the review page and the finding page link.
@@ -1547,6 +1585,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Each card shows the severity chip and the text, autoescaped through `_finding_card_text.html.twig` as on a judged card: the headline as the title, the whole text below it when it goes on. Then come the place, `p.fc-call` "Quote not found in the code" and a closed `details.fc-quotes` ("Quoted code").
 
+  A finding the declaration check refuted (#4848) is the exception: `LedgerRounds` passes the entry's `DroppedFinding::$kind` into `RoundFinding` as its `dropKind`, and when `RoundFinding::isRefuted()` holds (kind `declared_name`), the card shows `p.fc-call` "Refuted by the head's code" and `p.fc-reason` `Dropped before the verdict step: <reason>` instead of the `details`. A row written before the kind existed reads as a quote drop.
+
   The `details` holds `ul.fc-quote-list` with one `<code>` per counted quote. Under each quote, `ul.fc-near-lines` lists the changed lines the row recorded for it: one item per line, `span.fc-near-place` `<file>:<line>` in mono and the line's text in `<code>`, autoescaped. The list is styled as an indented list taking the whole row.
 
   The list is left out when the row recorded no line for the quote, as for a row written before `DroppedFinding::$nearest` existed. `LedgerRounds` passes `$nearest` into `RoundFinding`, whose `nearLinesOf()` finds the entry whose recorded `quote` equals the counted quote with `array_find()`. So a repeated quote shows its lines each time, and the page never reads the change.
@@ -1559,7 +1599,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A dropped finding is not in `findings`, so `ReviewSummary`'s finding count leaves it out. A round with only dropped findings no longer reads "The reviewers reported no findings".
 
-  Tests: `LedgerRoundsTest`, `JudgedRoundFindingsPageTest`, and `MergedActEntryPageTest`. The last runs a round through `ReviewChange` with a finding quoting an absent name, shown as dropped with its reason, and one with only an absent symbol, which is judged.
+  Tests: `LedgerRoundsTest`, `JudgedRoundFindingsPageTest`, and `MergedActEntryPageTest`. The last runs a round through `ReviewChange` with a finding quoting an absent name, shown as dropped with its reason, and one with only an absent symbol, which is judged. It also replays a round whose only finding says a class is missing: it approves with a "Refuted by the head's code" card when the head declares the class, and still requests changes when the head only references it.
 
   Since #4378 the reason line reads `Dropped before the verdict step: <reason>`, and the list of dropped findings is labeled "Findings of round N dropped before the verdict step".
 

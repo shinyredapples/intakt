@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
@@ -31,21 +33,30 @@ final readonly class LookAtQueuedHead
         private HandleMissedCiStart $missedStart,
         private SendBackRedCi $sendBack,
         private ChangeHeads $changes,
+        private MarkConfirmedBlocker $blockers,
     ) {
     }
 
     public function __invoke(ReviewLaneHead $queued): HeadLook
+    {
+        return $this->lookedAt($queued)->look;
+    }
+
+    public function lookedAt(ReviewLaneHead $queued): LookedHead
     {
         // Taken before the read, because a look that starts later sees CI at least as new, so its number orders two looks that write in the other order than they read; times the forge reports cannot, since a re-run on GitHub keeps its creation time.
         $number = $this->heads->startLook($queued);
         $ci = $this->read($queued);
 
         // A look without a number found its entry replaced or taken, so it has nothing to write.
-        if (null !== $number) {
-            $this->record($queued, $ci, $number);
+        $firstGreenAt = null !== $number ? $this->record($queued, $ci, $number) : null;
+
+        // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again.
+        if ($firstGreenAt instanceof DateTimeImmutable) {
+            ($this->blockers)($queued);
         }
 
-        return $this->lookOf($ci);
+        return new LookedHead($queued, $this->lookOf($ci), $firstGreenAt);
     }
 
     private function read(ReviewLaneHead $queued): ?CiState
@@ -93,18 +104,30 @@ final readonly class LookAtQueuedHead
     }
 
     // The clock is read once, after the forge read, so every time the look writes is no earlier than what it saw.
-    private function record(ReviewLaneHead $queued, ?CiState $ci, int $number): void
+    private function record(ReviewLaneHead $queued, ?CiState $ci, int $number): ?DateTimeImmutable
     {
         $now = $this->clock->now();
 
-        match ($this->lookOf($ci)) {
+        $look = $this->lookOf($ci);
+
+        if (HeadLook::Finished === $look) {
+            return $this->firstGreen($queued, $now, $number);
+        }
+
+        match ($look) {
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
-            HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
             HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
             HeadLook::Unread => null,
         };
+
+        return null;
+    }
+
+    private function firstGreen(ReviewLaneHead $queued, DateTimeImmutable $now, int $number): ?DateTimeImmutable
+    {
+        return $this->heads->recordFinished($queued, $now, $number) ? $now : null;
     }
 
     private function lookOf(?CiState $ci): HeadLook

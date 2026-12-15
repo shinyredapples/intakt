@@ -99,7 +99,9 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -110,6 +112,7 @@ use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\ScriptedConnectivity;
@@ -364,6 +367,12 @@ final readonly class RoundFixture
         return $this->leases($this->entities)->take($message->reviewerId);
     }
 
+    // As a consumer of the Doctrine queue takes it, so the hold names the queue row a startup recovery may prove abandoned.
+    public function takeAsDeliveryAndStop(ReviewWithReviewer $message, string $deliveryId): RoundReviewer
+    {
+        return $this->leases($this->entities)->take($message->reviewerId, $deliveryId);
+    }
+
     public function judge(Vendor $vendor): DecideRoundHandler
     {
         return $this->judgeSettlingOn($vendor, $this->settlements);
@@ -374,7 +383,7 @@ final readonly class RoundFixture
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision(), $this->reviewSlots()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings
@@ -453,7 +462,13 @@ final readonly class RoundFixture
 
     public function failedJudgingRecorder(MessageBusInterface $commands, LoggerInterface $logger): RecordFailedVerdictStepHandler
     {
-        return new RecordFailedVerdictStepHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger, $this->liveProgress($this->entities));
+        return new RecordFailedVerdictStepHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger, $this->liveProgress($this->entities), $this->reviewSlots());
+    }
+
+    // The watcher's own end of a round, so a judging frees the review slot of the started round that names it.
+    public function reviewSlots(): ReviewSlots
+    {
+        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds());
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler
@@ -520,7 +535,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
@@ -569,6 +584,11 @@ final readonly class RoundFixture
     public function ledger(): Ledger
     {
         return $this->ledger;
+    }
+
+    public function recordingLedger(): RoundLedger
+    {
+        return $this->roundLedger($this->ledger);
     }
 
     public function ledgerPayloads(): LedgerPayloads

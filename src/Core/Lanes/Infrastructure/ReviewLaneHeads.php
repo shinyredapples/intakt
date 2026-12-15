@@ -31,11 +31,11 @@ use Throwable;
 // Every write is one plain conditional statement, so two turns that read the same row never overwrite each other's facts, on SQLite, PostgreSQL, MySQL and MariaDB alike.
 final readonly class ReviewLaneHeads
 {
-    private const string UTC_INSTANT = 'utc_datetime_immutable';
+    public const string UTC_INSTANT = 'utc_datetime_immutable';
     // Each lost attempt means a competing turn inserted or took the change's head meanwhile, so a few attempts cover every real interleaving and an endless race still fails loudly.
     private const int QUEUE_ATTEMPTS = 3;
     // Only ever raised, like ci_mark_look, because two looks can write in the other order than they read; look numbers start at 1, so 0 means no look found a run.
-    private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
+    public const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
     // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string DUE = 'look_again_at <= ? AND handed_over_at IS NULL';
@@ -157,14 +157,10 @@ final readonly class ReviewLaneHeads
         });
     }
 
-    // Keyed by the entry's id, which every replacement renews, so a look at a replaced head never marks the newer head's CI finished; the first finished moment stays, while the mark's look moves on.
-    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): void
+    // Keyed by the entry's id, so a replaced head is never marked; true only when this write set the moment, the first green of the entry.
+    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): bool
     {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-            [$at, $look, $look, $look, $queued->id, $look],
-            [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
-        );
+        return $this->connection()->transactional(new FirstGreenWrite($queued, $at, $look)(...));
     }
 
     // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red look that started earlier never takes away what a later look found green.

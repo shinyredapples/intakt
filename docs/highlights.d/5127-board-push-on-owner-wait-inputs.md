@@ -1,0 +1,3 @@
+## Symfony components
+
+| EventDispatcher contract event after a committed listing for the board | the watcher dispatches `ListedHeadsChanged` once a listing that moved a pull request to another commit committed, and the board also counts an owner approval line (`WatcherLineRecorded`), so a replacement head or a same-head owner approval pushes the board once the worker is done (`WorkerMessageHandledEvent` or `WorkerMessageFailedEvent`), without a watcher state line | in progress | #5127 (part 1 of #5041), `src/Core/Watcher/Contract/ListedHeadsChanged.php`, `src/Core/Watcher/UseCase/WatchPullRequests/ChangedHeads.php`, `src/Core/Dashboard/Infrastructure/BoardWatcherUpdates.php` |

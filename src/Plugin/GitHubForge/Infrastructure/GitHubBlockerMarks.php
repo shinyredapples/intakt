@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\GitHubForge\Infrastructure;
+
+use Intakt\Plugin\Forge\Contract\BlockerMarks;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Override;
+
+final readonly class GitHubBlockerMarks implements BlockerMarks
+{
+    // A label, because GitHub adds one to an issue and a pull request through the same endpoint and adding it twice keeps one.
+    private const string LABEL = 'blocker';
+
+    public function __construct(
+        private GitHubLabelWrites $writes,
+        private WatchedRepositories $repositories,
+    ) {
+    }
+
+    #[Override]
+    public function markBlocker(string $project, int $issue, ChangeId $change): void
+    {
+        $repository = $this->repositoryOf($project);
+        $pullRequest = $this->pullRequestIn($repository, $change);
+        $this->refuseUnlessAPair($issue, $pullRequest);
+
+        $this->writes->add($repository->path().'/issues/'.$issue, self::LABEL);
+        $this->writes->add($pullRequest->issuePath(), self::LABEL);
+    }
+
+    /**
+     * @throws ForgeWriteFailed
+     */
+    private function repositoryOf(string $project): RepositoryAddress
+    {
+        try {
+            return $this->repositories->addressOf($project);
+        } catch (ForgeReadFailed $unknown) {
+            throw new ForgeWriteFailed($unknown->getMessage(), $unknown->getCode(), previous: $unknown);
+        }
+    }
+
+    /**
+     * @throws ChangeNotFound
+     */
+    private function pullRequestIn(RepositoryAddress $repository, ChangeId $change): PullRequestAddress
+    {
+        $pullRequest = PullRequestAddress::of($change);
+
+        return $pullRequest->isIn($repository) ? $pullRequest : throw ChangeNotFound::named($change);
+    }
+
+    // Checked before either write, so a refused pair leaves no half of it marked.
+    /**
+     * @throws ForgeWriteFailed
+     */
+    private function refuseUnlessAPair(int $issue, PullRequestAddress $pullRequest): void
+    {
+        if ($issue < 1) {
+            throw new ForgeWriteFailed(sprintf('%d is no issue number.', $issue));
+        }
+        if ($issue === $pullRequest->number) {
+            throw new ForgeWriteFailed(sprintf('The blocker issue #%d is its own pull request.', $issue));
+        }
+    }
+}

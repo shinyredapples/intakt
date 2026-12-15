@@ -65,7 +65,7 @@ final class GitHubChangeOpenerTest extends TestCase
 {
     private const string API = 'https://api.github.com/repos/acme/widgets';
 
-    public function testABranchWithoutAPullRequestGetsOneOpenedWithTheBuildersText(): void
+    public function testABranchWithoutAPullRequestGetsOneOpenedWithTheDevelopersText(): void
     {
         $github = new ScriptedGitHub();
 

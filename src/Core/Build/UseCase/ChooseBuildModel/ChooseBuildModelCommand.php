@@ -8,7 +8,7 @@ use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\Setback;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
@@ -53,7 +53,7 @@ final readonly class ChooseBuildModelCommand
                 new BuildAttempt($input->project, $input->task, $input->attempt),
                 BuildFacts::fromLabels(new Labels(...$input->label), new Paths(...$input->path), $setback)->afterEscalation($this->escalationOf($input)),
             );
-        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|ModelChoiceNotRecorded|EscalationStillPending|TaskHandedOverOnRecurringP1|TaskHandedOverAtReviewBudget $failure) {
+        } catch (BuildRoutingNotConfigured|TierResolutionFailure|DeveloperNotOnClaudeCode|ModelChoiceNotRecorded|EscalationStillPending|TaskHandedOverOnRecurringP1|TaskHandedOverAtReviewBudget $failure) {
             $io->error($failure->getMessage());
 
             return Command::FAILURE;

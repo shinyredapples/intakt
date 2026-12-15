@@ -68,7 +68,7 @@ final class SignedCommitsTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function testACommitTheBuilderSignedItselfIsSignedAgainByTheOrchestrator(): void
+    public function testACommitTheDeveloperSignedItselfIsSignedAgainByTheOrchestrator(): void
     {
         $foreign = $this->scenario->repository->commitWithASignatureHeader();
         $signed = $this->scenario->signedCommits()->of($this->scenario->gitDirectory(), new AcceptedHandBack(null, $foreign, 0), self::MAIN);

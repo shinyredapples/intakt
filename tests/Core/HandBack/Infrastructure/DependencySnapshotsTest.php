@@ -86,7 +86,7 @@ namespace Intakt\Tests\Core\HandBack\Infrastructure {
             self::assertNull($this->storeKeeping(10)->lease($this->key('missing')));
         }
 
-        public function testNoBuilderOrCheckUserCanWriteTheStoreOrASnapshot(): void
+        public function testNoDeveloperOrCheckUserCanWriteTheStoreOrASnapshot(): void
         {
             $this->storeKeeping(10)->save($this->key('a'), $this->install('a'));
             clearstatcache();

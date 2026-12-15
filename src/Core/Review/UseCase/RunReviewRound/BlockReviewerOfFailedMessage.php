@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Psr\Log\LoggerInterface;
+use ReflectionProperty;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
@@ -27,6 +28,13 @@ final readonly class BlockReviewerOfFailedMessage
         $message = $event->getEnvelope()->getMessage();
 
         if ($event->willRetry() || !$message instanceof ReviewWithReviewer) {
+            return;
+        }
+
+        // A body written by a release whose class had another shape decodes without a reviewer id; reading it would throw out of the listener and stop the worker before the message is parked.
+        if (!new ReflectionProperty($message, 'reviewerId')->isInitialized($message)) {
+            $this->logger->error('A failed reviewer message names no reviewer; its message stays in the failure transport.');
+
             return;
         }
 

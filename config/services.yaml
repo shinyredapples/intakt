@@ -28,6 +28,8 @@ parameters:
     !php/const Intakt\Core\Lanes\Contract\LanesServices::REVIEW_CAP: 2
     # The review cycles a change may complete before the review lane hands its next head to the Maintainer instead of starting another cycle (at least 1). 4 because the rework run limit allows three rework runs, so a change pushes four heads and the fourth, built by the last run, still gets its review; a lower limit would hand that head over unreviewed and waste the run (docs/architecture/lanes.md#the-review-cycle-limit).
     !php/const Intakt\Core\Lanes\Contract\LanesServices::REVIEW_CYCLE_LIMIT: 4
+    # The review rounds that run at once across all projects (a whole number of at least 1). The build slots by default, because the design lets review capacity follow build capacity (docs/architecture/lanes.md#review-slots).
+    !php/const Intakt\Core\Lanes\Contract\LanesServices::REVIEW_SLOTS: '%intakt.build.slots%'
     # The seconds one tool call of the builder's session may run (at least 1, below the session's 3000-second allowance), above the slowest bin/check --fast, because checks of 7 to 9 minutes on a shared host ran past the CLI's 10-minute default and went to the background (docs/reference/user-manual.md#running-a-build).
     !php/const Intakt\Core\Build\Contract\BuildServices::TOOL_TIME_LIMIT: 1500
     # The limits that end a build over its allowance (docs/reference/user-manual.md#the-build-limits); literal whole numbers of at least 1, the ceiling not below the allowance and the per-task seconds not below the session's 3000-second allowance, checked when the container is built. Starting points to tune from recorded stop causes, because no sizing sets them yet; the per-task seconds are three full sessions.
@@ -180,11 +182,6 @@ services:
             $names: [APP_SECRET, MERCURE_JWT_SECRET, MCP_OWNER_TOKEN, GITHUB_APP_PRIVATE_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENAI_COMPATIBLE_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, HF_TOKEN]
             $vault: '@?secrets.vault'
             $kept: '@Intakt\Core\Ai\Contract\KeptProviderKeys'
-
-    # Reviewer messages stay on the redeliver timeout, because their hold in round_reviewer must end together with the delivery, which this recovery does not do yet (docs/architecture/queue-recovery.md).
-    Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AbandonedAsyncDeliveries:
-        arguments:
-            $messageLeftToItsTimeout: Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer
 
     # Replaces the framework's fallback logger so every record is a redacted JSON line with the failure's class and trace on the service output (the journal), at every level INTAKT_LOG_LEVEL lets through.
     logger:

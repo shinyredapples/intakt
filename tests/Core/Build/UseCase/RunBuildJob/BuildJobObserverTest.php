@@ -54,7 +54,7 @@ final class BuildJobObserverTest extends TestCase
         self::assertSame($usage, $this->observer()->observe(OutputFiles::of([]), $usage, sys_get_temp_dir())->untrusted->usage);
     }
 
-    public function testTokenReportsTheBuilderWroteInTheLogAreNotRead(): void
+    public function testTokenReportsTheDeveloperWroteInTheLogAreNotRead(): void
     {
         $log = '{"type":"result","usage":{"input_tokens":5000,"output_tokens":0}}'."\n";
 
@@ -78,7 +78,7 @@ final class BuildJobObserverTest extends TestCase
         self::assertSame('', $this->observed(['handback.bundle' => "# v2 git bundle\n\nPACK"])->untrusted->contentFingerprint);
     }
 
-    public function testFailureLinesTheBuilderWroteInTheLogAreNoFailingTests(): void
+    public function testFailureLinesTheDeveloperWroteInTheLogAreNoFailingTests(): void
     {
         $log = "FAILURES!\n1) Tests\\SomeTest::testIt\nTests: 3, Assertions: 3, Failures: 1.\n";
 

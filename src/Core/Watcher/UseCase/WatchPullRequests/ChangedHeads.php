@@ -9,12 +9,16 @@ use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
+use Intakt\Core\Watcher\Contract\ListedHeadsChanged;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final readonly class ChangedHeads
 {
@@ -26,6 +30,8 @@ final readonly class ChangedHeads
         private ChangesHandedToIntakt $handedToIntakt,
         private ReviewLaneQueue $reviewLane,
         private ClosedChangeCleanup $closedHeads,
+        private ReviewSlots $slots,
+        private EventDispatcherInterface $events = new EventDispatcher(),
     ) {
     }
 
@@ -39,16 +45,21 @@ final readonly class ChangedHeads
         $this->find->whileListing($project, function () use ($project): void {
             // Fetched before the transaction, because the forge call is a network round trip and the transaction holds the write lock on SQLite.
             $listing = $this->find->fetchListing($project);
-            $this->connection->transactional(fn () => $this->recordListing($project, $listing));
+            // Announced only after the commit, because a listener that reads the listed heads must never show a head the database took back.
+            if ($this->connection->transactional(fn (): bool => $this->recordListing($project, $listing))) {
+                $this->events->dispatch(new ListedHeadsChanged());
+            }
+
             // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
             $this->queueInTheReviewLane($project);
         });
     }
 
     // The write lock is taken before the first read in this transaction (the seen rows and the ledger are read, then written), because SQLite waits out another writer only before a transaction has read; the forge listing is already fetched, so the lock is not held over the network.
-    private function recordListing(string $project, OpenChangeListing $listing): void
+    private function recordListing(string $project, OpenChangeListing $listing): bool
     {
         SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
+        $before = $this->find->openOf($project);
         $recorded = $this->find->recordListing($project, $listing);
         $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
@@ -60,6 +71,10 @@ final readonly class ChangedHeads
         $this->ledger->reopenedAmong($project, $open);
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry; the forgotten heads too, because the watcher's offer may have queued one while this listing waited for its pending row.
         $this->closedHeads->forgetClosed($project, $this->idsOf($open), $this->idsOf($forgotten));
+        // A closed or merged pull request's round is abandoned, so its review slot is free once this listing commits.
+        $this->slots->endClosed($project, $this->idsOf($open));
+
+        return $this->headsMoved($before, $recorded->changed);
     }
 
     // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.
@@ -95,6 +110,18 @@ final readonly class ChangedHeads
     private function idsOf(array $changes): array
     {
         return array_map(static fn (OpenChange $change): ChangeId => $change->id, $changes);
+    }
+
+    // By commit, not by every changed field, because a title edit or a new timestamp at the same head changes nothing a view derives from the head; a pull request listed for the first time counts, because no head of it was listed before.
+    /**
+     * @param list<OpenChange> $before
+     * @param list<OpenChange> $changed
+     */
+    private function headsMoved(array $before, array $changed): bool
+    {
+        $heads = array_column(array_map(static fn (OpenChange $head): array => [$head->id->value, $head->head->hash], $before), 1, 0);
+
+        return array_any($changed, static fn (OpenChange $head): bool => ($heads[$head->id->value] ?? null) !== $head->head->hash);
     }
 
     // Every head the lane has not taken, not only this listing's, so a head whose queue write failed or whose worker stopped is queued by a later tick; a title or label edit leaves the head as queued and is not a push.

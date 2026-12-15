@@ -18,6 +18,7 @@ use Intakt\Core\Review\Domain\FindingStatus;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
+use Intakt\Core\Review\Infrastructure\ExampleFences;
 use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ProductionCallers;
@@ -34,6 +35,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SuccessorDecisions::class)]
 #[CoversClass(ProductionCallers::class)]
 #[CoversClass(OpenFindingIds::class)]
+#[CoversClass(ExampleFences::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(GoalpostRule::class)]
 #[UsesClass(TrackedFinding::class)]
@@ -67,6 +69,7 @@ final class ScopedFindingsTest extends TestCase
         yield 'a decision after a longer tilde closing fence' => ["## Decisions\n\n~~~~\n1. An example.\n~~~~~~~ \n\n1. The caller of `Cart::total` moves to #12.\n"];
         yield 'a decision after a thematic break' => ["## Decisions\n\n---\n\n1. The caller of `Cart::total` moves to #12.\n"];
         yield 'a decision after a fence closed under two list markers on one line' => ["## Decisions\n\n- - ```\n    1. An example.\n    ```\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a fence closed four spaces in under an empty marker it continues' => ["## Decisions\n\n-\n  ```\n  1. An example.\n    ```\n\n  1. The caller of `Cart::total` moves to #12.\n"];
     }
 
     #[DataProvider('tasksThatMoveTheCaller')]
@@ -109,6 +112,7 @@ final class ScopedFindingsTest extends TestCase
         yield 'a decision inside a fence under a two-digit item' => ["## Decisions\n\n10. Example:\n\n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
         yield 'a decision inside a fence under a nested bullet' => ["## Decisions\n\n- Outer:\n  - Example:\n\n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
         yield 'a decision after a longer closing fence under an item still inside it' => ["## Decisions\n\n10. Example:\n\n    ```\n        ````\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision after a four-space marker once an empty item ended' => ["## Decisions\n\n-\n\n  ```\n    ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
         yield 'a decision after a shorter marker inside the example' => ["## Decisions\n\n````\n```\n1. The caller of `Cart::total` moves to #12.\n````\n"];
         yield 'a decision after a marker of the other character' => ["## Decisions\n\n```\n~~~\n1. The caller of `Cart::total` moves to #12.\n```\n"];
         yield 'a decision after a marker followed by text' => ["## Decisions\n\n```\n``` text\n1. The caller of `Cart::total` moves to #12.\n```\n"];

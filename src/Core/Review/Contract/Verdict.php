@@ -156,14 +156,14 @@ final readonly class Verdict
         return $this->isIntakts() && array_any($this->findings, static fn (Finding $finding): bool => self::INCOMPLETE_STREAM === $finding->id);
     }
 
-    // An approval, or a changes verdict of P3 findings only, which the quorum counts as approval when the judge defers or rejects them all; the guards that refuse an approval refuse both, because the judge's marks come only after them. It reads the verdict as recorded, because a reviewer's blocked with findings is recorded as changes after the guards ran; like asRecorded(), only on a fresh verdict, because the guards check a reviewer's answer before it is stored.
+    // An approval, or a changes verdict whose findings are each a P3 or a claim that a name is missing, which the quorum counts as approval when the judge defers or rejects every P3 and the head declares every such name; the guards that refuse an approval refuse both, because the judge's marks and the declaration check come only after them. It reads the verdict as recorded, because a reviewer's blocked with findings is recorded as changes after the guards ran; like asRecorded(), only on a fresh verdict, because the guards check a reviewer's answer before it is stored.
     #[Ignore]
     public function mayCountAsApproval(): bool
     {
         $recorded = $this->asRecorded();
 
         return Decision::Approve === $recorded->verdict
-            || (Decision::Changes === $recorded->verdict && [] !== $recorded->findings && !$recorded->isFailedReview() && array_all($recorded->findings, static fn (Finding $finding): bool => Severity::P3 === $finding->severity));
+            || (Decision::Changes === $recorded->verdict && [] !== $recorded->findings && !$recorded->isFailedReview() && array_all($recorded->findings, static fn (Finding $finding): bool => Severity::P3 === $finding->severity || SearchTargetKind::Name === $finding->search_target?->kind));
     }
 
     // A verdict that withholds approval names at least one finding, so a changes or blocked verdict that names none is not a valid verdict.

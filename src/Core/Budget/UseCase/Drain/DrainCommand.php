@@ -7,6 +7,9 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
+use Intakt\Core\Budget\Infrastructure\DeployInProgress;
+use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
+use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -20,6 +23,7 @@ final readonly class DrainCommand
     public function __construct(
         private OwnerHolds $holds,
         private OwnerHoldEnd $ends,
+        private DeployOwnership $deploys,
     ) {
     }
 
@@ -34,7 +38,17 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        $this->holds->place(SharedHold::Drain, $end);
+        // The deploy lock is held through the write, so a running deploy's drain is never replaced by this write.
+        try {
+            $this->deploys->whileOwned(function () use ($end): void {
+                $this->holds->place(SharedHold::Drain, $end);
+            });
+        } catch (DeployInProgress|DeployLockUnreadable $refused) {
+            $io->error(OutputFormatter::escape($refused->getMessage()));
+
+            return Command::FAILURE;
+        }
+
         $io->success(sprintf('Draining until %s UTC: free build slots take no task and the Budget guard refuses a merge it is asked about (only replays ask it so far), while running builds finish and reviews go on. intakt:undrain ends it early.', $end->format('Y-m-d H:i:s')));
 
         return Command::SUCCESS;

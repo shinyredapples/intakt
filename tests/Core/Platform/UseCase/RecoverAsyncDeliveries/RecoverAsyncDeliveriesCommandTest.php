@@ -14,7 +14,7 @@ use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AbandonedAsyncDeliveries
 use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AsyncQueue;
 use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AsyncQueueNotRecoverable;
 use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\RecoverAsyncDeliveriesCommand;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
+use Intakt\Tests\Core\Platform\RecordedDeliveryHolds;
 use Intakt\Tests\Support\ConsoleDisplay;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -81,18 +81,6 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         self::assertThat($tester->getDisplay(), ConsoleDisplay::shows('The async queue is not on a Doctrine transport, so it has no deliveries to recover.'));
     }
 
-    public function testTheCommandRefusesAnExcludedMessageClassThatDoesNotExist(): void
-    {
-        $id = $this->deliveredAndLeftByAKilledConsumer();
-        $deliveredAt = $this->deliveredAt($id);
-
-        $tester = $this->whenTheCommandRuns($this->folder.'/locks', 'doctrine://default', 'Intakt\Core\Review\UseCase\RunReviewRound\RenamedReviewerMessage');
-
-        self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows('does not exist, so no delivery was given back.'));
-        self::assertSame($deliveredAt, $this->deliveredAt($id));
-    }
-
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-recover-async-deliveries-'.bin2hex(random_bytes(6));
@@ -124,7 +112,7 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         return $id;
     }
 
-    private function whenTheCommandRuns(string $directory, string $dsn = 'doctrine://default', string $messageLeftToItsTimeout = ReviewWithReviewer::class): CommandTester
+    private function whenTheCommandRuns(string $directory, string $dsn = 'doctrine://default'): CommandTester
     {
         $doctrine = self::createStub(ManagerRegistry::class);
         $doctrine->method('getConnection')->willReturn($this->connection());
@@ -135,7 +123,7 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
             $dsn,
             new PhpSerializer(),
             new AsyncDeliveryLocks($directory, $clock, 5400, $clock),
-            $messageLeftToItsTimeout,
+            new RecordedDeliveryHolds(),
         )));
         $tester = new CommandTester($application->find('intakt:messenger:recover-async-deliveries'));
         $tester->execute([]);
