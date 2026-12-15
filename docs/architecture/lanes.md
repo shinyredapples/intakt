@@ -641,7 +641,7 @@ The start counts again (`ReviewSlots::startInAFreeSlot()`, outermost around the 
 
 The wait ceiling is `Review\Contract\RoundStalls` (`StoredRoundStalls`): the round's start, read from its version 7 id, plus `UpperWait`, each reviewer's review ceiling and the judge's, the same point where every door reports no outcome in time.
 
-Tests: `tests/Core/Watcher/Infrastructure/ReviewSlotsTest.php` (the default, values below 1, the count, each end, a refused stall end), `tests/Core/Review/Infrastructure/StoredRoundStallsTest.php` (one second before and at the ceiling, on a real round), `tests/Core/Review/UseCase/DecideRound/RoundEndFreesReviewSlotTest.php` (the real judging and failed judging), and in `WatchPullRequestsHandlerTest`, over recorded CI and a `MockClock`: a full lane admits no finished head; after a verdict, a close, a push or a stall the next tick admits the queued head; a rolled-back verdict keeps the slot; overlapping starts take one slot.
+Tests: `tests/Core/Watcher/Infrastructure/ReviewSlotsTest.php` (the default, values below 1, the count, each end, a refused stall end, a start refused by a deploy's mark), `tests/Core/Review/Infrastructure/StoredRoundStallsTest.php` (one second before and at the ceiling, on a real round), `tests/Core/Review/UseCase/DecideRound/RoundEndFreesReviewSlotTest.php` (the real judging and failed judging), and in `WatchPullRequestsHandlerTest`, over recorded CI and a `MockClock`: a full lane admits no finished head; after a verdict, a close, a push or a stall the next tick admits the queued head; a rolled-back verdict keeps the slot; overlapping starts take one slot.
 
 ### The review cycle limit
 
