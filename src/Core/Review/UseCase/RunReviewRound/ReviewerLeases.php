@@ -153,7 +153,10 @@ final readonly class ReviewerLeases
                 return null;
             }
 
+            // The same delivery runs the new attempt, so its hold moves along under this row lock and a recovery of that delivery still ends it.
+            $holder = $stored->holdingDelivery();
             $this->moves->restart($stored, $now);
+            $stored->recordHolder($holder);
 
             return $stored;
         }, $reviewer->id()));

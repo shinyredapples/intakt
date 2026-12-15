@@ -137,6 +137,12 @@ final class RoundReviewer implements HasPlace
         }
     }
 
+    // The delivery that took the current attempt, or null when none did or the attempt was started since, so a worker that starts its own attempt over can carry its hold along.
+    public function holdingDelivery(): ?string
+    {
+        return $this->isAttemptOfTheDelivery() ? $this->deliveryId : null;
+    }
+
     public function recordInterruption(): void
     {
         ++$this->interruptions;
@@ -206,7 +212,7 @@ final class RoundReviewer implements HasPlace
         return $this->state->isFinished();
     }
 
-    // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on. An end of another conversation, or earlier than the start, belongs to an attempt before: an earlier-release consumer starts a new attempt without knowing the column, and its hold must keep the full ceiling.
+    // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on. An end stored beside another conversation belongs to an attempt before: an earlier-release consumer starts a new attempt without knowing the column, and its hold must keep the full ceiling. Told apart by the conversation and not by comparing the end with the start, because a clock that steps back between the take and the recovery stores an end before the start of the very attempt it ended.
     public function heldUntil(): ?DateTimeImmutable
     {
         if (ReviewerState::Running !== $this->state || !$this->startedAt instanceof DateTimeImmutable) {
@@ -215,7 +221,7 @@ final class RoundReviewer implements HasPlace
 
         $ceiling = $this->startedAt->add(new DateInterval(self::REVIEW_CEILING));
 
-        if (!$this->holdEndedAt instanceof DateTimeImmutable || $this->holdEndedAt < $this->startedAt || !$this->isAttemptOfTheDelivery()) {
+        if (!$this->holdEndedAt instanceof DateTimeImmutable || !$this->isAttemptOfTheDelivery()) {
             return $ceiling;
         }
 

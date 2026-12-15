@@ -156,6 +156,32 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
+    // The same delivery starts the reviewer over when its agent session is gone, so the recovery of that delivery must end the hold of the new attempt.
+    public function testARecoveryEndsTheHoldOfTheAttemptItsDeliveryStartedOverAfterALostSession(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $taken = $this->fixture->takeAsDeliveryAndStop($message, '7');
+        self::assertNotNull($this->fixture->leases($this->fixture->entities)->restartAfterLostSession($taken));
+
+        $this->endHoldsOf($message, '7');
+
+        self::assertSame(ReviewerState::Blocked, $this->fixture->takeAsDeliveryAndStop($message, '9')->state());
+    }
+
+    // A clock that steps back between the take and the recovery stores an end before the start, which must still end the hold of that very attempt.
+    public function testARecoveryAfterTheClockSteppedBackEndsTheHoldAtOnce(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+        $this->fixture->clock->modify('-1 second');
+
+        $this->endHoldsOf($message, '7');
+
+        self::assertTrue($this->fixture->takeAsDeliveryAndStop($message, '9')->hasRestarted());
+    }
+
     public function testAReviewerWhoseDeliveryWasAbandonedTwiceIsBlockedAsAWorkerStoppedTwice(): void
     {
         $round = $this->fixture->start(1);
