@@ -32,11 +32,11 @@ final readonly class VerdictStepCallingVendor implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         ($this->judgeCall)($request);
 
-        return $this->reviewers->judge($project, $request);
+        return $this->reviewers->verdictStep($project, $request);
     }
 
     #[Override]

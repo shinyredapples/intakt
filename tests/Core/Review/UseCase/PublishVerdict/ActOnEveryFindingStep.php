@@ -29,7 +29,7 @@ final readonly class ActOnEveryFindingStep implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         return new VerdictStepCall(array_map(static fn (Finding $finding): DecidedFinding => new DecidedFinding($finding->id, Mark::Act), $request->findings));
     }

@@ -54,6 +54,9 @@ final readonly class ReviewLaneHead
         // The highest number of a look that found a run, pending, finished or red (0 before any), so a missed-start read can tell that a look saw CI start since it read the entry, even when pending_since was set already.
         #[ORM\Column(name: 'run_seen_look', options: ['default' => 0])]
         public int $runSeenLook = 0,
+        // Set when the look that recorded this head's first green confirmed it a blocker and marked it, and kept only for this head, so a push that replaces it must be confirmed again before it goes first: see docs/design/05-architecture/08-merge.md#blockers.
+        #[ORM\Column(options: ['default' => false])]
+        public bool $blocker = false,
     ) {
     }
 

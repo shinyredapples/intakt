@@ -30,7 +30,7 @@ final readonly class DeferringVerdictStep implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         return new VerdictStepCall(array_map(static fn (Finding $finding): DecidedFinding => new DecidedFinding($finding->id, Severity::P3 === $finding->severity ? Mark::Defer : Mark::Act), $request->findings));
     }
