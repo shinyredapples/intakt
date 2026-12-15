@@ -41,7 +41,7 @@ final class ReleaseImageMemoryTest extends TestCase
         $limit = $this->imageMemoryLimit();
         $ceiling = $this->ceilingMegabytes();
         $limitBytes = ini_parse_quantity($limit);
-        // An unlimited limit (-1) has no midpoint: hold a bounded amount past the ceiling instead.
+        // Unlimited (-1) has no midpoint, because the limit is not a byte count, so hold a bounded amount past the ceiling.
         $between = -1 === $limitBytes ? ($ceiling + 32) * self::MEGABYTE : intdiv($limitBytes + $ceiling * self::MEGABYTE, 2);
 
         // display_errors on stderr, so a fatal error would show its "Allowed memory size" text instead of only exit code 255.
