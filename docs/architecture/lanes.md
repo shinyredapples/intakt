@@ -214,7 +214,9 @@ Each caller wraps its whole start, so the lock is given back only after the roun
 
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
-`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy, unreadable, nested, and a deploy's lock attempt during a start's open transaction that gets the lock only after the commit), lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
+`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy, unreadable, nested, and a deploy's lock attempt during a start's open transaction that gets the lock only after the commit), lift and lapse.
+
+It also covers an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
 
 It also kills a forked process that places an owner's drain after the drain lands and before the mark changes, and shows that the deploy's closed mark still holds rounds back (`testAnOwnersDrainWhoseProcessDiesBetweenTheDrainAndTheMarkKeepsAdmissionClosed`).
 
