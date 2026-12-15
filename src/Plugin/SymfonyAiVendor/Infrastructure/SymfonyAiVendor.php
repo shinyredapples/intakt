@@ -111,11 +111,11 @@ final readonly class SymfonyAiVendor implements Vendor
      * @throws VendorAccountBusy
      */
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        $answering = $this->answering($project, self::JUDGE_TIER);
+        $answering = $this->answering($project, self::VERDICT_STEP_TIER);
 
-        return $this->accounts->run($answering->provider, fn (): VerdictStepCall => $this->judgementOn($answering, $this->usage->reserve($project, new AnsweringTier(self::JUDGE_TIER, $answering), $request->round), $request));
+        return $this->accounts->run($answering->provider, fn (): VerdictStepCall => $this->judgementOn($answering, $this->usage->reserve($project, new AnsweringTier(self::VERDICT_STEP_TIER, $answering), $request->round), $request));
     }
 
     // Read from the mapping that throws TierNotMapped on a call, so the answer and the call never disagree; it covers only the mapping, not whether a provider is available, so a tier whose provider is disabled still counts even when no substitute answers for it.

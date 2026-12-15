@@ -106,7 +106,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
             return '{"marks":[{"id":"F1","mark":"defer"},{"id":"F2","mark":"reject"}]}';
         };
 
-        $judgement = $this->vendor($answer)->judge('alpha', $this->request());
+        $judgement = $this->vendor($answer)->verdictStep('alpha', $this->request());
 
         self::assertEquals([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Reject)], $judgement->marks);
         self::assertSame(['small'], $models);
@@ -116,7 +116,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
     {
         $ledger = new InMemoryLedger();
 
-        $this->vendor(static fn (): string => '{"marks":[{"id":"F1","mark":"act"},{"id":"F2","mark":"defer"}]}', $ledger)->judge('alpha', $this->request());
+        $this->vendor(static fn (): string => '{"marks":[{"id":"F1","mark":"act"},{"id":"F2","mark":"defer"}]}', $ledger)->verdictStep('alpha', $this->request());
 
         self::assertSame(['started', 'settled'], array_column($ledger->payloads(), 'phase'));
         self::assertSame('light', $ledger->payloads()[0]['tier']);
@@ -126,7 +126,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
     {
         $ledger = new InMemoryLedger();
 
-        $this->vendor(static fn (): string => '{"marks":[{"id":"F1","mark":"act"},{"id":"F2","mark":"defer"}]}', $ledger)->judge('alpha', $this->request());
+        $this->vendor(static fn (): string => '{"marks":[{"id":"F1","mark":"act"},{"id":"F2","mark":"defer"}]}', $ledger)->verdictStep('alpha', $this->request());
 
         self::assertSame(self::ROUND, $ledger->payloads()[0]['round'] ?? null);
     }
@@ -136,7 +136,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
         $ledger = new InMemoryLedger();
         $cutOff = static fn (): never => throw new IncompleteStreamException('The stream ended before its last event.');
 
-        $judgement = $this->vendor($cutOff, $ledger)->judge('alpha', $this->request());
+        $judgement = $this->vendor($cutOff, $ledger)->verdictStep('alpha', $this->request());
 
         self::assertEquals([new DecidedFinding('F1', Mark::Act)], $judgement->marks);
         self::assertSame(['started', 'unsettled'], array_column($ledger->payloads(), 'phase'));
@@ -149,7 +149,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
         $limited = static fn (): never => throw new RateLimitExceededException(30);
 
         try {
-            $this->vendor($limited, $ledger)->judge('alpha', $this->request());
+            $this->vendor($limited, $ledger)->verdictStep('alpha', $this->request());
             self::fail('A failed judge call must stay an error, never a judgement.');
         } catch (ProviderRateLimited $rateLimited) {
             self::assertSame(30, $rateLimited->retryAfterSeconds);
