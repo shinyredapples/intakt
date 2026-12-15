@@ -83,7 +83,7 @@ Routes whose controller is another vendor's class are skipped, but a numeric nam
 
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
-`bin/check` prints each gate's line as it finishes; in a build job, the Developer sees only the gates that fail. In a cancelled run, a gate with a line had finished; one without had not, or finished just before the cancel.
+`bin/check` prints each gate's line as it ends (a Developer sees only failing gates). After a cancel, a gate without a line had not ended, or ended just before.
 
 The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 

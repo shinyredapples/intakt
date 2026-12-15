@@ -98,7 +98,9 @@ A run cancelled from outside therefore still shows the line of every gate the pa
 
 #### Lines of failing gates only
 
-When `INTAKT_CHECK_FAILURES_ONLY` is exactly `1` (`ShownGates::chosenIn()`), `GateChildren` hands only a failing gate's report to `afterEachEnd` and queues only a failing gate's stderr, so a passing gate prints nothing; a crashed child fails, so it is shown. Any other value prints every gate. The build job sets it for its builder ([Build job](build-job.md)), because every tool result stays in the session's context for each later turn. The verdict, the `failed` list, the full report, the raw report and the exit code are taken from every gate as before.
+When `INTAKT_CHECK_FAILURES_ONLY` is exactly `1` (`ShownGates::chosenIn()`), `GateChildren` hands only a failing gate's report to `afterEachEnd` and queues only a failing gate's stderr, so a passing gate prints nothing; a crashed child fails, so it is shown. Any other value prints every gate.
+
+The build job sets it for its builder ([Build job](build-job.md)), because every tool result stays in the session's context for each later turn. The verdict, the `failed` list, the full report, the raw report and the exit code are taken from every gate as before.
 
 `CheckCommand` reads the variable and removes it from its own environment before it takes the fingerprint and starts any child, so a gate child and a nested `bin/check` (the gate tests start many) print every line, and a pass recorded with it is reused without it. `tests/bootstrap.php` removes it too, for the gate tests a builder runs by hand.
 
