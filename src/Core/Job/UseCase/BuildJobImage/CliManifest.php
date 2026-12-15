@@ -32,21 +32,21 @@ final readonly class CliManifest
         return $arguments;
     }
 
+    // From the lock beside the manifest, because npm records there which commands each installed package puts on PATH, and only a package's own files name them.
     /**
      * @return list<string>
      *
      * @throws JobImageNotBuilt
      */
-    // From the lock beside the manifest, because npm records there which commands each installed package puts on PATH, and only a package's own files name them.
     public static function executablesFrom(string $manifest): array
     {
-        $packages = array_keys(self::pinnedPackages($manifest));
+        $packages = self::pinnedPackages($manifest);
         $lock = dirname($manifest).'/package-lock.json';
         $locked = self::lockedPackages($lock, self::read($lock));
         $executables = [];
 
-        foreach ($packages as $package) {
-            $executables = [...$executables, ...self::executablesOf($lock, $package, $locked['node_modules/'.$package] ?? null)];
+        foreach ($packages as $package => $version) {
+            $executables = [...$executables, ...self::executablesOf($lock, $package, $version, $locked['node_modules/'.$package] ?? null)];
         }
 
         return $executables;
@@ -120,12 +120,16 @@ final readonly class CliManifest
         return is_array($packages) ? $packages : [];
     }
 
+    // A command name only, because the check compares it with the CLI a tier names, and a path would name a file of the package instead.
     /**
      * @return non-empty-list<string>
      */
-    // A command name only, because the check compares it with the CLI a tier names, and a path would name a file of the package instead.
-    private static function executablesOf(string $lock, string $package, mixed $locked): array
+    private static function executablesOf(string $lock, string $package, string $version, mixed $locked): array
     {
+        if (is_array($locked) && ($locked['version'] ?? null) !== $version) {
+            throw JobImageNotBuilt::unusableCliManifest($lock, sprintf('it does not lock %s at %s', $package, $version));
+        }
+
         $bin = is_array($locked) ? $locked['bin'] ?? null : null;
         $names = is_array($bin) ? array_keys($bin) : [];
         $valid = array_filter($names, static fn (int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name));

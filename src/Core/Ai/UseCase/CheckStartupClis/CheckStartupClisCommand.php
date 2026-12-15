@@ -113,10 +113,10 @@ final readonly class CheckStartupClisCommand
         return ['project' => $project, 'tier' => $tier, 'cli' => $cli, 'location' => $location, 'callers' => array_values(array_map(static fn (CliCallSite $site): string => $site->caller, $callers))];
     }
 
+    // Intakt's own process first, because a tier with a caller there needs its CLI in this container whatever its reviewers use; a tier only review jobs call needs it in the review image instead (#5119), and a refused caller runs nowhere.
     /**
      * @param list<CliCallSite> $sites
      */
-    // Intakt's own process first, because a tier with a caller there needs its CLI in this container whatever its reviewers use; a tier only review jobs call needs it in the review image instead (#5119), and a refused caller runs nowhere.
     private function checkedLocation(array $sites): ?CliCallLocation
     {
         $locations = array_map(static fn (CliCallSite $site): CliCallLocation => $site->location, $sites);

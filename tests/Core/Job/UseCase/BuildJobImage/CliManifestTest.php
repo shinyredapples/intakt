@@ -112,7 +112,7 @@ final class CliManifestTest extends TestCase
     public function testTheExecutablesAreTheOnesTheLockRecordsForEachDependency(): void
     {
         $this->givenTheManifest('{"dependencies": {"@scope/tool": "1.2.3", "other": "0.10.0"}}');
-        $this->givenTheLock(['packages' => ['node_modules/@scope/tool' => ['bin' => ['tool' => 'cli.js']], 'node_modules/other' => ['bin' => ['other' => 'a.js', 'other-two' => 'b.js']], 'node_modules/nested' => ['bin' => ['nested' => 'c.js']]]]);
+        $this->givenTheLock(['packages' => ['node_modules/@scope/tool' => ['version' => '1.2.3', 'bin' => ['tool' => 'cli.js']], 'node_modules/other' => ['version' => '0.10.0', 'bin' => ['other' => 'a.js', 'other-two' => 'b.js']], 'node_modules/nested' => ['bin' => ['nested' => 'c.js']]]]);
 
         self::assertSame(['tool', 'other', 'other-two'], CliManifest::executablesFrom($this->manifest));
     }
@@ -150,6 +150,16 @@ final class CliManifestTest extends TestCase
         CliManifest::executablesFrom($this->manifest);
     }
 
+    public function testALockThatPinsAnotherVersionThanTheManifestIsRefused(): void
+    {
+        $this->givenTheManifest('{"dependencies": {"tool": "2.0.0"}}');
+        $this->givenTheLock(['packages' => ['node_modules/tool' => ['version' => '1.0.0', 'bin' => ['codex' => 'cli.js']]]]);
+
+        $this->expectExceptionObject(JobImageNotBuilt::unusableCliManifest($this->lock(), 'it does not lock tool at 2.0.0'));
+
+        CliManifest::executablesFrom($this->manifest);
+    }
+
     /**
      * @return iterable<string, array{array<mixed>}>
      */
@@ -158,9 +168,9 @@ final class CliManifestTest extends TestCase
         yield 'no packages' => [['lockfileVersion' => 3]];
         yield 'package missing' => [['packages' => ['node_modules/other' => ['bin' => ['other' => 'cli.js']]]]];
         yield 'no bin' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3']]]];
-        yield 'empty bin' => [['packages' => ['node_modules/tool' => ['bin' => []]]]];
-        yield 'bin not an object' => [['packages' => ['node_modules/tool' => ['bin' => 'cli.js']]]];
-        yield 'executable that is a path' => [['packages' => ['node_modules/tool' => ['bin' => ['../tool' => 'cli.js']]]]];
+        yield 'empty bin' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => []]]]];
+        yield 'bin not an object' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => 'cli.js']]]];
+        yield 'executable that is a path' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['../tool' => 'cli.js']]]]];
     }
 
     protected function setUp(): void

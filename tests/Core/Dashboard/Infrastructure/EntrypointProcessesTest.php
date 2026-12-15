@@ -344,6 +344,7 @@ final class EntrypointProcessesTest extends TestCase
         $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
         self::assertFileDoesNotExist($this->directory.'/clis/codex');
+        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is in the review image.', (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getOutput()));
         self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
     }
 
