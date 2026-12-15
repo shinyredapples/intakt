@@ -14,10 +14,10 @@ use Intakt\Core\Budget\Contract\WindowUse;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 
-// Keeps every reading as given, so a test can place one the Doctrine store would refuse, such as one whose reset has since passed.
+// Keeps every reading as given, so a test can place one the Doctrine store would refuse, such as one whose reset has since passed, and an earlier one stays readable as of its own moment.
 final class ReadingsInMemory implements MeasuredUse
 {
-    /** @var array<string, array<string, WindowUse>> */
+    /** @var array<string, array<string, list<WindowUse>>> */
     private array $readings = [];
 
     public function __construct(
@@ -28,7 +28,7 @@ final class ReadingsInMemory implements MeasuredUse
     #[Override]
     public function record(WindowReading $reading): ReadingOutcome
     {
-        $this->readings[$reading->account->key()][$reading->window->value] = new WindowUse($reading->usage, $this->clock->now(), 0);
+        $this->readings[$reading->account->key()][$reading->window->value][] = new WindowUse($reading->usage, $this->clock->now(), 0);
 
         return ReadingOutcome::Recorded;
     }
@@ -36,19 +36,20 @@ final class ReadingsInMemory implements MeasuredUse
     #[Override]
     public function asOf(Account $account, UsageWindow $window, DateTimeImmutable $at): ?WindowUse
     {
-        $use = $this->of($account, $window, $at);
+        $cutoff = max($at, $this->clock->now());
+        $kept = array_filter($this->readings[$account->key()][$window->value] ?? [], static fn (WindowUse $use): bool => $use->takenAt <= $cutoff);
 
-        return $use instanceof WindowUse && $use->takenAt->getTimestamp() <= $at->getTimestamp() + self::WRITER_CLOCK_SKEW_SECONDS ? $use : null;
+        return $this->aged(array_last($kept), $at);
     }
 
     #[Override]
     public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
     {
-        $kept = $this->readings[$account->key()][$window->value] ?? null;
-        if (null === $kept) {
-            return null;
-        }
+        return $this->aged(array_last($this->readings[$account->key()][$window->value] ?? []), $at ?? $this->clock->now());
+    }
 
-        return new WindowUse($kept->usage, $kept->takenAt, ($at ?? $this->clock->now())->getTimestamp() - $kept->takenAt->getTimestamp());
+    private function aged(?WindowUse $kept, DateTimeImmutable $at): ?WindowUse
+    {
+        return null === $kept ? null : new WindowUse($kept->usage, $kept->takenAt, $at->getTimestamp() - $kept->takenAt->getTimestamp());
     }
 }

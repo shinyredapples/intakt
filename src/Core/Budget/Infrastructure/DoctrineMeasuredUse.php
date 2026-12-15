@@ -89,7 +89,7 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
             ->setParameter('provider', $account->provider)
             ->setParameter('account', $account->name)
             ->setParameter('window', $window)
-            ->setParameter('cutoff', $at->modify(sprintf('+%d seconds', self::WRITER_CLOCK_SKEW_SECONDS)), 'utc_datetime_immutable')
+            ->setParameter('cutoff', max($at, $this->clock->now()), 'utc_datetime_immutable')
             ->getQuery()
             ->getOneOrNullResult();
 

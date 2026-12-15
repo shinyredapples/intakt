@@ -42,6 +42,7 @@ use Intakt\Tests\Support\ConsoleDisplay;
 use Intakt\Tests\Support\KernelTestCase;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
@@ -354,6 +355,38 @@ final class ReplayDayCommandTest extends KernelTestCase
         });
 
         self::assertSame(['2026-11-02T08:00 start claude_code.main 0: start'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, ' start '))));
+    }
+
+    // A replay's clock stands at the replayed moment, so a week reading of even one second later did not exist yet; one at the moment itself did and puts the pool ahead of its pace.
+    #[DataProvider('weekReadingsAroundTheDecision')]
+    public function testAReplayDecisionCountsOnlyWeekReadingsTakenUpToItsMoment(string $owner, string $takenAt, string $decision): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $entities->persist(new WindowReadingRecord(new WindowReading(new Account(Provider::ClaudeCode, $owner), UsageWindow::Weekly, new Usage(80.0, new DateTimeImmutable('2026-11-07T05:00Z'))), new DateTimeImmutable($takenAt)));
+        $entities->flush();
+        $replay = new RolledBackReplay($entities, new LockFactory(new InMemoryStore()), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides(), new ConfiguredAccounts(['claude_code' => ['main', 'team']]));
+        $lines = [];
+
+        $replay->replay(array_map(ScriptedStep::parse(...), [
+            '2026-11-02T08:00 read claude_code.main five-hour 70 2026-11-02T13:00',
+            '2026-11-02T08:00 start claude_code.main 0',
+        ]), new NullLogger(), static function (string $line) use (&$lines): void {
+            $lines[] = $line;
+        });
+
+        self::assertSame('2026-11-02T08:00 start claude_code.main 0: '.$decision, array_last($lines));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function weekReadingsAroundTheDecision(): iterable
+    {
+        yield 'a peer reading at the moment' => ['team', '2026-11-02T08:00:00Z', 'at-ceiling'];
+        yield 'a peer reading one second later' => ['team', '2026-11-02T08:00:01Z', 'start'];
+        yield 'an own reading five seconds later' => ['main', '2026-11-02T08:00:05Z', 'start'];
+        yield 'a peer reading six seconds later' => ['team', '2026-11-02T08:00:06Z', 'start'];
     }
 
     protected function setUp(): void

@@ -93,20 +93,34 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertNull($this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z')));
     }
 
-    public function testAReadingTakenWithinTheWriterClockSkewAfterTheMomentStillCounts(): void
+    public function testAReadingTakenAtTheMomentCounts(): void
     {
         $this->store(UsageWindow::Weekly, 40.0, '-5 minutes');
-        $this->store(UsageWindow::Weekly, 90.0, '+5 seconds');
+        $this->store(UsageWindow::Weekly, 90.0, '+0 seconds');
 
         self::assertSame(90.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
     }
 
-    public function testAReadingTakenJustPastTheWriterClockSkewDoesNotCount(): void
+    public function testAReadingTakenOneSecondAfterTheMomentOfTheStoresClockDoesNotCount(): void
     {
         $this->store(UsageWindow::Weekly, 40.0, '-5 minutes');
-        $this->store(UsageWindow::Weekly, 90.0, '+6 seconds');
+        $this->store(UsageWindow::Weekly, 90.0, '+1 second');
 
         self::assertSame(40.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
+    }
+
+    // A live writer stores its reading after the decider read the clock and drops the older one but the week's first, so the decider must not fall back to that first reading.
+    public function testAReadingStoredAfterTheMomentByTheStoresClockStillCountsOverTheWeeksFirst(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(300);
+        $this->record($this->weekly(95.0, '2026-11-05T00:00:00Z'));
+        $this->clock->sleep(300);
+        $decided = $this->clock->now();
+        $this->clock->sleep(6);
+        $this->record($this->weekly(96.0, '2026-11-05T00:00:00Z'));
+
+        self::assertSame(96.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, $decided)?->usage->usedPercent);
     }
 
     public function testAWindowWithoutAReadingHasNoMeasuredUse(): void
