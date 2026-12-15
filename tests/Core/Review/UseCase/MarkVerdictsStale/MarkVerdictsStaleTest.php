@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\MarkVerdictsStale;
 
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -18,6 +19,7 @@ use Intakt\Core\Review\Contract\Standing;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Contract\VerdictStanding;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
@@ -86,6 +88,38 @@ final class MarkVerdictsStaleTest extends KernelTestCase
 
         self::assertSame([true, true, false], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$first, $again, $moved]));
         self::assertEquals([new PublishVerdict($first), new PublishVerdict($again)], $commands->messages);
+    }
+
+    public function testACancelledCiRunIsKeptAsTheCauseOfTheMarkedRoundAndOfItsLaterRoundOnTheSameHead(): void
+    {
+        $first = $this->fixture->startAtHead('7', str_repeat('a', 40));
+        $again = $this->fixture->startAtHead('7', str_repeat('a', 40));
+
+        $this->handler()(new MarkVerdictsStale($first, WithdrawalCause::CiCancelled));
+
+        self::assertSame([WithdrawalCause::CiCancelled, WithdrawalCause::CiCancelled], array_map(fn (string $round): WithdrawalCause => $this->fixture->round($round)->staleCause(), [$first, $again]));
+    }
+
+    public function testALaterMarkForAnotherCauseKeepsTheCauseOfTheFirstMark(): void
+    {
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $this->handler()(new MarkVerdictsStale($round, WithdrawalCause::CiCancelled));
+
+        $this->handler()(new MarkVerdictsStale($round));
+
+        self::assertSame(WithdrawalCause::CiCancelled, $this->fixture->round($round)->staleCause());
+    }
+
+    // Written in the database, because migration Version20261215161000 leaves a round marked before it stale without a cause, which no code path stores any more.
+    public function testARoundMarkedBeforeCausesWereKeptKeepsItsFailedCheckWhenACancellationMarksItAgain(): void
+    {
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE review_round SET verdicts_stale = ?, stale_cause = NULL', [true], [ParameterType::BOOLEAN]);
+        $this->fixture->entities->clear();
+
+        $this->handler()(new MarkVerdictsStale($round, WithdrawalCause::CiCancelled));
+
+        self::assertSame(WithdrawalCause::FailedCheck, $this->fixture->round($round)->staleCause());
     }
 
     // Moved to another spelling in the database, because migration Version20261122100000 left an older install's round like that, while every later round is stored canonically.
