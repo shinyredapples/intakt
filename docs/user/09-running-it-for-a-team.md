@@ -68,13 +68,11 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
 
 An account without a reading from the last 30 minutes comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 
 When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
-
-To let an account at its ceiling go on for a while, raise that ceiling until a time you choose with `intakt:budget:override` (see the user manual). An override that frees the account and runs for at least 5 minutes also ends a budget back-off; a crash back-off still holds every start until it ends.
 
 The weekly pace looks at all your accounts together, so a five-hour window held back only by that pace is free at the first moment Intakt would let it start.
 
