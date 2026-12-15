@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
@@ -29,8 +30,15 @@ final readonly class RoundFinding
         private array $nearest = [],
         private ?string $title = null,
         private ?FindingKind $kind = null,
+        private ?DropKind $dropKind = null,
     ) {
         $this->call = FindingDisposition::NotActedOn;
+    }
+
+    // Only a finding the head's declaration refuted, because its card shows the declaration instead of the quotes a quote drop shows.
+    public function isRefuted(): bool
+    {
+        return DropKind::DeclaredName === $this->dropKind;
     }
 
     /**
