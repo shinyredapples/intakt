@@ -15,6 +15,8 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -40,6 +42,7 @@ final readonly class RoundStarts
         private ReviewLaneAdmission $lane,
         private ReviewLaneQueue $reviewLane,
         private ClosedPullRequestStop $closed,
+        private ReviewSlots $slots,
         private ?Closure $take = null,
         private ?Closure $withCyclesLeft = null,
     ) {
@@ -51,7 +54,7 @@ final readonly class RoundStarts
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
         $withCyclesLeft = $admitted instanceof AdmittedReviewHead ? fn (Closure $start) => $this->lane->startWithCyclesLeft($admitted, $start) : null;
 
-        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $take, $withCyclesLeft);
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $this->slots, $take, $withCyclesLeft);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -69,11 +72,11 @@ final readonly class RoundStarts
 
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
-            $this->withCyclesLeft(fn () => $this->rounds
+            $this->inAFreeSlot(fn () => $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
                 ->readingAgainAt($decision->readAgainAt)
-                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start)));
-        } catch (StartRefused|StaleReviewAdmission|PullRequestClosed) {
+                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start))));
+        } catch (StartRefused|StaleReviewAdmission|PullRequestClosed|NoFreeReviewSlot) {
             return;
         }
 
@@ -158,6 +161,21 @@ final readonly class RoundStarts
         }
 
         ($this->withCyclesLeft)($start);
+    }
+
+    // Outermost, so the review slots are counted again before the change's publications are held and stay counted until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
+    /**
+     * @param Closure(): void $start
+     */
+    private function inAFreeSlot(Closure $start): void
+    {
+        if (!$this->take instanceof Closure) {
+            $start();
+
+            return;
+        }
+
+        $this->slots->startInAFreeSlot($start);
     }
 
     /**

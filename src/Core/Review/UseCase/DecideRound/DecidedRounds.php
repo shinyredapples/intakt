@@ -34,6 +34,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
+use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
 
 final readonly class DecidedRounds
 {
@@ -53,6 +54,7 @@ final readonly class DecidedRounds
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
         private ChangeDecision $decision,
+        private ReviewRoundEnds $ends,
         private ScopedFindings $scoped = new ScopedFindings(),
     ) {
         $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
@@ -126,7 +128,7 @@ final readonly class DecidedRounds
         return $this->change->of($round->diff(), $round->checkoutRoot());
     }
 
-    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send.
+    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send. The round's review slot is freed in it too, so it is free exactly when the verdict commits.
     /**
      * @param list<SettleRejectedFinding> $settle
      */
@@ -140,6 +142,7 @@ final readonly class DecidedRounds
                 $this->ledger->judgeDone($locked, $judged, $this->votesOf($locked, $judged));
                 $this->recurringP1s->of($locked);
                 $this->rejected->send(...$settle);
+                $this->ends->ended($locked->id()->toRfc4122());
                 $recorded = true;
             }
         });

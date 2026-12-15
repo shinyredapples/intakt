@@ -391,7 +391,7 @@ A round start on a head the review lane admitted by age is a further case that k
 
 For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds, with the install's free review slots (`ReviewLaneAdmission::admit()`, [Review slots](lanes.md#review-slots)), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
@@ -490,6 +490,10 @@ The one restoration comment (through `GitHubIssueComments`) is posted after the 
 #### The status pass of each watcher tick
 
 The watcher's tick calls the step for every open pull request with a round (issue #3944). Two more callers run it once for one change (issue #3945): Review's `MirrorOpenedRoundStatusHandler`, from the queue after a round is opened and its transaction committed, and `PublishVerdictHandler`, after the publication is recorded; both call the non-throwing `reconcile()` and leave a failure or a busy lock to the next tick (see [Review flow](review-flow.md)). `WatchPullRequestsHandler` runs the head step (the listing and `LookAtHeads::lookAtDue()`) inside `Core/Watcher/UseCase/WatchPullRequests/StatusMirrors::reconcileAfter()`, which then goes over every open pull request of the project as the last completed listing holds them (`FindChangedPullRequests::openOf()`), changed or not and due or not, and calls `RoundStatusMirror::reconcileOrThrow()` for each one that has a round at any head, stale or not (`StartedRounds::hasRoundOf()`). The watcher never passes a status. So a write skipped on a busy lock, or a read that failed, is repaired by the next tick even when the pull request did not change, and a round queued in a tick shows in that tick. On GitHub this costs at least one labels read per open pull request with a round on every tick, with no ETag check, and an events read and the writes when the labels must change; these count against the installation's rate limit like any other request.
+
+For every open pull request, with a round or not, the same pass then records the owner's approval of a round whose owner findings are open at its head (`OwnerApprovedHeads::recordFor()`, issue #5040, see [Review flow](review-flow.md#owner-approvals)), apart from the label.
+
+A failure of one is logged (`The owner approval of {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's. A pull request with no open owner findings at its head costs a ledger read and no forge read.
 
 A tick that starts while the network is offline skips all of this, the status pass included ([Network outages](network-outages.md#the-watcher-waits-while-offline)).
 

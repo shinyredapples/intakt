@@ -64,6 +64,9 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing, and no review starts.
 
   A review starts only for a head this pass picked, with finished, green CI or pending for 30 minutes; the watcher keeps reading the CI of the pending one, and red CI then withdraws that review's approvals (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+- Review slots: at most `intakt.lanes.review_slots` reviews run at once across all projects (a whole number of 1 or more in `config/services.yaml`, the number of build slots by default; any other value stops Intakt from starting). While every slot holds a review, a head with finished, green CI stays queued and is picked on a later pass.
+
+  A review frees its slot when it ends: its verdict is saved, its judging fails for good, a newer push replaces its head, its pull request closes or merges, its head is handed over, or it runs past its time limit (each reviewer's limit plus the judge's) (see [Review slots](../architecture/lanes.md#review-slots)).
 - The same queue's step for a missed CI start runs when that step looks at a head: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
 - The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
@@ -1626,6 +1629,8 @@ An edited title or description counts as a new task, so once the pull request ge
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
+The last column, `Claude Code calls`, lists for a tier on `claude_code` each reviewer, the judge (`light` tier), sizing (`standard`) and the escalation review (`strong`), each with where its call runs: `review job` for a reviewer when `INTAKT_CONTAINER_ENGINE` names an engine, `in process` otherwise and always for the judge, sizing and the escalation review. A tier on another provider shows `-`.
+
 A GitHub pause caught while the network is offline leaves the head due as it was, with no reset time stored.
 
 A tier you leave out has no model. Before a review round starts, Intakt checks that the project maps a model to every tier the round needs: each reviewer's tier and the `light` tier of the Code reviewers' verdict step.
@@ -1671,6 +1676,14 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
 
   A review published by a release before this record existed has none stored. After upgrading, run `php bin/console intakt:review:recover-owner-findings` once: it works the record out from the findings each such review published, by the same rule, stores it, and prints how many reviews it filled.
+
+  It also records, for each review an earlier release published with an owner finding open, the entry the watcher needs to wait for your `approve <sha>`, unless a later review of the same version was published, and prints how many it recorded. If a verdict of the same pull request is being published at that moment, it stops with `Another verdict of <pull request> is being published.`; run it again, and it fills the reviews it has not filled yet.
+
+  While a published review leaves an owner finding open, every watcher pass reads the pull request's comments for your approval of it: a comment whose whole text is `approve <full commit id of the head>`, written by you (`GITHUB_OWNER_LOGIN`) as a person, never edited, and posted after Intakt's own comment of that review. Intakt records it once in the ledger as `owner_approved_head`, naming the review.
+
+  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board do not read the approval yet.
+
+  A review whose record the recovery command filled before this release is not asked about until a later publication changes its owner findings: publishing the same open findings again does not make it count.
 
   A filled record stays open the same way until the forge takes the withdrawal. One exception: if that older release already posted the withdrawal itself, its record cannot show it, so the findings are stored as open. A review published before Intakt kept the status, and a record an older release overwrote after a rollback, stay unknown.
 
@@ -2335,6 +2348,8 @@ That holds while a decision still moves that symbol's caller to the same success
 Write that decision as exactly that one sentence, outside a code block, with the symbol as the finding names it. A decision in other words, or one that also says some of it stays here, moves nothing.
 
 A code block ends as Markdown ends it: only at a line of at least as many of its opening backticks or tildes, indented at most three spaces, so a decision written after a more deeply indented marker is still part of the example.
+
+Under a list item, those three spaces count from where the item's text starts, and a block left open in a list item ends with that item. A block left open outside any list runs to the end of the task.
 
 Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
 

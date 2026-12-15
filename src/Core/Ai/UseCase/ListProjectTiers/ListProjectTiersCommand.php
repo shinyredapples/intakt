@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\UseCase\ListProjectTiers;
 
+use Intakt\Core\Ai\Contract\CliCallSite;
+use Intakt\Core\Ai\Contract\CliCallSites;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
@@ -16,6 +18,7 @@ final readonly class ListProjectTiersCommand
 {
     public function __construct(
         private TierResolver $resolver,
+        private CliCallSites $callSites,
     ) {
     }
 
@@ -29,7 +32,7 @@ final readonly class ListProjectTiersCommand
             return Command::SUCCESS;
         }
 
-        $io->table(['Project', 'Tier', 'Provider', 'Model or problem'], $this->rows($projects));
+        $io->table(['Project', 'Tier', 'Provider', 'Model or problem', 'Claude Code calls'], $this->rows($projects));
 
         return Command::SUCCESS;
     }
@@ -45,7 +48,7 @@ final readonly class ListProjectTiersCommand
 
         foreach ($projects as $project) {
             foreach (Tier::cases() as $tier) {
-                $rows[] = [$project, $tier->value, ...$this->resolution($project, $tier)];
+                $rows[] = [$project, $tier->value, ...$this->resolution($project, $tier), $this->calls($project, $tier)];
             }
         }
 
@@ -64,5 +67,12 @@ final readonly class ListProjectTiersCommand
         }
 
         return [$resolved->provider->value, $resolved->model];
+    }
+
+    private function calls(string $project, Tier $tier): string
+    {
+        $sites = $this->callSites->of($project, $tier);
+
+        return [] === $sites ? '-' : implode("\n", array_map(static fn (CliCallSite $site): string => $site->label(), $sites));
     }
 }
