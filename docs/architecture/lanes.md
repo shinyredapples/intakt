@@ -175,6 +175,16 @@ On SQLite the read sees what was committed: an admission that held the write loc
 
 `DeployDrainTest` covers it across processes: the fixture role `--hold-a-build=parked` holds slot 2 with no build and the deploy reports `idle` at once; `--hold-a-build=running` holds the marker until the test's word, and the deploy reports its first sleep (`waiting`) before the test lets the build stop, then `idle` with the slot still held. A deploy whose read fails gives the deploy lock back and leaves its drain for `intakt:undrain`.
 
+### A deploy's command runs under supervision
+
+Built in issue #5184 (part 1 of #4970, plan T69); no command calls it yet (part 2). `Budget\UseCase\Drain\DeployProcesses::run(<program and arguments>, <stop>)` starts the command as literal arguments, never through a shell, as `setsid -- <program> <arguments>` with a random `INTAKT_DEPLOY_MARK` in its environment, and answers a string-backed `DeployEnd`: `succeeded`, `failed` (nonzero exit), `launch failed` (a program that is not found or not executable), `stopped` (the `<stop>` closure answered true while the command ran) or `not cleaned up`.
+
+`--` keeps a program named like an option (`--version`) from being read by `setsid`. `setsid` runs in place of the child, so the child's pid is its group id; the supervisor reads it right after the start, before it waits, so a leader that exits at once still leaves its group tracked.
+
+Cleanup runs after every launch, whatever the end. It finds every live process of the group and every process whose environment holds the launch's mark (so a descendant that moved to a new session is found too), sends SIGTERM and polls for up to two seconds, then sends SIGKILL for up to two more, and counts a zombie as gone. It answers `not cleaned up` when a tracked process is still there. Known limit: a descendant that starts a new session and also clears its environment is not tracked.
+
+`DeployProcessesTest` runs real processes and forces the order with files: the leader exits only after the stop closure saw its child live, and the child is gone when `run()` returns. It also covers launch failure, a nonzero exit with a leftover child, a stop that ends a child that left the group, and a program named `--version`.
+
 ### A deploy closes review admission at its final idle check
 
 Built in issue #5131 (part 2 of #4969, plan T69). Each pass of the wait first checks the stop (a `Closure(): bool`, which wins) and the deadline (`<seconds>` after the start). Either one ends the wait as `Stopped` or `DeadlinePassed`, with nothing written.
