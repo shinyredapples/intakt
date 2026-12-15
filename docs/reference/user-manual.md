@@ -847,7 +847,9 @@ At most 3 calls run at the same time for one provider account (`intakt.vendor_ac
 
 A message that Messenger gives up on, once its tries are used up (it lands in the `failed` queue, shown by `php bin/console messenger:failed:show`), makes its reviewer blocked in the same step, before the message is parked, which counts as finished, so the round still completes.
 
-If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running; the message still lands in the `failed` queue, and `php bin/console messenger:failed:retry` runs it again.
+If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
+
+A message that names no reviewer (one written by an older release) blocks no one either, and its error names no reviewer. In both cases the reviewer stays as it was and this step does not complete the round; the message still lands in the `failed` queue, and `php bin/console messenger:failed:retry` runs it again.
 
 `php bin/console intakt:review` starts a round and waits for these workers (see [Reviewing a branch](#reviewing-a-branch)).
 
