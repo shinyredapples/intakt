@@ -70,7 +70,7 @@ final readonly class ReviewSlots implements ReviewRoundEnds
                 throw NoFreeReviewSlot::whileFull($this->slots);
             }
 
-            $start();
+            $this->deploy->startUnderAHeldRoundStartLock($start);
         } finally {
             $lock->release();
         }

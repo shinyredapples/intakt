@@ -28,4 +28,14 @@ interface DeployReviewAdmission
      * @throws ReviewAdmissionClosed
      */
     public function startWhileOpen(Closure $start): mixed;
+
+    // For the watcher's start, which takes the round-start lock itself to count the slots and reads the mark under it: a start nested in it (the local review that opens the round) is admitted under that hold instead of trying the lock again, which the same process would find busy.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $start
+     *
+     * @return T
+     */
+    public function startUnderAHeldRoundStartLock(Closure $start): mixed;
 }

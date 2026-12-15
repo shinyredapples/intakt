@@ -448,6 +448,47 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         self::assertSame('busy during the transaction / taken after it, the start\'s write committed', $deploy->outcome());
     }
 
+    public function testAStartNestedInAnotherStartRunsUnderItsHoldAndTheLockIsFreedAfterTheOuterOne(): void
+    {
+        $mark = $this->mark();
+        $answer = $mark->startWhileOpen(static fn (): string => $mark->startWhileOpen(static fn (): string => 'the local review opened its round'));
+
+        self::assertSame('the local review opened its round', $answer);
+        self::assertTrue($this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false));
+    }
+
+    public function testAStartNestedInTheWatchersHeldSlotCountRunsWithoutTryingTheLockAgain(): void
+    {
+        $held = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+        self::assertTrue($held->acquire(false));
+
+        try {
+            $mark = $this->mark();
+            $answer = $mark->startUnderAHeldRoundStartLock(static fn (): string => $mark->startWhileOpen(static fn (): string => 'the local review opened its round'));
+        } finally {
+            $held->release();
+        }
+
+        self::assertSame('the local review opened its round', $answer);
+    }
+
+    public function testAStartAfterANestedStartEndedTriesTheLockAgain(): void
+    {
+        $mark = $this->mark();
+        $mark->startUnderAHeldRoundStartLock(static fn (): null => null);
+        $held = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+        self::assertTrue($held->acquire(false));
+
+        try {
+            $mark->startWhileOpen(static fn (): null => null);
+            self::fail('A start ran while another process held the round-start lock.');
+        } catch (ReviewAdmissionClosed $closed) {
+            self::assertSame(ReviewAdmissionClosed::WHILE_ANOTHER_START_COUNTS, $closed->getMessage());
+        } finally {
+            $held->release();
+        }
+    }
+
     public function testAStartWhileADeployHoldsRoundsBackIsRefusedAndNeverRuns(): void
     {
         $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));

@@ -15,19 +15,28 @@ use JsonException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Contracts\Service\ResetInterface;
 use Throwable;
 
 // The mark names the deploy's own drain by a token it draws when it places that drain, and every other change of the drain rewrites or removes the mark under the round-start lock, so after the deploy ends only the deploy's own drain, still in effect, holds rounds back; while the deploy owns its lock, a closed mark holds them back whatever happens to the drain.
-final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
+final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInterface
 {
     private const string FILE = 'review-admission-closed';
 
+    // The depth of this process's starts inside one hold of the round-start lock, because starts nest (the dashboard's press, the escalation's re-review and the watcher's slot count each dispatch the local review that opens the round), and a second try of the lock from the same process would find it busy.
+    private int $heldHere = 0;
+
     public function __construct(
-        private string $directory,
-        private OwnerHolds $holds,
-        private DeployOwnership $deploys,
-        private LockFactory $locks,
+        private readonly string $directory,
+        private readonly OwnerHolds $holds,
+        private readonly DeployOwnership $deploys,
+        private readonly LockFactory $locks,
     ) {
+    }
+
+    public function reset(): void
+    {
+        $this->heldHere = 0;
     }
 
     // Read under the round-start lock, so the stale mark it removes is never one a deploy or a drain change writes at the same moment.
@@ -52,8 +61,13 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         }
     }
 
+    // A nested start reads no mark again, because the outer start read it under the hold and nothing changes it until that hold ends.
     public function startWhileOpen(Closure $start): mixed
     {
+        if ($this->heldHere > 0) {
+            return $this->startUnderAHeldRoundStartLock($start);
+        }
+
         $lock = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
 
         if (!$lock->acquire(false)) {
@@ -63,9 +77,20 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         try {
             $this->refuseWhileClosed();
 
-            return $start();
+            return $this->startUnderAHeldRoundStartLock($start);
         } finally {
             $lock->release();
+        }
+    }
+
+    public function startUnderAHeldRoundStartLock(Closure $start): mixed
+    {
+        ++$this->heldHere;
+
+        try {
+            return $start();
+        } finally {
+            --$this->heldHere;
         }
     }
 

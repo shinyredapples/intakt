@@ -213,6 +213,17 @@ final class ReviewSlotsTest extends KernelTestCase
         self::assertSame(2, $runs);
     }
 
+    public function testAStartInAFreeSlotHandsItsRoundStartHoldOnToTheStartsNestedInIt(): void
+    {
+        $handedOn = null;
+
+        $this->slots(1)->startInAFreeSlot(function () use (&$handedOn): void {
+            $handedOn = $this->deploy->holdHandedOn();
+        });
+
+        self::assertTrue($handedOn);
+    }
+
     public function testAListingThatNoLongerNamesAPullRequestEndsOnlyThatProjectsRoundOfIt(): void
     {
         $this->started('7', 'a', 'round-closed');

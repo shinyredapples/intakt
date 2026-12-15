@@ -18,6 +18,8 @@ final class DeployAdmission implements DeployReviewAdmission
 
     private ?Closure $onRelease = null;
 
+    private bool $held = false;
+
     public function close(): void
     {
         $this->closed = true;
@@ -59,6 +61,23 @@ final class DeployAdmission implements DeployReviewAdmission
                 ($this->onRelease)();
             }
         }
+    }
+
+    public function startUnderAHeldRoundStartLock(Closure $start): mixed
+    {
+        $this->held = true;
+
+        try {
+            return $start();
+        } finally {
+            $this->held = false;
+        }
+    }
+
+    // True while a start runs under a hold its caller took, so a test can see that the slot count hands its hold on.
+    public function holdHandedOn(): bool
+    {
+        return $this->held;
     }
 
     // Called where the real admission releases the round-start lock, so a test can see what has committed by then.
