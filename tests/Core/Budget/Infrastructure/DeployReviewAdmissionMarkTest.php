@@ -110,10 +110,12 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
         new Filesystem()->mkdir($this->directory.'/review-admission-closed');
 
-        $this->expectException(DeployMarkUnusable::class);
-        $this->expectExceptionMessage('it is not a regular file');
-
-        $this->mark()->closedByADeploy();
+        try {
+            $this->mark()->closedByADeploy();
+            self::fail('A mark path that is not a file was read as open.');
+        } catch (DeployMarkUnusable $unusable) {
+            self::assertStringContainsString('it is not a regular file', $unusable->getMessage());
+        }
     }
 
     protected function setUp(): void
