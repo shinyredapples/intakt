@@ -102,7 +102,7 @@ A [runbook](../reference/takeover.md) moves a project from an earlier build loop
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each; undrain keeps a running deploy's drain until it ends or is killed ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds only new builds (merge holds planned). `intakt:resume`, `intakt:undrain` end each. While a deploy holds its lock, `intakt:drain` is refused; `intakt:undrain` keeps that drain ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
@@ -110,7 +110,7 @@ A drain held over two hours puts a card on **You**: check whether its update sta
 
 Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts (each Docker-backed start removes [job containers](../reference/user-manual.md#job-containers) a restart left), gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
 
-A start also gives back to the queue the messages that workers of the earlier start were handling, before new workers start, so that work resumes at once; the cleanup of job containers still runs only on a Docker-backed start. A reviewer's message still waits 90 minutes ([Restarts and the queue](../reference/user-manual.md#restarts-and-the-queue)).
+A start also gives back to the queue the messages that workers of the earlier start were handling, before new workers start, so that work resumes at once; the cleanup of job containers still runs only on a Docker-backed start. A running reviewer usually starts again at once ([exceptions](../reference/user-manual.md#restarts-and-the-queue)).
 
 ## The end of the day
 

@@ -27,7 +27,7 @@ final class StoredFixableByReadContractTest extends KernelTestCase
 
     private string $roundId;
 
-    public function testTheRoundIsStoredWithOneBuilderRowAndOneDeveloperRow(): void
+    public function testTheRoundIsStoredWithOneLegacyBuilderRowAndOneDeveloperRow(): void
     {
         self::assertSame(['builder', 'developer'], $this->storedFixableBy());
     }

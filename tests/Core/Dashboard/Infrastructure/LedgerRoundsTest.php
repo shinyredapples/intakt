@@ -33,6 +33,7 @@ use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\CountedQuotes;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\FindingIds;
@@ -442,8 +443,33 @@ final class LedgerRoundsTest extends TestCase
         );
 
         self::assertInstanceOf(Review::class, $review);
-        self::assertEquals([new RoundFinding('F1', 'P2', 'Call `ghost`.', [], 'src/A.php', 3, 'none of its 1 quoted code fragments is in the change', new QuotesCounted('ghost'))], $review->rounds[0]->dropped);
+        self::assertEquals([new RoundFinding('F1', 'P2', 'Call `ghost`.', [], 'src/A.php', 3, 'none of its 1 quoted code fragments is in the change', new QuotesCounted('ghost'), dropKind: DropKind::Quote)], $review->rounds[0]->dropped);
         self::assertSame([], $review->rounds[0]->findings);
+    }
+
+    public function testADroppedEntryWrittenBeforeTheDeclarationCheckProjectsToAQuoteCard(): void
+    {
+        $review = $this->reviewOf(
+            'r1',
+            $this->event(LedgerEventKind::ReviewStarted, self::START),
+            $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":[],"follow_ups":[],"findings":[],"dropped":[{"id":"F1","severity":"P2","text":"T.","file":null,"line":null,"reason":"why"}]}'),
+        );
+
+        self::assertInstanceOf(Review::class, $review);
+        self::assertFalse($review->rounds[0]->dropped[0]->isRefuted());
+    }
+
+    public function testAFindingTheHeadsDeclarationRefutedProjectsToARefutedCard(): void
+    {
+        $refuted = new DroppedFinding('F1', Severity::P1, 'The class `Thing` does not exist.', 'src/A.php', 3, 'the head declares the class `Thing` that the finding says is missing', kind: DropKind::DeclaredName);
+        $review = $this->reviewOf(
+            'r1',
+            $this->event(LedgerEventKind::ReviewStarted, self::START),
+            $this->row(LedgerEventKind::JudgeDone, new VerdictStepDone('r1', new FindingIds(), new FindingIds(), [], [$refuted])),
+        );
+
+        self::assertInstanceOf(Review::class, $review);
+        self::assertTrue($review->rounds[0]->dropped[0]->isRefuted());
     }
 
     public function testAJudgeRowWrittenBeforeDropReasonsWereRecordedReadsWithNoDroppedFindings(): void

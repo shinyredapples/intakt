@@ -63,7 +63,7 @@ final readonly class SymfonyAiVendor implements Vendor
         private TierInvoker $tiers,
         private TierResolver $resolver,
         private Reviewer $reviewer,
-        private VerdictStep $judge,
+        private VerdictStep $verdictStep,
         private UsageLedger $usage,
         private VendorAccountLimit $accounts,
         private ClockInterface $clock,
@@ -380,7 +380,7 @@ final readonly class SymfonyAiVendor implements Vendor
         $platform = new TierRoutedPlatform($this->tiers, $answering);
 
         try {
-            $judgement = $this->judge->decide($request, $platform, $answering->model);
+            $judgement = $this->verdictStep->decide($request, $platform, $answering->model);
         } catch (IncompleteStreamException $incomplete) {
             // A cut-off stream is an answer that cannot be read, so every blocking finding acts.
             $this->usage->leaveUnsettled($reservation, $incomplete, ...$platform->rounds());

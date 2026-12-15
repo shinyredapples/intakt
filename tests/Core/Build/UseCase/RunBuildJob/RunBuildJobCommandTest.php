@@ -10,12 +10,12 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildBrief;
-use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
@@ -25,13 +25,13 @@ use Intakt\Core\Build\Domain\TrustedBuildFigures;
 use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
@@ -90,9 +90,9 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(BuildJob::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
-#[UsesClass(BuilderNotOnClaudeCode::class)]
+#[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(BuildBrief::class)]
-#[UsesClass(BuilderPrompt::class)]
+#[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(QuestionRefused::class)]
 #[UsesClass(GatesAtOnce::class)]
@@ -384,7 +384,7 @@ final class RunBuildJobCommandTest extends TestCase
         $application = new Application();
         $application->addCommand(new RunBuildJobCommand(new RunBuildJob(
             $tiers ?? $this->tiers(),
-            new BuilderPrompt(new Fence(), new PromptCut(new Fence())),
+            new DeveloperPrompt(new Fence(), new PromptCut(new Fence())),
             $this->runner ?? $runner,
             new PhpGate(),
             new GatesAtOnce(12, 1),

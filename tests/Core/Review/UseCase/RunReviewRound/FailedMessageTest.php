@@ -20,6 +20,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ReflectionClass;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -106,6 +107,22 @@ final class FailedMessageTest extends KernelTestCase
         /** @var list<array{0: string, 1: string, 2: array<string, mixed>}> $logs */
         $logs = $this->fixture->log->cleanLogs();
         self::assertSame([['error', 'The reviewer of a failed message was not blocked; its message stays in the failure transport.']], array_map(static fn (array $log): array => [$log[0], $log[1]], $logs));
+    }
+
+    // Built without its constructor, because that is how a body written by a release whose class had another shape decodes, and the startup recovery gives such a delivery back.
+    public function testAFailedReviewerMessageWithoutAReviewerIdIsLoggedWithoutStoppingTheWorker(): void
+    {
+        $this->fixture->start(1);
+        $message = new ReflectionClass(ReviewWithReviewer::class)->newInstanceWithoutConstructor();
+        $event = new WorkerMessageFailedEvent(new Envelope($message), 'async', new RuntimeException('gave up'));
+
+        ($this->fixture->failedMessages())($event);
+
+        self::assertFalse($event->willRetry());
+        self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($this->fixture->bus->messages[0]->reviewerId)->state());
+        /** @var list<array{0: string, 1: string, 2: array<string, mixed>}> $logs */
+        $logs = $this->fixture->log->cleanLogs();
+        self::assertSame([['error', 'A failed reviewer message names no reviewer; its message stays in the failure transport.']], array_map(static fn (array $log): array => [$log[0], $log[1]], $logs));
     }
 
     public function testAFailedMessageThatWillStillBeRetriedLeavesTheReviewerAsItWas(): void

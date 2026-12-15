@@ -13,6 +13,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\TestedBase;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckSummary;
 use Intakt\Plugin\GitHubForge\Infrastructure\GateStepPlace;
@@ -28,6 +29,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\RunBaseOfPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
@@ -57,6 +59,8 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(WatchedRepositories::class)]
 #[UsesClass(CiRunOrigin::class)]
+#[UsesClass(TestedBase::class)]
+#[CoversClass(RunBaseOfPullRequest::class)]
 final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 {
     private const array SETTINGS = [
@@ -190,6 +194,59 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             '#4871' => $evidence->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)),
             '#4872' => $evidence->failedGatesOfChange('widget', new ChangeId(self::PULL_4872), new CommitId(self::SHARED_HEAD)),
         ]);
+    }
+
+    public function testAPullRequestsFailedGateNamesTheBaseItsOwnEntryOnTheRunLists(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'pull_requests' => [
+                ['number' => 4872, 'base' => ['ref' => 'main', 'sha' => self::OLDER_MAIN_HEAD]],
+                ['number' => 4871, 'base' => ['ref' => 'main', 'sha' => self::OLDER_MAIN_HEAD]],
+            ]]]),
+            'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure')]),
+            'log/9822' => $this->summaryLog('{"result":"fail","failed":["audit"],"report":"var/check/report.md"}'),
+        ];
+
+        $evidence = $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+
+        self::assertEquals([new TestedBase('main', new CommitId(self::OLDER_MAIN_HEAD))], array_map(static fn (FailedCiGate $failed): ?TestedBase => $failed->base, $evidence));
+    }
+
+    public function testARunListingPullRequestsOnDifferentBasesNamesNoTestedBase(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'pull_requests' => [
+                ['number' => 4872, 'base' => ['ref' => 'maintenance', 'sha' => self::MAIN_HEAD]],
+                ['number' => 4871, 'base' => ['ref' => 'main', 'sha' => self::OLDER_MAIN_HEAD]],
+            ]]]),
+            'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure')]),
+            'log/9822' => $this->summaryLog('{"result":"fail","failed":["audit"],"report":"var/check/report.md"}'),
+        ];
+
+        $evidence = $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+
+        self::assertSame([null], array_map(static fn (FailedCiGate $failed): ?TestedBase => $failed->base, $evidence));
+    }
+
+    public function testAPullRequestsBaseWithoutAFullCommitHashFailsTheRead(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'pull_requests' => [['number' => 4871, 'base' => ['ref' => 'main', 'sha' => 'abc']]]]]),
+            'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure')]),
+            'log/9822' => $this->summaryLog('{"result":"fail","failed":["audit"],"report":"var/check/report.md"}'),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the base of pull request 4871 on a run without its branch or commit.'));
+
+        (void) $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+    }
+
+    public function testAPullRequestsGateFailingInAnotherWorkflowIsNoEvidenceAndItsJobsAreNotRead(): void
+    {
+        $this->answers = ['runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'workflow_id' => 11, 'path' => '.github/workflows/experimental.yml']])];
+
+        self::assertSame([], $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS], $this->requests);
     }
 
     public function testANewerPassingRunReplacesAnOlderFailureOfTheSameOriginListedBeforeIt(): void

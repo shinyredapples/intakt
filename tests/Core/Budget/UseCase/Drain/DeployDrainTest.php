@@ -8,6 +8,7 @@ use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
+use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -22,6 +23,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployInProgress::class)]
 #[CoversClass(DeployLockUnreadable::class)]
 #[CoversClass(UndrainCommand::class)]
+#[CoversClass(DrainCommand::class)]
 #[CoversClass(DeployIdle::class)]
 final class DeployDrainTest extends TestCase
 {
@@ -54,7 +56,7 @@ final class DeployDrainTest extends TestCase
         $undrain = $this->console(['intakt:undrain']);
 
         self::assertSame(1, $undrain->getExitCode(), $undrain->getOutput());
-        self::assertStringContainsString('A deploy is running', $this->oneLine($undrain->getOutput()));
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($undrain->getOutput()));
         self::assertSame(1, $this->drainsInTheDatabase());
         self::assertFileExists($this->share.'/test/deploy/intakt-deploy.lock');
     }
@@ -68,8 +70,54 @@ final class DeployDrainTest extends TestCase
         $undrain = $this->console(['intakt:undrain']);
 
         self::assertSame(1, $undrain->getExitCode(), $undrain->getOutput());
-        self::assertStringContainsString('A deploy is running', $this->oneLine($undrain->getOutput()));
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($undrain->getOutput()));
         self::assertSame($placed, $this->drainEnd());
+    }
+
+    public function testADrainIsRefusedWhileADeployHoldsTheLockAndItsDrainStays(): void
+    {
+        $this->migrateTheInstall();
+        $this->startADeploy('+1 hour');
+        $placed = $this->drainEnd();
+
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+
+        self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($drain->getOutput()));
+        self::assertSame($placed, $this->drainEnd());
+    }
+
+    public function testADrainSetsItsEndOnceTheDeployHasGivenTheLockBack(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $deploy = $this->start(['--deploy=+1 hour', '--until-told'], self::CLAIMED, $word);
+        $placed = $this->drainEnd();
+        $refused = $this->console(['intakt:drain', '+3 hours']);
+        self::assertSame(1, $refused->getExitCode(), $refused->getOutput());
+
+        $word->write("done\n");
+        $word->close();
+        $deploy->wait();
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringContainsString('Draining until', $drain->getOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+        self::assertGreaterThan($placed, $this->drainEnd());
+    }
+
+    public function testADrainChangesNothingWhenTheLockDirectoryCannotBeMade(): void
+    {
+        $this->share = $this->directory.'/a-file/share';
+        new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
+        $this->migrateTheInstall();
+
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+
+        self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringContainsString('cannot be checked', $this->oneLine($drain->getOutput()));
+        self::assertSame(0, $this->drainsInTheDatabase());
     }
 
     public function testTheOwnerUndrainsTheDrainOfAKilledDeploy(): void
@@ -254,6 +302,7 @@ final class DeployDrainTest extends TestCase
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryIsAFileFromTheStart(): void
     {
         $this->drainTheInstall();
+        $this->removeTheLockFolder();
         new Filesystem()->dumpFile($this->share.'/test/deploy', 'not a directory');
 
         $undrain = $this->console(['intakt:undrain']);
@@ -265,9 +314,9 @@ final class DeployDrainTest extends TestCase
 
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryCannotBeMade(): void
     {
-        $this->share = $this->directory.'/a-file/share';
-        new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
         $this->drainTheInstall();
+        new Filesystem()->remove($this->share.'/test');
+        new Filesystem()->dumpFile($this->share.'/test', 'not a directory');
 
         $undrain = $this->console(['intakt:undrain']);
 
@@ -279,6 +328,7 @@ final class DeployDrainTest extends TestCase
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockPathIsAFifoWithNoReader(): void
     {
         $this->drainTheInstall();
+        $this->removeTheLockFolder();
         new Filesystem()->mkdir($this->share.'/test/deploy');
         self::assertTrue(posix_mkfifo($this->share.'/test/deploy/intakt-deploy.lock', 0600));
 
@@ -315,6 +365,12 @@ final class DeployDrainTest extends TestCase
         $drain = $this->console(['intakt:drain', '+2 hours']);
         self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
         self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
+    // The drain made the lock folder and its file, and a test that plants a broken lock path needs the path free again.
+    private function removeTheLockFolder(): void
+    {
+        new Filesystem()->remove($this->share.'/test/deploy');
     }
 
     /**

@@ -9,8 +9,8 @@ use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
-use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\FencedText;
@@ -27,7 +27,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(BuilderPrompt::class)]
+#[CoversClass(DeveloperPrompt::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(Rework::class)]
 #[UsesClass(FailedCheck::class)]
@@ -40,7 +40,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(Evidence::class)]
 #[UsesClass(PromptAssembly::class)]
 #[UsesClass(PromptPart::class)]
-final class BuilderPromptTest extends TestCase
+final class DeveloperPromptTest extends TestCase
 {
     public function testEachFenceOfAReworkFollowsItsOwnLeadAndOneBlankLine(): void
     {
@@ -126,7 +126,7 @@ final class BuilderPromptTest extends TestCase
         self::assertStringNotContainsString('sent this head back for red CI', $prompt);
     }
 
-    public function testThePromptForABugTaskTellsTheBuilderToWriteAndCommitTheFailingRegressionTestBeforeTheFix(): void
+    public function testThePromptForABugTaskTellsTheDeveloperToWriteAndCommitTheFailingRegressionTestBeforeTheFix(): void
     {
         $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), null, TaskKind::Bug));
 
@@ -188,7 +188,7 @@ final class BuilderPromptTest extends TestCase
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
             $prompt = $this->promptFor($brief);
 
-            self::assertStringContainsString('Before you end with PR.md, run "sh '.BuilderPrompt::PRECHECK.'" in the checkout.', $prompt);
+            self::assertStringContainsString('Before you end with PR.md, run "sh '.DeveloperPrompt::PRECHECK.'" in the checkout.', $prompt);
             self::assertStringContainsString('run it again until it prints "precheck clean"', $prompt);
         }
     }
@@ -306,15 +306,15 @@ final class BuilderPromptTest extends TestCase
 
     private function rework(): BuildBrief
     {
-        $withEvidence = new Finding($this->plant(10), Severity::P1, $this->plant(11), 3, $this->plant(12), $this->plant(13), FixableBy::Builder, false, $this->plant(14), new Evidence($this->plant(15), $this->plant(16)));
-        $bare = new Finding($this->plant(20), Severity::P2, null, null, null, $this->plant(26), FixableBy::Builder, true, null, null);
+        $withEvidence = new Finding($this->plant(10), Severity::P1, $this->plant(11), 3, $this->plant(12), $this->plant(13), FixableBy::Developer, false, $this->plant(14), new Evidence($this->plant(15), $this->plant(16)));
+        $bare = new Finding($this->plant(20), Severity::P2, null, null, null, $this->plant(26), FixableBy::Developer, true, null, null);
 
         return new BuildBrief($this->plant(1), new Decisions($this->plant(2)), new Rework([$withEvidence, $bare], $this->plant(30), $this->plant(31), [new FailedCheck($this->plant(34))], [new HeadReview($this->plant(32), $this->plant(33))]));
     }
 
     private function promptFor(BuildBrief $brief): string
     {
-        return new BuilderPrompt(new Fence(), new PromptCut(new Fence()))->textFor($brief);
+        return new DeveloperPrompt(new Fence(), new PromptCut(new Fence()))->textFor($brief);
     }
 
     // The colon after the number keeps one plant from being the start of another.
