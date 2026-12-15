@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
@@ -407,9 +408,33 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$dropped]), new CountedVotes([]));
 
         self::assertSame(
-            [['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of F1.', 'file' => 'src/A.php', 'line' => 7, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [], 'gate_gap' => false]],
+            [['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of F1.', 'file' => 'src/A.php', 'line' => 7, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [], 'gate_gap' => false, 'kind' => 'quote']],
             $ledger->payloads()[0]['dropped'],
         );
+    }
+
+    public function testAFindingTheHeadsDeclarationRefutedIsWrittenWithItsKindAndReadsBackWithIt(): void
+    {
+        $round = new RoundFixture(self::getContainer())->start(1);
+        $ledger = new InMemoryLedger();
+        $refuted = DroppedFinding::refuted($this->findingAt('F1', Severity::P1, 7), 'the head declares the class `Thing` that the finding says is missing');
+
+        $this->roundLedger($ledger)->judgeDone($round, DecidedFindings::of(new VerdictStepCall([]), [], [$refuted]), new CountedVotes([]));
+        $payload = $ledger->payloads()[0];
+        $done = $this->serializer()->deserialize((string) json_encode($payload), VerdictStepDone::class, JsonEncoder::FORMAT);
+
+        self::assertIsArray($payload['dropped']);
+        self::assertSame('declared_name', $payload['dropped'][0]['kind']);
+        self::assertInstanceOf(VerdictStepDone::class, $done);
+        self::assertEquals([$refuted], $done->dropped);
+    }
+
+    public function testADroppedFindingWrittenBeforeTheDeclarationCheckReadsBackAsAQuoteDrop(): void
+    {
+        $done = $this->serializer()->deserialize('{"round":"'.self::ROUND.'","act":[],"follow_ups":[],"findings":[],"dropped":[{"id":"F1","severity":"P1","text":"A bug.","file":"src/A.php","line":7,"reason":"why"}]}', VerdictStepDone::class, JsonEncoder::FORMAT);
+
+        self::assertInstanceOf(VerdictStepDone::class, $done);
+        self::assertSame(DropKind::Quote, $done->dropped[0]->kind);
     }
 
     public function testADroppedFindingWithNearestLinesIsWrittenAndReadsBackWithThem(): void
@@ -422,7 +447,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $payload = $ledger->payloads()[0];
         $done = $this->serializer()->deserialize((string) json_encode($payload), VerdictStepDone::class, JsonEncoder::FORMAT);
 
-        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of F1.', 'file' => 'src/A.php', 'line' => 7, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => 'dropReason', 'lines' => [['file' => 'src/A.php', 'line' => 3, 'text' => '$reason = 1;']]]], 'gate_gap' => false]], $payload['dropped']);
+        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of F1.', 'file' => 'src/A.php', 'line' => 7, 'reason' => 'none of its 1 quoted code fragments is in the change', 'nearest' => [['quote' => 'dropReason', 'lines' => [['file' => 'src/A.php', 'line' => 3, 'text' => '$reason = 1;']]]], 'gate_gap' => false, 'kind' => 'quote']], $payload['dropped']);
         self::assertInstanceOf(VerdictStepDone::class, $done);
         self::assertEquals([$dropped], $done->dropped);
     }

@@ -26,6 +26,8 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
@@ -37,7 +39,9 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\WorkerOnSleep;
@@ -68,9 +72,13 @@ final class MergedActEntryPageTest extends WebTestCase
 {
     private const string DISCOUNT_DIFF = "diff --git a/src/discount.js b/src/discount.js\n@@ -10,6 +10,6 @@\n-  if (total >= 100) {\n+  if (total > 100) {\n@@ -40,3 +40,3 @@\n-old\n+new\n";
 
+    private const string VERDICT_STEP_DONE = "<?php\n\nnamespace Shop;\n\nfinal readonly class VerdictStepDone\n{\n}\n";
+
     private KernelBrowser $browser;
 
     private RoundFixture $fixture;
+
+    private ?TemporaryRepository $checkout = null;
 
     public function testTwoReviewersReportingOnePlaceShowOneEntryWithBothIdsInTheConsoleTheJsonAndOnThePage(): void
     {
@@ -141,11 +149,61 @@ final class MergedActEntryPageTest extends WebTestCase
         self::assertSame('Dropped before the verdict step: none of its 1 quoted code fragments is in the change', $page->filter('[data-dropped] .fc-reason')->text());
     }
 
+    // The head's code is left as it is, so the only thing that turns the round is the declaration the lookup reads in it.
+    public function testAReplayedRoundApprovesWhenItsOnlyFindingClaimsADeclaredClassIsMissing(): void
+    {
+        $this->checkOutHead(self::VERDICT_STEP_DONE);
+
+        $review = $this->reviewed([$this->claimingVerdictStepDoneIsMissing()]);
+        $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(Decision::Approve, $review->decision);
+        self::assertSame([['P1', 'F1', 'The class VerdictStepDone does not exist.', "Refuted by the head's code"]], $this->pageRows($page->filter('[data-dropped]')));
+        self::assertSame('Dropped before the verdict step: the head declares the class `VerdictStepDone` that the finding says is missing', $page->filter('[data-dropped] .fc-reason')->text());
+    }
+
+    public function testAReplayedRoundStillRequestsChangesWhenTheClaimedNameIsOnlyReferenced(): void
+    {
+        $this->checkOutHead(null);
+
+        $review = $this->reviewed([$this->claimingVerdictStepDoneIsMissing()]);
+        $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(Decision::Changes, $review->decision);
+        self::assertCount(0, $page->filter('[data-dropped]'));
+        self::assertSame([['P1', 'F1', 'The class VerdictStepDone does not exist.', 'Fix now']], $this->pageRows($page->filter('.finding-card')));
+    }
+
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
         $this->browser->disableReboot();
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    protected function tearDown(): void
+    {
+        $this->checkout?->remove();
+        parent::tearDown();
+    }
+
+    // A head whose changed file uses the class, with the class's own file only when the test gives one.
+    private function checkOutHead(?string $declaration): void
+    {
+        $this->checkout = new TemporaryRepository();
+        $this->checkout->commitFile('src/Thing.php', "<?php\n\nnamespace Shop;\n\nfinal class Thing\n{\n    public function done(): VerdictStepDone\n    {\n        return new VerdictStepDone();\n    }\n}\n");
+        if (null !== $declaration) {
+            $this->checkout->commitFile('src/VerdictStepDone.php', $declaration);
+        }
+
+        $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
+    }
+
+    private function claimingVerdictStepDoneIsMissing(): Finding
+    {
+        return new Finding('A', Severity::P1, 'src/Thing.php', 7, null, 'The class `VerdictStepDone` does not exist.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'VerdictStepDone'));
     }
 
     private function judgeDoneOf(ChangeReview $review): ?VerdictStepDone
@@ -216,7 +274,7 @@ final class MergedActEntryPageTest extends WebTestCase
         );
         $panel = new Panel($members, QuorumPolicy::All);
 
-        return new ChangeReviewRequest('alpha', __DIR__, RoundFixture::TASK, $diff, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
+        return new ChangeReviewRequest('alpha', $this->checkout?->path ?? __DIR__, RoundFixture::TASK, $diff, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
     }
 
     /**
