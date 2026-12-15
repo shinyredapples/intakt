@@ -155,7 +155,9 @@ Each sleep is capped at the time left; after it the claim always tries once more
 
 `DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
 
-It covers undrain against a live owner or deploy and after a kill (also with a running child), a drain refused while a deploy holds the lock, the same drain taking its end once that deploy ended, a drain refused with a lock folder that cannot be made, a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge and probes `isTaken()` from a second handle.
+It covers undrain against a live owner or deploy and after a kill (also with a running child), a drain refused while a deploy holds the lock, the same drain taking its end once that deploy ended, a drain refused with a lock folder that cannot be made, a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths.
+
+`DeployOwnershipTest` steps a test clock to the deadline's edge and probes `isTaken()` from a second handle.
 
 ### A deploy waits only for running builds
 
@@ -184,7 +186,7 @@ The pass gives the lock back after that check. Sleeps happen outside the lock, c
 **The mark.** `Budget\Infrastructure\DeployReviewAdmissionMark` keeps `review-admission-closed` in the deploy lock's folder (`%kernel.share_dir%/deploy`), a JSON object `{"drain": <token or null>, "closed": <bool>}` written with Filesystem's atomic `dumpFile()`. Every change of it and of the owner drain happens under the round-start lock:
 
 - `placeTheDeploysDrain(<end>)` places the drain and writes a fresh random token with `closed: false`, replacing a mark an earlier deploy left. The deploy passes that token to `closeReviewAdmissionOnceIdle(<seconds>, <token>, <stop>)`.
-- `placeAnOwnersDrain(<end>)`, used by `intakt:drain`, places the drain, then rewrites an existing mark with `drain: null`, keeping `closed`. A drain the owner places, also within the same second and with the same end, so no longer counts as the deploy's.
+- `placeAnOwnersDrain(<end>)`, used by `intakt:drain` under the deploy lock, places the drain, then rewrites an existing mark with `drain: null`, keeping `closed`. A drain the owner places, also within the same second and with the same end, so no longer counts as the deploy's.
 - `close(<token>)` writes `closed: true`, keeping the token only while the mark still carries it; after an owner's drain during the wait it writes `drain: null`.
 - `liftTheDrain()`, used by `intakt:undrain` under the deploy lock, deletes the drain first and removes the mark after, so a delete that fails leaves admission closed and a round start never runs between the two.
 
@@ -196,7 +198,7 @@ The mark removes only a file or a link at its path. A folder or FIFO there, cont
 
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
-`DeployReviewAdmissionMarkTest` covers lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, and each bad mark path. `DeployDrainTest` shows across processes that an owner's drain placed before or after the final idle check holds rounds back only while the deploy runs.
+`DeployReviewAdmissionMarkTest` covers lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, and each bad mark path. `DeployDrainTest` shows across processes that `intakt:drain` asked before or after the final idle check is refused and leaves the deploy's drain holding rounds back, and that a drain placed once the deploy ended lets them start.
 
 `DeployDrainTest::testARoundAskedToStartAfterTheFinalIdleReadIsHeldBackUntilTheDeployEndsAndItsDrainIsLifted` forces the order across processes: a round asked during the read (`--pause-in-the-idle-read`) is held back by the lock, one asked after `idle` and one after the deploy ended are held back by the mark, and one after `intakt:undrain` starts. `testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds` keeps the manual drain's review lane.
 
