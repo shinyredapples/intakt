@@ -399,7 +399,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
      */
     public static function publishedWaits(): iterable
     {
-        yield 'request for changes, then closed' => [['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null)], [], [])], null, BoardColumn::InReview];
+        yield 'request for changes, then closed' => [['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Developer, false, null, null)], [], [])], null, BoardColumn::InReview];
         // Pending, because only an owner ask on an approved protected head publishes it.
         yield 'owner ask, then merged' => [[], HeadStatus::Pending, BoardColumn::WaitingOnYou];
     }

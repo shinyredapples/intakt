@@ -90,7 +90,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(Finding::class)]
 #[UsesClass(Fence::class)]
 #[UsesClass(Kernel::class)]
-final class ClaudeCodeJudgeTest extends KernelTestCase
+final class ClaudeCodeVerdictStepTest extends KernelTestCase
 {
     private const string NOW = '2026-11-14 12:00:00.000 UTC';
 
@@ -156,6 +156,6 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Developer, false, null, null);
     }
 }

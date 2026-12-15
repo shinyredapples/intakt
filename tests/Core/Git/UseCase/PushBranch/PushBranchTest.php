@@ -79,7 +79,7 @@ final class PushBranchTest extends TestCase
         self::assertSame(['G', 'G'], $marks);
     }
 
-    public function testThePushedCommitsKeepTheBuildersTreesAndMessages(): void
+    public function testThePushedCommitsKeepTheDevelopersTreesAndMessages(): void
     {
         $pushed = $this->scenario->push()->push($this->scenario->request());
 
@@ -1176,7 +1176,7 @@ final class PushBranchTest extends TestCase
         self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed], $this->scenario->ledger->kinds());
     }
 
-    public function testAMergeOfMainTheBuilderMadeIsPushedWithItsMainParentUntouched(): void
+    public function testAMergeOfMainTheDeveloperMadeIsPushedWithItsMainParentUntouched(): void
     {
         $mainTip = $this->scenario->repository->commitFile('d.txt', "main moves on\n");
         $this->scenario->repository->checkout(PushScenario::BRANCH);

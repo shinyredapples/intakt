@@ -8,7 +8,7 @@ use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\Rework;
-use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -77,7 +77,7 @@ use Symfony\Component\Lock\SharedLockInterface;
 #[UsesClass(StoredHeadActList::class)]
 #[UsesClass(RecordedIssues::class)]
 #[UsesClass(ScriptedJobRunner::class)]
-#[UsesClass(BuilderPrompt::class)]
+#[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(Decisions::class)]
 #[UsesClass(Rework::class)]
@@ -263,10 +263,10 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         $request = new ReworkRequest('acme', 7);
         $decide = $container->get(DecideRework::class);
         $assemble = $container->get(AssembleReworkInput::class);
-        $prompts = $container->get(BuilderPrompt::class);
+        $prompts = $container->get(DeveloperPrompt::class);
         self::assertInstanceOf(DecideRework::class, $decide);
         self::assertInstanceOf(AssembleReworkInput::class, $assemble);
-        self::assertInstanceOf(BuilderPrompt::class, $prompts);
+        self::assertInstanceOf(DeveloperPrompt::class, $prompts);
         $decision = $decide->decide($request);
         self::assertInstanceOf(OpenChange::class, $decision->change);
         $brief = $assemble->assemble($request, $decision->change, $decision->failedChecks)->brief();
