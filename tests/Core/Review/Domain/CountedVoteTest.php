@@ -13,6 +13,9 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Mark;
+use Intakt\Core\Review\Contract\SameCause;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
@@ -32,6 +35,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(DroppedFinding::class)]
 #[UsesClass(Evidence::class)]
 #[UsesClass(FindingLedger::class)]
+#[UsesClass(SameCause::class)]
+#[UsesClass(SearchTarget::class)]
 final class CountedVoteTest extends TestCase
 {
     public function testAChangesVerdictWhoseP3FindingsTheJudgeDeferredOrRejectedCountsAsApproval(): void
@@ -252,6 +257,63 @@ final class CountedVoteTest extends TestCase
         self::assertSame(Decision::Blocked, $this->counted([$this->finding('F1', Severity::P3, 'One.')], ['F1' => Mark::Defer])->of($blocked));
     }
 
+    public function testAChangesVerdictWhoseOnlyP1TheHeadsDeclarationRefutedCountsAsApproval(): void
+    {
+        $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
+
+        $vote = $this->countedRefuting([$claim], [$claim])->of($this->changes($this->claim('A', 'The class `Thing` does not exist.', 'Thing')));
+
+        self::assertSame(Decision::Approve, $vote);
+    }
+
+    public function testARepeatOfARefutedIdWithAnotherTextStillCountsAsBlocked(): void
+    {
+        $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
+        $repeat = $this->claim('F1', 'The class `Thing` does not exist, so the save fails.', 'Thing', repeat: true);
+
+        $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($repeat));
+
+        self::assertSame(Decision::Blocked, $vote);
+    }
+
+    public function testARepeatOfARefutedIdWithAnotherSearchTargetStillCountsAsBlocked(): void
+    {
+        $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
+        $repeat = $this->claim('F1', 'The class `Thing` does not exist.', 'Other', repeat: true);
+
+        $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($repeat));
+
+        self::assertSame(Decision::Blocked, $vote);
+    }
+
+    public function testAnExactRepeatOfARefutedIdCountsAsApproval(): void
+    {
+        $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
+
+        $vote = new CountedVote([$claim], ['F1'], $this->judgedRefuting([$claim], [$claim]))->of($this->changes($this->claim('F1', 'The class `Thing` does not exist.', 'Thing', repeat: true)));
+
+        self::assertSame(Decision::Approve, $vote);
+    }
+
+    public function testARefutedFindingBesideOneOnTheActListCountsAsChanges(): void
+    {
+        $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
+        $acted = $this->finding('F2', Severity::P2, 'Two.');
+
+        $vote = $this->countedRefuting([$claim, $acted], [$claim])->of($this->changes($this->claim('A', 'The class `Thing` does not exist.', 'Thing'), $this->finding('B', Severity::P2, 'Two.')));
+
+        self::assertSame(Decision::Changes, $vote);
+    }
+
+    public function testAQuoteDropOfANameClaimNeverCountsAsRefuted(): void
+    {
+        $claim = $this->claim('F1', 'The class `Thing` does not exist.', 'Thing');
+
+        $vote = $this->counted([$claim], [], [$claim])->of($this->changes($this->claim('A', 'The class `Thing` does not exist.', 'Thing')));
+
+        self::assertSame(Decision::Blocked, $vote);
+    }
+
     public function testAnApprovalIsCountedAsItIs(): void
     {
         self::assertSame(Decision::Approve, $this->counted([], [])->of(new Verdict(Decision::Approve, [], [], [])));
@@ -310,6 +372,32 @@ final class CountedVoteTest extends TestCase
         $judgement = new VerdictStepCall(array_map(static fn (string $id, Mark $mark): DecidedFinding => new DecidedFinding($id, $mark), array_keys($marks), $marks));
 
         return DecidedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::of($finding, 'none of its 1 quoted code fragments is in the change'), $dropped));
+    }
+
+    private function claim(string $id, string $text, string $target, bool $repeat = false): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/A.php', 7, null, $text, FixableBy::Builder, $repeat, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
+    }
+
+    /**
+     * @param list<Finding> $reported
+     * @param list<Finding> $refuted
+     */
+    private function countedRefuting(array $reported, array $refuted): CountedVote
+    {
+        return new CountedVote($reported, [], $this->judgedRefuting($reported, $refuted));
+    }
+
+    /**
+     * @param list<Finding> $reported
+     * @param list<Finding> $refuted
+     */
+    private function judgedRefuting(array $reported, array $refuted): DecidedFindings
+    {
+        $kept = array_values(array_filter($reported, static fn (Finding $finding): bool => !in_array($finding, $refuted, true)));
+        $judgement = VerdictStepCall::agreed($kept, new SameCause());
+
+        return DecidedFindings::of($judgement, $kept, array_map(static fn (Finding $finding): DroppedFinding => DroppedFinding::refuted($finding, 'the head declares the class `Thing` that the finding says is missing'), $refuted));
     }
 
     private function changes(Finding ...$findings): Verdict
