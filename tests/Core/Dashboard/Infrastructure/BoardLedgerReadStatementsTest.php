@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Dashboard\Infrastructure;
+
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Platforms\MySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Intakt\Core\Dashboard\Domain\BuildTask;
+use Intakt\Core\Dashboard\Domain\CurrentBuildTask;
+use Intakt\Core\Dashboard\Infrastructure\BoardLedgerMoment;
+use Intakt\Core\Dashboard\Infrastructure\BoardLedgerRead;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Domain\ProjectionPosition;
+use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
+use Intakt\Tests\Support\ObservedConnection;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+// On a connection of its own, so the statements the board sends are seen one by one: the engines other than SQLite are only named, because their isolation statements are recorded and not run.
+#[CoversClass(BoardLedgerRead::class)]
+#[CoversClass(CurrentBuildTasks::class)]
+#[CoversClass(DoctrineLedgerProjections::class)]
+#[UsesClass(BoardLedgerMoment::class)]
+#[UsesClass(CurrentBuildState::class)]
+#[UsesClass(BuildTask::class)]
+final class BoardLedgerReadStatementsTest extends TestCase
+{
+    private const int HISTORY = 16227;
+
+    private ObservedConnection $connection;
+
+    // A reviewer's probe (#5085): the freshness check counted every build step of the ledger twice per board, once to catch up and once to read.
+    public function testAWarmBoardReadDoesNotStepThroughTheBuildHistory(): void
+    {
+        $this->connection->executeStatement('WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < '.self::HISTORY.") INSERT INTO ledger_event SELECT i, 'build_step_ended' FROM n");
+        $this->connection->insert(ProjectionPosition::TABLE, ['name' => CurrentBuildState::class, 'position' => self::HISTORY, 'applied_rows' => self::HISTORY]);
+        $this->connection->insert(CurrentBuildTask::TABLE, ['project' => 'widgets', 'task' => '1', 'in_flight' => 1, 'shown_first' => 1, 'shown_last' => self::HISTORY]);
+
+        $tasks = $this->boardRead()->now()->tasks;
+
+        self::assertEquals([new BuildTask('widgets', '1', true)], $tasks);
+        self::assertNotSame([], $this->connection->ledgerPlans);
+        self::assertSame([], array_values(array_filter(
+            $this->connection->ledgerPlans,
+            static fn (array $plan): bool => in_array('AggStep', $plan, true) && in_array('Next', $plan, true),
+        )));
+    }
+
+    public function testOnMysqlTheBoardAsksForOneSnapshotBeforeItsTransactionBegins(): void
+    {
+        $this->connection->namedPlatform = new MySQLPlatform();
+
+        $this->boardRead()->now();
+
+        self::assertSame(['SET TRANSACTION ISOLATION LEVEL REPEATABLE READ', 'BEGIN'], $this->connection->statements);
+    }
+
+    public function testOnPostgresqlTheBoardAsksForOneSnapshotAsItsTransactionsFirstStatement(): void
+    {
+        $this->connection->namedPlatform = new PostgreSQLPlatform();
+
+        $this->boardRead()->now();
+
+        self::assertSame(['BEGIN', 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'], $this->connection->statements);
+    }
+
+    // A nested transaction is a savepoint after its outer transaction's reads, so it takes that transaction's level and asks for none.
+    public function testInsideAnOpenTransactionTheBoardAsksForNoLevel(): void
+    {
+        foreach ([new MySQLPlatform(), new PostgreSQLPlatform()] as $platform) {
+            $this->readInsideATransactionOn($platform);
+        }
+
+        self::assertSame(['BEGIN', 'BEGIN', 'BEGIN', 'BEGIN'], $this->connection->statements);
+    }
+
+    protected function setUp(): void
+    {
+        $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true, 'wrapperClass' => ObservedConnection::class]);
+        self::assertInstanceOf(ObservedConnection::class, $connection);
+        $this->connection = $connection;
+        $connection->executeStatement('CREATE TABLE ledger_event (position INTEGER PRIMARY KEY, kind TEXT)');
+        $connection->executeStatement('CREATE INDEX ledger_event_kind_position ON ledger_event (kind, position)');
+        $connection->executeStatement('CREATE TABLE '.ProjectionPosition::TABLE.' (name TEXT PRIMARY KEY, position INTEGER, applied_rows INTEGER)');
+        $connection->executeStatement('CREATE TABLE '.CurrentBuildTask::TABLE.' (project TEXT, task TEXT, in_flight BOOLEAN, shown_first INTEGER, shown_last INTEGER)');
+    }
+
+    private function readInsideATransactionOn(AbstractPlatform $platform): void
+    {
+        $this->connection->namedPlatform = $platform;
+        $this->connection->beginTransaction();
+
+        try {
+            $this->boardRead()->now();
+        } finally {
+            $this->connection->rollBack();
+        }
+    }
+
+    private function boardRead(): BoardLedgerRead
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKinds')->willReturn(new RecordedEvents([]));
+        $state = new CurrentBuildState($this->connection);
+
+        return new BoardLedgerRead($this->connection, $ledger, new CurrentBuildTasks($this->connection, new DoctrineLedgerProjections($this->connection), $state, $ledger));
+    }
+}

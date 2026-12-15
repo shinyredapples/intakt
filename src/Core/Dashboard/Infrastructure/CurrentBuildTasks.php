@@ -20,7 +20,6 @@ final readonly class CurrentBuildTasks
         private LedgerProjections $projections,
         private CurrentBuildState $state,
         private Ledger $ledger,
-        private LedgerBuildSteps $buildSteps = new LedgerBuildSteps(),
     ) {
     }
 
@@ -48,7 +47,7 @@ final readonly class CurrentBuildTasks
     public function current(): array
     {
         if (!$this->projections->isCaughtUp($this->state)) {
-            return array_map(BuildTaskOfStep::of(...), $this->buildSteps->in($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded)));
+            return array_map(BuildTaskOfStep::of(...), new LedgerBuildSteps()->in($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded)));
         }
 
         // Only a row with none of its shown fields is a task that shows no step; a row missing some of them is read, so shownOf() refuses it.

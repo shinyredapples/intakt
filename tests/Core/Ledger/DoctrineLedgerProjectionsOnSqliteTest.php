@@ -88,7 +88,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(0, $this->projection->forgotten);
     }
 
-    public function testAnAppendBelowTheAppliedPositionLeavesTheStateAndItsPositionAsTheyWere(): void
+    public function testAnAppendBelowTheAppliedPositionLeavesTheStateAndItsPositionAsTheyWereAndMarksItBehind(): void
     {
         $first = $this->append(LedgerEventKind::ReviewStarted, 'first');
         $second = $this->append(LedgerEventKind::ReviewStarted, 'second');
@@ -100,7 +100,8 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
 
         self::assertSame([[$first, '"first"'], [$second, '"second"']], $this->projection->applied);
         self::assertSame(1, $this->projection->forgotten);
-        self::assertSame($second, $this->appliedPosition());
+        self::assertSame([$second, ProjectionPosition::BEHIND], [$this->appliedPosition(), $this->appliedRows()]);
+        self::assertFalse($this->projections->isCaughtUp($this->projection));
     }
 
     public function testAnAppendAboveTheAppliedOnesAppliesItsRowWithoutForgettingTheState(): void
@@ -164,22 +165,23 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame([[[1, '"first"']], 1, 1], [$this->projection->applied, $this->appliedPosition(), $this->appliedRows()]);
     }
 
-    // SQLite builds the state again inside an open transaction, because its write lock waits for every reader; another engine leaves the late row to the next catch-up. Both end with every row applied.
+    // SQLite builds the state again inside an open transaction, because its write lock waits for every reader; another engine leaves the late row to the next catch-up. Both end with every row applied. The third row is newer than the applied one, so the catch-up does not stop at its check.
     public function testACatchUpInsideAnOpenTransactionAppliesALateRowOnSqliteAndLeavesItToTheNextOneElsewhere(): void
     {
         $this->storeWithoutTheListener(2, 'second');
         $this->projections->catchUp($this->projection);
         $this->storeWithoutTheListener(1, 'first');
+        $this->storeWithoutTheListener(3, 'third');
 
         $this->connection->transactional(function (): void {
             $this->projections->catchUp($this->projection);
         });
-        $both = [[1, '"first"'], [2, '"second"']];
-        self::assertSame($this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $both : [[2, '"second"']], $this->projection->applied);
+        $all = [[1, '"first"'], [2, '"second"'], [3, '"third"']];
+        self::assertSame($this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $all : [[2, '"second"']], $this->projection->applied);
 
         $this->projections->catchUp($this->projection);
 
-        self::assertSame($both, $this->projection->applied);
+        self::assertSame($all, $this->projection->applied);
     }
 
     // Forced order on two connections: this one's transaction reads first, so an engine that keeps one snapshot per transaction (InnoDB's repeatable read) holds a view without the other writer's row, which the other writer then commits with its position before this one appends. One recorded state serves both, as the kept table does, so a rebuild from the stale view would show as a lost row. SQLite has one writer, and its write lock waits for every reader, so there the other writer's commit is refused: its row and its state are rolled back, so it records into a state of its own.
@@ -214,7 +216,8 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $rows = $sqlite ? [[1, '"first"'], [3, '"third"']] : [[1, '"first"'], [2, '"second"'], [3, '"third"']];
         // Only the rows all engines agree on, because on a statement snapshot (PostgreSQL's read committed) the append already sees the second row and applies the third.
         self::assertSame([$sqlite, 1, array_slice($rows, 0, 2)], [$refused, $this->projection->forgotten, array_slice($this->projection->applied, 0, 2)]);
-        self::assertSame($this->rowsUpToTheAppliedPosition(), $this->appliedRows());
+        // Or marked behind, because on a transaction snapshot (InnoDB's repeatable read) the append's count misses the other writer's row.
+        self::assertContains($this->appliedRows(), [$this->rowsUpToTheAppliedPosition(), ProjectionPosition::BEHIND]);
 
         $this->projections->catchUp($this->projection);
 
@@ -276,15 +279,19 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(2, $this->projection->forgotten);
     }
 
-    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheNextCatchUp(): void
+    // A writer without the listener leaves no mark, and the check does not count the kind's rows, so the row waits until a newer row of its kind moves the newest position.
+    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheCatchUpAfterTheNextRowOfItsKind(): void
     {
         $this->storeWithoutTheListener(2, 'second');
         $this->projections->catchUp($this->projection);
         $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+        self::assertSame([[2, '"second"']], $this->projection->applied);
+        $this->storeWithoutTheListener(3, 'third');
 
         $this->projections->catchUp($this->projection);
 
-        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame([[1, '"first"'], [2, '"second"'], [3, '"third"']], $this->projection->applied);
         self::assertSame(2, $this->projection->forgotten);
     }
 
@@ -299,7 +306,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             $this->projections->catchUpWith($this->projection, 3);
         });
         // Equal rather than same, because engines return the numbers as text or as integers.
-        self::assertEquals([2, 1], $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE));
+        self::assertEquals([2, ProjectionPosition::BEHIND], $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE));
 
         $this->projections->catchUp($this->projection);
 
@@ -339,11 +346,16 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->appliedPosition());
     }
 
+    // The late row's own append finds it below the applied position, on every engine, whatever its snapshot shows.
     public function testARowCommittedLateBelowTheAppliedPositionLeavesTheStateBehind(): void
     {
         $this->storeWithoutTheListener(2, 'second');
         $this->projections->catchUp($this->projection);
         $this->storeWithoutTheListener(1, 'first');
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUpWith($this->projection, 1);
+        });
 
         self::assertFalse($this->projections->isCaughtUp($this->projection));
     }

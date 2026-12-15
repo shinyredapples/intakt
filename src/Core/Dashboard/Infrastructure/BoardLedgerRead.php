@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -23,14 +24,20 @@ final readonly class BoardLedgerRead
     public function now(): BoardLedgerMoment
     {
         $this->buildTasks->catchUp();
+        $ownTransaction = !$this->connection->isTransactionActive();
 
-        return $this->connection->transactional(fn (): BoardLedgerMoment => $this->inOneSnapshot());
+        // Before it begins, because MySQL and MariaDB set the level of the next transaction only and refuse to change a running one; a connection set to read committed would otherwise read each statement at its own moment.
+        if ($ownTransaction && $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        }
+
+        return $this->connection->transactional(fn (): BoardLedgerMoment => $this->inOneSnapshot($ownTransaction));
     }
 
-    // PostgreSQL reads each statement at its own moment by default, so its transaction asks for one snapshot; SQLite, MySQL and MariaDB keep one per transaction already. Only a transaction of its own may ask, because a nested one is a savepoint after its outer transaction's reads.
-    private function inOneSnapshot(): BoardLedgerMoment
+    // PostgreSQL reads each statement at its own moment by default and takes the level only as its transaction's first statement, so it asks here; SQLite keeps one snapshot per transaction. Only a transaction of its own may ask, because a nested one is a savepoint after its outer transaction's reads.
+    private function inOneSnapshot(bool $ownTransaction): BoardLedgerMoment
     {
-        if ($this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform && 1 === $this->connection->getTransactionNestingLevel()) {
+        if ($ownTransaction && $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
             $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         }
 
