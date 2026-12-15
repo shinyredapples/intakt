@@ -99,12 +99,12 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
-        $entries = $this->completeFilesOf($comparison);
+        $files = $this->completeFilesOf($comparison);
 
         // An incomplete list cannot prove which paths the new commits touched, so the verdict must not survive on it.
-        return null === $entries
-            ? new HeadMove(HeadMoveKind::Rewritten, new Paths())
-            : new HeadMove(HeadMoveKind::Commits, new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, $this->filesIn($entries))));
+        return $files instanceof ChangedFiles
+            ? new HeadMove(HeadMoveKind::Commits, new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, iterator_to_array($files, false))))
+            : new HeadMove(HeadMoveKind::Rewritten, new Paths());
     }
 
     public function fileAtHead(Change $change, string $path): FileContent
@@ -119,11 +119,9 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
 
     public function changedFilesBetween(string $project, CommitRange $commits): ?ChangedFiles
     {
-        $comparison = $this->compare($this->repositories->addressOf($project)->path(), $commits->base->hash, $commits->head->hash)
-            ?? throw new ForgeReadFailed('GitHub has no comparison of the two commits.');
-        $entries = $this->completeFilesOf($comparison);
+        $comparison = $this->compare($this->repositories->addressOf($project)->path(), $commits->base->hash, $commits->head->hash);
 
-        return null === $entries ? null : new ChangedFiles(...$this->filesIn($entries));
+        return $this->completeFilesOf($comparison ?? throw new ForgeReadFailed('GitHub has no comparison of the two commits.'));
     }
 
     public function postReview(string $project, Change $change, ReviewComment $comment): void
@@ -243,10 +241,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
 
     /**
      * @param array<mixed> $comparison
-     *
-     * @return ?array<mixed>
      */
-    private function completeFilesOf(array $comparison): ?array
+    private function completeFilesOf(array $comparison): ?ChangedFiles
     {
         $entries = $comparison['files'] ?? null;
         if (null !== $entries && !is_array($entries)) {
@@ -254,7 +250,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         }
 
         // GitHub lists at most 300 files of a comparison, so a list that long may be cut off.
-        return null === $entries || count($entries) >= self::COMPARED_FILES_CAP ? null : $entries;
+        return null === $entries || count($entries) >= self::COMPARED_FILES_CAP ? null : new ChangedFiles(...$this->filesIn($entries));
     }
 
     /**
@@ -332,9 +328,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private function changedFiles(array $comparison): ChangedFiles
     {
         // The files of the comparison that named the merge base, so they belong to the same head as the patch.
-        $entries = $this->completeFilesOf($comparison) ?? throw new ForgeReadFailed('GitHub listed the changed files incompletely (300 files or more, or no file list).');
-
-        return new ChangedFiles(...$this->filesIn($entries));
+        return $this->completeFilesOf($comparison) ?? throw new ForgeReadFailed('GitHub listed the changed files incompletely (300 files or more, or no file list).');
     }
 
     private function encodeReference(string $reference): string

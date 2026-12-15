@@ -419,73 +419,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     /**
      * @return array<string, string>
      */
-    private function mainPassing(): array
-    {
-        return ['runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(801, self::MAIN_HEAD, 'success'), 'event' => 'schedule']])];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function fixChanging(string $path): array
-    {
-        return $this->compared(self::MAIN_HEAD, self::FIX_HEAD, $this->changed($path));
-    }
-
-    // Lists #4872 and #4873 beside the fix, both changing only their own files on today's main and both failing the audit, so a test changes one of them by overriding its answer.
-    /**
-     * @return array<string, string>
-     */
-    private function bothOthersFailingTheAuditUntouched(): array
-    {
-        $this->recording = self::AMONG_OTHERS;
-        $failed = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log');
-
-        return [
-            ...$this->compared(self::MAIN_HEAD, self::BOARD_HEAD, $this->changed('src/Board.php')),
-            ...$this->compared(self::BOARD_HEAD, self::MAIN_HEAD, $this->changed('docs/guide.md')),
-            ...$this->compared(self::MAIN_HEAD, self::GUIDE_HEAD, $this->changed('docs/guide/lanes.md')),
-            ...$this->compared(self::GUIDE_HEAD, self::MAIN_HEAD, []),
-            ...$this->otherFailing(self::BOARD_HEAD, 4872, $failed),
-            ...$this->otherFailing(self::GUIDE_HEAD, 4873, $failed),
-        ];
-    }
-
-    /**
-     * @param list<array<string, string>> $files
-     *
-     * @return array<string, string>
-     */
-    private function compared(string $base, string $head, array $files): array
-    {
-        return ['compare/'.$base.'...'.$head => json_encode(['status' => 'diverged', 'files' => $files], JSON_THROW_ON_ERROR)];
-    }
-
-    /**
-     * @return list<array<string, string>>
-     */
-    private function changed(string ...$paths): array
-    {
-        return array_values(array_map(static fn (string $path): array => ['filename' => $path, 'status' => 'modified'], $paths));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function otherFailing(string $head, int $number, string $log): array
-    {
-        $run = $number - 4000;
-
-        return [
-            'runs/'.$head => $this->listing('workflow_runs', [[...$this->workflowRun($run, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [['number' => $number]]]]),
-            'jobs/'.$run => $this->listing('jobs', [$this->job($run + 9000, $run, 'failure')]),
-            'log/'.($run + 9000) => $log,
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
     private function fixPassingTheGates(string $gateStep, string $started = self::AFTER_MAIN_FAILED): array
     {
         return [
@@ -654,5 +587,72 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private function listing(string $key, array $entries): string
     {
         return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function fixChanging(string $path): array
+    {
+        return $this->compared(self::MAIN_HEAD, self::FIX_HEAD, $this->changed($path));
+    }
+
+    /**
+     * @return list<array<string, string>>
+     */
+    private function changed(string ...$paths): array
+    {
+        return array_values(array_map(static fn (string $path): array => ['filename' => $path, 'status' => 'modified'], $paths));
+    }
+
+    /**
+     * @param list<array<string, string>> $files
+     *
+     * @return array<string, string>
+     */
+    private function compared(string $base, string $head, array $files): array
+    {
+        return ['compare/'.$base.'...'.$head => json_encode(['status' => 'diverged', 'files' => $files], JSON_THROW_ON_ERROR)];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function mainPassing(): array
+    {
+        return ['runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(801, self::MAIN_HEAD, 'success'), 'event' => 'schedule']])];
+    }
+
+    // Lists #4872 and #4873 beside the fix, both changing only their own files on today's main and both failing the audit, so a test changes one of them by overriding its answer.
+    /**
+     * @return array<string, string>
+     */
+    private function bothOthersFailingTheAuditUntouched(): array
+    {
+        $this->recording = self::AMONG_OTHERS;
+        $failed = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log');
+
+        return [
+            ...$this->compared(self::MAIN_HEAD, self::BOARD_HEAD, $this->changed('src/Board.php')),
+            ...$this->compared(self::BOARD_HEAD, self::MAIN_HEAD, $this->changed('docs/guide.md')),
+            ...$this->compared(self::MAIN_HEAD, self::GUIDE_HEAD, $this->changed('docs/guide/lanes.md')),
+            ...$this->compared(self::GUIDE_HEAD, self::MAIN_HEAD, []),
+            ...$this->otherFailing(self::BOARD_HEAD, 4872, $failed),
+            ...$this->otherFailing(self::GUIDE_HEAD, 4873, $failed),
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function otherFailing(string $head, int $number, string $log): array
+    {
+        $run = $number - 4000;
+
+        return [
+            'runs/'.$head => $this->listing('workflow_runs', [[...$this->workflowRun($run, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [['number' => $number]]]]),
+            'jobs/'.$run => $this->listing('jobs', [$this->job($run + 9000, $run, 'failure')]),
+            'log/'.($run + 9000) => $log,
+        ];
     }
 }

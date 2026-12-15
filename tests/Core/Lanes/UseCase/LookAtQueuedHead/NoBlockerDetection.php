@@ -29,26 +29,6 @@ final class NoBlockerDetection
         return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger());
     }
 
-    private static function noListing(): OpenChanges
-    {
-        return new class implements OpenChanges {
-            public function listOpen(string $project, ?string $validator): OpenChangeListing
-            {
-                throw new LogicException('No other pull request is listed without an issue.');
-            }
-        };
-    }
-
-    private static function noComparison(): ChangedFilesBetween
-    {
-        return new class implements ChangedFilesBetween {
-            public function changedFilesBetween(string $project, CommitRange $commits): ?ChangedFiles
-            {
-                throw new LogicException('No commits are compared without an issue.');
-            }
-        };
-    }
-
     private static function noIssues(): IssueOfChange
     {
         return new class implements IssueOfChange {
@@ -75,6 +55,26 @@ final class NoBlockerDetection
             public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
             {
                 throw new LogicException('No gate evidence is read without an issue.');
+            }
+        };
+    }
+
+    private static function noListing(): OpenChanges
+    {
+        return new class implements OpenChanges {
+            public function listOpen(string $project, ?string $validator): OpenChangeListing
+            {
+                throw new LogicException('No other pull request is listed without an issue.');
+            }
+        };
+    }
+
+    private static function noComparison(): ChangedFilesBetween
+    {
+        return new class implements ChangedFilesBetween {
+            public function changedFilesBetween(string $project, CommitRange $commits): ?ChangedFiles
+            {
+                throw new LogicException('No commits are compared without an issue.');
             }
         };
     }

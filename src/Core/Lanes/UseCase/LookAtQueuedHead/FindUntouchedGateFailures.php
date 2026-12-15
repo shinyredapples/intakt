@@ -12,7 +12,6 @@ use Intakt\Plugin\Forge\Contract\ChangedFilesBetween;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
-use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
@@ -39,7 +38,7 @@ final readonly class FindUntouchedGateFailures
     ) {
     }
 
-    // The latest failure of the gate on such heads, or null while fewer than two distinct heads show one or the fix leaves the gate's inputs alone.
+    // Null while fewer than two distinct heads show a failure or the fix leaves the gate's inputs alone, because then nothing says main fails the gate or that this head fixes it.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -54,7 +53,7 @@ final readonly class FindUntouchedGateFailures
 
         $failures = [];
         foreach ($this->peersOf($fix) as $peer) {
-            if ($this->holdsInputsAsMain($fix->project, $peer->head, $main->head, $inputs)) {
+            if ($this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $peer->head), $inputs)) {
                 $failures = [...$failures, ...$this->failuresOn($fix->project, $peer, $gate)];
             }
         }
@@ -105,10 +104,10 @@ final readonly class FindUntouchedGateFailures
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function holdsInputsAsMain(string $project, CommitId $peer, CommitId $main, array $inputs): bool
+    private function holdsInputsAsMain(string $project, CommitRange $mainToPeer, array $inputs): bool
     {
-        return false === $this->touches($project, new CommitRange($main, $peer), $inputs)
-            && false === $this->touches($project, new CommitRange($peer, $main), $inputs);
+        return false === $this->touches($project, $mainToPeer, $inputs)
+            && false === $this->touches($project, new CommitRange($mainToPeer->head, $mainToPeer->base), $inputs);
     }
 
     // The head and the pull request are checked again, because the forge's answer is untrusted.
@@ -133,7 +132,10 @@ final readonly class FindUntouchedGateFailures
     private function latestWhenSeenOnEnoughHeads(array $failures): ?DateTimeImmutable
     {
         $heads = array_unique(array_map(static fn (FailedCiGate $failed): string => $failed->head->hash, $failures));
+        if ([] === $failures || count($heads) < self::HEADS_NEEDED) {
+            return null;
+        }
 
-        return count($heads) < self::HEADS_NEEDED ? null : max(array_map(static fn (FailedCiGate $failed): DateTimeImmutable => $failed->failedAt, $failures));
+        return max(array_map(static fn (FailedCiGate $failed): DateTimeImmutable => $failed->failedAt, $failures));
     }
 }

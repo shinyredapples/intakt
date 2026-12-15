@@ -77,15 +77,6 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
         return true === ($this->pullOf($change)['author_trusted'] ?? null);
     }
 
-    // The recorded address when there is one, as GitHub lists it, so a pull request listed here can be read through a scripted GitHub; the number otherwise.
-    /**
-     * @param Pull $pull
-     */
-    private function idOf(array $pull): string
-    {
-        return $pull['html_url'] ?? (string) $pull['number'];
-    }
-
     /**
      * @return Pull|null
      */
@@ -127,5 +118,14 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
         $recorded = json_decode((string) file_get_contents($this->file()), true, flags: JSON_THROW_ON_ERROR);
 
         return $recorded;
+    }
+
+    // The recorded address when there is one, as GitHub lists it, so a pull request listed here can be read through a scripted GitHub; the number otherwise.
+    /**
+     * @param Pull $pull
+     */
+    private function idOf(array $pull): string
+    {
+        return $pull['html_url'] ?? (string) $pull['number'];
     }
 }
