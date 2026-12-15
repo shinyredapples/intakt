@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use Intakt\Core\Dashboard\Domain\FindingUrgency;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
+use Intakt\Core\Review\Contract\DropKind;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
@@ -20,6 +21,18 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(QuoteNearLines::class)]
 final class RoundFindingTest extends TestCase
 {
+    public function testOnlyAFindingTheHeadsDeclarationRefutedIsRefuted(): void
+    {
+        self::assertSame(
+            [true, false, false],
+            [
+                new RoundFinding('F1', 'P1', 'T.', dropKind: DropKind::DeclaredName)->isRefuted(),
+                new RoundFinding('F1', 'P1', 'T.', dropKind: DropKind::Quote)->isRefuted(),
+                new RoundFinding('F1', 'P1', 'T.')->isRefuted(),
+            ],
+        );
+    }
+
     public function testAFindingsHeadlineIsItsFirstSentence(): void
     {
         self::assertSame('The total in src/A.php is off by 1.5.', new RoundFinding('F1', 'P1', 'The total in src/A.php is off by 1.5. It drops the last item.')->headline());
