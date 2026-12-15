@@ -35,6 +35,8 @@ final readonly class LoopReviewComment
         private string $summary,
         // The P2 entries of the merged act list (one per place and cause) that the judge step recorded as left open by a split approval, so only those are named, never another approval's act items, and an entry that merged a P2 with a P3 shows the P2's id and text.
         private array $openP2s = [],
+        /** @var list<ReviewerOutcome> */
+        private array $reviewers = [],
     ) {
     }
 
@@ -54,7 +56,7 @@ final readonly class LoopReviewComment
             $lines = [...$lines, ...(Decision::Approve === $verdict ? [self::FOLLOW_UPS, ...$listed] : $listed), ''];
         }
 
-        $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary, 'findings' => array_map($this->routingOf(...), $this->findings)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary, 'findings' => array_map($this->routingOf(...), $this->findings), 'reviewers' => array_map($this->entryOf(...), $this->reviewers)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return implode("\n", [...$lines, '```json', $json, '```']);
     }
@@ -119,5 +121,21 @@ final readonly class LoopReviewComment
         $id = new Redaction()->redact($this->oneLine($finding->id)) |> $this->withoutCommentOpener(...);
 
         return ['id' => $id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
+    }
+
+    // Each value redacted as the finding ids are, value by value, because a redaction of the whole block could run past a value's closing quote and break the JSON the loop reads.
+    /**
+     * @return array{lane: string, tier: string, verdict: string, highest: ?string}
+     */
+    private function entryOf(ReviewerOutcome $reviewer): array
+    {
+        $redaction = new Redaction();
+
+        return [
+            'lane' => $redaction->redact($reviewer->lane->value),
+            'tier' => $redaction->redact($reviewer->tier->value),
+            'verdict' => $redaction->redact($reviewer->verdict->value),
+            'highest' => null === $reviewer->highest ? null : $redaction->redact($reviewer->highest->value),
+        ];
     }
 }

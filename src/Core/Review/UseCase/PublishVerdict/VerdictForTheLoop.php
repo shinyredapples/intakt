@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
@@ -29,7 +30,7 @@ final readonly class VerdictForTheLoop
     private RoundDecision $decision;
 
     public function __construct(
-        StoredVerdicts $verdicts,
+        private StoredVerdicts $verdicts,
         private StoredFindings $findings,
         private RoundLedgerReading $ledger,
         ChangeDecision $decision,
@@ -120,7 +121,30 @@ final readonly class VerdictForTheLoop
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
         $summary = sprintf('%d of %d Code reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
-        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()));
+        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()), $this->outcomesOf($round, $votes));
+    }
+
+    // The vote as the decision counted it, but the severity from the reviewer's own stored findings, because the act list may have merged or dropped the finding that sets it.
+    /**
+     * @param list<PanelVerdict> $votes in the round's reviewer order, as RoundDecision::votesOf() returns them
+     *
+     * @return list<ReviewerOutcome>
+     */
+    private function outcomesOf(ReviewRound $round, array $votes): array
+    {
+        return array_map(
+            fn (RoundReviewer $reviewer, PanelVerdict $vote): ReviewerOutcome => new ReviewerOutcome($vote->lane, $vote->tier, $vote->verdict->verdict, $this->highestOf($this->verdicts->ofReviewer($reviewer)?->findings ?? [])),
+            $round->reviewers(),
+            $votes,
+        );
+    }
+
+    /**
+     * @param list<Finding> $findings
+     */
+    private function highestOf(array $findings): ?Severity
+    {
+        return array_find(Severity::cases(), static fn (Severity $severity): bool => array_any($findings, static fn (Finding $finding): bool => $severity === $finding->severity));
     }
 
     // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.
