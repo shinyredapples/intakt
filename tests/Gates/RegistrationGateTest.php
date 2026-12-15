@@ -65,6 +65,19 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         self::assertTrue($sandbox->check('--only=registration')->passed('registration'));
     }
 
+    // Because Symfony's own router and its route listing both walk every default, only the routing component's router, with no attribute route left to read, brings such a default to the gate's own listing.
+    public function testARouteWhoseOtherDefaultHoldsItselfBehindTheRoutingComponentsRouterPassesTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
+        $this->replaceIn($kernel, '    protected function configureContainer', "    public static function componentRouter(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\Router\n    {\n        return new \\Symfony\\Component\\Routing\\Router(new \\Symfony\\Component\\Routing\\Loader\\ClosureLoader(), static fn (): \\Symfony\\Component\\Routing\\RouteCollection => \$loader->load('kernel::loadRoutes', 'service'));\n    }\n\n    protected function configureContainer");
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$tree = [];\n    \$tree['self'] = &\$tree;\n    \$routes->add('probe_recursive', '/recursive')->defaults(['tree' => \$tree]);\n};\n");
+        $this->importControllerWith($sandbox, '');
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testConfigRoutesWithoutAControllerThatReplaceBothAttributeRoutesFailTheGate(): void
     {
         $sandbox = $this->routeSandbox();

@@ -151,11 +151,16 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             // Because this run already holds the collection the router serves, it lists that collection the way debug:router does, compiling each route, so no other console boots only to list the routes; the listing is a JSON text of its own, so its objects decode as the listing of debug:router does.
-            // Because serializing an object would run the change's code, and the rule reads no default but a controller, which the unnamed list already judges when it is an object, every object is listed as null.
-            $plain = static function (mixed $value) use (&$plain): mixed {
-                return is_object($value) ? null : (is_array($value) ? array_map($plain, $value) : $value);
+            // Because the rule reads no default but the controller, and the unnamed list already judges a controller that is neither a string nor a pair of strings, only the controller is listed, as null when it is neither, so no other default (an object that would run the change's code, an array that holds itself) is serialized; a route without a controller lists none, so it stays apart from one whose controller is null.
+            $controllerOf = static function (Route $route) use ($isPair): array {
+                if (!$route->hasDefault('_controller')) {
+                    return [];
+                }
+                $controller = $route->getDefault('_controller');
+
+                return ['_controller' => is_string($controller) || $isPair($controller) ? $controller : null];
             };
-            $listing = array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $plain($route->getDefaults()), 'pathRegex' => $route->compile()->getRegex()], ($booted ?? $routes)->all());
+            $listing = array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $controllerOf($route), 'pathRegex' => $route->compile()->getRegex()], ($booted ?? $routes)->all());
             file_put_contents(%2$s, json_encode(['routes' => json_encode($listing, JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
         });
 

@@ -505,7 +505,7 @@ A factory may return another class than its service declares. So the gate builds
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
-So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The route listing sends an object as `null`, and JSON could not tell an object from a function's name or two strings anyway, so the gate judges the type on the PHP value.
+So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The route listing sends no default but `_controller`, and sends that one as `null` when it is neither (a route without it lists no default, so it stays apart from one whose controller is `null`). No other default is encoded, so an object or an array that holds itself never reaches JSON. JSON could not tell an object from a function's name or two strings anyway, so the gate judges the type on the PHP value.
 
 The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
@@ -569,6 +569,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
 - passing, with a single `debug:router` run: a route that names no controller in a tree without attribute imports;
+- passing, behind the routing component's router in a tree without attribute imports: a route whose other default is an array that holds itself (Symfony's own router and its `debug:router` listing walk every default, so there the console fails and the gate fails closed);
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 
 ### Commands use their attribute
