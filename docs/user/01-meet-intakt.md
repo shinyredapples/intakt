@@ -48,7 +48,9 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes or has been pending for 30 minutes (time waiting for a runner included), and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)).
 
-It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. `status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now; a pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`. A changed label is put back by the next watcher pass that writes it successfully.
+It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. A changed label is put back by the next watcher pass that writes it successfully.
+
+`status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now: a protected change awaits your approval, or a review left a finding only you can settle on its current version. Once you approve that version, both move on at the next watcher pass. A pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`.
 
 When main's own CI fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix, so review and merge it first. The label is a note for people, and it needs the GitHub App's `issues:write`.
 
