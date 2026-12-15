@@ -3208,7 +3208,7 @@ A reviewer a worker of an earlier release was running still waits out its one-ho
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 
-These messages still wait for the 90-minute wait: a message whose worker was killed before it took its lock or during a keepalive, and a message an earlier-release worker was handling. When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
+These messages still wait for the 90-minute wait: a message whose worker was killed before it took its lock or during a keepalive, and a message a worker of an earlier release that did not date its locks was handling (see the paragraph above). When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

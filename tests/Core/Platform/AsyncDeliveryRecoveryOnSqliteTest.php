@@ -819,6 +819,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $this->killedConsumer();
         $this->connection()->executeStatement('UPDATE messenger_messages SET body = ? WHERE id = ?', ['not a serialized message', $id]);
         $deliveredAt = $this->deliveredAt($id);
+        $markerDate = $this->markerDateOf($id);
         $holds = new RecordedDeliveryHolds();
 
         $givenBack = $this->recoveryIn($this->folder.'/locks', holds: $holds)->giveBack();
@@ -827,6 +828,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame([], $holds->ended);
         self::assertSame($deliveredAt, $this->deliveredAt($id));
         self::assertFileExists(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
+        self::assertSame($markerDate, $this->markerDateOf($id));
     }
 
     /**

@@ -292,6 +292,10 @@ final readonly class ReviewerLeases
     // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
     private function withinTheHold(RoundReviewer $reviewer, DateTimeImmutable $now): bool
     {
+        if ($reviewer->holdHasEnded()) {
+            return false;
+        }
+
         $heldUntil = $reviewer->heldUntil();
 
         return $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;

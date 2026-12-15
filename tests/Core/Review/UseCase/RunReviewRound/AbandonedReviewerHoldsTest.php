@@ -183,6 +183,19 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         self::assertTrue($this->fixture->takeAsDeliveryAndStop($message, '9')->hasRestarted());
     }
 
+    // A clock that steps back after the recovery puts the stored end in the future, which must not bring the ended hold back.
+    public function testAHoldTheRecoveryEndedStaysEndedWhenTheClockStepsBackAfterIt(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+        $this->endHoldsOf($message, '7');
+
+        $this->fixture->clock->modify('-2 seconds');
+
+        self::assertTrue($this->fixture->takeAsDeliveryAndStop($message, '9')->hasRestarted());
+    }
+
     public function testAReviewerWhoseDeliveryWasAbandonedTwiceIsBlockedAsAWorkerStoppedTwice(): void
     {
         $round = $this->fixture->start(1);

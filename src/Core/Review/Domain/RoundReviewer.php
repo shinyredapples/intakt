@@ -228,6 +228,12 @@ final class RoundReviewer implements HasPlace
         return min($ceiling, $this->holdEndedAt);
     }
 
+    // Over whatever the clock says, because a clock that steps back after the recovery would put the stored end ahead of now and bring the ended hold back.
+    public function holdHasEnded(): bool
+    {
+        return ReviewerState::Running === $this->state && $this->holdEndedAt instanceof DateTimeImmutable && $this->isAttemptOfTheDelivery();
+    }
+
     public function agentSessionId(): ?string
     {
         return $this->agentSessionId;

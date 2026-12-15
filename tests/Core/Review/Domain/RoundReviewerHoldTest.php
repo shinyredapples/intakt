@@ -147,6 +147,41 @@ final class RoundReviewerHoldTest extends TestCase
         self::assertEquals(new DateTimeImmutable('2026-10-30 11:59:59Z'), $reviewer->heldUntil());
     }
 
+    public function testAHoldARecoveryEndedHasEnded(): void
+    {
+        $reviewer = $this->reviewer();
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 12:00:00Z'));
+        $reviewer->moveTo(ReviewerState::Running->value);
+        $reviewer->recordHolder('7');
+
+        $reviewer->endHoldOf('7', new DateTimeImmutable('2026-10-30 12:10:00Z'));
+
+        self::assertTrue($reviewer->holdHasEnded());
+    }
+
+    public function testAHoldNoRecoveryEndedHasNotEnded(): void
+    {
+        $reviewer = $this->reviewer();
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 12:00:00Z'));
+        $reviewer->moveTo(ReviewerState::Running->value);
+        $reviewer->recordHolder('7');
+
+        self::assertFalse($reviewer->holdHasEnded());
+    }
+
+    public function testTheHoldOfAnAttemptStartedAfterARecoveryEndedTheHoldBeforeHasNotEnded(): void
+    {
+        $reviewer = $this->reviewer();
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 12:00:00Z'));
+        $reviewer->moveTo(ReviewerState::Running->value);
+        $reviewer->recordHolder('7');
+        $reviewer->endHoldOf('7', new DateTimeImmutable('2026-10-30 12:10:00Z'));
+
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 12:10:00Z'));
+
+        self::assertFalse($reviewer->holdHasEnded());
+    }
+
     public function testAReviewerThatIsNotRunningIsNotHeld(): void
     {
         $reviewer = $this->reviewer();
