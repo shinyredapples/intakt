@@ -60,7 +60,13 @@ final class ScriptedBlockerDetection
                 return new class implements ForgeBranches {
                     public function branches(): array
                     {
-                        return [new ForgeBranch('main', new CommitId(ScriptedBlockerDetection::MAIN_HEAD), isDefault: true, isProtected: true, isSymbolic: false)];
+                        return [new ForgeBranch(
+                            'main',
+                            new CommitId(ScriptedBlockerDetection::MAIN_HEAD),
+                            isDefault: true,
+                            isProtected: true,
+                            isSymbolic: false,
+                        )];
                     }
 
                     public function changeOf(ForgeBranch $branch): ?BranchChange

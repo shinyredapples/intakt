@@ -68,7 +68,7 @@ final readonly class SettleHeads
     private function inTheLanesOrder(WatchedProject $project, array $decisions, array $admitted): array
     {
         $settled = array_map(fn (HeadDecision $decision): array => [$decision, $this->admissionOf($project, $decision, $admitted)], $decisions);
-        $place = static fn (?AdmittedReviewHead $admission): int => null === $admission ? count($admitted) : (int) array_search($admission, $admitted, true);
+        $place = static fn (?AdmittedReviewHead $admission): int => $admission instanceof AdmittedReviewHead ? (int) array_search($admission, $admitted, true) : count($admitted);
         usort($settled, static fn (array $one, array $other): int => $place($one[1]) <=> $place($other[1]));
 
         return $settled;
