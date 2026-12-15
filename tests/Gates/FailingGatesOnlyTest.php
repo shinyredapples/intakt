@@ -35,7 +35,7 @@ final class FailingGatesOnlyTest extends SandboxTestCase
 
     public function testAFailuresOnlyCheckShowsTheFailingGateAndTheResultLineButNotThePassingGate(): void
     {
-        $check = $this->finishedCheck($this->fakeGatesHome(), '1', 'comments,secrets');
+        $check = $this->finishedCheck('1', 'comments,secrets');
 
         self::assertSame([
             self::SECRETS_LINE,
@@ -46,7 +46,7 @@ final class FailingGatesOnlyTest extends SandboxTestCase
 
     public function testAFailuresOnlyCheckKeepsTheStderrOfTheFailingGateAndDropsThatOfThePassingGate(): void
     {
-        $check = $this->finishedCheck($this->fakeGatesHome(), '1', 'comments,secrets');
+        $check = $this->finishedCheck('1', 'comments,secrets');
 
         self::assertSame("[secrets] secrets diagnostic\n", $check->getErrorOutput());
     }
@@ -54,18 +54,20 @@ final class FailingGatesOnlyTest extends SandboxTestCase
     public function testTheReportOfAFailuresOnlyCheckStillHoldsThePassingGate(): void
     {
         $root = $this->emptySandbox();
-        $check = $this->finishedCheckOf($this->fakeGatesHome(), $root, '1', 'comments,secrets');
+        $this->finishedCheckOf($root, '1', 'comments,secrets');
 
-        $summary = json_decode(array_last($this->linesOf($check->getOutput())) ?? '', true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($summary);
-        $report = json_decode((string) file_get_contents($root->root.'/'.$summary['report']), true, flags: JSON_THROW_ON_ERROR);
+        $reports = glob($root->root.'/var/check/report-*.json');
+        self::assertIsArray($reports);
+        self::assertCount(1, $reports);
+        $report = json_decode((string) file_get_contents($reports[0]), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($report);
+        self::assertIsArray($report['gates'] ?? null);
         self::assertSame(['comments', 'secrets'], array_column($report['gates'], 'gate'));
     }
 
     public function testAnAllGreenFailuresOnlyCheckPrintsOnlyThePassingResultLine(): void
     {
-        $check = $this->finishedCheck($this->fakeGatesHome(), '1', 'comments');
+        $check = $this->finishedCheck('1', 'comments');
 
         self::assertSame(['{"result":"pass","failed":[],"report":"var/check/report-<name>.json"}'], $this->linesNamingAnyReport($check->getOutput()));
         self::assertSame('', $check->getErrorOutput());
@@ -74,14 +76,14 @@ final class FailingGatesOnlyTest extends SandboxTestCase
 
     public function testAnyOtherValueOfTheSettingShowsEveryGate(): void
     {
-        $check = $this->finishedCheck($this->fakeGatesHome(), '0', 'comments,secrets');
+        $check = $this->finishedCheck('0', 'comments,secrets');
 
         self::assertSame([self::COMMENTS_LINE, self::SECRETS_LINE], array_slice($this->linesOf($check->getOutput()), 0, 2));
     }
 
     public function testAGateChildOfAFailuresOnlyCheckDoesNotSeeTheSetting(): void
     {
-        $check = $this->finishedCheck($this->fakeGatesHome(), '1', 'audit');
+        $check = $this->finishedCheck('1', 'audit');
 
         self::assertSame('{"gate":"audit","ok":false,"findings":["failures only: unset"],"omitted":0}', $this->linesOf($check->getOutput())[0]);
     }
@@ -105,6 +107,20 @@ final class FailingGatesOnlyTest extends SandboxTestCase
         self::assertSame([self::SECRETS_LINE, '{"result":"fail","failed":["secrets"],"report":"var/check/report-<name>.json"}'], $this->linesNamingAnyReport($check->getOutput()));
     }
 
+    private function finishedCheck(string $failuresOnly, string $gates): Process
+    {
+        return $this->finishedCheckOf($this->emptySandbox(), $failuresOnly, $gates);
+    }
+
+    private function finishedCheckOf(Sandbox $root, string $failuresOnly, string $gates): Process
+    {
+        $home = $this->fakeGatesHome();
+        $check = new Process([PHP_BINARY, $home->root.'/bin/check', '--root='.$root->root, '--only='.$gates], $home->root, [GateSlots::VARIABLE => '1', ShownGates::VARIABLE => $failuresOnly]);
+        $check->run();
+
+        return $check;
+    }
+
     private function fakeGatesHome(): Sandbox
     {
         $home = $this->sandboxWith('failing-gates-only');
@@ -112,19 +128,6 @@ final class FailingGatesOnlyTest extends SandboxTestCase
         $home->symlink('vendor', dirname(__DIR__, 2).'/vendor');
 
         return $home;
-    }
-
-    private function finishedCheck(Sandbox $home, string $failuresOnly, string $gates): Process
-    {
-        return $this->finishedCheckOf($home, $this->emptySandbox(), $failuresOnly, $gates);
-    }
-
-    private function finishedCheckOf(Sandbox $home, Sandbox $root, string $failuresOnly, string $gates): Process
-    {
-        $check = new Process([PHP_BINARY, $home->root.'/bin/check', '--root='.$root->root, '--only='.$gates], $home->root, [GateSlots::VARIABLE => '1', ShownGates::VARIABLE => $failuresOnly]);
-        $check->run();
-
-        return $check;
     }
 
     // Because cs waits for its release, it is still running for as long as the test has not written it.
