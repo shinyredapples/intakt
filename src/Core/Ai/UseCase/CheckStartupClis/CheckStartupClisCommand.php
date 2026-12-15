@@ -104,9 +104,9 @@ final readonly class CheckStartupClisCommand
     {
         $sites = $this->callSites->of($project, $tier);
         $location = $this->checkedLocation($sites);
-        $cli = null === $location ? null : $this->cliOf($project, $tier);
+        $cli = $location instanceof CliCallLocation ? $this->cliOf($project, $tier) : null;
 
-        if (null === $location || null === $cli) {
+        if (!$location instanceof CliCallLocation || null === $cli) {
             return null;
         }
 
