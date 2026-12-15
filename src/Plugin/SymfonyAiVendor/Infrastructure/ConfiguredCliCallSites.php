@@ -83,7 +83,7 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
     private function inProcess(Tier $tier): array
     {
         $callers = array_keys(array_filter([
-            'judge' => Vendor::JUDGE_TIER,
+            'judge' => Vendor::VERDICT_STEP_TIER,
             'sizing' => SymfonyAiSizingVendor::SIZING_TIER,
             'escalation review' => EscalationReviews::TIER,
         ], static fn (Tier $callerTier): bool => $callerTier === $tier));

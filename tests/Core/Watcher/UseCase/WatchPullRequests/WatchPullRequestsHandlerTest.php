@@ -995,6 +995,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([['round-of-pull-request-7'], ['status:in-review'], '8'], [$this->approvedRounds(), $this->statusLabels->on('8'), $logged[1]['change'] ?? null]);
     }
 
+    public function testWhenTheApprovalAndTheLabelsReadOfOnePullRequestBothFailTheTickReportsTheApprovalFailureThatCameFirst(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->ownerFindingsWaitAt('7', 'round-of-pull-request-7');
+        $this->ownerApprovals->unreadable = ['7'];
+        $this->statusLabels->readsToFail = 1;
+
+        $this->tickFailingWith('The comments of 7 could not be read.');
+
+        self::assertSame([], $this->statusLabels->on('7'));
+    }
+
     public function testATickWhoseHeadStepAndStatusPassBothFailReportsTheHeadFailure(): void
     {
         $this->startRoundOnGreenHead();

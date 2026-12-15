@@ -121,7 +121,9 @@ While a review runs, the part that names what the Code reviewers are reviewing i
 
 Each change under review is one card, in In review while its latest round runs and in Done once that round is judged.
 
-Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, an approval goes to Done while it waits for CI or the merge, and only an ask for your approval of a protected head goes to Waiting on you.
+Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, and an approval goes to Done while it waits for CI or the merge.
+
+Only an ask for your approval goes to Waiting on you: of a protected head, or of a finding only you can settle that is open on the pull request's current version.
 
 A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. If the pull request is reopened, the watcher records `head_reopened` and the card goes back to the column of its status. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
 
@@ -133,7 +135,7 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests whose protected head Intakt approved and that wait for your approval (a `status:waiting-on-you` label); hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests that wait for your approval (a `status:waiting-on-you` label): a protected head or a finding only you can settle; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -845,7 +847,9 @@ At most 3 calls run at the same time for one provider account (`intakt.vendor_ac
 
 A message that Messenger gives up on, once its tries are used up (it lands in the `failed` queue, shown by `php bin/console messenger:failed:show`), makes its reviewer blocked in the same step, before the message is parked, which counts as finished, so the round still completes.
 
-If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running; the message still lands in the `failed` queue, and `php bin/console messenger:failed:retry` runs it again.
+If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
+
+A message that names no reviewer (one written by an older release) blocks no one either, and its error names no reviewer. In both cases the reviewer stays as it was and this step does not complete the round; the message still lands in the `failed` queue, and `php bin/console messenger:failed:retry` runs it again.
 
 `php bin/console intakt:review` starts a round and waits for these workers (see [Reviewing a branch](#reviewing-a-branch)).
 
@@ -1677,6 +1681,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   The `json` block also holds `findings`, one entry per finding line in the same order (`[]` when there are none), for example `"findings":[{"id":"F1","severity":"P1","fixable_by":"owner"}]`. `id` is the finding's id on the act list, `severity` is `P1`, `P2` or `P3`, and `fixable_by` is `developer` when a rework can fix it or `owner` when only the owner settles it (for example an approval the dependency policy asks for).
 
+  It also holds `reviewers`, one entry per reviewer of the round in the round's order, for example `"reviewers":[{"lane":"code","tier":"standard","verdict":"changes","highest":"P2"}]`. `lane` is `code` or `docs` and `tier` is the reviewer's tier.
+
+  `verdict` is the reviewer's own vote as Intakt counted it (`approve`, `changes`, or `blocked` for a reviewer that gave no verdict), and `highest` is the most severe of that reviewer's own findings (`P1`, `P2` or `P3`, `null` when it listed none), even when the findings list above merged or left out that finding. No provider, model or finding text is in an entry. The panel `verdict` keeps its meaning, so a loop can apply its own rule per reviewer.
+
   A finding line can stand for several findings at one place; it is `owner` only when no P1 or P2 among them is a developer's, so a mixed line never reads as owner-only. The verdict does not change for an owner finding: an open P1 still makes it `changes`, and it is up to the loop to tell whether the owner's approval of the head settles it.
 
   Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
@@ -1687,7 +1695,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   While a published review leaves an owner finding open, every watcher pass reads the pull request's comments for your approval of it: a comment whose whole text is `approve <full commit id of the head>`, written by you (`GITHUB_OWNER_LOGIN`) as a person, never edited, and posted after Intakt's own comment of that review. Intakt records it once in the ledger as `owner_approved_head`, naming the review.
 
-  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board do not read the approval yet.
+  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board read the recorded approval: in the pass that records it, they move on from waiting on you on the same head.
 
   A review whose record the recovery command filled before this release is not asked about until a later publication changes its owner findings: publishing the same open findings again does not make it count.
 
@@ -1742,7 +1750,9 @@ A publication of a round is dropped when a later round of the same pull request 
 
 ### The status label of a pull request
 
-Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status).
+Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
+
+Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your `approve <sha>` comment naming that version, after the review's comment, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
 Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge).
 
@@ -3210,11 +3220,13 @@ During an update, a worker of this release and a worker of an earlier release th
 
 `php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
 
-Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. When it fails, the start prints its reason and starts nothing. Reviewer messages still wait the 90 minutes.
+Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. A reviewer the killed worker was running starts again at once too, as after any stopped worker: once in a new conversation, and a second stop blocks it. When it fails, the start prints its reason and starts nothing.
+
+A reviewer a worker of an earlier release was running still waits out its one-hour hold, because that worker did not record which message it took. When that worker's release did not date its locks either, its message also waits for the 90-minute wait, because the start cannot tell that the worker was killed.
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 
-These messages still wait for the 90-minute wait: a reviewer message, a message whose worker was killed before it took its lock or during a keepalive, and a message an earlier-release worker was handling. When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
+These messages still wait for the 90-minute wait: a message whose worker was killed before it took its lock or during a keepalive, and a message a worker of an earlier release that did not date its locks was handling (see the paragraph above). When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

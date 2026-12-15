@@ -65,7 +65,7 @@ final readonly class BenchResultFile
             'intakt_version' => $provenance->intaktVersion,
             'ran_at' => $ranAt->format(DATE_ATOM),
             'project' => $project,
-            'prompts' => ['reviewer' => $provenance->prompts->reviewer, 'verdict' => $provenance->prompts->judge],
+            'prompts' => ['reviewer' => $provenance->prompts->reviewer, 'verdict' => $provenance->prompts->verdictStep],
             'bench_repository' => $provenance->benchRepositoryHash,
             'changes' => array_map($this->changeOf(...), $changes),
         ];

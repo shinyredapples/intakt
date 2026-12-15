@@ -166,15 +166,24 @@ final readonly class ReviewRounds
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
-     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus}|null
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt', $project, $change)->getArrayResult();
-        $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
+        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings, r.publication.ownerFindingsAt AS ownerFindingsAt', $project, $change)->getArrayResult();
+        $ofChange = $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change);
+        $latest = array_first($ofChange);
 
-        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $this->keptStatusOf($latest)];
+        if (null === $latest) {
+            return null;
+        }
+
+        $kept = $this->keptPublicationOf($latest);
+        // Of any round, because a head listed again brings back the open findings of an earlier round of that head.
+        $leftOpen = array_any($ofChange, fn (array $row): bool => OwnerFindings::Open === $this->keptPublicationOf($row)->ownerFindings());
+
+        return ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $kept->status(), 'ownerFindings' => $kept->ownerFindings(), 'ownerFindingsLeftOpen' => $leftOpen];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
@@ -357,11 +366,11 @@ final readonly class ReviewRounds
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.
     /**
-     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable} $row
+     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable} $row
      */
-    private function keptStatusOf(array $row): ?HeadStatus
+    private function keptPublicationOf(array $row): KeptPublication
     {
-        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'])->status();
+        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'], $row['ownerFindings'], $row['ownerFindingsAt']);
     }
 
     // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.

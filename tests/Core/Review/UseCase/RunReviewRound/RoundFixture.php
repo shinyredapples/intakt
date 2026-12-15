@@ -99,6 +99,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
@@ -367,6 +368,12 @@ final readonly class RoundFixture
         return $this->leases($this->entities)->take($message->reviewerId);
     }
 
+    // As a consumer of the Doctrine queue takes it, so the hold names the queue row a startup recovery may prove abandoned.
+    public function takeAsDeliveryAndStop(ReviewWithReviewer $message, string $deliveryId): RoundReviewer
+    {
+        return $this->leases($this->entities)->take($message->reviewerId, $deliveryId);
+    }
+
     public function judge(Vendor $vendor): DecideRoundHandler
     {
         return $this->judgeSettlingOn($vendor, $this->settlements);
@@ -529,7 +536,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.

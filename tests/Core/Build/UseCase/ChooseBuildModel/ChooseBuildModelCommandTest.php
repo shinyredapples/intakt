@@ -20,7 +20,7 @@ use Intakt\Core\Build\UseCase\ChooseBuildModel\ChooseBuildModelCommand;
 use Intakt\Core\Build\UseCase\ChooseBuildModel\ChooseBuildModelInput;
 use Intakt\Core\Build\UseCase\ChooseBuildModel\ChosenModel;
 use Intakt\Core\Build\UseCase\ChooseBuildModel\ModelChoiceNotRecorded;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationStillPending;
@@ -42,7 +42,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(BuildAttempt::class)]
 #[UsesClass(ChosenModel::class)]
 #[UsesClass(ModelChoiceNotRecorded::class)]
-#[UsesClass(BuilderNotOnClaudeCode::class)]
+#[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(ConfiguredBuildRouting::class)]
 #[UsesClass(EscalationStillPending::class)]
 #[UsesClass(TaskHandedOverOnRecurringP1::class)]

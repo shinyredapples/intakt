@@ -186,11 +186,6 @@ services:
             $vault: '@?secrets.vault'
             $kept: '@Intakt\Core\Ai\Contract\KeptProviderKeys'
 
-    # Reviewer messages stay on the redeliver timeout, because their hold in round_reviewer must end together with the delivery, which this recovery does not do yet (docs/architecture/queue-recovery.md).
-    Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AbandonedAsyncDeliveries:
-        arguments:
-            $messageLeftToItsTimeout: Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer
-
     # Replaces the framework's fallback logger so every record is a redacted JSON line with the failure's class and trace on the service output (the journal), at every level INTAKT_LOG_LEVEL lets through.
     logger:
         class: Symfony\Component\HttpKernel\Log\Logger

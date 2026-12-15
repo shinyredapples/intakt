@@ -34,7 +34,7 @@ final readonly class VerdictStepRejectingFindings implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         return new VerdictStepCall(array_map(fn (Finding $finding): DecidedFinding => new DecidedFinding($finding->id, in_array($finding->id, $this->rejected, true) ? Mark::Reject : Mark::Act), $request->findings));
     }

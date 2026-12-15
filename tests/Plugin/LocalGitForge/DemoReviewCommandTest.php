@@ -233,7 +233,7 @@ final class DemoReviewCommandTest extends TestCase
 
     private function outcome(Decision $decision, ?string $failure = null): ChangeReview
     {
-        $finding = new Finding('F1', Severity::P1, 'src/Shipping.php', 1, null, 'Missing check.', FixableBy::Builder, false, null, null);
+        $finding = new Finding('F1', Severity::P1, 'src/Shipping.php', 1, null, 'Missing check.', FixableBy::Developer, false, null, null);
         $verdicts = [new PanelVerdict(Tier::Strong, new Verdict($decision, [$finding], [], []))];
         $tokens = RoundTokens::of(1, new TokenFigures(100, 0, 0, 0, 20));
         $reviewers = null === $failure ? [] : [new ReviewerOutcome('correctness', Tier::Strong, null, $failure, $tokens, null, new ModelNames())];
