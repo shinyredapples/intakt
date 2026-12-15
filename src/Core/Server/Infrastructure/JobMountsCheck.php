@@ -24,10 +24,11 @@ final readonly class JobMountsCheck
     }
 
     /**
-     * @return array<string, DoctorCheckVerdict>|null null when the install has no container engine, so there is nothing to mount
+     * @return array<string, DoctorCheckVerdict>|null
      */
     public function run(): ?array
     {
+        // Null and not an empty list, because an install without an engine skips the check rather than passing it.
         if ($this->engine->isLeftEmpty()) {
             return null;
         }

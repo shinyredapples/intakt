@@ -391,29 +391,6 @@ final class DoctorCommandTest extends TestCase
         new Filesystem()->remove($this->project);
     }
 
-    private function noEngine(): JobMountsCheck
-    {
-        return new JobMountsCheck(new ContainerEngine(null), self::createStub(JobMountProbe::class));
-    }
-
-    private function doctorWith(JobMountsCheck $mounts): DoctorCommand
-    {
-        return new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->webServer(), $this->consumers(null), $mounts);
-    }
-
-    private function dockerMounts(): JobMountsCheck
-    {
-        $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
-        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, 'intakt-egress-proxy');
-
-        return new JobMountsCheck(new ContainerEngine('docker'), $probe);
-    }
-
-    private function folder(string $folder): string
-    {
-        return $this->project.'/'.$folder;
-    }
-
     private function forge(string $appId = '', string $installationId = '', string $privateKey = ''): ForgeConnectionCheck
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
@@ -450,6 +427,11 @@ final class DoctorCommandTest extends TestCase
         return $root->check();
     }
 
+    private function noEngine(): JobMountsCheck
+    {
+        return new JobMountsCheck(new ContainerEngine(null), self::createStub(JobMountProbe::class));
+    }
+
     private function statusReading(EndpointDown $threads): ServerStatus
     {
         $status = self::createStub(ServerStatus::class);
@@ -471,5 +453,23 @@ final class DoctorCommandTest extends TestCase
         $tester->execute([]);
 
         return $tester;
+    }
+
+    private function dockerMounts(): JobMountsCheck
+    {
+        $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
+        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, 'intakt-egress-proxy');
+
+        return new JobMountsCheck(new ContainerEngine('docker'), $probe);
+    }
+
+    private function doctorWith(JobMountsCheck $mounts): DoctorCommand
+    {
+        return new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->webServer(), $this->consumers(null), $mounts);
+    }
+
+    private function folder(string $folder): string
+    {
+        return $this->project.'/'.$folder;
     }
 }
