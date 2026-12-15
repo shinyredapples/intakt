@@ -90,7 +90,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     /**
-     * @param iterable<array<mixed>, array<string, DateTimeImmutable>>  $gatesByRun
+     * @param iterable<array<mixed>, array<string, DateTimeImmutable>>       $gatesByRun
      * @param Closure(array<mixed>, string, DateTimeImmutable): FailedCiGate $failure
      *
      * @return list<FailedCiGate>
