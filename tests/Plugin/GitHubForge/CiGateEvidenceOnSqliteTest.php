@@ -200,7 +200,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     {
         $this->answers = [
             'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'pull_requests' => [
-                ['number' => 4872, 'base' => ['ref' => 'maintenance', 'sha' => self::MAIN_HEAD]],
+                ['number' => 4872, 'base' => ['ref' => 'main', 'sha' => self::OLDER_MAIN_HEAD]],
                 ['number' => 4871, 'base' => ['ref' => 'main', 'sha' => self::OLDER_MAIN_HEAD]],
             ]]]),
             'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure')]),
@@ -210,6 +210,22 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $evidence = $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
 
         self::assertEquals([new TestedBase('main', new CommitId(self::OLDER_MAIN_HEAD))], array_map(static fn (FailedCiGate $failed): ?TestedBase => $failed->base, $evidence));
+    }
+
+    public function testARunListingPullRequestsOnDifferentBasesNamesNoTestedBase(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'pull_requests' => [
+                ['number' => 4872, 'base' => ['ref' => 'maintenance', 'sha' => self::MAIN_HEAD]],
+                ['number' => 4871, 'base' => ['ref' => 'main', 'sha' => self::OLDER_MAIN_HEAD]],
+            ]]]),
+            'jobs/822' => $this->listing('jobs', [$this->job(9822, 822, 'failure')]),
+            'log/9822' => $this->summaryLog('{"result":"fail","failed":["audit"],"report":"var/check/report.md"}'),
+        ];
+
+        $evidence = $this->evidence()->failedGatesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+
+        self::assertSame([null], array_map(static fn (FailedCiGate $failed): ?TestedBase => $failed->base, $evidence));
     }
 
     public function testAPullRequestsBaseWithoutAFullCommitHashFailsTheRead(): void
