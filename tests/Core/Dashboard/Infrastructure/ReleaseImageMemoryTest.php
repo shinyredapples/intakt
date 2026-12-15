@@ -40,7 +40,9 @@ final class ReleaseImageMemoryTest extends TestCase
     {
         $limit = $this->imageMemoryLimit();
         $ceiling = $this->ceilingMegabytes();
-        $between = intdiv(ini_parse_quantity($limit) + $ceiling * self::MEGABYTE, 2);
+        $limitBytes = ini_parse_quantity($limit);
+        // An unlimited limit (-1) has no midpoint: hold a bounded amount past the ceiling instead.
+        $between = -1 === $limitBytes ? ($ceiling + 32) * self::MEGABYTE : intdiv($limitBytes + $ceiling * self::MEGABYTE, 2);
 
         // display_errors on stderr, so a fatal error would show its "Allowed memory size" text instead of only exit code 255.
         $consumer = new Process(
@@ -56,7 +58,9 @@ final class ReleaseImageMemoryTest extends TestCase
         }
 
         self::assertGreaterThan($ceiling * self::MEGABYTE, (int) $held[1]);
-        self::assertLessThan(ini_parse_quantity($limit), (int) $held[1]);
+        if (-1 !== $limitBytes) {
+            self::assertLessThan($limitBytes, (int) $held[1]);
+        }
         self::assertStringContainsString("left in the queue: 1\n", $consumer->getOutput());
     }
 
