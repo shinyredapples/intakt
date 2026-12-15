@@ -290,6 +290,7 @@ final class ScriptedRound
             new FailureInWords(),
             $tiers,
             $this->fixture->noFailedJudgings(),
+            $this->fixture->deployAdmission,
         );
     }
 }

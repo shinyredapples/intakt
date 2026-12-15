@@ -59,6 +59,7 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\MirrorOpenedRoundStatusHandler;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
@@ -68,6 +69,7 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\CancelledHeadStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -142,6 +144,7 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\PassingCanaryBus;
@@ -174,6 +177,8 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 {
     private const string GREEN = '2222222222222222222222222222222222222222';
+
+    private const string CANCELLED = '1111111111111111111111111111111111111111';
 
     private const string GREEN_PULL = 'https://github.com/acme/widgets/pull/8';
 
@@ -525,6 +530,27 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([[], 0], [$this->github->writes, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round')]);
     }
 
+    // Evidence of #5089: #8 stays open, but its head has the base's tree, so the real start handler reads an empty diff; the tick records it as the head's failure and stores no round, so no finding is written against the change.
+    public function testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding(): void
+    {
+        $checkout = $this->checkout();
+        $head = $checkout->commitEmpty('chore: nothing changes');
+        $commands = new RecordingCommandBus();
+        $commands->whileStarting = function (StartReviewAtHead $start) use ($head): void {
+            $this->startRoundOf([$start], $head);
+        };
+
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+        } finally {
+            $checkout->remove();
+        }
+
+        self::assertSame(1, preg_match_all('/ head_failed \{[^}]*pull\\\\\/8[^}]*review input is empty/', $this->recordedEvents()));
+        self::assertSame(0, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round'));
+        self::assertSame([], $this->github->writes);
+    }
+
     // Evidence E1 of #5088 in a forced order, because repeated runs prove no interleaving: #8 is open when its start reads it, its round is judged, and it is merged before the publication, which then posts neither the verdict comment nor the intakt/review status.
     public function testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus(): void
     {
@@ -579,6 +605,16 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ head_red \{[^}]*pull\\\\\/7[^}]*"cause":"ci_cancelled","reason":"The CI run was cancelled and no newer run replaced it\."/', $events));
         self::assertCount(1, $commands->started);
         self::assertSame(self::GREEN, $commands->started[0]->head->hash);
+    }
+
+    // Evidence E1 of #4793 over the real GitHub forge, because a build has no forge access: the tick posts the red status on the cancelled head itself, with no comment, and nothing on the green head beside it.
+    public function testAnUnreplacedCancellationPublishesAFailedReviewStatusOnTheExactHead(): void
+    {
+        $this->firstHeadRuns = 'runs_cancelled.json';
+
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        self::assertSame([['POST https://api.github.com/repos/acme/widgets/statuses/'.self::CANCELLED, ['state' => 'failure', 'context' => 'intakt/review', 'description' => 'The CI run was cancelled and no newer run replaced it.']]], $this->github->writes);
     }
 
     // The repository is configured in another case than GitHub lists it, because the push builds its address from the configuration and the listing takes GitHub's.
@@ -712,7 +748,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $redactor->method('redact')->willReturnArgument(0);
         $installWide = new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $clock), $clock, $logger);
         $online = new ScriptedConnectivity();
-        $slots = new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds());
+        $slots = new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission());
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, $slots), $pending, $doctrine, $logger, $online);
         $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $steering = $this->steering;
@@ -730,7 +766,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         // Main's boot and canary lines go to ledgers of their own, because the test counts only the lines of the two heads.
         $authors = $this->authors();
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $clock)));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts), $starts, $backOff, $decisions);
+        $cancelled = new CancelledHeadStatus(new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledgerStore)), $ledger, $this->github->forge(), $rounds, $this->entities, $logger);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, $cancelled), $starts, $backOff, $decisions);
         $projects = new WatchedProjects(['alpha' => ['repository' => $this->repository, 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
 
         $latest = $this->latest;
@@ -930,7 +967,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $mirror = $this->recordedMirror($fixture);
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
-        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), $this->github->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher());
+        return new PublishVerdictHandler($fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), $this->github->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher());
     }
 
     // From the listing's fixture, so the confirming read sees what the tick listed.

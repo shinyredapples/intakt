@@ -293,6 +293,43 @@ final class EntrypointProcessesTest extends TestCase
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
     }
 
+    public function testAnInProcessTierWithAMissingCliStopsBootAndNamesTheProjectTierAndCli(): void
+    {
+        $this->startTheRealCliCheck('light: { provider: claude_code, model: haiku }');
+
+        $this->entrypoint->wait();
+
+        $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
+        self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
+        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container (not found on PATH, or not executable); its callers in Intakt\'s own process: judge.', $errors);
+        self::assertStringContainsString('so nothing is started; the project, tier and CLI are named above', $errors);
+        self::assertFileDoesNotExist($this->directory.'/recovery');
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+    }
+
+    public function testAnInProcessClaudeCodeTierWithARunnableCliBoots(): void
+    {
+        $this->cliFixture('claude');
+        $this->startTheRealCliCheck('light: { provider: claude_code, model: haiku }');
+
+        $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
+
+        self::assertSame(['--version'], $this->linesOf('claude-calls'));
+        self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
+    }
+
+    public function testACodexTierWhoseReviewersRunInReviewJobsStillStopsBootForItsInProcessCaller(): void
+    {
+        $this->startTheRealCliCheck("standard: { provider: codex, model: gpt-6.3-astra }\n        review:\n            quorum: majority\n            reviewers:\n                - { role: docs, tier: standard, provider: codex, prompt: Look., budget: 5 }", ['INTAKT_CONTAINER_ENGINE' => 'docker']);
+
+        $this->entrypoint->wait();
+
+        $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
+        self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
+        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI cannot run in Intakt\'s container (not found on PATH, or not executable); its callers in Intakt\'s own process: sizing.', $errors);
+        self::assertStringNotContainsString('reviewer docs', $errors);
+    }
+
     public function testAnEntrypointATestLeftStoppedStillStopsEveryProcessWhenTheTestEnds(): void
     {
         $this->startEntrypoint();
@@ -385,6 +422,31 @@ final class EntrypointProcessesTest extends TestCase
         $this->entrypoint->start();
     }
 
+    /**
+     * @param array<string, false|string> $environment
+     */
+    // A real project file and SQLite database in the test's folder, because the real check compiles its container from them as the start after a warmup does.
+    private function startTheRealCliCheck(string $tiers, array $environment = []): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/intakt.yaml', "codex: { model: gpt-6.3-astra, effort: high }\nprojects:\n    alpha:\n        tiers:\n            strong: { provider: anthropic, model: big }\n            ".$tiers."\n");
+        new Filesystem()->mkdir($this->directory.'/clis');
+        $this->startEntrypoint(environment: [
+            'REAL_CLI_CHECK' => '1',
+            'APP_ENV' => 'test',
+            'INTAKT_CONFIG' => $this->directory.'/intakt.yaml',
+            'DATABASE_URL' => 'sqlite:///'.$this->directory.'/intakt.sqlite',
+            ...$environment,
+        ]);
+        $this->entrypoint->setTimeout(self::SECONDS_TO_WAIT * 6);
+    }
+
+    // Notes each call, so a test sees that the check started this CLI and not one elsewhere on the machine. The folder is written into the script, because the check hands the CLI none of the test's variables.
+    private function cliFixture(string $name): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/clis/'.$name, "#!/bin/sh\necho \"\$*\" >> ".escapeshellarg($this->directory.'/'.$name.'-calls')."\necho '2.1.330 (Claude Code)'\n");
+        new Filesystem()->chmod($this->directory.'/clis/'.$name, 0o755);
+    }
+
     // Stand-ins that loop over sleep without exec, so /proc keeps their arguments; a bash script dies on SIGTERM and stops on SIGSTOP like the real programs, and the real start is proved by the image smoke test and CaddyfileWorkersTest.
     private function standInPrograms(): string
     {
@@ -407,6 +469,11 @@ final class EntrypointProcessesTest extends TestCase
             '    [[ -z ${HOLD_SWEEP:-} ]] || for _ in {1..600}; do [[ -e $folder/release-sweep ]] && break; sleep 0.1; done',
             '    [[ -z ${SWEEP_FAILURE:-} ]] || { echo "$SWEEP_FAILURE" >&2; exit 1; }',
             '    echo ended >> "$folder/sweep"',
+            '    exit 0;;',
+            // The real check with only the fixture CLIs on PATH, so a CLI installed on the test machine cannot stand in for a missing one.
+            '*intakt:ai:check-startup-clis*)',
+            '    echo started >> "$folder/cli-check"',
+            '    [[ -z ${REAL_CLI_CHECK:-} ]] || PATH="$folder/clis" exec '.escapeshellarg(PHP_BINARY).' "$@"',
             '    exit 0;;',
             '*intakt:messenger:recover-async-deliveries*)',
             '    echo started >> "$folder/recovery"',
@@ -459,7 +526,7 @@ final class EntrypointProcessesTest extends TestCase
     {
         $programs = $this->directory.'/rejecting-stubs';
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*|*intakt:messenger:recover-async-deliveries*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
+        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*|*intakt:ai:check-startup-clis*|*intakt:messenger:recover-async-deliveries*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) echo '".self::CADDYFILE_REJECTED."' >&2; exit 1;; esac\necho \"started: frankenphp \$*\" >&2\nexec sleep 300\n");
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp'], 0755);
 

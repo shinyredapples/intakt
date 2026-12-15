@@ -98,6 +98,14 @@ final class ConfiguredCliCallSitesTest extends TestCase
         self::assertSame([], $this->sites(null, ['light' => 'anthropic'])->of('alpha', Tier::Light));
     }
 
+    public function testATierThatMapsToCodexListsItsCallsAsAClaudeCodeTierDoes(): void
+    {
+        $labels = array_map(static fn (CliCallSite $site): string => $site->label(), $this->sites('docker', ['light' => 'codex'])->of('alpha', Tier::Light));
+
+        self::assertContains('reviewer lint: review job', $labels);
+        self::assertContains('judge: in process', $labels);
+    }
+
     public function testAProjectWithoutAPanelStillListsTheInProcessCallers(): void
     {
         $sites = new ConfiguredCliCallSites($this->resolver(self::tiers(['light' => 'claude_code'])), new ConfiguredPanels([], []), new ContainerEngine('docker'));
