@@ -1698,7 +1698,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   Intakt writes the section only while the pull request is still at the approved head, and keeps the rest of the text as it is. A plain approval, or a split approval whose dissent held only P3s, leaves an earlier section in place, since that section names its own head; only a later split approval with open P2s, or a retry, replaces it. A retry that finds the verdict comment already posted can still write the section.
 
-  Intakt finds the section only by its start and end markers, each on a line of its own and outside a fenced code block, with the end marker after the last start marker before it; a marker quoted inside other text or shown in a code example is ignored. When your text ends inside a code block you never closed, Intakt closes it with the same fence before adding the section.
+  Intakt finds the section only by its start and end markers, each on a line of its own and outside a fenced code block, with the end marker after the last start marker before it; a marker quoted inside other text or shown in a code example is ignored. When your text ends inside a code block you never closed, Intakt closes it with the same fence, indented as the opening fence is, before adding the section.
 
   If the text holds two complete sections, for example one a person copied below, the last one is replaced and the other stays.
 
@@ -2299,13 +2299,15 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
-A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `A deploy is running`, and the drain stays.
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `The deploy lock is busy` and exit code 1, and the drain stays.
+
+A drain takes the same lock before it writes its end, so a drain during a deploy is refused the same way: `intakt:drain` fails at once with `The deploy lock is busy` and exit code 1, and the deploy's drain keeps its end. Run it again once that deploy has ended.
 
 A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
 
 Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it, with its time limit, is planned.
 
-Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
+Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and drain and undrain work again. A command the deploy started does not keep the lock, even while it runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), both fail with `cannot be checked` and the reason, and nothing changes: fix the folder and run it again.
 
 ### Overriding a ceiling
 

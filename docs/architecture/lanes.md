@@ -141,13 +141,15 @@ It opens the file with mode `ce` (close-on-exec) and calls `flock()` itself, not
 
 Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place.
 
+`intakt:drain <until>` reads its end first, then writes it with `OwnerHolds::place()` inside `whileOwned()`, so a drain never replaces the end of a running deploy's drain: while another process holds the lock, or the lock cannot be checked, it prints the same failure, exits 1 and writes nothing. A deploy that starts meanwhile places its own end only if it gets the lock by its final `claim()` attempt, which can run just after the two-second deadline.
+
 A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. An undrain holds the lock only through its delete, so `claim()` retries every 50 ms for up to two seconds on the `MonotonicClock`: a deploy that starts during the lift drains after it.
 
 Each sleep is capped at the time left; after it the claim always tries once more, even when the sleep overshot the deadline, and is refused only if the lock is still held then. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller, the deploy command (`intakt:drain --wait`), is planned.
 
 `DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
 
-It covers undrain against a live owner or deploy and after a kill (also with a running child), a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge.
+It covers undrain against a live owner or deploy and after a kill (also with a running child), a drain refused while a deploy holds the lock, the same drain taking its end once that deploy ended, a drain refused with a lock folder that cannot be made, a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge.
 
 ### A deploy waits only for running builds
 

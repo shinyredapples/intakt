@@ -143,18 +143,20 @@ final readonly class OpenFindingsSection
         return null;
     }
 
-    // By CommonMark's fence rules, because GitHub renders the text that way: a marker inside a fence is part of a person's example, never Intakt's section.
+    // By CommonMark's fence rules, because GitHub renders the text that way: a marker inside a fence is part of a person's example, never Intakt's section. The open fence keeps its opener's leading spaces, because a closer at column 0 would end the list item an indented fence sits in and open a new fence around the appended section.
     private function fenceAfter(string $line, ?string $open): ?string
     {
-        if (1 !== preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match)) {
+        if (1 !== preg_match('/^( {0,3})(`{3,}|~{3,})(.*)$/', $line, $match)) {
             return $open;
         }
 
         if (null === $open) {
-            return '`' === $match[1][0] && str_contains($match[2], '`') ? null : $match[1];
+            return '`' === $match[2][0] && str_contains($match[3], '`') ? null : $match[1].$match[2];
         }
 
-        return $match[1][0] === $open[0] && strlen($match[1]) >= strlen($open) && '' === trim($match[2]) ? null : $open;
+        $delimiter = ltrim($open, ' ');
+
+        return $match[2][0] === $delimiter[0] && strlen($match[2]) >= strlen($delimiter) && '' === trim($match[3]) ? null : $open;
     }
 
     private function isFence(string $line): bool
