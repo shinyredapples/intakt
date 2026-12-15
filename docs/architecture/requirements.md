@@ -128,7 +128,9 @@ A tier that reviewers and one of those callers share lists both, so its CLI is n
 
 The provider probe has no tier and is not listed.
 
-At every start, `docker/entrypoint.sh` runs `php bin/console intakt:ai:check-startup-clis --no-interaction` after the last warmup and before any worker. It runs `claude --version` or `codex --version` (from `PATH`, as the bridges start them, 30-second limit, with an empty `HOME` of its own and no other inherited variable) once for each CLI that a tier with an `in process` call needs, and stops the start when one cannot run, naming the project, the tier key and the CLI ([Capability tiers](capability-tiers.md)). Every tier has such a call (the judge, sizing or the escalation review), so a project with a `codex` tier needs `codex` in Intakt's container.
+At every start, `docker/entrypoint.sh` runs `php bin/console intakt:ai:check-startup-clis --no-interaction` after the last warmup and before any worker. It runs `claude --version` or `codex --version` (from `PATH`, as the bridges start them, 30-second limit, with an empty `HOME` of its own and no other inherited variable) once for each CLI that a tier with an `in process` call needs, and stops the start when one cannot run, naming the project, the tier key and the CLI ([Capability tiers](capability-tiers.md)).
+
+Every tier has such a call (the judge, sizing or the escalation review), so a project with a `codex` tier needs `codex` in Intakt's container.
 
 ## Called when a tier maps to `claude_code`
 
