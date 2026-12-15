@@ -323,7 +323,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-It holds pull requests awaiting your approval: a protected head, or a finding only you can settle on the current version. Other cards and phone notifications are planned; the rest is on the page below.
+It holds pull requests awaiting your approval: a protected head, or a finding only you can settle on the current version. A card leaves when you approve that version, at the next check of the pull request. Other cards and phone notifications are planned; the rest is on the page below.
 
 Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;
