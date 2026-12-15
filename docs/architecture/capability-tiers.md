@@ -61,11 +61,11 @@ The published verdict is the only thing it writes: nothing calls `ForgeWrites::p
 
 **A cancelled head** (#4793, part 2 of #4748). A head whose CI run was cancelled and not replaced gets no round, so no verdict names it. `Watcher/UseCase/WatchPullRequests/CancelledHeadStatus` publishes one for it, through `SettleHead`, under the head's watcher lock.
 
-It publishes only for a `CiCancelled` decision, by `PublishVerdictHandler`'s rule: the project is `reviewer-for-loop`, or `HandedOverChanges` names the change. It sends `HeadStatus::Failure` on the decided head with the description `The CI run was cancelled and no newer run replaced it.` (`WatcherLedger::CI_CANCELLED_REASON`, the `head_red` line's `reason` too) and no comment.
+It publishes only for a `CiCancelled` decision, by the rule `PublishVerdictHandler` uses too, `Watcher/Contract/PublishedReviews`: the project is `reviewer-for-loop`, or `HandedOverChanges` names the change. It sends `HeadStatus::Failure` on the decided head with the description `The CI run was cancelled and no newer run replaced it.` (`WatcherLedger::CI_CANCELLED_REASON`, the `head_red` line's `reason` too) and no comment.
 
 The `ReviewToken` is `ci-cancelled-` and the SHA-256 of the JSON list of project, change and head. It runs last in `SettleHead`, after the `head_red` line, the withdrawal, the stale check and `HeadsWithoutRound::settled()` (which clears the lane's finished mark), so a refused status skips none of them.
 
-It is skipped while the `watcher_cancelled_status` row of the pull request (`Watcher/Domain/CancelledStatus`, migration `Version20261215161000`) names that head. The row is written only after `publishVerdict()` returned true, so a head whose cancelled line an earlier release wrote still gets its first status.
+It is skipped while the `watcher_cancelled_status` row of the pull request (`Watcher/Domain/CancelledStatus`, migration `Version20261215161000`) names that head and its standing cancelled `head_red` line (`cancelled_line`, from `WatcherLedger::standingCancellation()`). The row is written only after `publishVerdict()` returned true, so a head whose cancelled line an earlier release wrote still gets its first status, and a new cancelled line on the same head, after a failed run or a pending line, gets one too.
 
 A write GitHub refuses (`ForgeWriteFailed`) is caught in `CancelledHeadStatus` and logged as a warning (`... was refused, it is sent again on the next tick`). It is not thrown, so `HeadBackOff` sees no failure: no `head_failed` line, no step toward the hand-over, nothing toward the install-wide back-off.
 

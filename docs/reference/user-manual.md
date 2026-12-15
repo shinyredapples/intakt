@@ -1766,7 +1766,7 @@ A head whose CI run was cancelled and no newer run of the same workflow, event a
 
 It is `failure` with the description "The CI run was cancelled and no newer run replaced it.", the reason its `head_red` line carries too, and no comment, label or review.
 
-It does so in a `reviewer-for-loop` project and for a pull request [handed to Intakt](#pull-requests-handed-to-intakt), as for a verdict, until GitHub takes it, and then posts it no more.
+It does so in a `reviewer-for-loop` project and for a pull request [handed to Intakt](#pull-requests-handed-to-intakt), as for a verdict, until GitHub takes it, and then posts it no more for that cancellation. If the same head's CI later fails and is then cancelled again, the new cancellation gets the status once more.
 
 When GitHub refuses the status, the head's `head_red` line is already written, so the head is red in the ledger meanwhile, and its review lane place is already freed.
 

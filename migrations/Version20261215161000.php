@@ -20,7 +20,7 @@ final class Version20261215161000 extends AbstractMigration
 
     public function getDescription(): string
     {
-        return 'Create watcher_cancelled_status, the head whose cancelled intakt/review status the forge took, and add the cause of a withdrawal to watcher_started_round and review_round';
+        return 'Create watcher_cancelled_status, the cancelled line whose intakt/review status the forge took, and add the cause of a withdrawal to watcher_started_round and review_round';
     }
 
     // Empty, because a cancelled head without a row gets its status on its next read; an owed withdrawal defaults to a failed check and a marked round's cause stays null, because before this migration every withdrawal said a check failed (docs/design/02-principles.md, add, don't move, on upgrade).
@@ -61,6 +61,7 @@ final class Version20261215161000 extends AbstractMigration
                 Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('change_ref')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('head')->setTypeName(Types::STRING)->setLength(64)->create(),
+                Column::editor()->setUnquotedName('cancelled_line')->setTypeName(Types::STRING)->setLength(36)->create(),
             )
             ->setPrimaryKeyConstraint(
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('change_ref'), UnqualifiedName::unquoted('project'))->create(),

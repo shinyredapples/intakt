@@ -239,17 +239,24 @@ final readonly class WatcherLedger
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
     }
 
+    // The line that stands for a cancelled head by the rule that writes it once, so a cancellation after another red or a pending line on the same head is a line of its own.
+    public function standingCancellation(string $project, HeadDecision $decision): ?Uuid
+    {
+        return HeadAdmission::CiCancelled === $decision->admission ? $this->standingRed($project, $decision)?->id : null;
+    }
+
     // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
     private function stillRed(string $project, HeadDecision $decision): bool
     {
-        if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
-            return false;
-        }
+        return in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true) && $this->standingRed($project, $decision) instanceof RecordedEvent;
+    }
 
+    private function standingRed(string $project, HeadDecision $decision): ?RecordedEvent
+    {
         $subject = $this->subjectOf($project, $decision->change->id->value);
         $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
 
-        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
+        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject) ? $red : null;
     }
 
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool

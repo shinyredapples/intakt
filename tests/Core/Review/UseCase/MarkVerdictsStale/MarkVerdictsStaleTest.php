@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\MarkVerdictsStale;
 
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -107,6 +108,18 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         $this->handler()(new MarkVerdictsStale($round));
 
         self::assertSame(WithdrawalCause::CiCancelled, $this->fixture->round($round)->staleCause());
+    }
+
+    // Marked as migration Version20261215161000 leaves a round marked before it: stale, without a cause.
+    public function testARoundMarkedBeforeCausesWereKeptKeepsItsFailedCheckWhenACancellationMarksItAgain(): void
+    {
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE review_round SET verdicts_stale = ?, stale_cause = NULL', [true], [ParameterType::BOOLEAN]);
+        $this->fixture->entities->clear();
+
+        $this->handler()(new MarkVerdictsStale($round, WithdrawalCause::CiCancelled));
+
+        self::assertSame(WithdrawalCause::FailedCheck, $this->fixture->round($round)->staleCause());
     }
 
     // Moved to another spelling in the database, because migration Version20261122100000 left an older install's round like that, while every later round is stored canonically.

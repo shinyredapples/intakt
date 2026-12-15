@@ -96,10 +96,13 @@ final class ReviewRound implements HasPlace
         return VerdictIdentity::fromRecorded($this->identity)->standingAt($current, $move);
     }
 
-    // The first cause stays, because a withdrawal the forge already shows must not change its reason when a later refusal marks the round again.
+    // The first cause stays once the round is stale, also the failed check a round marked before migration Version20261215161000 reads as, because a withdrawal the forge already shows must not change its reason when a later refusal marks the round again.
     public function markVerdictsStale(WithdrawalCause $cause = WithdrawalCause::FailedCheck): void
     {
-        $this->staleCause ??= $cause;
+        if (!$this->verdictsStale) {
+            $this->staleCause = $cause;
+        }
+
         $this->verdictsStale = true;
     }
 

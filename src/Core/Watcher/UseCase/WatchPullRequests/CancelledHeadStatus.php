@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
-use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Domain\CancelledStatus;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
@@ -19,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Uid\Uuid;
 
 // Published by the watcher, because a cancelled head gets no round, so no verdict of Review ever names it and a loop that waits for intakt/review would wait for good.
 final readonly class CancelledHeadStatus
@@ -26,8 +25,8 @@ final readonly class CancelledHeadStatus
     private const string TOKEN_PREFIX = 'ci-cancelled-';
 
     public function __construct(
-        private ProjectModes $modes,
-        private HandedOverChanges $handed,
+        private PublishedReviews $published,
+        private WatcherLedger $ledger,
         private ForgeWrites $forge,
         private StartedRounds $rounds,
         private EntityManagerInterface $entities,
@@ -35,10 +34,10 @@ final readonly class CancelledHeadStatus
     ) {
     }
 
-    // Until the forge takes it, because a cancelled head is read every interval (#4780), so a refused write is sent again on its next read, while a head whose status was taken is not posted again.
+    // Until the forge takes it, because a cancelled head is read every interval (#4780), so a refused write is sent again on its next read, while the cancelled line whose status was taken is not posted again.
     public function publishFor(string $project, HeadDecision $decision): void
     {
-        if (HeadAdmission::CiCancelled !== $decision->admission || !$this->isPublishedFor($project, $decision->change)) {
+        if (HeadAdmission::CiCancelled !== $decision->admission || !$this->published->arePublishedFor($project, $decision->change->id->value)) {
             return;
         }
 
@@ -47,8 +46,9 @@ final readonly class CancelledHeadStatus
             return;
         }
 
+        $line = $this->ledger->standingCancellation($project, $decision);
         $taken = $this->entities->find(CancelledStatus::class, ['project' => $project, 'change' => $decision->change->id->value]);
-        if (true === $taken?->isOn($project, $decision->change)) {
+        if ($line instanceof Uuid && true === $taken?->answers($project, $decision->change, $line)) {
             return;
         }
 
@@ -61,15 +61,9 @@ final readonly class CancelledHeadStatus
             return;
         }
 
-        if ($published) {
-            $this->remember($project, $decision->change, $taken);
+        if ($published && $line instanceof Uuid) {
+            $this->remember($project, $decision->change, $line, $taken);
         }
-    }
-
-    // By the rule Review publishes its verdicts with, so the loop gets the status on exactly the heads it gets a review on.
-    private function isPublishedFor(string $project, OpenChange $change): bool
-    {
-        return ProjectMode::ReviewerForLoop === $this->modes->of($project) || $this->handed->isHandedToIntakt($project, $change->id->value);
     }
 
     // Pinned to the decided head, so a push after the head was confirmed leaves the new head without a status it did not earn; no comment, because there is no review to explain.
@@ -84,12 +78,12 @@ final readonly class CancelledHeadStatus
         return new ReviewToken(self::TOKEN_PREFIX.hash('sha256', json_encode([$project, $change->id->value, $change->head->hash], JSON_THROW_ON_ERROR)));
     }
 
-    private function remember(string $project, OpenChange $change, ?CancelledStatus $taken): void
+    private function remember(string $project, OpenChange $change, Uuid $line, ?CancelledStatus $taken): void
     {
         if ($taken instanceof CancelledStatus) {
-            $taken->publishedOn($change);
+            $taken->publishedOn($change, $line);
         } else {
-            $this->entities->persist(new CancelledStatus($project, $change));
+            $this->entities->persist(new CancelledStatus($project, $change, $line));
         }
 
         $this->entities->flush();

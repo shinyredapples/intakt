@@ -859,7 +859,7 @@ A project whose rounds are a recording played back is flagged as a replay (issue
 
 ## A round marked stale
 
-`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) unless an earlier mark set it, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
+`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) only when the round was not stale yet, so a round marked before that migration keeps the failed check its null cause reads as, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
 
 It then dispatches `PublishVerdict` again after every mark, also one already made, so an approval already on the forge is replaced. An unknown round is `RoundNotFound`.
 

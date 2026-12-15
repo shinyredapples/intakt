@@ -83,6 +83,7 @@ use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
@@ -1884,6 +1885,23 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertCount(1, $this->publishedStatuses());
     }
 
+    public function testACancellationAfterAFailedRunOnTheSameHeadGetsAStatusThoughTheEarlierCancellationsStatusWasTaken(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red');
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->clock->modify('+61 seconds');
+
+        $this->tickEvery('+61 seconds', 2);
+
+        self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::HeadRed, LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertCount(2, $this->publishedStatuses());
+    }
+
     public function testACancelledHeadWhoseCancelledLineWasRecordedBeforeAnyStatusWasPublishedGetsItsFirstStatus(): void
     {
         $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
@@ -3592,7 +3610,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)));
-        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger()), $this->forgeWrites, $rounds, $this->entities, $logger);
+        $cancelled = new CancelledHeadStatus(new PublishedReviews(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger())), $ledger, $this->forgeWrites, $rounds, $this->entities, $logger);
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts, $cancelled), $starts, $backOff, $decisions);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));
