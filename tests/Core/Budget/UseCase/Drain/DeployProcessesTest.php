@@ -8,12 +8,17 @@ use Closure;
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\DatePoint;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(DeployProcesses::class)]
 #[CoversClass(DeployEnd::class)]
+#[CoversClass(LaunchedDeploy::class)]
 final class DeployProcessesTest extends TestCase
 {
     private string $directory;
@@ -41,26 +46,48 @@ final class DeployProcessesTest extends TestCase
         self::assertFalse($this->isLive((int) file_get_contents($pid)));
     }
 
-    public function testALeaderThatExitsAtOnceStillLeavesItsGroupTrackedUntilCleanupEnds(): void
+    public function testAStopCheckThatThrowsStillCleansUpTheDeploysProcesses(): void
     {
-        $go = $this->path('go');
         $pid = $this->path('child.pid');
-        $observed = $this->path('observed');
-        // The leader exits only after the stop callback saw the child live and said go, so the order is forced: child live, leader gone, then cleanup.
-        $script = sprintf('(trap "" TERM; echo $$ > %s; sleep 60) & while [ ! -e %s ]; do sleep 0.01; done; exit 0', $pid, $go);
+        $script = 'sleep 60 & echo $! > "$1"; wait';
+        $child = 0;
+        $stop = static function () use ($pid, &$child): bool {
+            $child = (int) @file_get_contents($pid);
 
-        $end = $this->processes()->run(['sh', '-c', $script], function () use ($pid, $go, $observed): bool {
-            if (is_file($pid) && $this->isLive((int) file_get_contents($pid))) {
-                file_put_contents($observed, 'live');
-                touch($go);
+            if ($child > 0) {
+                throw new RuntimeException('stop check failed');
             }
 
             return false;
-        });
+        };
 
-        self::assertSame(DeployEnd::Succeeded, $end);
-        self::assertFileExists($observed);
-        self::assertFalse($this->isLive((int) file_get_contents($pid)), 'cleanup ended with the descendant still present');
+        try {
+            (void) $this->processes()->run(['sh', '-c', $script, 'deploy', $pid], $stop);
+            self::fail('The stop check did not throw.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('stop check failed', $failure->getMessage());
+        }
+
+        self::assertGreaterThan(0, $child);
+        self::assertFalse($this->isLive($child), 'the descendant outlived the failed stop check');
+    }
+
+    public function testADescendantStillPresentAtTheDeadlineEndsNotCleanedUp(): void
+    {
+        $pid = $this->path('child.pid');
+        $child = 0;
+
+        try {
+            $end = $this->processes($this->clockPastEveryDeadline())->run(['sh', '-c', 'trap "" TERM; sleep 60 & echo $! > "$1"; exit 0', 'deploy', $pid], static fn (): bool => false);
+            $child = (int) file_get_contents($pid);
+
+            self::assertSame(DeployEnd::NotCleanedUp, $end);
+            self::assertTrue($this->isLive($child), 'the descendant the result reports as left is gone');
+        } finally {
+            if ($child > 0) {
+                posix_kill($child, SIGKILL);
+            }
+        }
     }
 
     public function testAStopRequestCleansUpADescendantThatLeftTheGroupAndKeptTheMarker(): void
@@ -101,9 +128,21 @@ final class DeployProcessesTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
-    private function processes(): DeployProcesses
+    private function processes(?ClockInterface $clock = null): DeployProcesses
     {
-        return new DeployProcesses(new NativeClock());
+        return new DeployProcesses($clock ?? new NativeClock());
+    }
+
+    // Each reading is an hour after the last, so every deadline the cleanup sets has passed by its next look.
+    private function clockPastEveryDeadline(): ClockInterface
+    {
+        $now = new DatePoint();
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(static function () use (&$now): DatePoint {
+            return $now = $now->modify('+1 hour');
+        });
+
+        return $clock;
     }
 
     private function path(string $name): string
