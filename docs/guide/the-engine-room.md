@@ -7,7 +7,7 @@ The dashboard and the logs use a handful of words for the loop's machinery: lane
 Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
-- The **review lane** is where finished work is reviewed, then handed to the landing step. It has as many **review workers** as your settings allow, so reviews keep up with the Developers: each worker reviews a different piece of work, and two workers never review the same one.
+- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
 - The **landing step** merges approved work into main, one piece at a time for the whole install, whichever worker approved it.
 
 The benches work **independently**: while one task is being reviewed, the next one is already being built. They hand work to each other, like an assembly line.
@@ -105,11 +105,13 @@ On main, the database tests, the image build and the upgrade check run on every 
 
 The database tests and the slow gate tests that a pull request's own filters left out then run on the next full run on main: the nightly one, one started by hand, or a direct push or release before it. When the nightly run fails, it opens or updates the issue "Nightly CI failed on main".
 
-The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So the reviewers only start once CI is green.
+The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So the reviewers wait for CI.
 
-Review lane admission picks finished CI first, then CI pending for 30 minutes, runner wait included; only green CI starts reviews yet. A chosen head stays queued until its review start is saved.
+Review lane admission picks finished CI first, then CI pending for 30 minutes, runner wait included; red CI after a pending start withdraws its approvals. A chosen head stays queued until its review start is saved.
 
-*(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers only start once it is green. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
+*(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and reviewers start once the lane admits the head. While it runs, the build slot is free for the next task.
+
+For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 
 Intakt's own checks run on GitHub's machines by default.
 

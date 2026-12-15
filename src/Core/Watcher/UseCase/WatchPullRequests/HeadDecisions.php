@@ -29,4 +29,10 @@ final readonly class HeadDecisions
 
         return $this->admission->order(array_values(array_filter($decisions)));
     }
+
+    // At the interval of a pending head, so a head the lane admitted by age is read again as if its CI were still pending.
+    public function startingByAge(HeadDecision $decision): HeadDecision
+    {
+        return $decision->startingByAge($this->admit->readAgainAt());
+    }
 }

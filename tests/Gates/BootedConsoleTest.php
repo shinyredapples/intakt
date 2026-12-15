@@ -10,6 +10,7 @@ use Intakt\Gates\Mode;
 use Intakt\Gates\ScratchDirectory;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Routing\RouteCollection;
 
 #[CoversClass(BootedConsole::class)]
@@ -80,6 +81,36 @@ final class BootedConsoleTest extends SandboxTestCase
 
         self::assertInstanceOf(RouteCollection::class, $routes);
         self::assertSame('{_controller}', $routes->get('probe')?->getHost());
+    }
+
+    public function testARouteListingAHookAnsweredIsReadLikeTheListingOfTheRouteCommand(): void
+    {
+        $routes = $this->listedRoutesOf('{"0":{"path":"/redirect","host":"ANY","defaults":{"_controller":null}}}');
+
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame(['0'], array_map(strval(...), array_keys($routes->all())));
+        self::assertTrue($routes->get('0')?->hasDefault('_controller'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function listingsThatAreNoRouteList(): iterable
+    {
+        yield 'no valid JSON' => ['{"probe":'];
+        yield 'JSON that is no array' => ['"probe"'];
+        yield 'a route without a path' => ['{"probe":{"defaults":{}}}'];
+    }
+
+    #[DataProvider('listingsThatAreNoRouteList')]
+    public function testARouteListingAHookAnsweredInTheWrongShapeIsNoRouteList(string $listing): void
+    {
+        self::assertSame('the booted console answered no route list in JSON, so the routes cannot be read', $this->listedRoutesOf($listing));
+    }
+
+    private function listedRoutesOf(string $listing): RouteCollection|string
+    {
+        return $this->consoleOf("<?php\n", static fn (BootedConsole $booted): RouteCollection|string => $booted->listedRoutesIn($listing));
     }
 
     /**
