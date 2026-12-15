@@ -215,8 +215,7 @@ final readonly class ReworkPullRequestCommand
             $assembled->branch,
             (string) $input->directory,
             (string) $input->image,
-            $assembled->sentBack->head->hash,
-            pullRequest: $assembled->sentBack,
+            $assembled->sentBack,
         );
 
         try {

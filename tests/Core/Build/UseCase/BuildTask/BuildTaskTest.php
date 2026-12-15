@@ -35,6 +35,7 @@ use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\ModelRouting;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\ReadableLines;
@@ -285,6 +286,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ChangeText::class)]
 #[UsesClass(ChangeId::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(PullRequestHead::class)]
 #[UsesClass(OpenChange::class)]
 #[UsesClass(OpenChangeListing::class)]
 #[UsesClass(OpenedChange::class)]
@@ -2145,7 +2147,7 @@ final class BuildTaskTest extends TestCase
     // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
     private function reworkRequest(): BuildTaskRequest
     {
-        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, $this->remoteTip());
+        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, new PullRequestHead(new ChangeId('https://github.com/acme/alpha/pull/1'), new CommitId((string) $this->remoteTip())));
     }
 
     private function reworkInput(): Rework

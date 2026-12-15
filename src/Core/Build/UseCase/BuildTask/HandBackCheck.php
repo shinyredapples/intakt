@@ -46,7 +46,9 @@ final readonly class HandBackCheck
             }
 
             // A rework pushes only on its accepted head, because the push leases on this base and a deleted branch's base would recreate it.
-            if (null !== $request->head && $result->base !== $request->head) {
+            $accepted = $request->acceptedHead();
+
+            if (null !== $accepted && $result->base !== $accepted) {
                 return sprintf('the branch %s is not on the sent-back head the rework was accepted for, so nothing is pushed', $request->branch);
             }
 

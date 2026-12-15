@@ -73,7 +73,7 @@ The failures (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ReworkIn
 
 ## The rework run
 
-After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the decision's head (`ReworkDecision::$change`), and the input's `sentBack` as its `pullRequest` (#5177), with the input's task and its `Rework` (#4396).
+After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the input's `sentBack` as its `pullRequest` (#5177), the decision's pull request and head and the request's only head, with the input's task and its `Rework` (#4396).
 
 The task, the branch and the head come from the input and the decision, never from the operator or a later read, because both were made for exactly this head of this pull request: the clone is made only when the branch is still at that head, and the build job's brief and the `-v` preview come from the same task.
 
