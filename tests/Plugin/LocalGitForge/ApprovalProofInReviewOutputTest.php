@@ -185,6 +185,7 @@ final class ApprovalProofInReviewOutputTest extends KernelTestCase
             new FailureInWords(),
             $tiers,
             $this->fixture->noFailedJudgings(),
+            $this->fixture->deployAdmission,
             new UpperWait(),
         );
     }

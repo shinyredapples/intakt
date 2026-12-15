@@ -4,6 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Server;
 
+use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\JobId;
+use Intakt\Core\Job\Contract\JobMountProbe;
+use Intakt\Core\Job\Contract\JobMountProbeResult;
+use Intakt\Core\Job\Infrastructure\ContainerState;
+use Intakt\Core\Job\Infrastructure\DockerEngine;
+use Intakt\Core\Job\Infrastructure\DockerJobMountProbe;
+use Intakt\Core\Job\Infrastructure\EngineAnswer;
+use Intakt\Core\Job\Infrastructure\InstallLabels;
+use Intakt\Core\Job\Infrastructure\JobInstall;
+use Intakt\Core\Job\Infrastructure\JobLocks;
+use Intakt\Core\Job\Infrastructure\MountProbeRun;
 use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
 use Intakt\Core\Server\Contract\EndpointDown;
 use Intakt\Core\Server\Contract\HubHealth;
@@ -18,6 +31,7 @@ use Intakt\Core\Server\Infrastructure\AdminApi;
 use Intakt\Core\Server\Infrastructure\AdminApiServerStatus;
 use Intakt\Core\Server\Infrastructure\ConsumerProcessesCheck;
 use Intakt\Core\Server\Infrastructure\DoctorCheckVerdict;
+use Intakt\Core\Server\Infrastructure\JobMountsCheck;
 use Intakt\Core\Server\Infrastructure\PrometheusSamples;
 use Intakt\Core\Server\Infrastructure\WebServerCheck;
 use Intakt\Core\Server\Infrastructure\WorkerProcess;
@@ -27,6 +41,7 @@ use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\ForgeConnectionCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
+use Intakt\Tests\Core\Job\FakeDockerEngine;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -37,12 +52,26 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(DoctorCommand::class)]
+#[CoversClass(JobMountsCheck::class)]
+#[UsesClass(ContainerEngine::class)]
+#[UsesClass(DockerJobMountProbe::class)]
+#[UsesClass(MountProbeRun::class)]
+#[UsesClass(JobMountProbeResult::class)]
+#[UsesClass(DockerEngine::class)]
+#[UsesClass(EngineAnswer::class)]
+#[UsesClass(ContainerState::class)]
+#[UsesClass(InstallLabels::class)]
+#[UsesClass(JobInstall::class)]
+#[UsesClass(DockerEngineFailed::class)]
+#[UsesClass(JobLocks::class)]
+#[UsesClass(JobId::class)]
 #[UsesClass(AdminApi::class)]
 #[UsesClass(AdminApiServerStatus::class)]
 #[UsesClass(PrometheusSamples::class)]
@@ -67,21 +96,27 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 final class DoctorCommandTest extends TestCase
 {
     private const string WEB = "pass: web server\n";
-    private const string WORKERS_AND_FORGE = "pass: workers\npass: forge\n";
+    private const string SKIP = "skip: job mounts: no container engine is configured (INTAKT_CONTAINER_ENGINE is empty), so jobs run in the app's own process and need no mounts\n";
+    private const string WORKERS_AND_FORGE = "pass: workers\npass: forge\n".self::SKIP;
+    private const string ALL_BUT_MOUNTS = "pass: web server\npass: worker threads\npass: server metrics\npass: Mercure hub\npass: workers\npass: forge\n";
     private const string THREADS_FIX = 'check that FrankenPHP is running and that FRANKENPHP_ADMIN_URL points at its admin API';
     private const string METRICS_FIX = "check that the Caddyfile's global options turn on metrics and that FRANKENPHP_ADMIN_URL points at the admin API";
     private const string HUB_DOWN_FIX = "check that FrankenPHP runs with the Caddyfile's mercure block and that FRANKENPHP_ADMIN_URL points at its admin API";
     private const string WEB_DOWN = 'fail: web server: web server down (/status did not answer on port 7781); fix: check that FrankenPHP is running and listens on SERVER_PORT (in the compose stack, docker compose restart intakt starts it again)';
 
+    private const string MOUNT_FIX = 'the container engine must see %s at the same path: mount that folder into the Intakt container from the same path on the engine\'s host, as "Running Intakt in Docker with job containers" in the user manual shows';
+
     /** @var list<FakeProcessRoot> */
     private array $roots = [];
+    private FakeDockerEngine $fake;
+    private string $project;
 
     public function testAHealthyInstallPassesEveryCheckAndExitsZero(): void
     {
         $tester = $this->execute(new RecordedAdminApi()->status());
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
-        self::assertSame("pass: web server\npass: worker threads\npass: server metrics\npass: Mercure hub\npass: workers\npass: forge\n", $tester->getDisplay());
+        self::assertSame(self::ALL_BUT_MOUNTS.self::SKIP, $tester->getDisplay());
     }
 
     public function testWorkerThreadsThatAreAllRestartingFailTheWorkerCheckWithItsFix(): void
@@ -135,7 +170,7 @@ final class DoctorCommandTest extends TestCase
 
     public function testAStoppedWebServerFailsTheWebServerAndAdminChecksWithTheirFixes(): void
     {
-        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->unreachable()->status(), $this->forge(), $this->stoppedWebServer(), $this->consumers(null)));
+        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->unreachable()->status(), $this->forge(), $this->stoppedWebServer(), $this->consumers(null), $this->noEngine()));
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame(
@@ -149,7 +184,7 @@ final class DoctorCommandTest extends TestCase
 
     public function testAWebServerThatDoesNotAnswerAloneFailsItsLineAndExitsOne(): void
     {
-        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->stoppedWebServer(), $this->consumers(null)));
+        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->stoppedWebServer(), $this->consumers(null), $this->noEngine()));
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame(
@@ -162,7 +197,7 @@ final class DoctorCommandTest extends TestCase
     {
         $webServer = new WebServerCheck(new MockHttpClient(new MockResponse('{}')), 'invalid', '7781');
 
-        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $webServer, $this->consumers(null)));
+        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $webServer, $this->consumers(null), $this->noEngine()));
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame(
@@ -174,13 +209,13 @@ final class DoctorCommandTest extends TestCase
 
     public function testStoppedWorkersAloneFailTheWorkersLineAndExitOne(): void
     {
-        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->webServer(), $this->consumers(new FakeProcessRoot([['frankenphp', 'run']]))));
+        $tester = $this->runDoctor(new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->webServer(), $this->consumers(new FakeProcessRoot([['frankenphp', 'run']])), $this->noEngine()));
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame(
             self::WEB."pass: worker threads\npass: server metrics\npass: Mercure hub\n"
             .'fail: workers: no async worker is running, so no review or build moves; the scheduler worker is not running, so pull requests are not watched; the resume worker is not running, so steps an outage interrupted are not resumed; '
-            ."fix: restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention and messenger:consume scheduler_resume\npass: forge\n",
+            ."fix: restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention and messenger:consume scheduler_resume\npass: forge\n".self::SKIP,
             $tester->getDisplay(),
         );
     }
@@ -193,7 +228,7 @@ final class DoctorCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         $lines = explode("\n", rtrim($tester->getDisplay(), "\n"));
-        self::assertCount(6, $lines);
+        self::assertCount(7, $lines);
         foreach (['worker threads', 'server metrics', 'Mercure hub'] as $index => $name) {
             self::assertStringStartsWith('fail: '.$name.': cannot run (FRANKENPHP_ADMIN_URL must be plain http on localhost', $lines[$index + 1]);
             self::assertStringEndsWith('; fix: set FRANKENPHP_ADMIN_URL to plain http on localhost, for example http://localhost:2019', $lines[$index + 1]);
@@ -205,7 +240,7 @@ final class DoctorCommandTest extends TestCase
     {
         $check = InfrastructureCheck::unreadable(new EndpointDown('x'), "the problem\nin two lines", "first step\nsecond step\r\x1B[31m");
         $line = new ReflectionMethod(DoctorCommand::class, 'line');
-        $command = new DoctorCommand(self::createStub(ServerStatus::class), $this->forge(), $this->webServer(), $this->consumers(null));
+        $command = new DoctorCommand(self::createStub(ServerStatus::class), $this->forge(), $this->webServer(), $this->consumers(null), $this->noEngine());
 
         $printed = $line->invoke($command, 'worker threads', $check);
 
@@ -227,7 +262,7 @@ final class DoctorCommandTest extends TestCase
     {
         $tester = $this->execute($this->statusReading(threads: new EndpointDown("broken \xFF\nbyte")));
 
-        self::assertSame(6, substr_count($tester->getDisplay(), "\n"));
+        self::assertSame(7, substr_count($tester->getDisplay(), "\n"));
         self::assertStringContainsString('(broken ? byte)', $tester->getDisplay());
     }
 
@@ -257,7 +292,7 @@ final class DoctorCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame(
             self::WEB."pass: worker threads\npass: server metrics\npass: Mercure hub\npass: workers\n"
-            ."fail: forge: GITHUB_APP_ID is empty while GITHUB_APP_INSTALLATION_ID or GITHUB_APP_PRIVATE_KEY is still set; fix: set GITHUB_APP_ID to the App ID, or empty the installation ID and the private key as well to run without an App\n",
+            ."fail: forge: GITHUB_APP_ID is empty while GITHUB_APP_INSTALLATION_ID or GITHUB_APP_PRIVATE_KEY is still set; fix: set GITHUB_APP_ID to the App ID, or empty the installation ID and the private key as well to run without an App\n".self::SKIP,
             $tester->getDisplay(),
         );
     }
@@ -274,11 +309,82 @@ final class DoctorCommandTest extends TestCase
         self::assertStringContainsString("fail: forge: the private key cannot sign (it cannot be read or is not an RSA key); fix: set GITHUB_APP_PRIVATE_KEY to the PEM private key of the App\n", $tester->getDisplay());
     }
 
+    public function testEveryJobFolderTheEngineSeesPassesAndTheDoctorExitsZero(): void
+    {
+        $tester = $this->runDoctor($this->doctorWith($this->dockerMounts()));
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame(
+            self::ALL_BUT_MOUNTS.implode('', array_map(fn (string $folder): string => 'pass: job mount '.$this->folder($folder)."\n", DockerJobMountProbe::FOLDERS)),
+            $tester->getDisplay(),
+        );
+    }
+
+    public function testAFolderTheEngineRefusesIsNamedWithTheEngineErrorAndTheSamePathFixAndLaterFoldersAreStillReported(): void
+    {
+        $refused = $this->folder('var/review-checkouts');
+        $this->fake->mountProbes->refuse($refused);
+
+        $tester = $this->runDoctor($this->doctorWith($this->dockerMounts()));
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        $lines = explode("\n", rtrim($tester->getDisplay(), "\n"));
+        self::assertContains(
+            'fail: job mount '.$refused.': The Docker Engine refused containers/create with status 400: invalid mount config for type "bind": bind source path does not exist: '.$refused.'; fix: '.sprintf(self::MOUNT_FIX, $refused),
+            $lines,
+        );
+        self::assertContains('pass: job mount '.$this->folder('var/dependency-installs'), $lines);
+        self::assertCount(6 + count(DockerJobMountProbe::FOLDERS), $lines);
+    }
+
+    public function testAFolderWhoseMarkerTheContainerCannotSeeFailsWithMarkerNotFound(): void
+    {
+        $hidden = $this->folder('var/jobs');
+        $this->fake->mountProbes->hide($hidden);
+
+        $tester = $this->runDoctor($this->doctorWith($this->dockerMounts()));
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('fail: job mount '.$hidden.': marker not found; fix: '.sprintf(self::MOUNT_FIX, $hidden)."\n", $tester->getDisplay());
+    }
+
+    public function testAnInstallWithoutAnEngineSkipsTheMountCheckWithoutProbingAndExitsZero(): void
+    {
+        $probe = $this->createMock(JobMountProbe::class);
+        $probe->expects(self::never())->method('probeEveryFolder');
+
+        $tester = $this->runDoctor($this->doctorWith(new JobMountsCheck(new ContainerEngine(''), $probe)));
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame(self::ALL_BUT_MOUNTS.self::SKIP, $tester->getDisplay());
+    }
+
+    public function testAnEngineSettingOtherThanDockerFailsTheMountCheckWithoutProbing(): void
+    {
+        $probe = $this->createMock(JobMountProbe::class);
+        $probe->expects(self::never())->method('probeEveryFolder');
+
+        $tester = $this->runDoctor($this->doctorWith(new JobMountsCheck(new ContainerEngine('podman'), $probe)));
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(
+            self::ALL_BUT_MOUNTS."fail: job mounts: cannot run (INTAKT_CONTAINER_ENGINE is neither empty nor docker); fix: leave INTAKT_CONTAINER_ENGINE empty for an install without a container engine, or set it to docker\n",
+            $tester->getDisplay(),
+        );
+    }
+
+    protected function setUp(): void
+    {
+        $this->fake = new FakeDockerEngine();
+        $this->project = sys_get_temp_dir().'/intakt-doctor-mounts-'.bin2hex(random_bytes(6));
+    }
+
     protected function tearDown(): void
     {
         foreach ($this->roots as $root) {
             $root->remove();
         }
+        new Filesystem()->remove($this->project);
     }
 
     private function forge(string $appId = '', string $installationId = '', string $privateKey = ''): ForgeConnectionCheck
@@ -317,6 +423,11 @@ final class DoctorCommandTest extends TestCase
         return $root->check();
     }
 
+    private function noEngine(): JobMountsCheck
+    {
+        return new JobMountsCheck(new ContainerEngine(null), self::createStub(JobMountProbe::class));
+    }
+
     private function statusReading(EndpointDown $threads): ServerStatus
     {
         $status = self::createStub(ServerStatus::class);
@@ -327,7 +438,7 @@ final class DoctorCommandTest extends TestCase
 
     private function execute(ServerStatus $status, ?ForgeConnectionCheck $forge = null): CommandTester
     {
-        return $this->runDoctor(new DoctorCommand($status, $forge ?? $this->forge(), $this->webServer(), $this->consumers(null)));
+        return $this->runDoctor(new DoctorCommand($status, $forge ?? $this->forge(), $this->webServer(), $this->consumers(null), $this->noEngine()));
     }
 
     private function runDoctor(DoctorCommand $doctor): CommandTester
@@ -338,5 +449,27 @@ final class DoctorCommandTest extends TestCase
         $tester->execute([]);
 
         return $tester;
+    }
+
+    private function dockerMounts(): JobMountsCheck
+    {
+        foreach (DockerJobMountProbe::FOLDERS as $folder) {
+            new Filesystem()->mkdir($this->folder($folder));
+        }
+
+        $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
+        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, 'intakt-egress-proxy');
+
+        return new JobMountsCheck(new ContainerEngine('docker'), $probe);
+    }
+
+    private function doctorWith(JobMountsCheck $mounts): DoctorCommand
+    {
+        return new DoctorCommand(new RecordedAdminApi()->status(), $this->forge(), $this->webServer(), $this->consumers(null), $mounts);
+    }
+
+    private function folder(string $folder): string
+    {
+        return $this->project.'/'.$folder;
     }
 }

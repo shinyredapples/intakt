@@ -30,7 +30,7 @@ final class HashedReviewPromptsTest extends TestCase
         $hashes = new HashedReviewPrompts()->hashes();
 
         self::assertSame(hash('sha256', hash('sha256', ReviewerPrompt::INSTRUCTIONS).hash('sha256', ReviewerPrompt::TECHNICAL_WRITER_INSTRUCTIONS)), $hashes->reviewer);
-        self::assertSame(hash('sha256', VerdictStepPrompt::INSTRUCTIONS), $hashes->judge);
+        self::assertSame(hash('sha256', VerdictStepPrompt::INSTRUCTIONS), $hashes->verdictStep);
     }
 
     public function testChangingOnlyTheTechnicalWritersInstructionsChangesTheReviewerHash(): void
@@ -39,7 +39,7 @@ final class HashedReviewPromptsTest extends TestCase
         $changed = new HashedReviewPrompts(writer: 'Another instruction.')->hashes();
 
         self::assertNotSame($shipped->reviewer, $changed->reviewer);
-        self::assertSame($shipped->judge, $changed->judge);
+        self::assertSame($shipped->verdictStep, $changed->verdictStep);
     }
 
     public function testMovingTextBetweenTheReviewerAndTheWritersInstructionsChangesTheReviewerHash(): void
@@ -56,15 +56,15 @@ final class HashedReviewPromptsTest extends TestCase
         $changed = new HashedReviewPrompts('Another instruction.')->hashes();
 
         self::assertNotSame($shipped->reviewer, $changed->reviewer);
-        self::assertSame($shipped->judge, $changed->judge);
+        self::assertSame($shipped->verdictStep, $changed->verdictStep);
     }
 
     public function testAChangedJudgePromptChangesOnlyTheJudgeHash(): void
     {
         $shipped = new HashedReviewPrompts()->hashes();
-        $changed = new HashedReviewPrompts(judge: 'Another instruction.')->hashes();
+        $changed = new HashedReviewPrompts(verdictStep: 'Another instruction.')->hashes();
 
-        self::assertNotSame($shipped->judge, $changed->judge);
+        self::assertNotSame($shipped->verdictStep, $changed->verdictStep);
         self::assertSame($shipped->reviewer, $changed->reviewer);
     }
 
@@ -72,6 +72,6 @@ final class HashedReviewPromptsTest extends TestCase
     {
         $hashes = new HashedReviewPrompts()->hashes();
 
-        self::assertNotSame($hashes->reviewer, $hashes->judge);
+        self::assertNotSame($hashes->reviewer, $hashes->verdictStep);
     }
 }

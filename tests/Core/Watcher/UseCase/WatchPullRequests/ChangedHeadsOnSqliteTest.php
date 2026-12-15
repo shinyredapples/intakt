@@ -24,6 +24,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -123,7 +124,7 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
             $handedToIntakt,
             new QueuePushedHead(new ReviewLaneHeads($entities), $clock, $logger),
             new ForgetClosedHeads(new ClosedChangeHeads($entities), $logger),
-            new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()),
+            new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
         );
     }
 }

@@ -7,7 +7,6 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 use Intakt\Core\Ai\Contract\CliCallLocation;
 use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
@@ -29,17 +28,17 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
 
     public function of(string $project, Tier $tier): array
     {
-        if (!$this->mapsToClaudeCode($project, $tier)) {
+        if (!$this->mapsToACli($project, $tier)) {
             return [];
         }
 
         return [...$this->reviewers($project, $tier), ...$this->inProcess($tier)];
     }
 
-    private function mapsToClaudeCode(string $project, Tier $tier): bool
+    private function mapsToACli(string $project, Tier $tier): bool
     {
         try {
-            return Provider::ClaudeCode === $this->tiers->configured($project, $tier)->provider;
+            return null !== $this->tiers->configured($project, $tier)->provider->cliCommand();
         } catch (TierResolutionFailure) {
             return false;
         }
@@ -83,7 +82,7 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
     private function inProcess(Tier $tier): array
     {
         $callers = array_keys(array_filter([
-            'judge' => Vendor::JUDGE_TIER,
+            'judge' => Vendor::VERDICT_STEP_TIER,
             'sizing' => SymfonyAiSizingVendor::SIZING_TIER,
             'escalation review' => EscalationReviews::TIER,
         ], static fn (Tier $callerTier): bool => $callerTier === $tier));

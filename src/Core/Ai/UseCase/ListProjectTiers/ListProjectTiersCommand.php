@@ -32,7 +32,7 @@ final readonly class ListProjectTiersCommand
             return Command::SUCCESS;
         }
 
-        $io->table(['Project', 'Tier', 'Provider', 'Model or problem', 'Claude Code calls'], $this->rows($projects));
+        $io->table(['Project', 'Tier', 'Provider', 'Model or problem', 'CLI calls'], $this->rows($projects));
 
         return Command::SUCCESS;
     }

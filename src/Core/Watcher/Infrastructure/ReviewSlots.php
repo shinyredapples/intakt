@@ -7,6 +7,8 @@ namespace Intakt\Core\Watcher\Infrastructure;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Review\Contract\RoundStalls;
 use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
@@ -15,13 +17,15 @@ use Intakt\Core\Watcher\Domain\ReviewSlotsMustBePositive;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
 
 // A round holds a slot from the commit of its start until the commit of its end: a stale round (its head moved or was refused) has ended, and so has one marked ended by its verdict, its failed judging, its pull request's close, its head's hand-over or its stall at its wait ceiling. Install-wide, because the reviewers review every project's heads.
 final readonly class ReviewSlots implements ReviewRoundEnds
 {
-    public const string START_LOCK = 'watcher-review-slots';
+    public const string START_LOCK = DeployReviewAdmission::ROUND_START_LOCK;
 
     public function __construct(
         private EntityManagerInterface $entities,
@@ -29,6 +33,8 @@ final readonly class ReviewSlots implements ReviewRoundEnds
         #[Autowire(param: LanesServices::REVIEW_SLOTS)]
         private int $slots,
         private RoundStalls $stalls,
+        private DeployReviewAdmission $deploy,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
         if ($slots < 1) {
             throw ReviewSlotsMustBePositive::given($slots);
@@ -55,11 +61,16 @@ final readonly class ReviewSlots implements ReviewRoundEnds
         }
 
         try {
+            // Read under the lock, because a deploy writes its mark under the same lock in the step that finds the install idle; a manual drain writes no mark, so the review lane goes on through it.
+            if ($this->closedByADeploy()) {
+                throw NoFreeReviewSlot::whileADeployRuns();
+            }
+
             if ($this->free() < 1) {
                 throw NoFreeReviewSlot::whileFull($this->slots);
             }
 
-            $start();
+            $this->deploy->startUnderAHeldRoundStartLock($start);
         } finally {
             $lock->release();
         }
@@ -100,6 +111,18 @@ final readonly class ReviewSlots implements ReviewRoundEnds
             if ($round['change'] === $head->id->value && $round['head'] === $head->head->hash) {
                 $this->ended($round['roundId']);
             }
+        }
+    }
+
+    // A mark or a deploy lock that cannot be read is a fault of the install and not of the head, so the start waits, as for a full install, and the head stays due instead of counting a failure; the reason is logged, as the wait itself is silent.
+    private function closedByADeploy(): bool
+    {
+        try {
+            return $this->deploy->closedByADeploy();
+        } catch (ReviewAdmissionUnknown $unknown) {
+            $this->logger->warning('A review round start waits: {reason}', ['reason' => $unknown->getMessage()]);
+
+            throw NoFreeReviewSlot::whileDeployAdmissionIsUnknown($unknown);
         }
     }
 

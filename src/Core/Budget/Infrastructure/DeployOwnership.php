@@ -79,6 +79,29 @@ final readonly class DeployOwnership
         }
     }
 
+    // Probed with a shared lock given back at once, so a reader learns whether a deploy or an undrain owns the install without keeping either one out for longer than the probe.
+    /**
+     * @throws DeployLockUnreadable
+     */
+    public function isTaken(): bool
+    {
+        $lock = $this->open();
+
+        try {
+            if (flock($lock, LOCK_SH | LOCK_NB, $wouldBlock)) {
+                return false;
+            }
+
+            if (1 === $wouldBlock) {
+                return true;
+            }
+
+            throw DeployLockUnreadable::at($this->lockFile(), error_get_last()['message'] ?? 'unknown reason');
+        } finally {
+            fclose($lock);
+        }
+    }
+
     /**
      * @return resource
      */
