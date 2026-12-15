@@ -297,7 +297,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertSame([], array_filter($findings, static fn (string $finding): bool => str_contains($finding, 'replaces an attribute route') || str_contains($finding, '"probe_show_probe"')), implode("\n", $findings));
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw')], $findings);
     }
 
     public function testControllerlessRoutesThatReplaceBothRoutesInsideAnEnclosingNamePrefixFailTheGateBesideABareImport(): void
@@ -374,6 +374,23 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testAVendorRouteReplacingTheCopyALoaderMadeWithoutAliasesBesideTheIntactImportFailsTheGateAsLost(): void
+    {
+        $sandbox = $this->sandboxCopyingAnImportUnderAPrefix();
+        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST, 'p_probe_show_probe'), sprintf(self::LOST, 'p_probe_show_probe_raw')], $findings);
+    }
+
+    public function testACopyALoaderMadeWithoutAliasesBesideTheIntactImportFailsTheGateClosedOnTheCopiesAlone(): void
+    {
+        $findings = $this->sandboxCopyingAnImportUnderAPrefix()->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST, 'p_probe_show_probe'), sprintf(self::LOST, 'p_probe_show_probe_raw')], $findings);
+    }
+
     public function testAVendorRouteALoaderOutsideSymfonyLoadedThatNoConfigRouteReplacesPassesTheGate(): void
     {
         $sandbox = $this->routeSandbox();
@@ -400,6 +417,15 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         $this->replaceIn($kernel, '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
         $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.{php,yaml}', 'glob');\n        }\n");
         $sandbox->write('config/first-load/'.$file, $firstLoadRoutes);
+
+        return $sandbox;
+    }
+
+    private function sandboxCopyingAnImportUnderAPrefix(): Sandbox
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$imported = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$routes->addCollection(\$imported);\n        \$copy = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$imported->all() as \$name => \$route) {\n            \$copy->add(\$name, clone \$route);\n        }\n        \$copy->addNamePrefix('p_');\n        \$copy->addPrefix('/p');\n        \$routes->addCollection(\$copy);\n\n        return \$routes;");
 
         return $sandbox;
     }

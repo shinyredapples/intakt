@@ -63,7 +63,7 @@ final class RegistrationGateImportsTest extends RegistrationGateTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertSame([], array_filter($findings, static fn (string $finding): bool => str_contains($finding, 'replaces an attribute route') || str_contains($finding, 'may replace')), implode("\n", $findings));
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw')], $findings);
     }
 
     #[DataProvider('copiesOfAnAttributeNobodyImports')]

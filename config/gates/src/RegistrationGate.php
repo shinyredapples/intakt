@@ -34,6 +34,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $loads = null;
             $booted = null;
             $mark = null;
+            $exposed = null;
             // Because a config route under an attribute route's name replaces it whatever it repeats or changes, the attribute loaders are wrapped after the kernel's own untouched boot and record each load.
             if ($router instanceof BaseRouter) {
                 $held = new ReflectionProperty(BaseRouter::class, 'collection');
@@ -46,14 +47,31 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $shipped = new ReflectionClass(AttributeClassLoader::class)->getFileName();
                 $shipped = false === $shipped ? false : realpath($shipped);
                 $package = false === $shipped ? null : dirname($shipped, 2).DIRECTORY_SEPARATOR;
-                $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers, $package, $mark): AttributeClassLoader {
+                $exposed = new ArrayObject();
+                $followed = new class('/') extends Route {
+                    private ?int $load = null;
+                    private ?ArrayObject $exposed = null;
+
+                    public function followAs(int $load, ArrayObject $exposed): void
+                    {
+                        [$this->load, $this->exposed] = [$load, $exposed];
+                    }
+
+                    public function __clone(): void
+                    {
+                        if (null !== $this->load && null !== $this->exposed) {
+                            $this->exposed[$this->load] = true;
+                        }
+                    }
+                };
+                $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers, $package, $mark, $followed, $exposed): AttributeClassLoader {
                     $class = new ReflectionClass($inner);
                     $declared = false === $class->getFileName() ? false : realpath($class->getFileName());
                     if (null === $package || false === $declared || !str_starts_with($declared, $package) || $class->isAnonymous()) {
                         return $inner;
                     }
-                    $wrappers[$inner] ??= new class($inner, $loads, $mark) extends AttributeClassLoader {
-                        public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads, private readonly string $mark)
+                    $wrappers[$inner] ??= new class($inner, $loads, $mark, $followed, $exposed) extends AttributeClassLoader {
+                        public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads, private readonly string $mark, private readonly Route $followed, private readonly ArrayObject $exposed)
                         {
                             parent::__construct();
                         }
@@ -62,6 +80,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                         {
                             $routes = $this->inner->load($class, $type);
                             $load = count($this->loads);
+                            // Because a loader may copy the routes of a collection into another one under other names, which leaves the aliases behind while the collection itself still ends in the final one with its aliases, each route is swapped for an exact copy that records every clone made of it, so a load whose routes were copied is known even when config displaced the copy.
+                            foreach ($routes->all() as $name => $route) {
+                                $copy = new ReflectionClass($this->followed)->newInstanceWithoutConstructor();
+                                $copy->__unserialize($route->__serialize());
+                                $copy->followAs($load, $this->exposed);
+                                $routes->add((string) $name, $copy, $routes->getPriority((string) $name) ?? 0);
+                            }
                             $this->loads[] = ['routes' => $routes->all(), 'resources' => $routes->getResources()];
                             // Because an import prefixes the names of every route and alias its collection holds when it applies a name prefix, also after config displaced a route of it, an alias per route that points at no route travels with the collection and ends under the name the route's place has in the final collection; a route's own name and defaults would not, since a displaced route leaves the collection and config may set any default.
                             foreach (array_keys($routes->all()) as $position => $name) {
@@ -122,6 +147,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $routes = $router->getRouteCollection();
+            $exposed = null === $exposed ? [] : $exposed->getArrayCopy();
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
             // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
             $final = $classOf(($booted ?? $routes)->getResources());
@@ -176,10 +202,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $replaced[$name] = true;
                 }
             }
-            // Because a loader that copies the routes of a collection into another one leaves the aliases behind, a recorded route without a place could end under any prefix of its loaded name, so a configured route whose name ends with that name is lost and the gate fails closed.
+            // Because a loader that copies the routes of a collection into another one leaves the aliases behind, a recorded route without a place, or one of a load a route of which was cloned, could end under any prefix of its loaded name besides its places, so a configured route whose name ends with that name is lost and the gate fails closed.
             $candidates = array_map(strval(...), array_keys($served + $firstLoad));
             $lost = [];
-            foreach (array_diff_key($loadedNames, $places) as $loadedName) {
+            $untracked = array_filter($loadedNames, static fn (string $key): bool => !isset($places[$key]) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
+            foreach ($untracked as $loadedName) {
                 foreach (array_filter($candidates, static fn (string $name): bool => str_ends_with($name, $loadedName) && !isset($replaced[$name]) && $configuredAt($name)) as $name) {
                     $lost[$name] = true;
                 }

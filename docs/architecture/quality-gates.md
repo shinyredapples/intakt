@@ -471,7 +471,7 @@ The hook boots the kernel untouched (it never calls `preBoot()`). When the route
 
 When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. Only then does it load twice, so a PHP route file that declares a function or class fails that second load, and the gate fails with its read error (a known limit).
 
-Each wrapped load records its route names, its route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
+Each wrapped load first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook) whose `__clone()` marks the load as copied. It records its route names, these route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
 
 It also adds one alias per route to the collection it returns, under a name that holds a mark drawn for the run and points at no route. A `name_prefix` prefixes every alias its collection holds, also after config displaced the route, so the alias ends under the route's final name: the prefixes every import applied, then the loaded name. The hook reads those names and removes the aliases.
 
@@ -489,7 +489,7 @@ A final route under an attribute route's final name whose object is none of the 
 Route "x" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.
 ```
 
-A loader that copies the routes of a collection into another one leaves the aliases behind. A recorded route without one could end under any prefix of its loaded name, so the hook answers as `lost` each configured route whose name ends with it, and the gate fails closed:
+A loader that copies the routes of a collection into another one leaves the aliases behind, also when it keeps the collection itself, aliases and all, beside the copy. A recorded route without an alias, and every route of a load one of whose routes was cloned, could end under any prefix of its loaded name, so the hook answers as `lost` each configured route whose name ends with it (a clone counts as configured, so the copies themselves are answered too), and the gate fails closed:
 
 ```
 Route "x" may replace an attribute route whose final name the gate cannot tell, because a loader kept the route but dropped what the gate follows it by, and its name ends with that route's name. Remove the route from config or give it a name that does not end with an attribute route's name, and import the class with the "attribute" type.
@@ -575,7 +575,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected as a replacement: YAML routes that name no controller under both attribute route names, and, with the first-load kernel below, one that names no controller only the first load registers;
 - rejected as a replacement, under the final name: a vendor route at the prefixed name of a `name_prefix` import, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` encloses, beside a bare import, and a replacement under an import whose defaults set `_canonical_route`;
 - rejected as a replacement: a vendor route at the name of an attribute route still served under a second name (also with a `_canonical_route` the attribute or import defaults set), and a route at a displaced route's prefixed name while a sibling is served under a second name;
-- rejected as lost: a config route whose name ends with that of an attribute route a loader outside Symfony copied into a collection of its own;
+- rejected as lost: a config route whose name ends with that of an attribute route a loader outside Symfony copied into a collection of its own, also a vendor route over a prefixed clone the loader adds beside the intact import (the clones themselves are lost as well, also with no config route);
 - rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource (that route also as lost), and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
