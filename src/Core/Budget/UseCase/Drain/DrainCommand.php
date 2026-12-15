@@ -38,7 +38,7 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        // The deploy lock is held through the write, so a running deploy's drain is never replaced and a deploy that starts meanwhile waits in its claim and places its own drain after this one.
+        // The deploy lock is held through the write, so a running deploy's drain is never replaced by this write.
         try {
             $this->deploys->whileOwned(function () use ($end): void {
                 $this->holds->place(SharedHold::Drain, $end);
