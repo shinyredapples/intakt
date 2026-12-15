@@ -214,7 +214,7 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
-    // Built without its constructor, as a body written by a release whose class had another shape decodes with no reviewer id.
+    // Built without its constructor, because that is how a body written by a release whose class had another shape decodes: with no reviewer id.
     public function testAReviewerMessageWhoseIdWasNeverSetEndsNoHoldAndDoesNotThrow(): void
     {
         $this->fixture->start(1);

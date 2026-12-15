@@ -798,7 +798,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame($deliveredAt, $this->deliveredAt($id));
     }
 
-    // Built without its constructor, as a body written by a release whose class had another shape decodes with no reviewer id.
+    // Built without its constructor, because that is how a body written by a release whose class had another shape decodes: with no reviewer id.
     public function testARecoveryGivesBackAReviewerDeliveryWithoutAReviewerIdAndTheAbandonedDeliveryAfterIt(): void
     {
         $withoutAnId = $this->queuedEnvelope(new Envelope(new ReflectionClass(ReviewWithReviewer::class)->newInstanceWithoutConstructor()));

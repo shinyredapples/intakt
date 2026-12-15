@@ -9,6 +9,7 @@ use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Platform\Contract\AbandonedDeliveryHolds;
 use Intakt\Core\Review\Domain\RoundReviewer;
+use ReflectionProperty;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
 
@@ -23,8 +24,8 @@ final readonly class AbandonedReviewerHolds implements AbandonedDeliveryHolds
 
     public function endHoldsOf(object $message, string $deliveryId, Connection $queue): void
     {
-        // Left alone, because an id that names no reviewer holds nothing, and its handler fails on it as it always did; checked with isset first, because a body written by a release whose class had another shape decodes without the id, and reading it would stop the whole recovery.
-        if (!$message instanceof ReviewWithReviewer || !isset($message->reviewerId) || !Uuid::isValid($message->reviewerId)) {
+        // Left alone, because an id that names no reviewer holds nothing, and its handler fails on it as it always did; asked of reflection first, because a body written by a release whose class had another shape decodes without the id, reading it would stop the whole recovery, and isset() is refused on a property typed as never null.
+        if (!$message instanceof ReviewWithReviewer || !new ReflectionProperty($message, 'reviewerId')->isInitialized($message) || !Uuid::isValid($message->reviewerId)) {
             return;
         }
 
