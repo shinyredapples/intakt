@@ -51,11 +51,11 @@ Start with the P1 cards. In the demo, F1 brings back a discount bug and F2 lets 
 
 ## Why every finding quotes the code
 
-Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code reads the code it quotes between backticks and looks for those names in the change. A finding whose quotes are all missing is dropped.
+Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
-A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding still shows, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-A finding that says something is missing keeps what the reviewer searched for (a name, a file or a test); nothing shows or checks it yet.
+A finding that only says a PHP name does not exist skips that check: if the head's code surely declares the name, the card reads **Refuted by the head's code** and it no longer counts.
 
 ## What the owl may drop, and what it may not
 

@@ -205,11 +205,11 @@ A held account starts at the exact second Intakt names; old readings still count
 
 The same decision knows an account's **cooldown** (once the AI company says its limit is reached, that account waits for the named reset; others carry on) and holds that stop every account: a budget back-off or a pause still lets approved work merge, a failure back-off or a drain stops merges too.
 
-Intakt starts a 15-minute failure back-off itself only for a problem no single pull request causes: GitHub refusing its credentials, a full disk, a failed lock or unlock of a pull request, two pull requests failing the same way within an hour, or a hand-over it cannot record. One pull request that keeps failing only waits itself.
+Intakt starts a 15-minute failure back-off itself only for a problem no single pull request causes, such as GitHub refusing its credentials or a full disk ([all causes](why-isnt-anything-happening.md#common-reasons)). One pull request that keeps failing only waits itself.
 
 When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
 
-`intakt:pause` and `intakt:drain` hold everything; `intakt:resume` and `intakt:undrain` end each early. Reading AI companies' windows, asking that decision before each job, dashboard controls for holds, and the pace's slots and models below are planned.
+`intakt:pause` holds builds and reviews, `intakt:drain` new builds (running builds finish, reviews continue; merge holds planned); `intakt:resume` and `intakt:undrain` end each early, but drain and undrain are refused while a deploy holds its lock. Reading windows, asking that decision before each job, dashboard hold controls, and the pace's slots and models below are planned.
 
 Three rules, the first two planned. An extra Developer starts only while your accounts would still have more than one build's worth of the week left when they refill, and no reviewing AI company is about to use up its week.
 

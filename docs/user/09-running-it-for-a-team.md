@@ -68,7 +68,7 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
 
 An account without a reading from the last 30 minutes comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 
@@ -102,7 +102,7 @@ A [runbook](../reference/takeover.md) moves a project from an earlier build loop
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each; undrain keeps a running deploy's drain until it ends or is killed ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds only new builds (merge holds planned). `intakt:resume`, `intakt:undrain` end each. While a deploy holds its lock, `intakt:drain` is refused; `intakt:undrain` keeps that drain ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

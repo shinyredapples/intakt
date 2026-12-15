@@ -61,6 +61,7 @@ final readonly class GitHubForges
             $this->app,
             new PullRequestOpenFindings($calls, $checked),
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
+            new WatchedRepositories([]),
         );
     }
 }
