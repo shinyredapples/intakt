@@ -50,14 +50,6 @@ final readonly class LedgerFailingHeads
     }
 
     /**
-     * @return list<CancelledCiHead>
-     */
-    public function cancelledNow(): array
-    {
-        return $this->cancelledIn($this->ledger->readInOrder());
-    }
-
-    /**
      * @return list<FailingHead>
      */
     public function in(RecordedEvents $events): array

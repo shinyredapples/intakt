@@ -207,7 +207,7 @@ final class LedgerFailingHeadsTest extends TestCase
      */
     private function cancelled(): array
     {
-        return new LedgerFailingHeads($this->ledger)->cancelledNow();
+        return new LedgerFailingHeads($this->ledger)->snapshot()[1];
     }
 
     /**
