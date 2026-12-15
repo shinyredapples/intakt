@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -29,6 +30,7 @@ use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictPublished;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -60,6 +62,8 @@ use Intakt\Core\ReviewerForLoop\Contract\PullRequestComment;
 use Intakt\Core\ReviewerForLoop\Domain\LoopReviewReader;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
+use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
@@ -124,6 +128,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ChangesHandedToIntakt::class)]
 #[UsesClass(WatcherLedger::class)]
 #[UsesClass(HandedOverChanges::class)]
+#[UsesClass(PublishedReviews::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(ProtectedChanges::class)]
 #[CoversClass(RoundLedgerReading::class)]
@@ -333,6 +338,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
         $this->github->refuseOnce('/statuses/'.SampleIdentity::HEAD, 502);
         $handler = $this->handler(new ConfiguredProjectModes([]));
@@ -495,6 +501,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
         $handler = $this->handler(new ConfiguredProjectModes([]));
         $this->labels->whileReading(static function () use ($handler, $roundId): void {
@@ -524,6 +531,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
         $forge = self::createStub(ForgeWrites::class);
         $forge->method('publishVerdict')->willReturn(false);
@@ -671,6 +679,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
 
         try {
@@ -925,6 +934,15 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publishStaleMarkOf($first);
 
         self::assertSame(self::WITHDRAWN, array_last($this->statusesOn(SampleIdentity::HEAD)));
+    }
+
+    public function testAWithdrawalForACancelledCiRunSaysTheRunWasCancelled(): void
+    {
+        $round = $this->publishedRoundAt(SampleIdentity::HEAD);
+
+        $this->publishStaleMarkOf($round, WithdrawalCause::CiCancelled);
+
+        self::assertSame(['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.'], array_last($this->statusesOn(SampleIdentity::HEAD)));
     }
 
     public function testAWithdrawalWritesNothingOnceALaterRoundOfTheSameHeadWasJudged(): void
@@ -1248,6 +1266,7 @@ final class PublishVerdictTest extends KernelTestCase
         });
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
 
         $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));
@@ -1495,12 +1514,12 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     // The application's command bus, so the publication the mark queues lands on the application's queue.
-    private function markStale(string $roundId): void
+    private function markStale(string $roundId, WithdrawalCause $cause = WithdrawalCause::FailedCheck): void
     {
         $commands = self::getContainer()->get('command.bus');
         self::assertInstanceOf(MessageBusInterface::class, $commands);
 
-        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($roundId));
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($roundId, $cause));
     }
 
     // The error status is asserted too, so the round is known to be unpublished although the forge took a write for it.
@@ -1568,10 +1587,10 @@ final class PublishVerdictTest extends KernelTestCase
         return $refused;
     }
 
-    private function publishStaleMarkOf(string $roundId): void
+    private function publishStaleMarkOf(string $roundId, WithdrawalCause $cause = WithdrawalCause::FailedCheck): void
     {
         $alreadyHandled = count($this->publicationsOf($roundId));
-        $this->markStale($roundId);
+        $this->markStale($roundId, $cause);
 
         foreach (array_slice($this->publicationsOf($roundId), $alreadyHandled) as $publication) {
             $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
@@ -1626,7 +1645,7 @@ final class PublishVerdictTest extends KernelTestCase
         $handed = new HandedOverChanges($this->fixture->ledger());
         $asks = new OwnerAsks($handed, $this->protectedHeads(), $askLedger ?? $this->fixture->ledger());
 
-        return new PublishVerdictHandler($this->fixture->transactions(), $modes, $handed, $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log, $this->events);
+        return new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews($modes, $handed), $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log, $this->events);
     }
 
     private function protectedHeads(): ProtectedHeads
@@ -1642,10 +1661,19 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => $project, 'change' => $change, 'head' => SampleIdentity::HEAD], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
+    // As the watcher's listing holds it, because the status of a protected head reads its ask for the listed head.
+    private function listTheHead(): void
+    {
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        $entities->persist(new SeenChange('alpha', self::PULL, new OpenChange(new ChangeId(self::PULL), new CommitId(SampleIdentity::HEAD), $this->fixture->clock->now())));
+        $entities->flush();
+    }
+
     private function publishOwnerAsk(): void
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
 
         $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));

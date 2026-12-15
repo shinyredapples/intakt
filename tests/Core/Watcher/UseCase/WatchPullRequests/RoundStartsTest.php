@@ -32,6 +32,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -198,6 +199,6 @@ final class RoundStartsTest extends KernelTestCase
             return $this->state;
         });
 
-        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()));
+        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()));
     }
 }

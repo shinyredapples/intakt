@@ -11,6 +11,8 @@ use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\Standing;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
+use Intakt\Core\Review\Contract\WithdrawalCause;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -50,7 +52,7 @@ final readonly class StaleVerdicts
         }
 
         if (!$round->withdrawalWasRequested()) {
-            $this->rounds->oweWithdrawalOnce($round, $this->ledger->verdictsStale(...));
+            $this->rounds->oweWithdrawalOnce($round, $this->causeOf($decision), $this->ledger->verdictsStale(...));
         }
 
         $this->withdrawOwed($project, $decision->change);
@@ -65,10 +67,15 @@ final readonly class StaleVerdicts
         }
     }
 
+    private function causeOf(HeadDecision $decision): WithdrawalCause
+    {
+        return HeadAdmission::CiCancelled === $decision->admission ? WithdrawalCause::CiCancelled : WithdrawalCause::FailedCheck;
+    }
+
     private function withdraw(StartedRound $round): void
     {
         try {
-            $this->commands->dispatch(new MarkVerdictsStale($round->roundId()));
+            $this->commands->dispatch(new MarkVerdictsStale($round->roundId(), $round->withdrawalCause()));
             // Boundary: rethrown with Review's own reason, because the head_failed card shows only the cause and the bus's wrapper does not say it was the withdrawal that failed.
         } catch (Throwable $refused) {
             throw VerdictsWithdrawalRefused::because($refused);

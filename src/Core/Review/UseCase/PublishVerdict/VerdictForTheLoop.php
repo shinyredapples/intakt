@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -51,9 +52,9 @@ final readonly class VerdictForTheLoop
             return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt does not count a replay as a review of this head.', null, $this->tokenOf($round)));
         }
 
-        // Before any vote is read, because the head was refused after the round started (it failed to boot, or its CI turned red or was cancelled), so an approval queued earlier must never reach the forge as a success; the stale mark carries no cause, so the description holds for every one; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
+        // Before any vote is read, because the head was refused after the round started (it failed to boot, or its CI turned red or was cancelled), so an approval queued earlier must never reach the forge as a success; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
         if ($round->hasStaleVerdicts()) {
-            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).', null, $this->tokenOf($round)));
+            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, $this->withdrawalOf($round->staleCause()), null, $this->tokenOf($round)));
         }
 
         return $this->reviewOf($round);
@@ -80,6 +81,15 @@ final readonly class VerdictForTheLoop
     private function withoutFindings(PublishedVerdict $verdict): LoopPublication
     {
         return new LoopPublication($verdict, OwnerFindings::None);
+    }
+
+    // The cause said apart, because the owner reruns a cancelled CI run but fixes a failed check.
+    private function withdrawalOf(WithdrawalCause $cause): string
+    {
+        return match ($cause) {
+            WithdrawalCause::CiCancelled => 'Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.',
+            WithdrawalCause::FailedCheck => 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).',
+        };
     }
 
     private function reviewOf(ReviewRound $round): LoopPublication

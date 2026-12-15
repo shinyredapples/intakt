@@ -46,7 +46,7 @@ Not handed over:
 
 `Core/Watcher/Contract/HandedOverChanges::isHandedToIntakt(project, change)` answers from the `change_handed_to_intakt` lines alone (`Ledger::readOfKind()`), with the same project and the address compared without letter case, as the tick compares it; a line that is not valid JSON is skipped. The Review module reads it through that contract only.
 
-`Review/UseCase/PublishVerdict/PublishVerdictHandler` publishes a decided round when the project is `reviewer-for-loop` or when its change is handed to Intakt, whatever the mode, so in a `live` project only the handed-over pull requests get a status and a comment; the loop's own heads stay with the weekly report.
+`Review/UseCase/PublishVerdict/PublishVerdictHandler` publishes a decided round when the project is `reviewer-for-loop` or when its change is handed to Intakt, whatever the mode (`Watcher/Contract/PublishedReviews`, the rule the watcher's cancelled status uses too), so in a `live` project only the handed-over pull requests get a status and a comment; the loop's own heads stay with the weekly report.
 
 The publication is the one [Capability tiers](capability-tiers.md) describes: `VerdictForTheLoop` decides the `PublishedVerdict`, its `ReviewToken` is the round's id, and `GitHubForge::publishVerdict()` ends the comment with `<!-- intakt-verdict: <round id> -->` and posts it once, found again by that marker on a retry. The comment's `json` block is the same as in `reviewer-for-loop` mode, its `reviewers` list with each reviewer's own lane, tier, vote and highest severity included (issue #4807).
 
@@ -62,7 +62,9 @@ It also returns `false`, with nothing written, when the pull request is merged o
 
 The read and the append run under the change's publication lock (`ChangePublications`, keyed by the project and the change's canonical address without letter case, `strtolower(ChangeAddress::canonical($change))`), which every publication of the change holds. So a retried publication or a second round of the same head, also one naming the pull request in another letter case or with an old fragment, query or trailing slash, records no second line.
 
-A line the ledger refuses throws `OwnerAskNotRecorded` after the forge write, so Messenger's retry posts only the status again (the comments are found by their markers) and appends the line. Without a GitHub App the forge writes nothing, as for any publication, and no line is recorded. The ask approves nothing: reading the owner's approval and the merge are part 3.
+The line is appended right after the forge took the verdict, before the publication is announced and its label reconciled, because the status of the head reads it: while the ask is not approved the label is `status:waiting-on-you` and the card is in Waiting on you, and the watcher pass that reads the owner's `approve <full commit id>` comment records `owner_approved_head` for the ask's round and moves both on (see [Review flow](review-flow.md#the-status-of-a-protected-head)); the merge itself stays part 3 of #353.
+
+A line the ledger refuses throws `OwnerAskNotRecorded` after the forge write, so Messenger's retry posts only the status again (the comments are found by their markers) and appends the line. Without a GitHub App the forge writes nothing, as for any publication, and no line is recorded. The ask approves nothing: the watcher reads the owner's approval as above, and only the merge is part 3.
 
 The `owner_asked` line also carries `cause` `protected_paths`, see [Outcome causes](outcome-causes.md).
 

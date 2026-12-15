@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Override;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -28,6 +29,8 @@ final class RecordingCommandBus implements MessageBusInterface
     public ?Throwable $discardFailure = null;
     /** @var list<string> */
     public array $markedStale = [];
+    /** @var list<WithdrawalCause> */
+    public array $staleCauses = [];
     public ?Throwable $markFailure = null;
 
     /** @var list<PublishHandedOverChange> */
@@ -44,6 +47,7 @@ final class RecordingCommandBus implements MessageBusInterface
 
         if ($message instanceof MarkVerdictsStale) {
             $this->markedStale[] = $message->roundId;
+            $this->staleCauses[] = $message->cause;
 
             if ($this->markFailure instanceof Throwable) {
                 throw $this->markFailure;

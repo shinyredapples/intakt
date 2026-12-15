@@ -103,6 +103,7 @@ final class FailedReviewerPageTest extends WebTestCase
             new FailureInWords(),
             $vendor,
             $fixture->noFailedJudgings(),
+            $fixture->deployAdmission,
         );
 
         return $reviewChange->review($this->request(), new IgnoredProgress());

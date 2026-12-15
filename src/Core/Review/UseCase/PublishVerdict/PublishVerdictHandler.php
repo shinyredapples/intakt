@@ -9,9 +9,7 @@ use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
-use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
@@ -27,8 +25,7 @@ final readonly class PublishVerdictHandler
 {
     public function __construct(
         private ReviewRounds $rounds,
-        private ProjectModes $modes,
-        private HandedOverChanges $handed,
+        private PublishedReviews $published,
         private VerdictForTheLoop $verdicts,
         private OwnerAsks $ownerAsks,
         private ForgeWrites $forge,
@@ -42,17 +39,11 @@ final readonly class PublishVerdictHandler
     public function __invoke(PublishVerdict $command): void
     {
         $round = $this->rounds->stored($command->roundId);
-        if (!$this->isPublishedFor($round)) {
+        if (!$this->published->arePublishedFor($round->project(), $round->change())) {
             return;
         }
 
         $this->publications->whileHeld($round->project(), $round->change(), fn () => $this->publishLatestStateOf($command->roundId));
-    }
-
-    // In any mode for a pull request handed to Intakt, because the loop leaves it and Intakt's review is the one that counts there, while the loop's own heads of a live project stay with the weekly report.
-    private function isPublishedFor(ReviewRound $round): bool
-    {
-        return ProjectMode::ReviewerForLoop === $this->modes->of($round->project()) || $this->handed->isHandedToIntakt($round->project(), $round->change());
     }
 
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.
@@ -90,29 +81,30 @@ final readonly class PublishVerdictHandler
     {
         $publication = $this->verdicts->publicationOf($round);
         $ask = $this->ownerAsks->askFor($round, $publication->verdict);
-        $published = $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings));
-
-        if ($published && $ask instanceof OwnerAsk) {
-            $this->ownerAsks->record($round, $ask);
-        }
+        $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings), $ask);
     }
 
     // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued keeps what the forge showed before (a stale mark alone leaves it too); never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
-    private function publish(ReviewRound $round, LoopPublication $publication): bool
+    private function publish(ReviewRound $round, LoopPublication $publication, ?OwnerAsk $ask): void
     {
         $verdict = $publication->verdict;
         $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
 
-        if ($published && HeadStatus::Error !== $verdict->status) {
+        if (!$published) {
+            return;
+        }
+
+        // Before the publication is announced and the label follows, because the status of a protected head reads the ask: without its line the head would show in review until the next pass.
+        if ($ask instanceof OwnerAsk) {
+            $this->ownerAsks->record($round, $ask);
+        }
+
+        if (HeadStatus::Error !== $verdict->status) {
             $this->recordPublication($round, $verdict->status, $publication->ownerFindings);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.
-        if ($published) {
-            $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
-        }
-
-        return $published;
+        $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
     }
 
     // Announced after the record's own transaction committed, so a board read on the announcement already holds the new status, also when the publication comes after the judged update.

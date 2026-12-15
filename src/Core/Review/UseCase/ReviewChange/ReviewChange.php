@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Review\Contract\BlockReasons;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeReview;
@@ -35,6 +36,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
@@ -56,6 +58,7 @@ final readonly class ReviewChange implements ChangeReviews
         private FailureInWords $failures,
         private Vendor $vendor,
         private FailedVerdictSteps $failedJudgings,
+        private DeployReviewAdmission $admission,
         private UpperWait $upperWait = new UpperWait(),
         private RoundEndReasons $reasons = new RoundEndReasons(),
     ) {
@@ -74,7 +77,8 @@ final readonly class ReviewChange implements ChangeReviews
     {
         $this->refuseUnmappedTiers($request);
         $target = new ReviewTarget(new ReviewSubject($request->project, $request->checkoutRoot, $request->task, $request->diff), $request->identity);
-        $handled = $this->commands->dispatch(new RunReviewRound($target, $request->panel, $request->round))->last(HandledStamp::class);
+        // Under the deploy's admission, as the watcher's start is, because the CLI, the MCP tool and the bench open rounds too; a refusal is a ReportableFailure, so the caller prints its message.
+        $handled = $this->admission->startWhileOpen(fn (): Envelope => $this->commands->dispatch(new RunReviewRound($target, $request->panel, $request->round)))->last(HandledStamp::class);
         $roundId = $handled?->getResult();
         assert(is_string($roundId));
 

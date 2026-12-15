@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -94,6 +95,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[UsesClass(FlagProjectAsReplay::class)]
 #[UsesClass(ReplayProject::class)]
 #[UsesClass(ReplayMark::class)]
+#[UsesClass(ReviewAdmissionClosed::class)]
 final class ReviewChangeTest extends KernelTestCase
 {
     // One sleep per review ceiling, so the two-reviewer panel reaches its upper wait of three ceilings in three polls.
@@ -483,6 +485,30 @@ final class ReviewChangeTest extends KernelTestCase
         self::assertCount(1, $this->fixture->storedRounds());
     }
 
+    public function testALocalReviewWhileADeployHoldsRoundsBackOpensNoRoundAndSaysWhy(): void
+    {
+        $this->fixture->deployAdmission->close();
+
+        try {
+            $this->reviewChange(static function (): void {})->start($this->request());
+            self::fail('A local review opened a round while a deploy held rounds back.');
+        } catch (ReviewAdmissionClosed $closed) {
+            self::assertSame(ReviewAdmissionClosed::BY_A_DEPLOY, $closed->getMessage());
+        }
+
+        self::assertSame([[], []], [$this->fixture->storedRounds(), $this->fixture->bus->messages]);
+    }
+
+    public function testALocalReviewOpensItsRoundOnceTheDeploysDrainIsLifted(): void
+    {
+        $this->fixture->deployAdmission->close();
+        $this->fixture->deployAdmission->open();
+
+        $this->reviewChange(static function (): void {})->start($this->request());
+
+        self::assertCount(1, $this->fixture->storedRounds());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -534,6 +560,7 @@ final class ReviewChangeTest extends KernelTestCase
             new FailureInWords(),
             $this->tiers,
             new FailedVerdictSteps($this->failureTransport(), $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
+            $this->fixture->deployAdmission,
         );
     }
 
