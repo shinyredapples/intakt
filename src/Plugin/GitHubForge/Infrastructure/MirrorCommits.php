@@ -89,7 +89,6 @@ final readonly class MirrorCommits
     {
         $repository = $this->absolute($repository);
         $this->refuseShallow($repository);
-        $id = sprintf('[0-9a-f]{%d}', $this->widthOf($repository));
         // Because a mirror can hold millions of objects, the listing goes through a stream that spills to disk and only a digest of the commit IDs stays in memory.
         $stored = fopen('php://temp/maxmemory:1048576', 'w+b');
         if (false === $stored) {
@@ -97,47 +96,19 @@ final readonly class MirrorCommits
         }
 
         try {
-            $listed = hash_init('sha256');
-            $commits = 0;
-            foreach ($this->linesOf($repository, ['cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)']) as $line) {
-                // Because git reports an object it cannot read as "<id> missing" and still succeeds, so any other record would drop a commit from the check.
-                if (1 !== preg_match('/^(commit|tree|blob|tag) ('.$id.')$/D', $line, $record)) {
-                    throw CommitNotRead::because('git cat-file listed an object it could not read');
-                }
-
-                if ('commit' === $record[1]) {
-                    fwrite($stored, $record[2]."\n");
-                    hash_update($listed, $record[2]."\n");
-                    ++$commits;
-                }
-            }
-
+            $listed = $this->storeCommitsInto($stored, $repository);
             rewind($stored);
-            $read = hash_init('sha256');
-            $parentsRead = 0;
             $merges = [];
-            foreach ($this->linesOf($repository, ['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], $stored) as $line) {
-                if (1 !== preg_match('/^'.$id.'( '.$id.')*$/D', $line)) {
-                    throw CommitNotRead::because('git rev-list listed a malformed line');
-                }
-
-                $parents = explode(' ', $line);
-                $commit = array_shift($parents);
-                hash_update($read, $commit."\n");
-                ++$parentsRead;
+            foreach ($this->parentsListedFor($stored, $listed, $repository) as $commit => $parents) {
                 if (in_array($base->hash, $parents, true) && in_array($head->hash, $parents, true)) {
                     $merges[] = $commit;
                 }
             }
+
+            return $merges;
         } finally {
             fclose($stored);
         }
-
-        if ($parentsRead !== $commits || !hash_equals(hash_final($listed), hash_final($read))) {
-            throw CommitNotRead::because('git rev-list did not list the parents of every stored commit');
-        }
-
-        return $merges;
     }
 
     /**
@@ -174,16 +145,94 @@ final readonly class MirrorCommits
     }
 
     /**
-     * @param list<string>  $arguments
-     * @param resource|null $input
-     *
+     * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    private function processOf(string $repository, array $arguments, mixed $input): Process
+    private function refuseShallow(string $repository): void
     {
-        $call = $this->hardened->callInBareRepository($repository, ...$arguments);
+        // Because a shallow boundary commit lists no parents, which would hide a merge sitting on it.
+        $shallow = $this->run($repository, ['rev-parse', '--is-shallow-repository']);
+        if (!$shallow->isSuccessful() || 'false' !== trim($shallow->getOutput())) {
+            throw CommitNotRead::because('the repository is shallow or its depth is unknown, so not every commit lists its parents');
+        }
+    }
 
-        return new Process([...$call->command], $call->directory, [...$call->environment], $input);
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function widthOf(string $repository): int
+    {
+        $format = $this->run($repository, ['rev-parse', '--show-object-format']);
+        $width = self::WIDTHS[trim($format->getOutput())] ?? null;
+        if (!$format->isSuccessful() || null === $width) {
+            throw CommitNotRead::because('the repository\'s object format is unknown');
+        }
+
+        return $width;
+    }
+
+    /**
+     * @param resource $stored
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function storeCommitsInto(mixed $stored, string $repository): string
+    {
+        $id = $this->idPatternOf($repository);
+        $digest = hash_init('sha256');
+        $commits = 0;
+        foreach ($this->linesOf($repository, ['cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)']) as $line) {
+            // Because git reports an object it cannot read as "<id> missing" and still succeeds, so any other record would drop a commit from the check.
+            if (1 !== preg_match('/^(commit|tree|blob|tag) ('.$id.')$/D', $line, $record)) {
+                throw CommitNotRead::because('git cat-file listed an object it could not read');
+            }
+
+            if ('commit' === $record[1]) {
+                fwrite($stored, $record[2]."\n");
+                hash_update($digest, $record[2]."\n");
+                ++$commits;
+            }
+        }
+
+        return $commits.' '.hash_final($digest);
+    }
+
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function idPatternOf(string $repository): string
+    {
+        return sprintf('[0-9a-f]{%d}', $this->widthOf($repository));
+    }
+
+    // Because the parents count only once every stored commit is listed, the last step of the walk throws when the listing missed one.
+    /**
+     * @param resource $stored
+     *
+     * @return Generator<string, list<string>>
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function parentsListedFor(mixed $stored, string $listed, string $repository): Generator
+    {
+        $id = $this->idPatternOf($repository);
+        $digest = hash_init('sha256');
+        $commits = 0;
+        foreach ($this->linesOf($repository, ['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], $stored) as $line) {
+            $parents = $this->parentsLine($line, $id);
+            $commit = array_shift($parents);
+            hash_update($digest, $commit."\n");
+            ++$commits;
+            yield $commit => $parents;
+        }
+
+        if (!hash_equals($listed, $commits.' '.hash_final($digest))) {
+            throw CommitNotRead::because('git rev-list did not list the parents of every stored commit');
+        }
     }
 
     /**
@@ -218,30 +267,29 @@ final readonly class MirrorCommits
     }
 
     /**
+     * @return non-empty-list<string>
+     *
      * @throws CommitNotRead
-     * @throws RepositoryAttributesRefused
      */
-    private function refuseShallow(string $repository): void
+    private function parentsLine(string $line, string $id): array
     {
-        // Because a shallow boundary commit lists no parents, which would hide a merge sitting on it.
-        $shallow = $this->run($repository, ['rev-parse', '--is-shallow-repository']);
-        if (!$shallow->isSuccessful() || 'false' !== trim($shallow->getOutput())) {
-            throw CommitNotRead::because('the repository is shallow or its depth is unknown, so not every commit lists its parents');
+        if (1 !== preg_match('/^'.$id.'( '.$id.')*$/D', $line)) {
+            throw CommitNotRead::because('git rev-list listed a malformed line');
         }
+
+        return explode(' ', $line);
     }
 
     /**
-     * @throws CommitNotRead
+     * @param list<string>  $arguments
+     * @param resource|null $input
+     *
      * @throws RepositoryAttributesRefused
      */
-    private function widthOf(string $repository): int
+    private function processOf(string $repository, array $arguments, mixed $input): Process
     {
-        $format = $this->run($repository, ['rev-parse', '--show-object-format']);
-        $width = self::WIDTHS[trim($format->getOutput())] ?? null;
-        if (!$format->isSuccessful() || null === $width) {
-            throw CommitNotRead::because('the repository\'s object format is unknown');
-        }
+        $call = $this->hardened->callInBareRepository($repository, ...$arguments);
 
-        return $width;
+        return new Process([...$call->command], $call->directory, [...$call->environment], $input);
     }
 }
