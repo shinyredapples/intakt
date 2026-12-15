@@ -382,14 +382,14 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
-    private static function replacementOf(string $name): string
-    {
-        return str_replace('"probe_show_probe"', '"'.$name.'"', self::REPLACEMENT);
-    }
-
     private static function vendorRouteAt(string $name): string
     {
         return $name.":\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n";
+    }
+
+    private static function replacementOf(string $name): string
+    {
+        return str_replace('"probe_show_probe"', '"'.$name.'"', self::REPLACEMENT);
     }
 
     // Because a route the kernel's boot loads only on its first load is gone on any later one, the kernel imports the folder config/first-load only until its own boot has loaded the routes.
