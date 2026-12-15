@@ -78,6 +78,7 @@ use Intakt\Core\Review\Contract\ReviewTerms;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictIdentity;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
@@ -88,6 +89,7 @@ use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Core\Watcher\Domain\FailedBoot;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
@@ -1839,7 +1841,35 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertCount(1, $this->publishedStatuses());
-        self::assertSame([LedgerEventKind::HeadFailed, LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::HeadFailed, LedgerEventKind::HeadRed], $this->ledger->kinds(), 'The refusal comes after the red line, and the next read records the head red again.');
+    }
+
+    public function testARefusedCancelledStatusStillLetsTheHeadsRedLineAndItsLaneMarkClearingHappen(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-cancelled');
+        $this->forgeWrites->refuses = true;
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::HeadFailed], $this->ledger->kinds());
+        self::assertLessThanOrEqual($this->clock->now(), $this->queuedInTheReviewLane('7')->lookAgainAt);
+    }
+
+    public function testACancelledHeadWhoseCancelledLineWasRecordedBeforeAnyStatusWasPublishedGetsItsFirstStatus(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $head = RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z');
+        // As a release without the status wrote it, so only the record of a taken status may end the retries.
+        new WatcherLedger($this->ledger)->headDecided('alpha', new HeadDecision($head, HeadAdmission::CiCancelled, $this->clock->now()));
+        $this->listing->opens('alpha', $head);
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame([['7', str_repeat(self::RED, 40), HeadStatus::Failure, 'The CI run was cancelled and no newer run replaced it.']], $this->publishedStatuses());
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
     }
 
     public function testACancelledRunThatANewerRunOfTheSameOriginReplacedPublishesNoStatus(): void
@@ -2781,6 +2811,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([WithdrawalCause::CiCancelled], $this->commands->staleCauses);
         self::assertSame([], $this->publishedStatuses());
     }
 
@@ -3528,7 +3559,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)));
-        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger()), $ledger, $this->forgeWrites, $rounds);
+        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger()), $this->forgeWrites, $rounds, $this->entities);
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts, $cancelled), $starts, $backOff, $decisions);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));

@@ -206,7 +206,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturn(true);
         $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), $ledger, $redactor, $logger, new MainCanaryClaims($entities, $clock)));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, new CancelledHeadStatus(new ConfiguredProjectModes([]), new HandedOverChanges(new InMemoryLedger()), $ledger, self::createStub(ForgeWrites::class), $rounds)), $starts, $backOff, $decisions);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, new CancelledHeadStatus(new ConfiguredProjectModes([]), new HandedOverChanges(new InMemoryLedger()), self::createStub(ForgeWrites::class), $rounds, $entities)), $starts, $backOff, $decisions);
         $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturn(ReviewStatus::InReview);

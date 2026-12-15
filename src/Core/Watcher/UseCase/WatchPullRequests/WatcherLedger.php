@@ -67,19 +67,6 @@ final readonly class WatcherLedger
         }
     }
 
-    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
-    public function stillRed(string $project, HeadDecision $decision): bool
-    {
-        if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
-            return false;
-        }
-
-        $subject = $this->subjectOf($project, $decision->change->id->value);
-        $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
-
-        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
-    }
-
     // A pending line, so it settles an earlier failure as a pending head does; its cause tells the views it waits for its head, not for CI.
     public function headAwaited(string $project, OpenChange $head, DateTimeImmutable $readAgainAt): void
     {
@@ -250,6 +237,19 @@ final readonly class WatcherLedger
         $payload = $newest instanceof RecordedEvent ? json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR) : null;
 
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
+    }
+
+    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
+    private function stillRed(string $project, HeadDecision $decision): bool
+    {
+        if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
+            return false;
+        }
+
+        $subject = $this->subjectOf($project, $decision->change->id->value);
+        $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
+
+        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
     }
 
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool

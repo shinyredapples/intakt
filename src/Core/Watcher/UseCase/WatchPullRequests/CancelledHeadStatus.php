@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Domain\CancelledStatus;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
@@ -24,25 +26,32 @@ final readonly class CancelledHeadStatus
     public function __construct(
         private ProjectModes $modes,
         private HandedOverChanges $handed,
-        private WatcherLedger $ledger,
         private ForgeWrites $forge,
         private StartedRounds $rounds,
+        private EntityManagerInterface $entities,
     ) {
     }
 
-    // Only while the head's cancelled line is not written yet, and before it is, so a refused write leaves no line and the head's next read tries again, while a head whose line stands is not posted again on every read of its CI (#4780).
+    // Until the forge takes it, because a cancelled head is read every interval (#4780), so a refused write is sent again on its next read, while a head whose status was taken is not posted again.
     public function publishFor(string $project, HeadDecision $decision): void
     {
-        if (HeadAdmission::CiCancelled !== $decision->admission || $this->ledger->stillRed($project, $decision) || !$this->isPublishedFor($project, $decision->change)) {
+        if (HeadAdmission::CiCancelled !== $decision->admission || !$this->isPublishedFor($project, $decision->change)) {
             return;
         }
 
-        // A head with a round has its status from Review, whose withdrawal turns it to failure, so a second status would race it.
+        // A head with a round has its status from Review, whose withdrawal names the cancellation, so a second status would race it.
         if ($this->rounds->roundAt($project, $decision->change) instanceof StartedRound) {
             return;
         }
 
-        $this->forge->publishVerdict($project, $decision->change->id, $this->statusOf($project, $decision->change));
+        $taken = $this->entities->find(CancelledStatus::class, ['project' => $project, 'change' => $decision->change->id->value]);
+        if (true === $taken?->isOn($decision->change)) {
+            return;
+        }
+
+        if ($this->forge->publishVerdict($project, $decision->change->id, $this->statusOf($project, $decision->change))) {
+            $this->remember($project, $decision->change, $taken);
+        }
     }
 
     // By the rule Review publishes its verdicts with, so the loop gets the status on exactly the heads it gets a review on.
@@ -61,5 +70,16 @@ final readonly class CancelledHeadStatus
     private function tokenOf(string $project, OpenChange $change): ReviewToken
     {
         return new ReviewToken(self::TOKEN_PREFIX.hash('sha256', json_encode([$project, $change->id->value, $change->head->hash], JSON_THROW_ON_ERROR)));
+    }
+
+    private function remember(string $project, OpenChange $change, ?CancelledStatus $taken): void
+    {
+        if ($taken instanceof CancelledStatus) {
+            $taken->publishedOn($change);
+        } else {
+            $this->entities->persist(new CancelledStatus($project, $change));
+        }
+
+        $this->entities->flush();
     }
 }

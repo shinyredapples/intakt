@@ -11,6 +11,7 @@ use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use NoDiscard;
@@ -170,11 +171,11 @@ final readonly class StartedRounds
     /**
      * @param Closure(StartedRound): void $record
      */
-    public function oweWithdrawalOnce(StartedRound $round, Closure $record): void
+    public function oweWithdrawalOnce(StartedRound $round, WithdrawalCause $cause, Closure $record): void
     {
-        $this->entities->getConnection()->transactional(function () use ($round, $record): void {
+        $this->entities->getConnection()->transactional(function () use ($round, $cause, $record): void {
             $marked = 1 === $this->update($round, ['stale' => true], ['stale' => false]);
-            $this->update($round, ['withdrawalRequested' => true, 'withdrawalOwed' => true], ['withdrawalRequested' => false]);
+            $this->update($round, ['withdrawalRequested' => true, 'withdrawalOwed' => true, 'withdrawalCause' => $cause->value], ['withdrawalRequested' => false]);
 
             if ($marked) {
                 $record($round);

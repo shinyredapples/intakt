@@ -13,13 +13,13 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Domain\CancelledStatus;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\CancelledHeadStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
-use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -27,7 +27,6 @@ use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
-use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -37,10 +36,10 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(CancelledHeadStatus::class)]
+#[CoversClass(CancelledStatus::class)]
 #[UsesClass(StartedRounds::class)]
 #[UsesClass(PendingHeads::class)]
 #[UsesClass(DiscardedRounds::class)]
-#[UsesClass(WatcherLedger::class)]
 #[UsesClass(HandedOverChanges::class)]
 #[UsesClass(ConfiguredProjectModes::class)]
 #[UsesClass(HeadDecision::class)]
@@ -49,9 +48,10 @@ use Symfony\Component\Uid\Uuid;
 final class CancelledHeadStatusTest extends TestCase
 {
     private const string HEAD = 'dddddddddddddddddddddddddddddddddddddddd';
+    private const string NEXT = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
     private RecordingForgeWrites $forge;
-    private InMemoryLedger $lines;
+    private ?CancelledStatus $taken = null;
 
     public function testACancelledHeadOfAReviewerForLoopProjectGetsAFailedStatusOnItsExactHeadWithTheCancelledReasonAndNoComment(): void
     {
@@ -89,23 +89,22 @@ final class CancelledHeadStatusTest extends TestCase
         self::assertSame([], $this->forge->published);
     }
 
-    public function testACancelledHeadWhoseCancelledLineIsRecordedIsNotPostedAgain(): void
+    public function testACancelledHeadWhoseStatusTheForgeTookIsNotPostedAgain(): void
     {
-        $decision = $this->decided(HeadAdmission::CiCancelled);
-        new WatcherLedger($this->lines)->headDecided('alpha', $decision);
+        $this->taken = new CancelledStatus('alpha', $this->decided(HeadAdmission::CiCancelled)->change);
 
-        $this->publisher('reviewer-for-loop')->publishFor('alpha', $decision);
+        $this->publisher('reviewer-for-loop')->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
 
         self::assertSame([], $this->forge->published);
     }
 
-    public function testACancelledHeadWhoseOnlyRecordedLineIsAFailedRunGetsTheStatus(): void
+    public function testACancelledHeadGetsItsStatusThoughTheForgeTookOneOnAnEarlierHeadOfThePullRequest(): void
     {
-        new WatcherLedger($this->lines)->headDecided('alpha', $this->decided(HeadAdmission::Red));
+        $this->taken = new CancelledStatus('alpha', $this->decided(HeadAdmission::CiCancelled)->change);
 
-        $this->publisher('reviewer-for-loop')->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
+        $this->publisher('reviewer-for-loop')->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled, self::NEXT));
 
-        self::assertCount(1, $this->forge->published);
+        self::assertSame(self::NEXT, $this->onlyPublished()->head->hash);
     }
 
     public function testARefusedWriteReachesTheCaller(): void
@@ -122,7 +121,7 @@ final class CancelledHeadStatusTest extends TestCase
         $status = $this->publisher('reviewer-for-loop');
         $status->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
         $status->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
-        $status->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'));
+        $status->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled, self::NEXT));
 
         $tokens = array_map(static fn (array $published): string => $published['verdict']->token->value, $this->forge->published);
         self::assertSame($tokens[0], $tokens[1]);
@@ -133,7 +132,6 @@ final class CancelledHeadStatusTest extends TestCase
     protected function setUp(): void
     {
         $this->forge = new RecordingForgeWrites();
-        $this->lines = new InMemoryLedger();
     }
 
     private function publisher(string $mode, ?string $handedOver = null): CancelledHeadStatus
@@ -141,11 +139,12 @@ final class CancelledHeadStatusTest extends TestCase
         $openings = self::createStub(Ledger::class);
         $openings->method('readOfKind')->willReturn(new RecordedEvents(null === $handedOver ? [] : [$this->handedOver($handedOver)]));
 
-        // No stored round, because a head with one is the handler test's case.
+        // No stored round, because a head with one is the handler test's case; the publication record is the one the test gives.
         $entities = self::createStub(EntityManagerInterface::class);
+        $entities->method('find')->willReturnCallback(fn (): ?CancelledStatus => $this->taken);
         $rounds = new StartedRounds($entities, new PendingHeads($entities, new MockClock()), new DiscardedRounds(self::createStub(MessageBusInterface::class), new NullLogger()));
 
-        return new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($openings), new WatcherLedger($this->lines), $this->forge, $rounds);
+        return new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($openings), $this->forge, $rounds, $entities);
     }
 
     private function handedOver(string $change): RecordedEvent

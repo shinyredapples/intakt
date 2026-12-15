@@ -29,6 +29,7 @@ use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictPublished;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -927,6 +928,15 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame(self::WITHDRAWN, array_last($this->statusesOn(SampleIdentity::HEAD)));
     }
 
+    public function testAWithdrawalForACancelledCiRunSaysTheRunWasCancelled(): void
+    {
+        $round = $this->publishedRoundAt(SampleIdentity::HEAD);
+
+        $this->publishStaleMarkOf($round, WithdrawalCause::CiCancelled);
+
+        self::assertSame(['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.'], array_last($this->statusesOn(SampleIdentity::HEAD)));
+    }
+
     public function testAWithdrawalWritesNothingOnceALaterRoundOfTheSameHeadWasJudged(): void
     {
         $first = $this->publishedRoundAt(SampleIdentity::HEAD);
@@ -1495,12 +1505,12 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     // The application's command bus, so the publication the mark queues lands on the application's queue.
-    private function markStale(string $roundId): void
+    private function markStale(string $roundId, WithdrawalCause $cause = WithdrawalCause::FailedCheck): void
     {
         $commands = self::getContainer()->get('command.bus');
         self::assertInstanceOf(MessageBusInterface::class, $commands);
 
-        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($roundId));
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($roundId, $cause));
     }
 
     // The error status is asserted too, so the round is known to be unpublished although the forge took a write for it.
@@ -1568,10 +1578,10 @@ final class PublishVerdictTest extends KernelTestCase
         return $refused;
     }
 
-    private function publishStaleMarkOf(string $roundId): void
+    private function publishStaleMarkOf(string $roundId, WithdrawalCause $cause = WithdrawalCause::FailedCheck): void
     {
         $alreadyHandled = count($this->publicationsOf($roundId));
-        $this->markStale($roundId);
+        $this->markStale($roundId, $cause);
 
         foreach (array_slice($this->publicationsOf($roundId), $alreadyHandled) as $publication) {
             $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
