@@ -145,6 +145,15 @@ final readonly class CheckStartupClisCommand
         }
     }
 
+    // Its own, because a CLI may write its settings or a login under HOME, and the probe must leave nothing in the container's home.
+    private function emptyHome(): string
+    {
+        $home = sys_get_temp_dir().'/intakt-cli-probe-'.bin2hex(random_bytes(8));
+        new Filesystem()->mkdir($home, 0o700);
+
+        return $home;
+    }
+
     private function probe(string $cli, string $home): ?string
     {
         $probe = new Process([$cli, '--version'], $home, $this->isolatedEnvironment($home), timeout: self::PROBE_SECONDS);
@@ -164,15 +173,6 @@ final readonly class CheckStartupClisCommand
             self::NOT_FOUND => 'not found on PATH, or not executable',
             default => sprintf('"%s --version" exited with %d', $cli, $probe->getExitCode()),
         };
-    }
-
-    // Its own, because a CLI may write its settings or a login under HOME, and the probe must leave nothing in the container's home.
-    private function emptyHome(): string
-    {
-        $home = sys_get_temp_dir().'/intakt-cli-probe-'.bin2hex(random_bytes(8));
-        new Filesystem()->mkdir($home, 0o700);
-
-        return $home;
     }
 
     /**
