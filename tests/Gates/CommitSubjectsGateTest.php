@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CommitSubjectsGate;
+use Intakt\Gates\OtherProjectReferences;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(CommitSubjectsGate::class)]
+#[CoversClass(OtherProjectReferences::class)]
 #[UsesClass(Workspace::class)]
 final class CommitSubjectsGateTest extends SandboxTestCase
 {
@@ -51,6 +54,103 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         $subject = 'feat: '.str_repeat('a', 95);
 
         self::assertTrue($this->checkCommitsWith([$subject])->failed('commits'));
+    }
+
+    public function testALongBodyDoesNotCountTowardsTheSubjectLength(): void
+    {
+        $run = $this->checkCommitsWith(["feat: add a thing\n\n".str_repeat('word ', 40)]);
+
+        self::assertTrue($run->passed('commits'), $run->output());
+    }
+
+    #[DataProvider('plainOtherProjectReferences')]
+    public function testAPlainReferenceToAnotherProjectInTheSubjectFails(string $reference): void
+    {
+        $run = $this->checkCommitsWith(['fix: follow '.$reference]);
+
+        self::assertTrue($run->failed('commits'), $run->output());
+        self::assertStringContainsString('subject: '.$reference.' links another project', $run->findingsOf('commits'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function plainOtherProjectReferences(): iterable
+    {
+        yield 'issue shorthand' => ['symfony/symfony#68358'];
+        yield 'commit shorthand' => ['symfony/symfony@0a1b2c3d'];
+        yield 'issue address' => ['https://github.com/symfony/symfony/issues/68358'];
+        yield 'pull request address' => ['https://github.com/symfony/ai/pull/12'];
+        yield 'commit address' => ['https://github.com/symfony/ai/commit/0a1b2c3d4e5f'];
+        yield 'address without scheme' => ['github.com/symfony/ai/pull/12'];
+    }
+
+    public function testAPlainReferenceToAnotherProjectInTheBodyFailsWithItsLine(): void
+    {
+        $run = $this->checkCommitsWith(["fix: round half up\n\nSee the report in\nsymfony/symfony#68358 for details.", 'docs: clean follow-up']);
+
+        self::assertTrue($run->failed('commits'), $run->output());
+        self::assertStringContainsString('message line 4: symfony/symfony#68358 links another project', $run->findingsOf('commits'));
+        self::assertStringNotContainsString('docs: clean follow-up', $run->findingsOf('commits'));
+    }
+
+    #[DataProvider('acceptedOtherProjectReferences')]
+    public function testAnUnlinkedOrOptedInReferenceToAnotherProjectPasses(string $message): void
+    {
+        $run = $this->checkCommitsWith([$message]);
+
+        self::assertTrue($run->passed('commits'), $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function acceptedOtherProjectReferences(): iterable
+    {
+        yield 'shorthand in backticks in the subject' => ['fix: follow `symfony/symfony#68358`'];
+        yield 'commit shorthand in backticks in the body' => ["fix: round half up\n\nLike `symfony/symfony@0a1b2c3d` did."];
+        yield 'address in backticks' => ["fix: round half up\n\nSee `https://github.com/symfony/symfony/issues/68358`."];
+        yield 'address in double backticks' => ["fix: round half up\n\nSee `` `https://github.com/symfony/ai/pull/12` ``."];
+        yield 'address in a fenced block' => ["fix: round half up\n\n```\nhttps://github.com/symfony/ai/pull/12\n```"];
+        yield 'opt-in on the same line' => ["fix: round half up\n\nReported as https://github.com/symfony/ai/pull/12 <!-- upstream-link: reply for its maintainers -->"];
+        yield 'this repository in shorthand' => ['fix: follow shinyredapples/intakt#4583'];
+        yield 'this repository in another letter case' => ['fix: follow ShinyRedApples/Intakt#4583'];
+        yield 'this repository as an address' => ["fix: round half up\n\nSee https://github.com/shinyredapples/intakt/pull/4583."];
+        yield 'a same-repository number' => ['fix: follow #4583'];
+        yield 'a path that is no reference' => ['fix: read docs/user/README.md#setup'];
+    }
+
+    #[DataProvider('stillLinkedOtherProjectReferences')]
+    public function testAReferenceThatGithubStillLinksFails(string $message): void
+    {
+        $run = $this->checkCommitsWith([$message]);
+
+        self::assertTrue($run->failed('commits'), $run->output());
+        self::assertStringContainsString('symfony/ai', $run->findingsOf('commits'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function stillLinkedOtherProjectReferences(): iterable
+    {
+        yield 'an opt-in without a reason' => ["fix: round half up\n\nSee symfony/ai#12 <!-- upstream-link: -->"];
+        yield 'an opt-in on another line' => ["fix: round half up\n\nSee symfony/ai#12 <!-- upstream-link: wanted -->\nand symfony/ai#13 too."];
+        yield 'an opt-in inside backticks' => ["fix: round half up\n\nSee symfony/ai#12 `<!-- upstream-link: wanted -->`"];
+        yield 'an escaped backtick' => ["fix: round half up\n\nSee \\`symfony/ai#12`"];
+        yield 'an unmatched backtick' => ["fix: round half up\n\nSee `symfony/ai#12"];
+        yield 'after a closed fenced block' => ["fix: round half up\n\n```\nlog\n```\nsymfony/ai#12"];
+    }
+
+    public function testAReferenceToAnotherProjectAlreadyOnTheBaseBranchIsNotChecked(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->commitAll('fix: follow symfony/symfony#68358');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->commitAll('feat: new work');
+
+        self::assertTrue($sandbox->runGate(new CommitSubjectsGate())->passed('commits'));
     }
 
     public function testCommitsAlreadyOnTheBaseBranchAreNotChecked(): void

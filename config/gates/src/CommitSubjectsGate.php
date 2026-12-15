@@ -30,7 +30,7 @@ final readonly class CommitSubjectsGate implements Gate
             return GateResult::failedBecause($this->name(), 'no base branch found, pass --base=<ref>');
         }
 
-        $log = $workspace->git(['log', '--format=%H%x09%P%x09%s', $mergeBase.'..HEAD']);
+        $log = $workspace->git(['log', '-z', '--format=%H%x09%P%x09%B', $mergeBase.'..HEAD']);
 
         if (!$log->succeeded()) {
             return GateResult::failedBecause($this->name(), 'git log failed: '.$log->firstErrorLine());
@@ -47,14 +47,16 @@ final readonly class CommitSubjectsGate implements Gate
     private function nonConformingCommits(Workspace $workspace, string $log): array
     {
         $findings = [];
-        $lines = array_values(array_filter(explode("\n", $log), static fn (string $line): bool => '' !== $line));
+        $records = array_values(array_filter(explode("\0", $log), static fn (string $record): bool => '' !== trim($record)));
 
-        foreach ($lines as $line) {
-            [$hash, $parents, $subject] = explode("\t", $line, 3) + ['', '', ''];
+        foreach ($records as $record) {
+            [$hash, $parents, $message] = explode("\t", ltrim($record, "\n"), 3) + ['', '', ''];
 
-            if (!$this->isGithubTestMerge($workspace, $hash, $parents) && !$this->conforms($subject)) {
-                $findings[] = substr($hash, 0, 8).' '.$subject;
+            if ($this->isGithubTestMerge($workspace, $hash, $parents)) {
+                continue;
             }
+
+            $findings = [...$findings, ...$this->subjectFindings($hash, $message), ...$this->referenceFindings($hash, $message)];
         }
 
         return $findings;
@@ -90,8 +92,41 @@ final readonly class CommitSubjectsGate implements Gate
         return null !== $baseTip && $workspace->git(['merge-base', '--is-ancestor', $commit, $baseTip])->succeeded();
     }
 
+    /**
+     * @return list<string>
+     */
+    private function subjectFindings(string $hash, string $message): array
+    {
+        $subject = $this->subjectOf($message);
+
+        return $this->conforms($subject) ? [] : [substr($hash, 0, 8).' '.$subject];
+    }
+
+    // Because git's %s joins the lines of the first paragraph with spaces, and the subject check has always read %s.
+    private function subjectOf(string $message): string
+    {
+        $paragraph = preg_split('/\n[ \t]*\n/', trim($message), 2)[0] ?? '';
+
+        return (string) preg_replace('/[ \t]*\n[ \t]*/', ' ', $paragraph);
+    }
+
     private function conforms(string $subject): bool
     {
         return mb_strlen($subject) <= self::MAXIMUM_LENGTH && 1 === preg_match(self::CONVENTIONAL_SUBJECT, $subject);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function referenceFindings(string $hash, string $message): array
+    {
+        $findings = [];
+
+        foreach (new OtherProjectReferences()->in($message) as [$line, $reference]) {
+            $findings[] = substr($hash, 0, 8).' '.(1 === $line ? 'subject' : 'message line '.$line).': '.$reference
+                .' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line';
+        }
+
+        return $findings;
     }
 }
