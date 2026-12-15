@@ -34,7 +34,7 @@ A pull request merged or closed before the review reads it or posts its verdict 
 
 ## No verdict on an empty pull request
 
-An open pull request whose diff is empty (its head holds the same files as its base) gets no verdict either: no reviewer sees it, so no finding is raised against the change. Intakt records the head as failed with the cause `the review input is empty`, which is a problem with what was given to review, not with the change. Push a commit that changes something, or close the pull request ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+An open pull request whose diff is empty (no changes since its branch diverged from the target branch, for example an empty commit) gets no verdict either: no reviewer sees it, so no finding is raised against the change. Intakt records the head as failed with the cause `the review input is empty` (if the connection drops before it can record this, the head stays due and is retried once the connection returns), which is a problem with what was given to review, not with the change. Push a commit that changes something, or close the pull request ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 

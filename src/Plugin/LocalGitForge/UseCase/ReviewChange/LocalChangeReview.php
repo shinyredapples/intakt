@@ -103,7 +103,7 @@ final readonly class LocalChangeReview
         $this->onStop->stop();
     }
 
-    // An open pull request with no diff has nothing to review: that is a fault of the review's input, so it fails the start instead of reaching a panel that would judge the empty patch.
+    // A panel would otherwise judge an empty patch.
     private function refuseEmptyPullRequest(ReviewChangeInput $input, Change $change): void
     {
         if (null !== ChangeAddress::pullRequestNumber($input->change) && '' === trim($change->diff->patch)) {
