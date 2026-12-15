@@ -1673,7 +1673,7 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
-- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was cancelled and no newer run replaced it (see [A cancelled head](#a-cancelled-head)), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
 
   Intakt reviews each head once, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Push a new commit to the pull request, an empty one does (`git commit --allow-empty`), to have it reviewed again.
 
@@ -1738,7 +1738,11 @@ Another author's head, a head from a fork (also a deleted fork, whoever opened i
 
 The watcher keeps reading the CI of a head the review lane admitted by age (pending for 30 minutes) after its round starts. When it reads red CI there, it marks that round stale, which withdraws its approvals.
 
-When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again: that head's status becomes `failure` with the description "Intakt withdrew its review: this head failed a check after its round started (boot or CI).", or "Intakt withdrew its review: the CI run was cancelled and no newer run replaced it." when its CI run was cancelled, and no comment (a round stored as a replay keeps its replay `error` instead). This replaces an approval already published, also when the mark lands while it is being posted.
+When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again.
+
+That head's status becomes `failure` with the description "Intakt withdrew its review: this head failed a check after its round started (boot or CI).", or "Intakt withdrew its review: the CI run was cancelled and no newer run replaced it." when its CI run was cancelled, and no comment (a round stored as a replay keeps its replay `error` instead).
+
+This replaces an approval already published, also when the mark lands while it is being posted.
 
 When the withdrawal cannot be recorded at once, the watcher keeps it owed and tries it again on the pull request's next check, also when the head boots by then, and starts no new round for that head before it succeeded.
 
@@ -1750,11 +1754,15 @@ A publication of a round is dropped when a later round of the same pull request 
 
 #### A cancelled head
 
-A head whose CI run was cancelled and no newer run of the same workflow, event and pull request replaced it gets no review (see [Capability tiers per project](#capability-tiers-per-project)). So that the loop does not wait for a verdict that never comes, the watcher publishes the commit status `intakt/review` on that exact head itself: `failure` with the description "The CI run was cancelled and no newer run replaced it.", the reason its `head_red` line carries too, and no comment, label or review.
+A head whose CI run was cancelled and no newer run of the same workflow, event and pull request replaced it gets no review (see [Capability tiers per project](#capability-tiers-per-project)). So that the loop does not wait for a verdict that never comes, the watcher publishes the commit status `intakt/review` on that exact head itself.
+
+It is `failure` with the description "The CI run was cancelled and no newer run replaced it.", the reason its `head_red` line carries too, and no comment, label or review.
 
 It does so in a `reviewer-for-loop` project and for a pull request [handed to Intakt](#pull-requests-handed-to-intakt), as for a verdict, until GitHub takes it, and then posts it no more.
 
-When GitHub refuses the status, the head's `head_red` line is already written, so the head is red in the ledger meanwhile, and its review lane place is already freed. The refusal goes to the log as a warning and does not count as a watcher failure: the head gets no `head_failed` card, does not back off and is not handed over for it, and it does not count toward the install-wide back-off. The next watcher tick reads the head again (once a minute) and sends the status again, until GitHub takes it.
+When GitHub refuses the status, the head's `head_red` line is already written, so the head is red in the ledger meanwhile, and its review lane place is already freed.
+
+The refusal goes to the log as a warning and does not count as a watcher failure: the head gets no `head_failed` card, does not back off and is not handed over for it, and it does not count toward the install-wide back-off. The next watcher tick reads the head again (once a minute) and sends the status again, until GitHub takes it.
 
 A head that a push moved on before Intakt read the pull request again waits for the next listing and gets no status. A head Intakt already started a review of, whose CI is rerun and then cancelled, gets its review withdrawn instead, with the cancelled description (see above).
 
