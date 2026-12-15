@@ -332,6 +332,12 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line).
 
+  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
+
+  `ChangedHeads` dispatches that event once the listing's transaction committed, before it queues the review lane, and only when a listed pull request's commit differs from the one listed before (a first listing counts; a title edit or timestamp at the same commit does not). The push still waits for the worker's end, and `LiveBoardHeadline` skips a board equal to the last one pushed.
+
+  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
+
   A pushed column is rendered from `Board::pageOf(column)` (#4862, part 2 of #4857): the stream passes that page and `pushed: true` (which only keeps the start fold). The column holds the first `Board::PAGE_LIMIT` (12) across every project and each project's own first 12, deduplicated, newest first, each card with its scopes, so a quieter project keeps its cards. No diff is loaded.
 
   These pages of `Board::PUSHED_COLUMNS` are the only cards `LiveBoardHeadline` prices and marks (`Board::pushedCards()`, #4858).
