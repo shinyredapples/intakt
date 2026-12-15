@@ -124,6 +124,16 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertSame(self::WRITES, $this->writes);
         self::assertSame([4870 => ['intakt', 'priority:high', 'blocker'], 4871 => ['intakt', 'blocker'], 4872 => ['intakt'], 4873 => ['intakt']], $this->labels);
+        self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+    }
+
+    public function testASecondGreenLookOfAMarkedHeadStillGoesFirstByTheRecordedMark(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look();
+        $look->lookedAt($this->queuedFix());
+
+        self::assertTrue($look->lookedAt($this->queuedFix())->blocker);
     }
 
     public function testAnAuditFailingOnlyOnAPullRequestsHeadLeavesTheIssueAndThePullRequestUnmarked(): void
@@ -215,6 +225,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertNotNull($looked->firstGreenAt);
         self::assertSame([self::WRITES[0]], $this->writes);
+        self::assertSame([false, false], [$looked->blocker, $this->queuedFix()->blocker], 'A half-written mark gives no review priority.');
         self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI or other heads: '.self::REJECTED_WRITE);
     }
 

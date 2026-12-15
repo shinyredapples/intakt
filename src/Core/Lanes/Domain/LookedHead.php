@@ -13,6 +13,8 @@ final readonly class LookedHead
         public ReviewLaneHead $head,
         public HeadLook $look,
         public ?DateTimeImmutable $firstGreenAt = null,
+        // Also true when this very look confirmed the head, because the row the turn read predates that write.
+        public bool $blocker = false,
     ) {
     }
 }
