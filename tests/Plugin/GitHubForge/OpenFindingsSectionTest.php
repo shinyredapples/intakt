@@ -105,6 +105,21 @@ final class OpenFindingsSectionTest extends TestCase
         }
     }
 
+    public function testAnUnclosedFenceInAListItemIsClosedAtTheOpenersIndent(): void
+    {
+        $first = (string) $this->bodyFor("1. Run\n\n   ```bash\n   make\n");
+
+        self::assertSame("1. Run\n\n   ```bash\n   make\n   ```\n\n".self::MARKED, $first);
+        self::assertNull($this->bodyFor($first));
+    }
+
+    public function testAnIndentedTildeFenceIsClosedByAnUnindentedCloser(): void
+    {
+        $body = " ~~~\n<!-- intakt-open-findings -->\n~~~\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->";
+
+        self::assertSame(" ~~~\n<!-- intakt-open-findings -->\n~~~\n".self::MARKED, $this->bodyFor($body));
+    }
+
     public function testAnInlineCodeSpanOfThreeBackticksOpensNoFence(): void
     {
         $body = "Run ```make``` first.\n<!-- intakt-open-findings -->\nOld list.\n<!-- /intakt-open-findings -->";

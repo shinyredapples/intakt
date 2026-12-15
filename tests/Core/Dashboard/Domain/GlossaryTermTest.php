@@ -50,7 +50,7 @@ final class GlossaryTermTest extends TestCase
 
     public function testTheToFixTermKeepsEveryQualifyingP1AndP2FindingWhateverTheVerdictStepMarked(): void
     {
-        self::assertStringContainsString("every P1 and P2 finding that passed the quote check, whatever the Code reviewers' verdict step marked", GlossaryTerm::ToFix->explanation());
+        self::assertStringContainsString("every P1 and P2 finding that passed the quote check and that no declaration in the head refuted, whatever the Code reviewers' verdict step marked", GlossaryTerm::ToFix->explanation());
     }
 
     public function testTheReviewPassTermIntroducesTheVerdictStepAsFormerlyTheJudge(): void

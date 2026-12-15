@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Review\Domain\MissingNameClaim;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The class-like, function or constant a finding claims is missing, or the member of a class-like, kept as the finding spells it, so a search can resolve it in the cited file and accept only a declaration of that very kind; excluded, because it is built per search, not by the container; only the tests build it until the verdict step uses it (issue #4848).
+// The class-like, function or constant a finding claims is missing, or the member of a class-like, kept as the finding spells it, so a search can resolve it in the cited file and accept only a declaration of that very kind; excluded, because it is built per search, not by the container.
 #[Exclude]
 final readonly class SoughtName
 {

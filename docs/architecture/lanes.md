@@ -145,7 +145,9 @@ Another holder throws `DeployInProgress`; a directory that cannot be made, a fil
 
 `intakt:undrain` deletes the owner's drain and then removes a deploy's review admission mark ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)) inside `whileOwned()`, so no owner takes the lock between the check and the delete. It prints either failure and exits 1 with the drain in place; a mark it cannot remove after the delete (`DeployMarkUnusable`) also exits 1, with the drain lifted and rounds still held back.
 
-A round start that probes the lock for a stale mark holds it shared for that probe only; an undrain in that instant is refused like one during a deploy.
+`intakt:drain <until>` reads its end first, then writes it with `DeployReviewAdmissionMark::placeAnOwnersDrain()` inside `whileOwned()`, so a drain never replaces the end of a running deploy's drain: while another process holds the lock, or the lock cannot be checked, it prints the same failure, exits 1 and writes nothing. A deploy that starts meanwhile places its own end only if it gets the lock by its final `claim()` attempt, which can run just after the two-second deadline.
+
+A round start that probes the lock for a stale mark holds it shared for that probe only; an undrain or a drain in that instant is refused like one during a deploy.
 
 A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. An undrain holds the lock only through its delete and mark removal, so `claim()` retries every 50 ms for up to two seconds on the `MonotonicClock`: a deploy that starts during the lift drains after it.
 
@@ -153,7 +155,7 @@ Each sleep is capped at the time left; after it the claim always tries once more
 
 `DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
 
-It covers undrain against a live owner or deploy and after a kill (also with a running child), a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge and probes `isTaken()` from a second handle.
+It covers undrain against a live owner or deploy and after a kill (also with a running child), a drain refused while a deploy holds the lock, the same drain taking its end once that deploy ended, a drain refused with a lock folder that cannot be made, a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge and probes `isTaken()` from a second handle.
 
 ### A deploy waits only for running builds
 
@@ -536,18 +538,33 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 
 `Finished` records `ci_finished_at` (only while empty), reports the first-green moment on `LookedHead::$firstGreenAt` from `lookedAt()`, which the admission step calls, so each `LookedHead` it chooses among carries it (`__invoke()` returns only the `HeadLook`), and leaves the times as they are, so the head now holds the review cap. The step takes no review slot and no lane lock: the head stays in its queue.
 
-**Marking a blocker from main's own CI.** Built in issue #5108 (part 2 of #5094). After a look's write reports a first green, and outside that write's transaction, `lookedAt()` hands the head to `UseCase\LookAtQueuedHead\MarkConfirmedBlocker`. A second green look of the same head reports no first green, so it asks nothing again. The step marks the pull request and its issue as a [blocker](../design/05-architecture/08-merge.md#blockers) only when all of these hold, read in this order:
+**Marking a blocker from main's own CI or from other heads.** Built in issue #5108 (part 2 of #5094). After a look's write reports a first green, and outside that write's transaction, `lookedAt()` hands the head to `UseCase\LookAtQueuedHead\MarkConfirmedBlocker`. A second green look of the same head reports no first green, so it asks nothing again. The step marks the pull request and its issue as a [blocker](../design/05-architecture/08-merge.md#blockers) only when all of these hold, read in this order:
 
 1. The Build contract `IssueOfChange::issueOf(project, ChangeId)` names the issue: the newest passed `pull_request` build step in the ledger that opened this pull request (`TaskOfChange` implements it). A pull request no build of this install opened stops here, before any forge read.
 2. The project's forge lists its default branch (`ProjectForgeBranches`, pinned to the head it lists).
-3. `CiGateEvidence::failedGatesOnBranch()` names the `audit` gate failing at exactly that head, from a run that is not a pull request's.
+3. `CiGateEvidence::failedGatesOnBranch()` names the `audit` gate failing at exactly that head, from a run that is not a pull request's. When it names none, `FindUntouchedGateFailures` looks for the failure on other heads (below).
 4. `CiGateEvidence::gatePassStartedAt()` says the queued head's own `ci.yml` gate step passed in a step that started in a later second than the latest of those audit failures' `failedAt`, so a pass from before a new advisory appeared, or from that same second, marks nothing.
 
-Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged. The `blocker` label is a mirror for people; nothing in Intakt reads it yet.
+Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info with the route that found the failure. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged. The `blocker` label is a mirror for people; nothing in Intakt reads it yet.
 
-Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 another pull request).
+**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureOf('audit', head, main)` holds the gate's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
 
-In that test, an advisory fix whose audit fails on main's own nightly run is marked with its issue; an audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass, a fix whose pass started before or in the second main's audit failed, and a pull request no build opened mark nothing.
+1. `ChangedFilesBetween::changedFilesBetween(project, main...head)` must list an input among the queued head's changes; otherwise, or when the list is incomplete, nothing else is read.
+2. `OpenChanges::listOpen(project, null)` names the other open pull requests (the queued one is left out by its address).
+3. For each, the comparison `main...other` and `other...main` must both list no input, so the other head holds the inputs as main's pinned head does. An incomplete list or a rename of an input leaves that head out.
+4. `CiGateEvidence::failedGatesOfChange(project, other, head)` names the `audit` failing at that exact head for that pull request, in a run of the project's `ci.yml`.
+5. Each failure's `base` (the base the run merged the head into) must be main's branch, and its commit main's pinned head or a commit for which both comparisons with that head list no input, so the tested merge held the inputs as main does. A failure without a `base` (also a run that lists pull requests on different bases), or against another branch, is left out.
+6. At least two distinct head commits must show the failure (two pull requests on one commit count once); the answer is the latest `failedAt` among them.
+
+Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green (with #4872 and #4873 listed beside it for the second route) and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 and #4873 other pull requests).
+
+In that test, an advisory fix whose audit fails on main's nightly run, or on two other heads that hold the audit's inputs as main does, is marked with its issue. An audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass, a fix whose pass started before or in the second of the latest failure, and a pull request no build opened mark nothing.
+
+Two pull requests failing on one shared commit, and runs also listed for a pull request into another branch, mark nothing either.
+
+Nothing is marked either from an audit failure on a head that changes, renames or adds an input (a workflow of its own), on a head behind a cut-off comparison or standing on a main whose lock file changed since, or with another gate failing on the second head. A fix that leaves the inputs alone reads no other head.
+
+Nor is anything marked from runs of another workflow, runs listing no base, a base on another branch or on an older main whose lock file changed since, or a comparison listing its files as an object; a run on an older main that held the inputs counts.
 
 A second green look marks nothing again. An unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 

@@ -7,7 +7,10 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
+use Intakt\Core\Budget\Infrastructure\DeployInProgress;
+use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
+use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -21,6 +24,7 @@ final readonly class DrainCommand
     public function __construct(
         private DeployReviewAdmissionMark $admission,
         private OwnerHoldEnd $ends,
+        private DeployOwnership $deploys,
     ) {
     }
 
@@ -35,11 +39,13 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        // Placed through the deploy's mark, so the owner's drain no longer counts as the deploy's own and reopens review admission once a deploy that closed it ends.
+        // The deploy lock is held through the write, so a running deploy's drain is never replaced by this write; it is placed through the deploy's mark, so the owner's drain no longer counts as an earlier deploy's own.
         try {
-            $this->admission->placeAnOwnersDrain($end);
-        } catch (DeployMarkUnusable $unusable) {
-            $io->error(OutputFormatter::escape($unusable->getMessage()));
+            $this->deploys->whileOwned(function () use ($end): void {
+                $this->admission->placeAnOwnersDrain($end);
+            });
+        } catch (DeployInProgress|DeployLockUnreadable|DeployMarkUnusable $refused) {
+            $io->error(OutputFormatter::escape($refused->getMessage()));
 
             return Command::FAILURE;
         }
