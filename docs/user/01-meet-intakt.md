@@ -50,7 +50,9 @@ Today Intakt reviews branches of a local git repository, from the dashboard, the
 
 It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. `status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now; a pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`. A changed label is put back by the next watcher pass that writes it successfully.
 
-When main's own CI fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix, so review and merge it first. The label is a note for people, and it needs the GitHub App's `issues:write`.
+When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix, so review and merge it first. The label is a note for people, and it needs the GitHub App's `issues:write`.
+
+Intakt sees main failing in main's own CI, or in two other pull requests that leave the dependency files and the checks themselves alone and still fail the audit.
 
 When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
 

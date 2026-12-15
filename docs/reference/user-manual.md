@@ -1762,9 +1762,13 @@ Labeling the issue needs the GitHub App installation's `issues:write` permission
 
 Intakt marks a pair on its own when a pull request's head turns green for the first time while main's own CI fails the dependency audit (`audit`), and that head's own gate step passed after main's audit failed (a pass from before the failure does not count).
 
+When main's own CI shows no audit failure, Intakt also marks such a head that changes the audit's inputs (`composer.json`, `composer.lock`, `bin/check`, `config/gates/` or `.github/`) when the audit fails on at least two other open pull requests whose heads leave those inputs as main has them, in runs of `.github/workflows/ci.yml` against main whose base commit holds them as main does too, and the head's own pass started after the latest of those failures.
+
+A run GitHub also lists for a pull request into another base does not count, because it cannot show which merge it tested, and two pull requests on one commit count once.
+
 Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
 
-Planned: marking for other gates and from heads that leave a gate's inputs untouched, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
+Planned: marking for other gates, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
 
 ### Project mode
 
