@@ -191,6 +191,7 @@ final class ReviewBenchChangeTest extends KernelTestCase
             new FailureInWords(),
             $vendor,
             $this->fixture->noFailedJudgings(),
+            $this->fixture->deployAdmission,
         );
     }
 }
