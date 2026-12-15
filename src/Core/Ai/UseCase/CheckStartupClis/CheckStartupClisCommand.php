@@ -56,14 +56,12 @@ final readonly class CheckStartupClisCommand
     private function failures(SymfonyStyle $io): array
     {
         $needs = $this->needs();
-        $reasons = [
-            CliCallLocation::InProcess->value => $this->probed($this->clisAt($needs, CliCallLocation::InProcess)),
-            CliCallLocation::ReviewJob->value => $this->inReviewImage($this->clisAt($needs, CliCallLocation::ReviewJob)),
-        ];
+        $here = $this->probed($this->clisAt($needs, CliCallLocation::InProcess));
+        $inImage = $this->inReviewImage($this->clisAt($needs, CliCallLocation::ReviewJob));
         $failures = [];
 
         foreach ($needs as $need) {
-            $reason = $reasons[$need['location']->value][$need['cli']];
+            $reason = (CliCallLocation::ReviewJob === $need['location'] ? $inImage : $here)[$need['cli']];
 
             if (null === $reason) {
                 $io->writeln($this->found($need));

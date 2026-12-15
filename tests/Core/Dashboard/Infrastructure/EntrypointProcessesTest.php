@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Tests\Core\Job\ReviewImageManifestFixture;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -344,7 +345,6 @@ final class EntrypointProcessesTest extends TestCase
 
         self::assertFileDoesNotExist($this->directory.'/clis/codex');
         self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
-        $this->printForTheEvidence();
     }
 
     public function testACliTheReviewImageLacksStopsBootAndNamesTheProjectTierAndCli(): void
@@ -361,7 +361,6 @@ final class EntrypointProcessesTest extends TestCase
         self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), so nothing is started; the project, tier and CLI are named above', $errors);
         self::assertFileDoesNotExist($this->directory.'/recovery');
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
-        $this->printForTheEvidence();
     }
 
     public function testAnEntrypointATestLeftStoppedStillStopsEveryProcessWhenTheTestEnds(): void
@@ -477,26 +476,9 @@ final class EntrypointProcessesTest extends TestCase
     /**
      * @param array<string, string> $executables
      */
-    // A manifest and lock of the review image's CLIs in the test's folder, because the shipped one lists both CLIs and so cannot show a missing one.
     private function reviewImageFixture(array $executables): void
     {
-        $packages = [];
-
-        foreach ($executables as $package => $executable) {
-            $packages['node_modules/'.$package] = ['version' => '1.0.0', 'bin' => [$executable => 'bin/'.$executable]];
-        }
-
-        new Filesystem()->dumpFile($this->directory.'/image/package.json', json_encode(['dependencies' => array_fill_keys(array_keys($executables), '1.0.0')], JSON_THROW_ON_ERROR));
-        new Filesystem()->dumpFile($this->directory.'/image/package-lock.json', json_encode(['lockfileVersion' => 3, 'packages' => $packages], JSON_THROW_ON_ERROR));
-        $this->environment['INTAKT_TEST_REVIEW_IMAGE_MANIFEST'] = $this->directory.'/image/package.json';
-    }
-
-    // The start's output for a pull request's evidence, only when asked for, because a passing test prints nothing otherwise.
-    private function printForTheEvidence(): void
-    {
-        if (false !== getenv('INTAKT_STARTUP_EVIDENCE')) {
-            fwrite(STDERR, $this->entrypoint->getOutput().$this->entrypoint->getErrorOutput());
-        }
+        $this->environment['INTAKT_TEST_REVIEW_IMAGE_MANIFEST'] = ReviewImageManifestFixture::writeInto($this->directory.'/image', $executables);
     }
 
     // Notes each call, so a test sees that the check started this CLI and not one elsewhere on the machine. The folder is written into the script, because the check hands the CLI none of the test's variables.

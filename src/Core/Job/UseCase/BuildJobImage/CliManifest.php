@@ -130,6 +130,6 @@ final readonly class CliManifest
         $names = is_array($bin) ? array_keys($bin) : [];
         $valid = array_filter($names, static fn (int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name));
 
-        return [] !== $names && $valid === $names ? array_values(array_map(strval(...), $valid)) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
+        return [] !== $names && $valid === $names ? array_map(strval(...), $valid) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
     }
 }
