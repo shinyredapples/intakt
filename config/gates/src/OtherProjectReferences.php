@@ -69,7 +69,7 @@ final readonly class OtherProjectReferences
         foreach ($matches as $match) {
             $repository = ($match['shortOwner'] ?? $match['urlOwner']).'/'.($match['shortRepository'] ?? $match['urlRepository']);
 
-            if (strtolower($repository) !== self::THIS_REPOSITORY) {
+            if (self::THIS_REPOSITORY !== strtolower($repository)) {
                 $references[] = (string) ($match['shorthand'] ?? $match['url']);
             }
         }
