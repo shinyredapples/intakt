@@ -464,6 +464,22 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1, []], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview), $this->status->comments]);
     }
 
+    // Evidence E1 of #4922: a re-review queued on the questioned head changes nothing the owner must do, so the label and the card keep waiting on you.
+    public function testARereviewQueuedOnTheQuestionedHeadKeepsTheLabelAndTheCardWaitingOnYou(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->questionedRoundAtTheGreenHead($fixture);
+
+        $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $board = $this->pages()->cardRead()->board();
+        self::assertSame([['status:waiting-on-you'], 1, 0, []], [$this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview), $this->status->comments]);
+    }
+
     /**
      * @return iterable<string, array{HeadStatus, BoardColumn}>
      */

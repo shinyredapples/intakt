@@ -203,6 +203,33 @@ final class ReviewTest extends TestCase
         yield 'a request for changes' => [ReviewStatus::WithBuilder];
     }
 
+    public function testARereviewRunningWhileTheOwnerIsWaitedOnIsWaitingOnYou(): void
+    {
+        self::assertSame(BoardColumn::WaitingOnYou, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou)->column());
+    }
+
+    // Because only the owner's wait holds whatever the running round decides; any other status read after the ledger can still name that round's publication.
+    #[DataProvider('statusesARereviewDoesNotShowBeforeItsJudgment')]
+    public function testARereviewRunningSitsInReviewForEveryOtherStatus(ReviewStatus $status): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, $status)->column());
+    }
+
+    /**
+     * @return iterable<string, array{ReviewStatus}>
+     */
+    public static function statusesARereviewDoesNotShowBeforeItsJudgment(): iterable
+    {
+        yield 'an approval' => [ReviewStatus::Approved];
+        yield 'a request for changes' => [ReviewStatus::WithBuilder];
+        yield 'in review' => [ReviewStatus::InReview];
+    }
+
+    public function testARereviewRunningOnAClosedPullRequestStaysInReview(): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou, ChangeState::Closed)->column());
+    }
+
     #[DataProvider('statusesAClosedPullRequestLeavesBehind')]
     public function testAJudgedReviewOfAClosedPullRequestIsDoneWhateverItsStatus(ReviewStatus $status): void
     {

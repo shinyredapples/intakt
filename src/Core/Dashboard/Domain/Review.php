@@ -60,7 +60,12 @@ final readonly class Review
             return BoardColumn::Done;
         }
 
-        // Whatever the status says, because a round is published only after it is judged, so a status read after the ledger snapshot can belong to a publication the snapshot does not show yet.
+        // Except the owner's wait during a re-review of an open pull request, because a rework's question on the head holds whatever the running round decides, and the label shows it too.
+        if (!$this->latest()->isChecked() && ReviewStatus::WaitingOnYou === $this->status && ChangeState::Closed !== $this->pullRequest && $this->lastCheckedRound() instanceof ReviewedRound) {
+            return BoardColumn::WaitingOnYou;
+        }
+
+        // Whatever else the status says, because a round is published only after it is judged, so a status read after the ledger snapshot can belong to a publication the snapshot does not show yet.
         if (!$this->latest()->isChecked()) {
             return BoardColumn::InReview;
         }
