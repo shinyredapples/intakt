@@ -523,9 +523,11 @@ Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and
 
 Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green (with #4872 and #4873 listed beside it for the second route) and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 and #4873 other pull requests).
 
-In that test, an advisory fix whose audit fails on main's own nightly run, or on two other heads that hold the audit's inputs as main does, is marked with its issue. An audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass, a fix whose pass started before or in the second of the latest failure, and a pull request no build opened mark nothing.
+In that test, an advisory fix whose audit fails on main's nightly run, or on two other heads that hold the audit's inputs as main does, is marked with its issue. An audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass, a fix whose pass started before or in the second of the latest failure, and a pull request no build opened mark nothing.
 
-Nothing is marked either from an audit failure on a head that changes, renames or adds an input (a workflow of its own), on a head behind a cut-off comparison or standing on a main whose lock file changed since, or with another gate failing on the second head, nor from runs of another workflow, runs listing no base, a base on another branch or an older main whose lock file changed since, or a comparison listing its files as an object; a run on an older main that held the inputs counts. A fix that leaves the inputs alone reads no other head.
+Nothing is marked either from an audit failure on a head that changes, renames or adds an input (a workflow of its own), on a head behind a cut-off comparison or standing on a main whose lock file changed since, or with another gate failing on the second head. A fix that leaves the inputs alone reads no other head.
+
+Nor is anything marked from runs of another workflow, runs listing no base, a base on another branch or on an older main whose lock file changed since, or a comparison listing its files as an object; a run on an older main that held the inputs counts.
 
 A second green look marks nothing again. An unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 
