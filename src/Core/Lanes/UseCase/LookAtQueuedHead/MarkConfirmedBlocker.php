@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
@@ -47,7 +48,7 @@ final readonly class MarkConfirmedBlocker
             $this->markWhenMainConfirms($fix);
         } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed|ChangeNotFound|ChangeIdEmpty $failure) {
             // Logged and left, because the mark is a mirror for people and the look's admission must go on unchanged.
-            $this->logger->warning('Could not decide or mark a blocker from main\'s own CI.', ['project' => $fix->project, 'change' => $fix->change, 'head' => $fix->head, 'reason' => $failure->getMessage()]);
+            $this->logger->warning('Could not decide or mark a blocker from main\'s own CI: {reason}', ['project' => $fix->project, 'change' => $fix->change, 'head' => $fix->head, 'reason' => $failure->getMessage()]);
         }
     }
 
@@ -63,8 +64,9 @@ final readonly class MarkConfirmedBlocker
         $change = new ChangeId($fix->change);
         $issue = $this->issues->issueOf($fix->project, $change);
         $main = null === $issue ? null : $this->mainOf($fix->project);
+        $failedAt = $main instanceof ForgeBranch ? $this->auditFailureOf($fix->project, $main) : null;
 
-        if (null === $issue || !$main instanceof ForgeBranch || !$this->failsTheAudit($fix->project, $main) || !$this->evidence->gatePassesOfChange($fix->project, $change, $fix->commitId())) {
+        if (null === $issue || !$main instanceof ForgeBranch || !$failedAt instanceof DateTimeImmutable || !$this->evidence->gatePassesOfChange($fix->project, $change, $fix->commitId(), $failedAt)) {
             return;
         }
 
@@ -90,16 +92,18 @@ final readonly class MarkConfirmedBlocker
         return null;
     }
 
-    // The head and the origin are checked again, because the forge's answer is untrusted and only main's own runs at its pinned head are main's evidence.
+    // The head and the origin are checked again, because the forge's answer is untrusted and only main's own runs at its pinned head are main's evidence; the latest failure is kept, so the fix's pass must follow every one of them.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function failsTheAudit(string $project, ForgeBranch $main): bool
+    private function auditFailureOf(string $project, ForgeBranch $main): ?DateTimeImmutable
     {
-        return array_any(
+        $failures = array_filter(
             $this->evidence->failedGatesOnBranch($project, $main),
             static fn (FailedCiGate $failed): bool => self::ADVISORY_GATE === $failed->gate && $failed->head->equals($main->head) && !CiRunOrigin::isPullRequestEvent($failed->origin->event),
         );
+
+        return [] === $failures ? null : max(array_map(static fn (FailedCiGate $failed): DateTimeImmutable => $failed->failedAt, $failures));
     }
 }

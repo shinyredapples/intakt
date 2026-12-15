@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\Forge\Contract;
 
+use DateTimeImmutable;
 use NoDiscard;
 
 // Apart from HeadChecks, because blocker detection needs the gate that failed on an exact head, and a red workflow or job alone names no gate (docs/design/05-architecture/08-merge.md#blockers).
@@ -30,12 +31,12 @@ interface CiGateEvidence
     #[NoDiscard('evidence nobody reads leaves a gate failing on the head unseen')]
     public function failedGatesOfChange(string $project, ChangeId $change, CommitId $head): array;
 
-    // Only the project's own CI workflow counts, because any workflow of a pull request's head can name a step like the gate step and pass it.
+    // Only the project's own CI workflow counts, because any workflow of a pull request's head can name a step like the gate step and pass it; only a gate step started in a later second than `startedAfter` counts, because a pass from before a failure elsewhere may predate what made it fail (a new advisory).
     /**
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
     #[NoDiscard('a pass nobody reads leaves a blocker fix unrecognized')]
-    public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head): bool;
+    public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $startedAfter): bool;
 }

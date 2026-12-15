@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -48,18 +49,18 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     #[Override]
-    public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head): bool
+    public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $startedAfter): bool
     {
         $repository = $this->repositories->addressOf($project);
         $gateRuns = array_values(array_filter($this->ci->runsOfChange($repository, $change, $head), fn (array $run): bool => self::GATE_WORKFLOW === $this->ci->workflowPathOf($run)));
 
-        return array_any($this->ci->newest($gateRuns), fn (array $run): bool => $this->gateStepPassedIn($repository, $run));
+        return array_any($this->ci->newest($gateRuns), fn (array $run): bool => $this->gateStepPassedIn($repository, $run, $startedAfter));
     }
 
     /**
      * @param list<array<mixed>> $runs
      *
-     * @return iterable<array<mixed>, list<string>>
+     * @return iterable<array<mixed>, array<string, DateTimeImmutable>>
      */
     private function gatesOfFailedRuns(RepositoryAddress $repository, array $runs): iterable
     {
@@ -69,7 +70,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     /**
-     * @param iterable<array<mixed>, list<string>> $gatesByRun
+     * @param iterable<array<mixed>, array<string, DateTimeImmutable>> $gatesByRun
      *
      * @return list<FailedCiGate>
      */
@@ -78,18 +79,19 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $evidence = [];
         foreach ($gatesByRun as $run => $gates) {
             $origin = $this->ci->originOf($run, $change);
-            foreach ($gates as $gate) {
-                $evidence[] = new FailedCiGate($gate, $head, $origin);
+            foreach ($gates as $gate => $failedAt) {
+                $evidence[] = new FailedCiGate((string) $gate, $head, $origin, $failedAt);
             }
         }
 
         return $evidence;
     }
 
+    // A gate failing in more than one job keeps the latest completion, so a pass compared with it follows every failure of the run.
     /**
      * @param array<mixed> $run
      *
-     * @return list<string>
+     * @return array<string, DateTimeImmutable>
      */
     private function failedGatesOfRun(RepositoryAddress $repository, array $run): array
     {
@@ -99,10 +101,12 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
             if (!$gateStep instanceof GateStepWindow) {
                 continue;
             }
-            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep)];
+            foreach ($this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep) as $gate) {
+                $gates[$gate] = max($gates[$gate] ?? $gateStep->endSecond(), $gateStep->endSecond());
+            }
         }
 
-        return array_values(array_unique($gates));
+        return $gates;
     }
 
     /**
@@ -148,10 +152,23 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
      *
      * @throws ForgeReadFailed
      */
-    private function gateStepPassedIn(RepositoryAddress $repository, array $run): bool
+    private function gateStepPassedIn(RepositoryAddress $repository, array $run, DateTimeImmutable $startedAfter): bool
     {
         $steps = array_merge(...array_map($this->stepsOf(...), $this->ci->jobsOfListedAttempt($repository, $run)));
+        $passes = array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null));
 
-        return array_any($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null));
+        return array_any($passes, fn (array $step): bool => $this->startSecondOf($step) > $startedAfter);
+    }
+
+    /**
+     * @param array<mixed> $step
+     *
+     * @throws ForgeReadFailed
+     */
+    private function startSecondOf(array $step): DateTimeImmutable
+    {
+        $started = $step['started_at'] ?? null;
+
+        return is_string($started) ? $this->stamps->momentOf($started)->second() : throw new ForgeReadFailed('GitHub listed a passed gate step without its start.');
     }
 }

@@ -64,6 +64,12 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string LOGS = 'https://logs.example.test/job/';
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
+    // Main's audit step ran from BEFORE_MAIN_FAILED to MAIN_FAILED; a fix's pass counts only when its gate step started in a later second.
+    private const string BEFORE_MAIN_FAILED = '2026-12-11T08:59:00Z';
+    private const string MAIN_FAILED = '2026-12-11T09:09:00Z';
+    private const string AFTER_MAIN_FAILED = '2026-12-11T09:09:01Z';
+    private const string UNREADABLE_MAIN = 'GitHub answered without a list of "workflow_runs".';
+    private const string REJECTED_WRITE = 'GitHub answered 403 to a write.';
     private const array WRITES = ['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}', 'POST /repos/acme/widget/issues/4871/labels {"labels":["blocker"]}'];
 
     /** @var array<string, string> */
@@ -85,6 +91,9 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private array $savedEnv = [];
 
     private ?RecordedTrust $trust = null;
+
+    // The issue whose label write GitHub refuses, as when the installation lacks issues:write.
+    private ?int $rejected = null;
 
     public function testAnAdvisoryFixWhoseAuditFailsOnMainsOwnHeadIsMarkedWithItsIssueAtItsFirstGreenLook(): void
     {
@@ -154,6 +163,39 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->writes);
     }
 
+    public function testAFixWhoseAuditPassedBeforeMainFailedItIsNotMarked(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success', self::BEFORE_MAIN_FAILED)];
+
+        $looked = $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame(HeadLook::Finished, $looked->look);
+        self::assertSame(['runs@'.self::MAIN_HEAD, 'runs/802/jobs', 'jobs/9802/logs', 'runs@'.self::FIX_HEAD, 'runs/973/jobs'], $this->reads);
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAFixWhoseAuditPassStartedInTheSecondMainFailedIsNotMarked(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success', self::MAIN_FAILED)];
+
+        $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame([], $this->writes);
+    }
+
+    public function testARejectedLabelWriteIsLoggedAndLeavesTheLookFinished(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $this->rejected = 4870;
+
+        $looked = $this->look()->lookedAt($this->queuedFix());
+
+        self::assertSame(HeadLook::Finished, $looked->look);
+        self::assertNotNull($looked->firstGreenAt);
+        self::assertSame([self::WRITES[0]], $this->writes);
+        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI: '.self::REJECTED_WRITE);
+    }
+
     public function testAPullRequestNoBuildOfThisInstallOpenedIsNotMarkedAndNothingIsRead(): void
     {
         $this->answers = [];
@@ -174,10 +216,12 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertNotNull($looked->firstGreenAt);
         self::assertSame([], $this->writes);
+        self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI: '.self::UNREADABLE_MAIN);
     }
 
     protected function setUp(): void
     {
+        $this->rejected = null;
         $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt']];
         $this->writes = [];
         $this->reads = [];
@@ -219,11 +263,11 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     /**
      * @return array<string, string>
      */
-    private function fixPassingTheGates(string $gateStep): array
+    private function fixPassingTheGates(string $gateStep, string $started = self::AFTER_MAIN_FAILED): array
     {
         return [
             'runs/'.self::FIX_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(973, self::FIX_HEAD, 'success'), 'event' => 'pull_request', 'head_branch' => 'fix/advisory', 'pull_requests' => [['number' => 4871]]]]),
-            'jobs/973' => $this->listing('jobs', [[...$this->job(9973, 973, 'success'), 'steps' => [[...$this->gateStep('success'), 'conclusion' => $gateStep]]]]),
+            'jobs/973' => $this->listing('jobs', [[...$this->job(9973, 973, 'success'), 'steps' => [[...$this->gateStep('success'), 'conclusion' => $gateStep, 'started_at' => $started]]]]),
         ];
     }
 
@@ -292,6 +336,9 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private function labelsAdded(string $request, int $number, string $body): MockResponse
     {
         $this->writes[] = sprintf('%s %s', $request, $body);
+        if ($number === $this->rejected) {
+            return new MockResponse('{"message":"Resource not accessible by integration"}', ['http_code' => 403]);
+        }
         $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
         $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
@@ -367,7 +414,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
      */
     private function gateStep(string $conclusion): array
     {
-        return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => '2026-12-11T09:09:00Z'];
+        return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => self::BEFORE_MAIN_FAILED, 'completed_at' => self::MAIN_FAILED];
     }
 
     /**

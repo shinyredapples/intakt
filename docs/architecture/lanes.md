@@ -492,13 +492,13 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 1. The Build contract `IssueOfChange::issueOf(project, ChangeId)` names the issue: the newest passed `pull_request` build step in the ledger that opened this pull request (`TaskOfChange` implements it). A pull request no build of this install opened stops here, before any forge read.
 2. The project's forge lists its default branch (`ProjectForgeBranches`, pinned to the head it lists).
 3. `CiGateEvidence::failedGatesOnBranch()` names the `audit` gate failing at exactly that head, from a run that is not a pull request's.
-4. `CiGateEvidence::gatePassesOfChange()` says the queued head's own `ci.yml` gate step passed.
+4. `CiGateEvidence::gatePassesOfChange()` says the queued head's own `ci.yml` gate step passed, in a step that started in a later second than the latest of those audit failures' `failedAt`, so a pass from before a new advisory appeared marks nothing.
 
 Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged. The `blocker` label is a mirror for people; nothing in Intakt reads it yet.
 
 Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 another pull request).
 
-In that test, an advisory fix whose audit fails on main's own nightly run is marked with its issue; an audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass and a pull request no build opened mark nothing; a second green look marks nothing again; an unreadable answer leaves the look `Finished`.
+In that test, an advisory fix whose audit fails on main's own nightly run is marked with its issue; an audit failing only on a pull request's run on main's commit, another gate failing on main, a fix whose own gate step did not pass, a fix whose pass started before or in the second main's audit failed, and a pull request no build opened mark nothing; a second green look marks nothing again; an unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 
 `Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back).
 

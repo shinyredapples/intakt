@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
@@ -45,7 +46,7 @@ final class NoBlockerDetection
                 throw new LogicException('No gate evidence is read without an issue.');
             }
 
-            public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head): bool
+            public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $startedAfter): bool
             {
                 throw new LogicException('No gate evidence is read without an issue.');
             }
