@@ -524,7 +524,7 @@ Every page gets the same permission, which covers the shell, Waiting on you and 
 
 Published on the shell topic are the project filter's list (when a project starts its first review round), the board, the project cards, the Health page's pieces and its broken count, the Trends page's figures and Up next, the setup wizard's first review and, in the demo, the demo's caption.
 
-The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI): its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
+The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI), a new commit or the owner's approval: its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
 
 It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
 
@@ -1753,6 +1753,18 @@ That pass posts one comment saying so when a person's change was undone. The com
 A step that finds another writer holding the change's lock writes nothing and leaves the label to that writer and the next pass; a failed label write never fails the round or its publication.
 
 A watcher pass that starts while the network is offline reconciles no labels and leaves the pending heads as they were.
+
+### The blocker label
+
+A pull request that fixes a gate failing on main's own head is a blocker (see [Merge](../design/05-architecture/08-merge.md#blockers)). Intakt marks such a pair with the label `blocker`: the issue first, then its pull request, keeping their other labels. If GitHub refuses the second write, the issue keeps its label and marking the same pair again completes it.
+
+Labeling the issue needs the GitHub App installation's `issues:write` permission; labeling the pull request needs only `pull_requests:write` (see [Forge contract](../architecture/forge-contract.md#marking-a-blocker-pair)). Grant `issues:write` before relying on the marks: without it, the issue's write fails, nothing is marked and Intakt logs a warning. If the repository has no `blocker` label yet, GitHub creates it on the first mark, with its default color and no description. To give it a color or description, create the label beforehand; no other label set-up is needed.
+
+Intakt marks a pair on its own when a pull request's head turns green for the first time while main's own CI fails the dependency audit (`audit`), and that head's own gate step passed after main's audit failed (a pass from before the failure does not count).
+
+Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
+
+Planned: marking for other gates and from heads that leave a gate's inputs untouched, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
 
 ### Project mode
 
