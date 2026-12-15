@@ -26,7 +26,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // Serves recorded pull requests, their titles, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
 /**
- * @phpstan-type Pull array{number: int, title?: string, body?: string|null, head: array{sha: string}, updated_at: string, author_trusted?: mixed}
+ * @phpstan-type Pull array{number: int, html_url?: string, title?: string, body?: string|null, head: array{sha: string}, updated_at: string, author_trusted?: mixed}
  * @phpstan-type Run array{name: string, event: string, head_sha: string, created_at: string, status: string, conclusion: string|null}
  */
 final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust, ChangeHeads, ChangeTexts
@@ -39,7 +39,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
 
     public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
     {
-        return array_any($this->read()['pulls'], static fn (array $pull): bool => (string) $pull['number'] === $change->value && $pull['head']['sha'] === $head->hash);
+        return array_any($this->read()['pulls'], fn (array $pull): bool => $this->idOf($pull) === $change->value && $pull['head']['sha'] === $head->hash);
     }
 
     public function listOpen(string $project, ?string $validator): OpenChangeListing
@@ -50,7 +50,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
             return OpenChangeListing::unchanged();
         }
 
-        $open = array_map(fn (array $pull): OpenChange => new OpenChange(new ChangeId((string) $pull['number']), new CommitId($pull['head']['sha']), $this->momentOf($pull['updated_at'])), $this->read()['pulls']);
+        $open = array_map(fn (array $pull): OpenChange => new OpenChange(new ChangeId($this->idOf($pull)), new CommitId($pull['head']['sha']), $this->momentOf($pull['updated_at'])), $this->read()['pulls']);
 
         return OpenChangeListing::listed($open, $current);
     }
@@ -82,7 +82,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
      */
     private function pullOf(ChangeId $change): ?array
     {
-        return array_first(array_filter($this->read()['pulls'], static fn (array $pull): bool => (string) $pull['number'] === $change->value));
+        return array_first(array_filter($this->read()['pulls'], fn (array $pull): bool => $this->idOf($pull) === $change->value));
     }
 
     /**
@@ -118,5 +118,14 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
         $recorded = json_decode((string) file_get_contents($this->file()), true, flags: JSON_THROW_ON_ERROR);
 
         return $recorded;
+    }
+
+    // The recorded address when there is one, as GitHub lists it, so a pull request listed here can be read through a scripted GitHub; the number otherwise.
+    /**
+     * @param Pull $pull
+     */
+    private function idOf(array $pull): string
+    {
+        return $pull['html_url'] ?? (string) $pull['number'];
     }
 }

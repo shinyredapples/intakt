@@ -20,7 +20,7 @@ interface CiGateEvidence
     #[NoDiscard('evidence nobody reads leaves a gate failing on the branch unseen')]
     public function failedGatesOnBranch(string $project, ForgeBranch $branch): array;
 
-    // Only runs of this exact head that list this pull request count, because a run of another pull request on the same head must not hide or add a failure.
+    // Only runs of the project's own CI workflow at this exact head that list this pull request count, because a run of another pull request on the same head must not hide or add a failure. Each failure names the base its run merged the head into (null when the forge listed none), because that base is part of the tree the run tested.
     /**
      * @return list<FailedCiGate>
      *
