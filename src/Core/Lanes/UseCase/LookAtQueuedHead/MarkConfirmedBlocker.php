@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
+use NoDiscard;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
@@ -42,14 +43,17 @@ final readonly class MarkConfirmedBlocker
     ) {
     }
 
-    // Called with a head whose own CI just turned green for the first time; green alone names no gate, so the gate step's pass is read too.
-    public function __invoke(ReviewLaneHead $fix): void
+    // Called with a head whose own CI just turned green for the first time; green alone names no gate, so the gate step's pass is read too. True only once both marks are written, so the review order follows the mark people see.
+    #[NoDiscard]
+    public function __invoke(ReviewLaneHead $fix): bool
     {
         try {
-            $this->markWhenMainConfirms($fix);
+            return $this->markWhenMainConfirms($fix);
         } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed|ChangeNotFound|ChangeIdEmpty $failure) {
-            // Logged and left, because the mark is a mirror for people and the look's admission must go on unchanged.
+            // Logged and left, because the mark is a hint and the look's admission must go on in the ordinary order.
             $this->logger->warning('Could not decide or mark a blocker from main\'s own CI or other heads: {reason}', ['project' => $fix->project, 'change' => $fix->change, 'head' => $fix->head, 'reason' => $failure->getMessage()]);
+
+            return false;
         }
     }
 
@@ -60,7 +64,7 @@ final readonly class MarkConfirmedBlocker
      * @throws ChangeNotFound
      * @throws ChangeIdEmpty
      */
-    private function markWhenMainConfirms(ReviewLaneHead $fix): void
+    private function markWhenMainConfirms(ReviewLaneHead $fix): bool
     {
         $change = new ChangeId($fix->change);
         $issue = $this->issues->issueOf($fix->project, $change);
@@ -71,11 +75,13 @@ final readonly class MarkConfirmedBlocker
 
         // Only a pass started in a later second than the latest failure counts, because a pass from before a new advisory leaves the same dependencies affected.
         if (null === $issue || !$main instanceof ForgeBranch || !$failure instanceof GateFailureOnMain || !$passedAt instanceof DateTimeImmutable || $passedAt <= $failure->failedAt) {
-            return;
+            return false;
         }
 
         $this->marks->markBlocker($fix->project, $issue, $change);
         $this->logger->info('Marked a blocker and its issue, because the audit the pull request\'s head passes fails on main\'s own head, as {route} show.', ['project' => $fix->project, 'change' => $fix->change, 'issue' => $issue, 'head' => $fix->head, 'main' => $main->head->hash, 'route' => $failure->seenIn]);
+
+        return true;
     }
 
     // Pinned to one commit, so the evidence speaks about the main the forge listed.

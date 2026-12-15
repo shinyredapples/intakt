@@ -305,6 +305,38 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
     }
 
+    public function testAnApprovedHeadTheReviewBudgetHandedOverIsRefusedAtTheBudgetAndHandedOverWithoutABuild(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->budgetHandedOverHead = self::HEAD;
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(
+            "rework refused (review_budget_reached): the head of pull request 7 used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer\n"
+            ."handed over: issue 42 is labelled intakt:needs-you and waits for you\n",
+            $tester->getDisplay(),
+        );
+        self::assertSame([[LedgerEventKind::ReworkRefused, 'review_budget_reached']], $this->recorded());
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertSame(['review_budget'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAReviewBudgetThatCannotBeReadLeavesAnApprovedHeadUndecidedWithoutAHandOver(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->budgetUnreadable = true;
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertSame("rework not decided: The review budget of pull request 7 of project \"acme\" cannot be read, so it may have handed the task over; the rework waits until its review rounds read again.\n", $display);
+        self::assertSame([[], null, []], [$this->recorded(), $this->clonedBranch, $this->labels->added]);
+    }
+
     public function testAReworkRefusedAtTheReviewBudgetAgainHandsTheTaskOverOnlyOnce(): void
     {
         $this->openedHere();

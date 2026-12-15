@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Closure;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Review\Contract\ChangeAddress;
@@ -49,12 +50,13 @@ final readonly class DecideRework
         }
 
         $failedChecks = $this->sentBack->failedChecksOf($request->project, $change);
+        $sentBack = [] !== $failedChecks || $this->sentBack->isAskedToChange($request->project, $change);
 
-        if ([] === $failedChecks && !$this->sentBack->isAskedToChange($request->project, $change)) {
-            return $this->refuse($request, $change, ReworkRefusal::NothingToRework);
-        }
-
-        return $this->countedRun($request, $change, $failedChecks);
+        return $this->underDecisionLock(
+            $request,
+            $change,
+            fn (): ReworkDecision => $sentBack ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework),
+        );
     }
 
     /**
@@ -79,15 +81,35 @@ final readonly class DecideRework
         return ReworkDecision::refused($refusal);
     }
 
-    // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
     /**
      * @param list<FailedCheck> $failedChecks
+     *
+     * @throws ReworkNotDecided
+     */
+    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
+    {
+        $runs = $this->runs->countOf($change);
+
+        if ($runs >= self::MAX_RUNS) {
+            $this->runs->recordLimitReached($request, $change, $runs);
+
+            return ReworkDecision::limitReached($change);
+        }
+
+        $this->runs->recordAccepted($request, $change, $runs + 1);
+
+        return ReworkDecision::accepted($runs + 1, $change, $failedChecks);
+    }
+
+    // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
+    /**
+     * @param Closure(): ReworkDecision $decision
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ReworkNotDecided
      */
-    private function countedRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
+    private function underDecisionLock(ReworkRequest $request, OpenChange $change, Closure $decision): ReworkDecision
     {
         $lock = $this->locks->createLock(ReworkRuns::subjectOf($change));
 
@@ -98,7 +120,12 @@ final readonly class DecideRework
         try {
             $this->confirmUnmoved($request, $change);
 
-            return $this->nextRun($request, $change, $failedChecks);
+            // Before nothing_to_rework and the run limit, because a later approval leaves the hand-over in force and no build starts while that head is the latest (docs/design/05-architecture/07-reviews.md#review-convergence).
+            if ($this->handedOverAtReviewBudget($request, $change)) {
+                return $this->refusedAtReviewBudget($request, $change);
+            }
+
+            return $decision();
         } finally {
             $lock->release();
         }
@@ -119,33 +146,6 @@ final readonly class DecideRework
         }
     }
 
-    /**
-     * @param list<FailedCheck> $failedChecks
-     *
-     * @throws ReworkNotDecided
-     */
-    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
-    {
-        // Before the run limit and without a run, because a head the review budget handed over goes to the Maintainer (docs/design/05-architecture/07-reviews.md#review-convergence) and must not start a build.
-        if ($this->handedOverAtReviewBudget($request, $change)) {
-            $this->runs->recordRefused($request, $change, ReworkRefusal::ReviewBudgetReached);
-
-            return ReworkDecision::reviewBudgetReached($change);
-        }
-
-        $runs = $this->runs->countOf($change);
-
-        if ($runs >= self::MAX_RUNS) {
-            $this->runs->recordLimitReached($request, $change, $runs);
-
-            return ReworkDecision::limitReached($change);
-        }
-
-        $this->runs->recordAccepted($request, $change, $runs + 1);
-
-        return ReworkDecision::accepted($runs + 1, $change, $failedChecks);
-    }
-
     // Undecided, never accepted, because a budget that cannot be read may be the one that handed this head to the Maintainer.
     /**
      * @throws ReworkNotDecided
@@ -157,5 +157,15 @@ final readonly class DecideRework
         } catch (EscalationStillPending) {
             throw ReworkNotDecided::budgetUnread($request);
         }
+    }
+
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function refusedAtReviewBudget(ReworkRequest $request, OpenChange $change): ReworkDecision
+    {
+        $this->runs->recordRefused($request, $change, ReworkRefusal::ReviewBudgetReached);
+
+        return ReworkDecision::reviewBudgetReached($change);
     }
 }

@@ -25,15 +25,15 @@ final readonly class ReviewAdmission
             return [];
         }
 
-        $taken = [...$this->finished($heads, $now), ...$this->agedPending($heads, $now)];
+        $taken = $this->blockersFirst([...$this->finished($heads, $now), ...$this->agedPending($heads, $now)]);
 
-        return array_slice($taken, 0, $freeSlots);
+        return array_slice(array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $taken), 0, $freeSlots);
     }
 
     /**
      * @param list<LookedHead> $heads
      *
-     * @return list<ReviewLaneHead>
+     * @return list<LookedHead>
      */
     private function finished(array $heads, DateTimeImmutable $now): array
     {
@@ -44,13 +44,13 @@ final readonly class ReviewAdmission
         // At the same instant the marked head still goes first, because its mark is the recorded fact.
         usort($finished, static fn (LookedHead $one, LookedHead $other): int => [$one->head->ciFinishedAt ?? $now, $marked($one)] <=> [$other->head->ciFinishedAt ?? $now, $marked($other)]);
 
-        return array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $finished);
+        return $finished;
     }
 
     /**
      * @param list<LookedHead> $heads
      *
-     * @return list<ReviewLaneHead>
+     * @return list<LookedHead>
      */
     private function agedPending(array $heads, DateTimeImmutable $now): array
     {
@@ -64,12 +64,25 @@ final readonly class ReviewAdmission
      * @param list<LookedHead>                        $heads
      * @param callable(LookedHead): DateTimeImmutable $moment
      *
-     * @return list<ReviewLaneHead>
+     * @return list<LookedHead>
      */
     private function oldestFirst(array $heads, callable $moment): array
     {
         usort($heads, static fn (LookedHead $one, LookedHead $other): int => $moment($one) <=> $moment($other));
 
-        return array_map(static fn (LookedHead $looked): ReviewLaneHead => $looked->head, $heads);
+        return $heads;
+    }
+
+    // Only the order changes, because the blocker mark is a hint: a head is taken only when its CI finished or aged in, and the cap, the cycle limit and the guarded choice still apply to it (docs/design/05-architecture/08-merge.md#blockers). The sort is stable, so each group keeps its order.
+    /**
+     * @param list<LookedHead> $taken
+     *
+     * @return list<LookedHead>
+     */
+    private function blockersFirst(array $taken): array
+    {
+        usort($taken, static fn (LookedHead $one, LookedHead $other): int => $other->blocker <=> $one->blocker);
+
+        return $taken;
     }
 }
