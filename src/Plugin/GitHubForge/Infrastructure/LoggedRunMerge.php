@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\LogCommitIds;
+use Generator;
 use SensitiveParameter;
 
 // The merge a job checked out, taken from its own log, because the pull request's merge now may differ from the one that ran, and a log naming any other merge of the head was not produced by what the scan read.
@@ -27,20 +28,13 @@ final readonly class LoggedRunMerge
      * @param list<string> $lines
      *
      * @throws ForgeReadFailed
-     */
-    public function idsIn(#[SensitiveParameter] array $lines): LogCommitIds
-    {
-        // Without GitHub's own stamp, whose fraction of a second is seven digits and would read as an abbreviation on every line.
-        return LogCommitIds::in(array_map(fn (string $line): string => $this->stamps->lineOf($line)[1], $lines));
-    }
-
-    /**
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    public function of(string $mirror, LogCommitIds $named, CommitId $head): ?string
+    public function of(string $mirror, #[SensitiveParameter] array $lines, CommitId $head, CommitId $base): ?string
     {
-        if (count($named->ids) > self::MOST_COMMIT_IDS) {
+        $named = LogCommitIds::in($this->textsOf($lines), self::MOST_COMMIT_IDS, $head->hash, $base->hash);
+        if (null === $named) {
             return null;
         }
 
@@ -55,6 +49,21 @@ final readonly class LoggedRunMerge
         $unresolved = array_keys(array_filter($resolved, static fn (?string $commit): bool => null === $commit));
 
         return array_all($unresolved, static fn (int $index): bool => str_starts_with($merges[0], $named->ids[$index])) ? $merges[0] : null;
+    }
+
+    /**
+     * @param list<string> $lines
+     *
+     * @return Generator<string>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function textsOf(#[SensitiveParameter] array $lines): Generator
+    {
+        // Without GitHub's own stamp, whose fraction of a second is seven digits and would read as an abbreviation on every line; one line at a time, so the lines after the limit are never parsed.
+        foreach ($lines as $line) {
+            yield $this->stamps->lineOf($line)[1];
+        }
     }
 
     /**

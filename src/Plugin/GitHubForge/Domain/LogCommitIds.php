@@ -18,18 +18,28 @@ final readonly class LogCommitIds
     ) {
     }
 
+    // Null as soon as more than $most distinct IDs remain, without reading further, so a log full of hex text costs no more memory than the limit.
+
     /**
      * @param iterable<string> $texts
      */
-    public static function in(iterable $texts): self
+    public static function in(iterable $texts, int $most, string ...$known): ?self
     {
         // Keyed by the ID so a log repeating one ID stays linear; the value keeps the string, as an all-digit key turns into an integer.
         $ids = [];
         foreach ($texts as $text) {
-            preg_match_all(self::HEX_RUN, $text, $matches);
-            foreach ($matches[0] as $match) {
-                $id = strtolower($match);
-                $ids[$id] ??= $id;
+            $offset = 0;
+            while (1 === preg_match(self::HEX_RUN, $text, $match, PREG_OFFSET_CAPTURE, $offset)) {
+                $offset = $match[0][1] + strlen($match[0][0]);
+                $id = strtolower($match[0][0]);
+                if (isset($ids[$id]) || self::isAPrefixOfAny($id, $known)) {
+                    continue;
+                }
+
+                $ids[$id] = $id;
+                if (count($ids) > $most) {
+                    return null;
+                }
             }
         }
 
@@ -37,8 +47,12 @@ final readonly class LogCommitIds
     }
 
     // A prefix of a commit the check already holds names that commit, so only the others need git.
-    public function outside(string ...$commits): self
+
+    /**
+     * @param array<string> $commits
+     */
+    private static function isAPrefixOfAny(string $id, array $commits): bool
     {
-        return new self(array_values(array_filter($this->ids, static fn (string $id): bool => !array_any($commits, static fn (string $commit): bool => str_starts_with($commit, $id)))));
+        return array_any($commits, static fn (string $commit): bool => str_starts_with($commit, $id));
     }
 }
