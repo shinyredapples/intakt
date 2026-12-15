@@ -46,6 +46,8 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     ];
 
     private const string PRIVATE_KEY = 'GITHUB_APP_PRIVATE_KEY';
+    // The App id the settings name, so a mark it applied is Intakt's own.
+    private const int APP = 12345;
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
 
@@ -60,6 +62,9 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
     /** @var ?list<array<string, mixed>> */
     private ?array $listed = [];
+
+    /** @var array<int, list<array<string, mixed>>|null> */
+    private array $events = [];
 
     /** @var list<string> */
     private array $reads = [];
@@ -197,6 +202,48 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId('https://github.com/acme/gadget/pull/4871')));
     }
 
+    public function testAMarkAPersonAppliedIsNoOpenBlocker(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(null)]];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testAMarkAnotherAppAppliedIsNoOpenBlocker(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(999)]];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testAMarkAPersonAppliedAgainAfterIntaktsIsNoOpenBlocker(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'unlabeled', 'label' => ['name' => 'blocker']], $this->labeled(null), $this->labeled(self::APP, 'intakt')]];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testAMarkIntaktAppliedAgainAfterAPersonsIsAnOpenBlocker(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(null), $this->labeled(self::APP)]];
+
+        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testAnUnreadableEventHistoryFailsTheRead(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => null];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered an event listing that is not a list.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
     public function testAFullPageOfMarkedItemsFailsTheRead(): void
     {
         $this->listed = array_map($this->marked(...), range(4801, 4900));
@@ -234,6 +281,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->listed = [];
+        $this->events = [];
         $this->reads = [];
         $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
         $this->savedServer = [];
@@ -266,7 +314,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $trust = new RecordedTrust($clock);
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $this->openListing($method, $url) ?? $trust->answer($url, $options), 'https://api.github.com');
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $this->openListing($method, $url) ?? $this->eventListing($url) ?? $trust->answer($url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gizmo' => []]));
@@ -315,6 +363,25 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->labels[$number] = array_values(array_unique([...$current, ...$names]));
 
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+
+    private function eventListing(string $url): ?MockResponse
+    {
+        if (1 !== preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', new Uri($url)->getPath(), $issue)) {
+            return null;
+        }
+
+        $events = array_key_exists((int) $issue[1], $this->events) ? $this->events[(int) $issue[1]] : [$this->labeled(self::APP)];
+
+        return new MockResponse(null === $events ? '{"message":"not a list"}' : json_encode($events, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function labeled(?int $app, string $label = 'blocker'): array
+    {
+        return ['event' => 'labeled', 'label' => ['name' => $label], 'performed_via_github_app' => null === $app ? null : ['id' => $app]];
     }
 
     private function openListing(string $method, string $url): ?MockResponse

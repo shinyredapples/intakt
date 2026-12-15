@@ -105,6 +105,9 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     /** @var array<int, list<string>> */
     private array $labels = [];
 
+    /** @var list<int> */
+    private array $markedByHand = [];
+
     /** @var list<string> */
     private array $writes = [];
 
@@ -625,9 +628,31 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertLoggedError('warning', 'Could not tell whether an open blocker holds a red head, so it goes back as usual: GitHub answered a listing of the open blocker marks that is not a list.');
     }
 
+    public function testABlockerLabelAPersonAppliedHoldsNoRedHead(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $this->markedByHand = [4871];
+
+        self::assertSame([], $this->admission()(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->sentBack());
+    }
+
+    public function testAnUnreadableEventHistoryOfTheBlockerSendsTheRedHeadsBackAsUsual(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $this->markedByHand = [-1];
+
+        self::assertSame([], $this->admission()(3), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->sentBack());
+        self::assertLoggedError('warning', 'Could not tell whether an open blocker holds a red head, so it goes back as usual: GitHub answered an event listing that is not a list.');
+    }
+
     protected function setUp(): void
     {
         $this->openMarked = [];
+        $this->markedByHand = [];
         $this->rejected = null;
         $this->recording = 'fix-green.json';
         $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt']];
@@ -734,6 +759,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->answered('jobs/'.$run[1]),
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
+            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
@@ -776,6 +802,17 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         );
 
         return new MockResponse(json_encode($listed, JSON_THROW_ON_ERROR));
+    }
+
+    // Intakt's own App applied every mark unless a test names a pull request a person marked by hand; -1 alone makes the history unreadable.
+    private function blockerEvents(int $number): MockResponse
+    {
+        if ([-1] === $this->markedByHand) {
+            return new MockResponse('{"message":"not a list"}');
+        }
+        $app = in_array($number, $this->markedByHand, true) ? null : ['id' => 12345, 'slug' => 'intakt'];
+
+        return new MockResponse(json_encode([['event' => 'labeled', 'label' => ['name' => 'blocker'], 'performed_via_github_app' => $app]], JSON_THROW_ON_ERROR));
     }
 
     private function labelsAdded(string $request, int $number, string $body): MockResponse

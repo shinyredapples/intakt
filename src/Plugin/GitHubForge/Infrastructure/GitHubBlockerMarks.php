@@ -20,6 +20,7 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         private GitHubLabelWrites $writes,
         private WatchedRepositories $repositories,
         private GitHubOpenBlockers $open,
+        private GitHubBlockerLabelings $labelings,
     ) {
     }
 
@@ -34,14 +35,14 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         $this->writes->add($pullRequest->issuePath(), self::LABEL);
     }
 
-    // A change of another repository is no pull request of the listing, so every listed blocker counts besides it.
+    // A change of another repository is no pull request of the listing, so every listed blocker counts besides it. Only a mark Intakt's own App applied counts, because a label a person or another bot adds orders nothing (docs/design/05-architecture/04-labels.md); an event history that cannot be read throws, so the head takes the ordinary path.
     #[Override]
     public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
     {
         $repository = $this->repositories->addressOf($project);
         $own = $this->ownNumberIn($repository, $change);
 
-        return array_any($this->open->pullRequestsIn($repository), static fn (int $number): bool => $number !== $own);
+        return array_any($this->open->pullRequestsIn($repository), fn (int $number): bool => $number !== $own && $this->labelings->lastAppliedByIntakt($repository, $number));
     }
 
     /**
