@@ -204,6 +204,8 @@ The mark is written or removed only after such a read, so a drain, an undrain or
 
 It tries the same lock without waiting, as the watcher does, reads `closedByADeploy()`, and throws `Budget\Contract\ReviewAdmissionClosed`, with the watcher's texts, while a deploy holds rounds back, the lock is busy or the mark cannot be read. `RunReviewRoundHandler` takes no lock, as the watcher already holds it.
 
+Starts nest: the watcher's, the dashboard's and the re-review's dispatch reaches `ReviewChange::start()` through the forge's start handler. The shared `DeployReviewAdmissionMark` service counts this process's hold, so a nested `startWhileOpen()` runs under the outer hold without trying the lock again or reading the mark again. `ReviewSlots` passes its own hold on through `startUnderAHeldRoundStartLock()` (`DeployReviewAdmissionMarkTest`, `ReviewSlotsTest`, `StartReviewMessagesTest`).
+
 Each caller wraps its whole start, so the lock is given back only after the round has committed. `EscalateRecurringP1Handler` takes it around the round's and the change's locks and their transaction, not inside them; a deploy's final idle read that comes after it sees the re-review (`EscalateRecurringP1Test::testTheReReviewCommitsBeforeTheRoundStartLockIsReleased`).
 
 `EscalateRecurringP1Handler` turns the refusal into `ReReviewHeldBack`, a forced recoverable Messenger failure, so the escalation comes back and starts its re-review once the drain is lifted. The dashboard shows the message as an error line, and `intakt:review` and the MCP tool print it as a refusal (`StartReviewControllerTest`; `EscalateRecurringP1Test::testARejectionWhileADeployHoldsRoundsBackStartsNoReReviewAndComesBackLater`; `ReviewChangeTest::testALocalReviewWhileADeployHoldsRoundsBackOpensNoRoundAndSaysWhy`).
@@ -212,7 +214,7 @@ Each caller wraps its whole start, so the lock is given back only after the roun
 
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
-`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy and unreadable), lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
+`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy, unreadable, nested, and a deploy's lock attempt during a start's open transaction that gets the lock only after the commit), lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
 
 It also kills a forked process that places an owner's drain after the drain lands and before the mark changes, and shows that the deploy's closed mark still holds rounds back (`testAnOwnersDrainWhoseProcessDiesBetweenTheDrainAndTheMarkKeepsAdmissionClosed`).
 
