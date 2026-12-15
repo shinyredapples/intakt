@@ -78,9 +78,9 @@ final readonly class DocsRenamedPages
 
     // A file with paragraph keys proves its move by those keys; one with only a page count could fit any deleted page of a larger count, so the text must show the move.
     /**
-     * @param array<string, list<string>>  $candidates
-     * @param array<string, MarkdownPage>  $pages
-     * @param array<string, MarkdownPage>  $oldPages
+     * @param array<string, list<string>> $candidates
+     * @param array<string, MarkdownPage> $pages
+     * @param array<string, MarkdownPage> $oldPages
      *
      * @return array<string, list<string>>
      */
