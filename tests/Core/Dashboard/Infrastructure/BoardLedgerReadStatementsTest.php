@@ -36,7 +36,7 @@ final class BoardLedgerReadStatementsTest extends TestCase
 
     private ObservedConnection $connection;
 
-    // A reviewer's probe (#5085): the freshness check counted every build step of the ledger twice per board, once to catch up and once to read.
+    // Seeded straight into the tables, because only a warm read's statements count here: a reviewer's probe in #5085 found the freshness check counting every build step twice per board.
     public function testAWarmBoardReadDoesNotStepThroughTheBuildHistory(): void
     {
         $this->connection->executeStatement('WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < '.self::HISTORY.") INSERT INTO ledger_event SELECT i, 'build_step_ended' FROM n");

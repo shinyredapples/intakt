@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Support;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Types\Type;
 
 // An SQLite connection that records how it reads the ledger and where a transaction begins, and can name another engine's platform, so a test sees the statements a reader sends without that engine.
 final class ObservedConnection extends Connection
@@ -61,13 +64,13 @@ final class ObservedConnection extends Connection
 
     // SQLite's program for the statement, explained on the real platform, so a test can tell a read that steps through every row of the ledger from one that seeks.
     /**
-     * @param array<mixed> $params
-     * @param array<mixed> $types
+     * @param array<int<0, max>|string, mixed>                                        $params
+     * @param array<int<0, max>|string, ArrayParameterType|ParameterType|Type|string> $types
      */
     private function planOf(string $query, array $params, array $types): void
     {
         if (str_contains($query, 'ledger_event')) {
-            $this->ledgerPlans[] = array_map(strval(...), array_column(parent::fetchAllAssociative('EXPLAIN '.$query, $params, $types), 'opcode'));
+            $this->ledgerPlans[] = array_map(static fn (mixed $opcode): string => is_string($opcode) ? $opcode : '', array_column(parent::fetchAllAssociative('EXPLAIN '.$query, $params, $types), 'opcode'));
         }
     }
 }

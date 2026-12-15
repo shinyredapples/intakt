@@ -346,7 +346,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->appliedPosition());
     }
 
-    // The late row's own append finds it below the applied position, on every engine, whatever its snapshot shows.
+    // Through the late row's own append, because it finds its row below the applied position on every engine, whatever its snapshot shows.
     public function testARowCommittedLateBelowTheAppliedPositionLeavesTheStateBehind(): void
     {
         $this->storeWithoutTheListener(2, 'second');
