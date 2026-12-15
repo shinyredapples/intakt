@@ -30,7 +30,8 @@ final readonly class CommitSubjectsGate implements Gate
             return GateResult::failedBecause($this->name(), 'no base branch found, pass --base=<ref>');
         }
 
-        $log = $workspace->git(['log', '-z', '--format=%H%x09%P%x09%B', $mergeBase.'..HEAD']);
+        // Because git's %s holds no line break, the subject it reports ends at the first one, and the whole message follows.
+        $log = $workspace->git(['log', '-z', '--format=%H%x09%P%x09%s%n%B', $mergeBase.'..HEAD']);
 
         if (!$log->succeeded()) {
             return GateResult::failedBecause($this->name(), 'git log failed: '.$log->firstErrorLine());
@@ -50,13 +51,14 @@ final readonly class CommitSubjectsGate implements Gate
         $records = array_values(array_filter(explode("\0", $log), static fn (string $record): bool => '' !== trim($record)));
 
         foreach ($records as $record) {
-            [$hash, $parents, $message] = explode("\t", ltrim($record, "\n"), 3) + ['', '', ''];
+            [$hash, $parents, $rest] = explode("\t", ltrim($record, "\n"), 3) + ['', '', ''];
+            [$subject, $message] = explode("\n", $rest, 2) + ['', ''];
 
             if ($this->isGithubTestMerge($workspace, $hash, $parents)) {
                 continue;
             }
 
-            $findings = [...$findings, ...$this->subjectFindings($hash, $message), ...$this->referenceFindings($hash, $message)];
+            $findings = [...$findings, ...$this->subjectFindings($hash, $subject), ...$this->referenceFindings($hash, $message)];
         }
 
         return $findings;
@@ -95,19 +97,9 @@ final readonly class CommitSubjectsGate implements Gate
     /**
      * @return list<string>
      */
-    private function subjectFindings(string $hash, string $message): array
+    private function subjectFindings(string $hash, string $subject): array
     {
-        $subject = $this->subjectOf($message);
-
         return $this->conforms($subject) ? [] : [substr($hash, 0, 8).' '.$subject];
-    }
-
-    // Because git's %s joins the lines of the first paragraph with spaces, and the subject check has always read %s.
-    private function subjectOf(string $message): string
-    {
-        $paragraph = preg_split('/\n[ \t]*\n/', trim($message), 2)[0] ?? '';
-
-        return (string) preg_replace('/[ \t]*\n[ \t]*/', ' ', $paragraph);
     }
 
     private function conforms(string $subject): bool
