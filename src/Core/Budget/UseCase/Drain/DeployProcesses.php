@@ -30,7 +30,7 @@ final readonly class DeployProcesses
     }
 
     /**
-     * @param non-empty-list<string> $command a program and its arguments, run as written and never through a shell
+     * @param non-empty-list<string> $command       a program and its arguments, run as written and never through a shell
      * @param Closure(): bool        $stopRequested
      */
     #[NoDiscard]

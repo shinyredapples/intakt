@@ -18,17 +18,6 @@ final class DeployProcessesTest extends TestCase
 {
     private string $directory;
 
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/deploy-processes-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->directory);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->directory);
-    }
-
     public function testACommandThatExitsCleanlyEndsSucceeded(): void
     {
         $end = $this->processes()->run(['sh', '-c', 'exit 0'], static fn (): bool => false);
@@ -99,6 +88,17 @@ final class DeployProcessesTest extends TestCase
 
         self::assertSame(DeployEnd::Succeeded, $found);
         self::assertSame("ran x\n", file_get_contents($this->path('out')));
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/deploy-processes-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->directory);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
     }
 
     private function processes(): DeployProcesses
