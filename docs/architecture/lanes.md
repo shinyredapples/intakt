@@ -133,7 +133,7 @@ On SQLite the claim holds the write lock by then, so a hold committed after the 
 
 On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts.
 
-The review lane reads no hold, so it goes on during a drain; only a deploy that found the install idle holds new rounds back ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)).
+The review lane reads no hold, so it goes on during a drain; only a deploy that found the install idle holds new rounds back, at every round start ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
 ### A deploy owns its drain
 
@@ -199,9 +199,15 @@ The mark is written or removed only after such a read, so a drain, an undrain or
 
 **The round start.** `ReviewSlots::startInAFreeSlot()` reads `closedByADeploy()` under the round-start lock, before its slot count, and throws `NoFreeReviewSlot::whileADeployRuns()`. A mark or deploy lock that cannot be read reaches it as `Budget\Contract\ReviewAdmissionUnknown`; it logs a warning and throws `NoFreeReviewSlot::whileDeployAdmissionIsUnknown()` with the reason. `RoundStarts` catches both like a full count, so the admitted head stays queued and due for a later tick and counts no head failure.
 
+**The other round starts.** `HolderReReviews` (the re-review after a rejected escalation) and the dashboard's `ReviewStarts` count no slots, so they dispatch their start inside `DeployReviewAdmission::startWhileOpen()`. It tries the same lock without waiting, since the caller may hold a change's lock, reads `closedByADeploy()`, and throws `Budget\Contract\ReviewAdmissionClosed`, with the watcher's texts, while a deploy holds rounds back, the lock is busy or the mark cannot be read. `RunReviewRoundHandler` takes no lock, as the watcher already holds it.
+
+`HolderReReviews` turns that into `ReReviewHeldBack`, a forced recoverable Messenger failure, so the escalation comes back and starts its re-review once the drain is lifted. The dashboard shows the message as an error line (`StartReviewControllerTest`; `EscalateRecurringP1Test::testARejectionWhileADeployHoldsRoundsBackStartsNoReReviewAndComesBackLater`).
+
+**Where the lock lives.** The round-start lock is a Symfony Lock `FlockStore` lock, a file under `var/locks` of the install (`config/services.yaml`), not under `%kernel.share_dir%`. A deploy's final idle check therefore guards round starts only when it runs where the watcher's and the workers' `var/locks` is, as for the other file locks ([Queue recovery](queue-recovery.md)). The public deploy command that runs it is planned (#4970).
+
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
-`DeployReviewAdmissionMarkTest` covers lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
+`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy and unreadable), lift, lapse, an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
 
 `DeployDrainTest` shows across processes that `intakt:drain` asked before or after the final idle check is refused and leaves the deploy's drain holding rounds back, and that a drain placed once the deploy ended lets them start.
 

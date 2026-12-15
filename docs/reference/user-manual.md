@@ -212,10 +212,10 @@ A drain is meant for the minutes an update takes, so one that has held new build
 
 - A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
 - "All projects" and how long it has waited, counted from two hours after the drain's start.
-- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and review rounds and queued reviewers go on. Check whether the update it was placed for has stalled.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
-The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. Nothing places a drain yet ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so the card waits for the drain control.
+The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. You place a drain with `intakt:drain` ([Draining and undraining](#draining-and-undraining)).
 
 A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
 
@@ -2250,7 +2250,7 @@ Nothing places a cooldown or a budget back-off yet: the AI company answers that 
 
 Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
-The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute.
+The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute. Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
 
 To see what Intakt would decide over a day, write a script and replay it:
 

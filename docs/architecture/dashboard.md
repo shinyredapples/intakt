@@ -560,9 +560,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `Domain/WaitingItem::ofLongDrain()` (issue #4632) turns a drain notice into a Maintainer item for all projects with the lead "A drain has held new builds since <placed at> UTC, more than two hours". It waits since the drain became a notice, two hours after its start.
 
-  Its consequence says that no free build slot takes a task until the drain's end (UTC), that running builds finish and review rounds and queued reviewers go on (the review lane reads no drain, see [Lanes](lanes.md#pause-and-drain-in-the-fill)), and that the owner should check whether the update stalled. Its action is the general board link "See the queue on the board" (`/?board=1`) with "Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends."
+  Its consequence says that no free build slot takes a task until the drain's end (UTC), that running builds and review rounds already started finish, that once a deploy finds the install idle it holds new review rounds back until `intakt:undrain` lifts the drain ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)), and that the owner should check whether the update stalled. Its action is the general board link "See the queue on the board" (`/?board=1`) with "Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends."
 
-  The card does not yet say that a deploy that found the install idle holds new review rounds back ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)).
+  `ReviewStarts` (the Start next round button) dispatches inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so while a deploy holds rounds back the press starts nothing and shows the watcher's message as an error line.
 
   `Domain/WaitingItem::ofOutage()` turns a notice into the item's one shape: the lead ("No usage of account ... has been read since ... UTC"), the consequence (below), the time it waits since (`waitingFor()`, whole units rounded down), the character (`Character::Maintainer`), and one link with its label and an outcome line.
 
