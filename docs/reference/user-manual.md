@@ -1841,7 +1841,7 @@ Once both labels are written, the review lane admits that head first, ahead of u
 
 For the review order Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes no order, and a new push of the pull request is reviewed first only once it is marked again.
 
-While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. Here the label on GitHub counts, so one you add by hand to an open pull request holds such heads too; remove it to let them go back.
+While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. Only a label Intakt applied itself counts: a `blocker` label you add by hand holds nothing, and neither does one Intakt cannot confirm it applied, so such heads go back as usual.
 
 Once no open pull request carries the label (the fix merged or closed), the next pass sends a held head back as red CI. Planned: running its CI again once the fix merges (#4884).
 
