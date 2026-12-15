@@ -58,6 +58,12 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** an unreplaced cancelled CI run counts as red.
 - **What to do:** rerun CI or push again.
 
+## A task and its pull request carry a `blocker` label
+
+- **What you see:** the label `blocker` on an issue and its pull request.
+- **Why:** main's own CI fails the dependency audit, and this pull request's checks passed it, so it is likely the fix. The label is a note for people.
+- **What to do:** review and merge it first. Grant the GitHub App `issues:write`, or no label appears.
+
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.

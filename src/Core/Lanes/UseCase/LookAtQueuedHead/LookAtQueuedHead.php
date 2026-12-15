@@ -33,6 +33,7 @@ final readonly class LookAtQueuedHead
         private HandleMissedCiStart $missedStart,
         private SendBackRedCi $sendBack,
         private ChangeHeads $changes,
+        private MarkConfirmedBlocker $blockers,
     ) {
     }
 
@@ -49,6 +50,11 @@ final readonly class LookAtQueuedHead
 
         // A look without a number found its entry replaced or taken, so it has nothing to write.
         $firstGreenAt = null !== $number ? $this->record($queued, $ci, $number) : null;
+
+        // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again.
+        if (null !== $firstGreenAt) {
+            ($this->blockers)($queued);
+        }
 
         return new LookedHead($queued, $this->lookOf($ci), $firstGreenAt);
     }
