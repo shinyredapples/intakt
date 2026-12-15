@@ -22,11 +22,11 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -51,6 +51,7 @@ final class CancelledHeadStatusTest extends TestCase
     private const string NEXT = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
     private RecordingForgeWrites $forge;
+    private RecordingLogger $logger;
     private ?CancelledStatus $taken = null;
 
     public function testACancelledHeadOfAReviewerForLoopProjectGetsAFailedStatusOnItsExactHeadWithTheCancelledReasonAndNoComment(): void
@@ -107,13 +108,26 @@ final class CancelledHeadStatusTest extends TestCase
         self::assertSame(self::NEXT, $this->onlyPublished()->head->hash);
     }
 
-    public function testARefusedWriteReachesTheCaller(): void
+    public function testARefusedWriteIsLoggedAsARefusedPublicationInsteadOfReachingTheCaller(): void
     {
         $this->forge->refuses = true;
 
-        $this->expectException(ForgeWriteFailed::class);
-
         $this->publisher('reviewer-for-loop')->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
+
+        self::assertCount(1, $this->logger->logged);
+        self::assertStringContainsString('was refused', $this->logger->logged[0][0]);
+    }
+
+    public function testARefusedWriteLeavesTheHeadWithoutARecordSoTheNextCallSendsItAgain(): void
+    {
+        $this->forge->refuses = true;
+        $status = $this->publisher('reviewer-for-loop');
+        $status->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
+        $this->forge->refuses = false;
+
+        $status->publishFor('alpha', $this->decided(HeadAdmission::CiCancelled));
+
+        self::assertSame(self::HEAD, $this->onlyPublished()->head->hash);
     }
 
     public function testTheTokenIsTheSameForTheSameHeadAndAnotherForAnotherHead(): void
@@ -132,6 +146,7 @@ final class CancelledHeadStatusTest extends TestCase
     protected function setUp(): void
     {
         $this->forge = new RecordingForgeWrites();
+        $this->logger = new RecordingLogger();
     }
 
     private function publisher(string $mode, ?string $handedOver = null): CancelledHeadStatus
@@ -144,7 +159,7 @@ final class CancelledHeadStatusTest extends TestCase
         $entities->method('find')->willReturnCallback(fn (): ?CancelledStatus => $this->taken);
         $rounds = new StartedRounds($entities, new PendingHeads($entities, new MockClock()), new DiscardedRounds(self::createStub(MessageBusInterface::class), new NullLogger()));
 
-        return new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($openings), $this->forge, $rounds, $entities);
+        return new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($openings), $this->forge, $rounds, $entities, $this->logger);
     }
 
     private function handedOver(string $change): RecordedEvent

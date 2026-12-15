@@ -12,11 +12,13 @@ use Intakt\Core\Watcher\Domain\CancelledStatus;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Psr\Log\LoggerInterface;
 
 // Published by the watcher, because a cancelled head gets no round, so no verdict of Review ever names it and a loop that waits for intakt/review would wait for good.
 final readonly class CancelledHeadStatus
@@ -29,6 +31,7 @@ final readonly class CancelledHeadStatus
         private ForgeWrites $forge,
         private StartedRounds $rounds,
         private EntityManagerInterface $entities,
+        private LoggerInterface $logger,
     ) {
     }
 
@@ -49,7 +52,16 @@ final readonly class CancelledHeadStatus
             return;
         }
 
-        if ($this->forge->publishVerdict($project, $decision->change->id, $this->statusOf($project, $decision->change))) {
+        try {
+            $published = $this->forge->publishVerdict($project, $decision->change->id, $this->statusOf($project, $decision->change));
+        } catch (ForgeWriteFailed $refused) {
+            // Logged, not thrown, because the head's decision is already recorded, so a refused status is no failure of the head and must not count toward its hand-over or the install-wide back-off.
+            $this->logger->warning('The cancelled intakt/review status of pull request {change} of {project} on {head} was refused, it is sent again on the next tick: {reason}', ['change' => $decision->change->id->value, 'project' => $project, 'head' => $decision->change->head->hash, 'reason' => $refused->getMessage()]);
+
+            return;
+        }
+
+        if ($published) {
             $this->remember($project, $decision->change, $taken);
         }
     }

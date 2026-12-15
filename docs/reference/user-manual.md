@@ -1754,7 +1754,7 @@ A head whose CI run was cancelled and no newer run of the same workflow, event a
 
 It does so in a `reviewer-for-loop` project and for a pull request [handed to Intakt](#pull-requests-handed-to-intakt), as for a verdict, until GitHub takes it, and then posts it no more.
 
-When GitHub refuses the status, the head's `head_red` line is already written. The refusal counts as a failure of the head, like any refused write: it gets a `head_failed` card, backs off, and is handed over after four failures in a row. The next read of the head sends the status again.
+When GitHub refuses the status, the head's `head_red` line is already written, so the head is red in the ledger meanwhile, and its review lane place is already freed. The refusal goes to the log as a warning and does not count as a watcher failure: the head gets no `head_failed` card, does not back off and is not handed over for it, and it does not count toward the install-wide back-off. The next watcher tick reads the head again (once a minute) and sends the status again, until GitHub takes it.
 
 A head that a push moved on before Intakt read the pull request again waits for the next listing and gets no status. A head Intakt already started a review of, whose CI is rerun and then cancelled, gets its review withdrawn instead, with the cancelled description (see above).
 
