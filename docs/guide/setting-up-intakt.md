@@ -31,7 +31,9 @@ A new project starts with the smallest team: the Tech lead, the Developer, the C
 
 ## When something does not work
 
-Start here, also when the dashboard does not open. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It checks that the web server answers, its workers and figures, the live-update hub, the background workers and the GitHub App connection (read-only, with no GitHub App set it passes), and prints one line for each: `pass`, or `fail` with what to do next. It changes nothing, and it ends with an error code when any check fails, so a script can use it too. [When something goes wrong](../user/08-when-something-goes-wrong.md) lists more cases.
+Start here, also when the dashboard does not open. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It checks that the web server answers, its workers and figures, the live-update hub, the background workers and the GitHub App connection (read-only, with no GitHub App set it passes), and prints one line for each: `pass`, or `fail` with what to do next.
+
+When Intakt runs its jobs in Docker containers, it also checks that Docker can see each job folder at the same path, one line per folder; without job containers it says it skips this. It changes nothing that stays, and it ends with an error code when any check fails, so a script can use it too. [When something goes wrong](../user/08-when-something-goes-wrong.md) lists more cases.
 
 Intakt stops right at start, and its log names a project, a tier and `claude` or `codex`? The judge, sizing and the escalation review run inside Intakt, so a tier on `claude_code` or `codex` needs that tool in Intakt's container, and every start checks it. The image ships `claude`, not `codex`: install the missing tool there, or map the tier to another provider. `php bin/console intakt:ai:check-startup-clis` checks again without a restart ([details](../reference/user-manual.md#capability-tiers-per-project)).
 

@@ -151,6 +151,7 @@ use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -922,6 +923,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
         $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
+        $this->ownerAskedAt($fixture, RoundFixture::CHANGE, $roundId);
 
         $this->tick();
 
@@ -3116,6 +3118,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
     }
 
+    // As Review appends it with the ask of a protected head, because a pending round waits on the owner only while the ledger holds the ask for the listed head.
+    private function ownerAskedAt(RoundFixture $fixture, string $change, string $round): void
+    {
+        $fixture->askTheOwnerAt($change, str_repeat(self::GREEN, 40), $round);
+    }
+
     // As Review appends it on a publication with open owner findings, because only that line makes the status pass ask the forge for the owner's approval.
     private function ownerFindingsWaitAt(string $change, string $round): void
     {
@@ -3285,7 +3293,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // On the container's lock factory, so a test can hold the start lock the way another project's tick does.
     private function reviewSlots(): ReviewSlots
     {
-        return new ReviewSlots($this->entities, self::getContainer()->get(LockFactory::class), $this->reviewSlots, $this->stalledRounds);
+        return new ReviewSlots($this->entities, self::getContainer()->get(LockFactory::class), $this->reviewSlots, $this->stalledRounds, new DeployAdmission());
     }
 
     private function reviewLaneHeads(): ReviewLaneHeads

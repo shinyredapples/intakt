@@ -15,12 +15,15 @@ use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\RunReviewRound\OwnerFindingsPublished;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
@@ -35,6 +38,8 @@ use Symfony\Component\Uid\Uuid;
 // On SQLite through the stored rounds and the Doctrine ledger, because the order that decides is the ledger's append order between a round's publication and an approval.
 #[CoversClass(OwnerApprovedHeads::class)]
 #[CoversClass(WatchedHeads::class)]
+#[CoversClass(ProtectedAsk::class)]
+#[UsesClass(ProtectedAskState::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(ReviewRounds::class)]
 #[UsesClass(WatcherLedger::class)]
@@ -117,6 +122,75 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
 
         self::assertSame([$round], $this->approvedRounds());
         self::assertSame([$round, $round], $this->roundsAsked);
+    }
+
+    public function testAnApprovalOfAProtectedAskIsRecordedOnceAndSettlesIt(): void
+    {
+        $round = $this->askedForProtectedHead();
+        $this->forge = static fn (): bool => true;
+
+        $this->pass();
+        $this->pass();
+
+        self::assertSame([ProtectedAskState::Approved], [$this->protectedAsk()?->state]);
+        self::assertSame([$round], $this->approvedRounds());
+        self::assertSame([$round], $this->roundsAsked);
+    }
+
+    public function testAProtectedAskTheOwnerHasNotApprovedStaysOpen(): void
+    {
+        $this->askedForProtectedHead();
+
+        $this->pass();
+
+        self::assertSame([ProtectedAskState::Open, []], [$this->protectedAsk()?->state, $this->approvedRounds()]);
+    }
+
+    public function testTwoOverlappingPassesRecordOneApprovalOfAProtectedAsk(): void
+    {
+        $round = $this->askedForProtectedHead();
+        $overlapped = false;
+        // The second pass inside the first one's forge read, because that forces the overlap in which the second records before the first takes the lock.
+        $this->forge = function () use (&$overlapped): bool {
+            if (!$overlapped) {
+                $overlapped = true;
+                $this->pass();
+            }
+
+            return true;
+        };
+
+        $this->pass();
+
+        self::assertSame([$round], $this->approvedRounds());
+    }
+
+    public function testAnOpenOwnerFindingAndAProtectedAskOfTwoRoundsAreEachApprovedByTheirOwnRound(): void
+    {
+        $asked = $this->askedForProtectedHead();
+        $found = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $found === $awaited->round->value;
+
+        $this->pass();
+
+        self::assertSame([$found], $this->approvedRounds());
+        self::assertSame([ProtectedAskState::Open, null], [$this->protectedAsk()?->state, $this->awaitedRound()]);
+        self::assertContains($asked, $this->roundsAsked);
+    }
+
+    public function testAFailedReadOfTheOwnerFindingsApprovalStillRecordsTheApprovalOfAProtectedAskOfAnotherRound(): void
+    {
+        $asked = $this->askedForProtectedHead();
+        $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $asked === $awaited->round->value ? true : throw new ForgeReadFailed('the forge did not answer');
+
+        try {
+            $this->pass();
+            self::fail('The failed read was not reported.');
+        } catch (ForgeReadFailed) {
+        }
+
+        self::assertSame([ProtectedAskState::Approved, [$asked]], [$this->protectedAsk()?->state, $this->approvedRounds()]);
     }
 
     public function testAPassThatFindsThePublicationLockHeldLeavesTheApprovalToTheNextPass(): void
@@ -290,6 +364,21 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $this->roundsAsked[] = $awaited->round->value;
 
         return ($this->forge)($awaited);
+    }
+
+    // As the publisher writes it, because the status of a protected head reads the line.
+    private function askedForProtectedHead(): string
+    {
+        $round = $this->fixture->startAtHead(self::PULL, $this->head());
+        $this->publish($round, OwnerFindings::None);
+        $this->fixture->askTheOwnerAt(self::PULL, $this->head(), $round);
+
+        return $round;
+    }
+
+    private function protectedAsk(): ?ProtectedAsk
+    {
+        return new WatchedHeads($this->fixture->ledger())->protectedAskAt('alpha', self::PULL, $this->head());
     }
 
     private function awaitedRound(): ?string

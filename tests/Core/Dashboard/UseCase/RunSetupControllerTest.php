@@ -49,6 +49,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnthropicDescriptor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\HuggingFaceDescriptor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\OpenAiDescriptor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiProviderCatalog;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
@@ -858,7 +859,7 @@ final class RunSetupControllerTest extends WebTestCase
         $token = $this->tokenFromThePage();
         // Replaced in the running container, because the repository is read when the container is built, and a new build would lose the session that holds the token.
         $container = self::getContainer();
-        $starts = new ReviewStarts($container->get(LedgerReviewPages::class), $container->get('command.bus'), new SampleChangeSource($container->get(TierResolver::class), null), $container->get(RoundLock::class));
+        $starts = new ReviewStarts($container->get(LedgerReviewPages::class), $container->get('command.bus'), new SampleChangeSource($container->get(TierResolver::class), null), $container->get(RoundLock::class), new DeployAdmission());
         $container->set(ReviewStarts::class, $starts);
 
         $this->browser()->request('POST', '/setup/first-review', ['_token' => $token]);
