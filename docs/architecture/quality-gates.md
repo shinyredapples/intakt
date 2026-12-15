@@ -505,7 +505,9 @@ A factory may return another class than its service declares. So the gate builds
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
-So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The route listing sends no default but `_controller`, and sends that one as `null` when it is neither (a route without it lists no default, so it stays apart from one whose controller is `null`). No other default is encoded, so an object or an array that holds itself never reaches JSON. JSON could not tell an object from a function's name or two strings anyway, so the gate judges the type on the PHP value.
+So is a route whose `_controller` default is set but is neither a string nor an array of two strings. JSON could not tell an object from a function's name or two strings, so the gate judges the type on the PHP value.
+
+The route listing sends no default but `_controller`, and sends that one as `null` when it is neither (a route without it lists no default, so it stays apart from one whose controller is `null`). No other default is encoded, so an object or an array that holds itself never reaches JSON.
 
 The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
