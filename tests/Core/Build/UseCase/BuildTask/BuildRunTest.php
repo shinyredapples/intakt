@@ -6,11 +6,11 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
-use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;

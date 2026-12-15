@@ -221,6 +221,12 @@ final class StoredParkedQuestionsTest extends TestCase
 
     private function parkedOnThePull(string $run = self::RUN, string $change = self::PULL, int $task = 7): string
     {
-        return new BuildRun('alpha', $task, $run, change: new ChangeId($change), head: self::HEAD)->parkedPayload();
+        return new BuildRun(
+            'alpha',
+            $task,
+            $run,
+            change: new ChangeId($change),
+            head: self::HEAD,
+        )->parkedPayload();
     }
 }
