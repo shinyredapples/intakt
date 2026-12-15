@@ -171,61 +171,6 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
         });
     }
 
-    private function headline(): LiveBoardHeadline
-    {
-        $rounds = new DashboardLedger();
-        $rounds->startRoundOf('feat/a', self::ROUND, 1);
-        $rounds->judgeRound(self::ROUND);
-        $statuses = self::createStub(LatestRoundStatus::class);
-        $statuses->method('ofRound')->willReturnCallback(fn (): ReviewStatus => $this->ownerStillWaits() ? ReviewStatus::WaitingOnYou : ReviewStatus::Approved);
-        $pages = new LedgerReviewPages(new MockClock(), $rounds, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new FixedRoundCosts(Cost::inUsd(0.5)), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()), statuses: $statuses);
-        $twig = self::getContainer()->get(Environment::class);
-        self::assertInstanceOf(Environment::class, $twig);
-
-        return new LiveBoardHeadline($pages, $twig, $this->live, new LockFactory(new InMemoryStore()), new ArrayAdapter(), new BufferingLogger());
-    }
-
-    // The board starts as an open one shows it: the pull request listed at its first head, its card waiting on the owner and already pushed once, so a later push is only sent for a board that differs.
-    private function theOwnerWaitsOnTheFirstHead(LiveBoardHeadline $headline): void
-    {
-        $this->forge->opens(self::PROJECT, RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
-        $this->changedHeads()->enqueue(self::PROJECT);
-        $headline->publishTheBoard();
-        self::assertSame(['Waiting on you 1 task'], [$this->switchIn('waiting-on-you')]);
-        $this->seeded = count($this->live->events);
-    }
-
-    /**
-     * @return list<LiveEvent>
-     */
-    private function pushed(): array
-    {
-        return array_slice($this->live->events, $this->seeded);
-    }
-
-    private function ownerStillWaits(): bool
-    {
-        return str_repeat('a', 40) === $this->listedHead() && [] === array_keys($this->ledger->kinds(), LedgerEventKind::OwnerApprovedHead, true);
-    }
-
-    private function listedHead(): mixed
-    {
-        return $this->entities->getConnection()->fetchOne('SELECT head FROM watcher_seen_change WHERE project = ? AND change_ref = ?', [self::PROJECT, '7']);
-    }
-
-    /**
-     * @return list<LedgerEventKind>
-     */
-    private function stateLines(): array
-    {
-        return array_values(array_filter($this->ledger->kinds(), static fn (LedgerEventKind $kind): bool => in_array($kind, WatcherLines::ALL, true)));
-    }
-
-    private function watcherLedger(): WatcherLedger
-    {
-        return new WatcherLedger($this->ledger, events: $this->events);
-    }
-
     private function changedHeads(?ClosedChangeCleanup $cleanup = null): ChangedHeads
     {
         $clock = new MockClock('2026-11-02T10:00:00+00:00');
@@ -246,6 +191,27 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
         );
     }
 
+    private function watcherLedger(): WatcherLedger
+    {
+        return new WatcherLedger($this->ledger, events: $this->events);
+    }
+
+    /**
+     * @return list<LiveEvent>
+     */
+    private function pushed(): array
+    {
+        return array_slice($this->live->events, $this->seeded);
+    }
+
+    /**
+     * @return list<LedgerEventKind>
+     */
+    private function stateLines(): array
+    {
+        return array_values(array_filter($this->ledger->kinds(), static fn (LedgerEventKind $kind): bool => in_array($kind, WatcherLines::ALL, true)));
+    }
+
     // In the latest push, because each test reads the board one push left behind.
     private function switchIn(string $column): string
     {
@@ -254,5 +220,39 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
         $pushed = new Crawler($latest->turboStream)->filter(sprintf('turbo-stream[target="switch-%s"] template', $column));
 
         return trim((string) preg_replace('/\s+/', ' ', strip_tags($pushed->html())));
+    }
+
+    private function listedHead(): mixed
+    {
+        return $this->entities->getConnection()->fetchOne('SELECT head FROM watcher_seen_change WHERE project = ? AND change_ref = ?', [self::PROJECT, '7']);
+    }
+
+    private function headline(): LiveBoardHeadline
+    {
+        $rounds = new DashboardLedger();
+        $rounds->startRoundOf('feat/a', self::ROUND, 1);
+        $rounds->judgeRound(self::ROUND);
+        $statuses = self::createStub(LatestRoundStatus::class);
+        $statuses->method('ofRound')->willReturnCallback(fn (): ReviewStatus => $this->ownerStillWaits() ? ReviewStatus::WaitingOnYou : ReviewStatus::Approved);
+        $pages = new LedgerReviewPages(new MockClock(), $rounds, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new FixedRoundCosts(Cost::inUsd(0.5)), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()), statuses: $statuses);
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return new LiveBoardHeadline($pages, $twig, $this->live, new LockFactory(new InMemoryStore()), new ArrayAdapter(), new BufferingLogger());
+    }
+
+    private function ownerStillWaits(): bool
+    {
+        return str_repeat('a', 40) === $this->listedHead() && [] === array_keys($this->ledger->kinds(), LedgerEventKind::OwnerApprovedHead, true);
+    }
+
+    // The board starts as an open one shows it: the pull request listed at its first head, its card waiting on the owner and already pushed once, so a later push is only sent for a board that differs.
+    private function theOwnerWaitsOnTheFirstHead(LiveBoardHeadline $headline): void
+    {
+        $this->forge->opens(self::PROJECT, RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $this->changedHeads()->enqueue(self::PROJECT);
+        $headline->publishTheBoard();
+        self::assertSame(['Waiting on you 1 task'], [$this->switchIn('waiting-on-you')]);
+        $this->seeded = count($this->live->events);
     }
 }
