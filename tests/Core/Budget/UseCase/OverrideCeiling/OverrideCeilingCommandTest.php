@@ -199,15 +199,15 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertInstanceOf(MeasuredUse::class, $measured);
         self::assertInstanceOf(CeilingOverrides::class, $overrides);
         self::assertInstanceOf(EnabledAccounts::class, $pool);
-        self::assertIsArray($ceilings);
         $free = [];
+        // Any read that finds the lock free marks its moment free, so a release partway through the decision is caught too.
         $probe = function (string $moment) use ($lock, &$free): void {
             $attempt = $lock->of($this->main());
-            if ($attempt->acquire(false)) {
+            $acquired = $attempt->acquire(false);
+            if ($acquired) {
                 $attempt->release();
-                $free[$moment] = true;
             }
-            $free[$moment] ??= false;
+            $free[$moment] = ($free[$moment] ?? false) || $acquired;
         };
         $probingUse = self::createStub(MeasuredUse::class);
         $probingUse->method('of')->willReturnCallback(static function (Account $account, UsageWindow $window, ?DateTimeImmutable $at = null) use ($measured, $probe): ?WindowUse {
@@ -221,8 +221,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
             return $this->clock->now();
         });
-        /** @var array<string, float> $ceilings */
-        $command = new OverrideCeilingCommand(new DoctrineCeilingOverrides($this->entities, $probingClock), $this->clock, new CeilingStartGuard($probingUse, $this->clock, $ceilings, $overrides, $pool), $lock);
+        $command = new OverrideCeilingCommand(new DoctrineCeilingOverrides($this->entities, $probingClock), $this->clock, new CeilingStartGuard($probingUse, $this->clock, array_map(floatval(...), $ceilings), $overrides, $pool), $lock);
 
         $status = $command(new SymfonyStyle(new ArrayInput([]), new BufferedOutput()), $this->input('95'));
         $probe('after');

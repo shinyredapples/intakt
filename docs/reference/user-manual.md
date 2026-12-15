@@ -2305,7 +2305,9 @@ In the start decision a hold in effect still wins until it ends, because holds a
 
 The one hold an override can end is the budget back-off: the command ends the one in effect when the override frees the account. That is, at the moment it is recorded, a ceiling held the account and, with the override, no ceiling does. The override must also run for at least 5 minutes from that moment (an expiry exactly 5 minutes later counts). A shorter override, or one that frees nothing, is recorded and ends no back-off.
 
-The back-off ends at the override's placement and the override is stored in one step, so a failed write ends no back-off and stores no override. One exception: when the override has already expired by the time that step is about to finish (only a write stalled for more than 5 minutes can get there), the step is undone and the override is then stored on its own, so it is recorded and ends no back-off. A crash back-off (`failure-back-off`), a pause, a drain, and a budget back-off placed after the command looked are never ended, so a crash back-off still holds every start until it ends.
+The back-off ends at the override's placement and the override is stored in one step, so a failed write ends no back-off and stores no override.
+
+One exception: when the override has already expired by the time that step is about to finish (only a write stalled for more than 5 minutes can get there), the step is undone and the override is then stored on its own, ending no back-off. A crash back-off (`failure-back-off`), a pause, a drain, and a budget back-off placed after the command looked are never ended, so a crash back-off still holds every start until it ends.
 
 ## Summarizing a branch
 
