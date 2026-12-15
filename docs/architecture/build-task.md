@@ -40,7 +40,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    The step passes when the job hands back a bundle and the pull request text (`BuildVerdict::Built`) and `ParkedTasks::clear(<the run>)` removed the task's parked row, if it has one that this run or a run that started before it parked (see [The parked-task record](#the-parked-task-record)). A row the database does not remove (`ParkedTaskNotCleared`) fails the step with that exception's fixed words.
 
-   A job that ends with a question that passes the question rule (`BuildVerdict::Asked`, with its `BuildQuestion`) parks the task: `run()` calls `ParkedTasks::park(<the run>, <question>, <the job's outcome>)` (a `BuildRun` with the project, the issue and the run id), which records this step as `asked` (see [The parked-task record](#the-parked-task-record)), and the run ends there without a failure and runs no later step.
+   A job that ends with a question that passes the question rule (`BuildVerdict::Asked`, with its `BuildQuestion`) parks the task: `run()` calls `ParkedTasks::park(<the run>, <question>, <the job's outcome>)` (a `BuildRun` with the project, the issue and the run id, and in a rework its `PullRequestHead`), which records this step as `asked` (see [The parked-task record](#the-parked-task-record)), and the run ends there without a failure and runs no later step.
 
    A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`).
 
