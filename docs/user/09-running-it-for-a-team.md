@@ -68,7 +68,7 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
 
 An account without a reading from the last 30 minutes comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 
