@@ -55,7 +55,7 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 4. A `model:<tier>` label on the task.
 5. The project's default tier.
 
-`intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
+`intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). It also chooses none while the latest head is one the reviewed-head budget handed over; `intakt:build:rework` refuses that head with `review_budget_reached`. No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
@@ -106,6 +106,8 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
 `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` (all required) reworks this install's sent-back pull request, three times at most. It gathers the task, findings, failed checks and writers' reviews, then builds on the pull request's branch (read from the ledger, never typed) and pushes the new head signed, never forced, to it ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
+
+A fourth request is refused with `run_limit_reached`. A head the reviewed-head budget handed over is refused with `review_budget_reached`, even after a later approval, and starts no build. Both refusals hand the task over: its issue is labelled `intakt:needs-you` and waits for you.
 
 Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
