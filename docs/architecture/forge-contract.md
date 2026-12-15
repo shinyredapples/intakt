@@ -281,7 +281,7 @@ An edit from one empty or whitespace-only description to another leaves the task
 
 In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles and descriptions from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
 
-`RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
+`RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start. It names a recorded pull request by its `html_url` when the recording gives one, as GitHub lists it, and by its number otherwise.
 
 Tests: `WatchedTaskTextTest` covers the empty side: an empty or whitespace-only description, one of only Unicode whitespace (also over the ceiling), and Unicode whitespace around text and a description that is not valid UTF-8, both kept.
 
