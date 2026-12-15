@@ -7,7 +7,8 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
-use Intakt\Core\Budget\Infrastructure\OwnerHolds;
+use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -18,7 +19,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final readonly class DrainCommand
 {
     public function __construct(
-        private OwnerHolds $holds,
+        private DeployReviewAdmissionMark $admission,
         private OwnerHoldEnd $ends,
     ) {
     }
@@ -34,7 +35,15 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        $this->holds->place(SharedHold::Drain, $end);
+        // Placed through the deploy's mark, so the owner's drain no longer counts as the deploy's own and reopens review admission once a deploy that closed it ends.
+        try {
+            $this->admission->placeAnOwnersDrain($end);
+        } catch (DeployMarkUnusable $unusable) {
+            $io->error(OutputFormatter::escape($unusable->getMessage()));
+
+            return Command::FAILURE;
+        }
+
         $io->success(sprintf('Draining until %s UTC: free build slots take no task and the Budget guard refuses a merge it is asked about (only replays ask it so far), while running builds finish and reviews go on. intakt:undrain ends it early.', $end->format('Y-m-d H:i:s')));
 
         return Command::SUCCESS;

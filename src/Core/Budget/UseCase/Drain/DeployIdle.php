@@ -33,19 +33,17 @@ final readonly class DeployIdle
     ) {
     }
 
-    // The final idle read and the mark share one hold of the round-start lock, so a review round asked to start after that read finds the mark and waits for the drain to be lifted.
+    // The final idle read and the mark share one hold of the round-start lock, so a review round asked to start after that read finds the mark and waits for the deploy to end and its drain to be lifted; $deploysDrain is the token placeTheDeploysDrain() answered.
     /**
      * @param Closure(): bool $stopRequested
      */
     #[NoDiscard]
-    public function closeReviewAdmissionOnceIdle(int $seconds, Closure $stopRequested): IdleWaitEnd
+    public function closeReviewAdmissionOnceIdle(int $seconds, string $deploysDrain, Closure $stopRequested): IdleWaitEnd
     {
         $deadline = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
-        // A mark an earlier deploy left belongs to a deploy that ended, so this one's wait starts with review admission open until its own final idle read.
-        $this->admission->reopen();
 
         while (true) {
-            $end = $this->tryToClose($deadline, $stopRequested);
+            $end = $this->tryToClose($deadline, $deploysDrain, $stopRequested);
 
             if ($end instanceof IdleWaitEnd) {
                 return $end;
@@ -71,7 +69,7 @@ final readonly class DeployIdle
     /**
      * @param Closure(): bool $stopRequested
      */
-    private function tryToClose(DateTimeImmutable $deadline, Closure $stopRequested): ?IdleWaitEnd
+    private function tryToClose(DateTimeImmutable $deadline, string $deploysDrain, Closure $stopRequested): ?IdleWaitEnd
     {
         $end = $this->endedBefore($deadline, $stopRequested);
 
@@ -86,7 +84,12 @@ final readonly class DeployIdle
         }
 
         try {
-            return $this->isIdle() ? $this->closeUnlessEnded($deadline, $stopRequested) : null;
+            if (!$this->isIdle()) {
+                return null;
+            }
+
+            // Checked again after the idle read, because the read takes time and a deadline or a stop reached during it wins before the mark is written.
+            return $this->endedBefore($deadline, $stopRequested) ?? $this->closeUnlessEnded($deadline, $deploysDrain, $stopRequested);
         } finally {
             $lock->release();
         }
@@ -105,13 +108,13 @@ final readonly class DeployIdle
         return $this->clock->now() >= $deadline ? IdleWaitEnd::DeadlinePassed : null;
     }
 
-    // Checked after the idle read and the mark's write, because both take time and a deadline or a stop reached during either one must keep the deploy's command from starting; the mark is taken back then, so admission stays open.
+    // Checked again after the mark's write, because the write takes time too and a deadline or a stop reached during it must keep the deploy's command from starting; the mark is taken back then, so admission stays open.
     /**
      * @param Closure(): bool $stopRequested
      */
-    private function closeUnlessEnded(DateTimeImmutable $deadline, Closure $stopRequested): IdleWaitEnd
+    private function closeUnlessEnded(DateTimeImmutable $deadline, string $deploysDrain, Closure $stopRequested): IdleWaitEnd
     {
-        $this->admission->close();
+        $this->admission->close($deploysDrain);
         $end = $this->endedBefore($deadline, $stopRequested);
 
         if ($end instanceof IdleWaitEnd) {

@@ -168,7 +168,7 @@ final class OwnerDrainCommandsTest extends KernelTestCase
     {
         $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
         $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
-        new Filesystem()->dumpFile($mark, 'the drain a deploy found idle under');
+        new Filesystem()->dumpFile($mark, '{"drain":null,"closed":true}');
 
         try {
             $this->console('intakt:undrain', [])->assertCommandIsSuccessful();
@@ -179,24 +179,37 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         }
     }
 
-    public function testTheUndrainCommandLeavesTheDrainInPlaceWhenTheDeploysMarkCannotBeRemoved(): void
+    // A folder at the mark's path fails the removal for every user, root too, so the failure does not depend on who runs the test.
+    public function testTheUndrainCommandReportsAMarkItCannotRemoveAndKeepsWhatStandsAtItsPath(): void
     {
-        $deploy = self::getContainer()->getParameter('kernel.share_dir').'/deploy';
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
         $files = new Filesystem();
         $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
-        $files->dumpFile($deploy.'/review-admission-closed', 'the drain a deploy found idle under');
-        $files->touch($deploy.'/intakt-deploy.lock');
-        chmod($deploy, 0o500);
+        $files->dumpFile($mark.'/inside', 'the owner\'s file');
 
         try {
             $undrain = $this->console('intakt:undrain', []);
-        } finally {
-            chmod($deploy, 0o700);
-            $files->remove($deploy.'/review-admission-closed');
-        }
 
-        self::assertSame([Command::FAILURE, StartDecision::Draining], [$undrain->getStatusCode(), $this->decide()]);
-        self::assertStringContainsString('Permission denied', $undrain->getDisplay());
+            self::assertSame([Command::FAILURE, StartDecision::Start], [$undrain->getStatusCode(), $this->decide()]);
+            self::assertStringContainsString('(it is not a regular file), so review rounds stay held back', preg_replace('/\s+/', ' ', $undrain->getDisplay()) ?? '');
+            self::assertStringEqualsFile($mark.'/inside', 'the owner\'s file');
+        } finally {
+            $files->remove($mark);
+        }
+    }
+
+    public function testTheDrainCommandMakesADeploysMarkNoLongerNameTheDeploysDrain(): void
+    {
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        new Filesystem()->dumpFile($mark, '{"drain":"the-deploys-token","closed":true}');
+
+        try {
+            $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+
+            self::assertStringEqualsFile($mark, '{"drain":null,"closed":true}');
+        } finally {
+            new Filesystem()->remove($mark);
+        }
     }
 
     protected function setUp(): void

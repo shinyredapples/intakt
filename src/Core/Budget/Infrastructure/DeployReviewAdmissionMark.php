@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Infrastructure;
 
+use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
+use JsonException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
 
-// The mark names the exact owner drain the deploy found idle under, so after the deploy ends, lifting that drain or its lapse reopens review admission, and a later manual drain (a new placement) keeps admitting rounds; while the deploy still owns its lock, the mark holds admission closed whatever happens to the drain.
+// The mark names the deploy's own drain by a token it draws when it places that drain, and every other change of the drain rewrites or removes the mark under the round-start lock, so after the deploy ends only the deploy's own drain, still in effect, holds rounds back; while the deploy owns its lock, a closed mark holds them back whatever happens to the drain.
 final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
 {
     private const string FILE = 'review-admission-closed';
@@ -18,70 +23,184 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         private string $directory,
         private OwnerHolds $holds,
         private DeployOwnership $deploys,
+        private LockFactory $locks,
     ) {
     }
 
-    // Read under the round-start lock, so the stale mark it removes is never one a deploy writes at the same moment; the deploy lock is probed only for a mark that no longer names the drain, so the probe stays rare.
+    // Read under the round-start lock, so the stale mark it removes is never one a deploy or a drain change writes at the same moment.
     public function closedByADeploy(): bool
     {
-        if (!file_exists($this->file())) {
+        try {
+            $mark = $this->read();
+
+            if (null === $mark || !$mark['closed']) {
+                return false;
+            }
+
+            if ($this->deploys->isTaken() || (null !== $mark['drain'] && $this->holds->inEffect(SharedHold::Drain))) {
+                return true;
+            }
+
+            $this->remove();
+
             return false;
+        } catch (DeployMarkUnusable|DeployLockUnreadable $fault) {
+            throw ReviewAdmissionUnknown::because($fault);
         }
-
-        $drain = $this->holds->placementOf(SharedHold::Drain);
-
-        if (null !== $drain && $drain === $this->read()) {
-            return true;
-        }
-
-        if ($this->deploys->isTaken()) {
-            return true;
-        }
-
-        $this->reopen();
-
-        return false;
     }
 
-    // Called with the round-start lock held, so a round start that comes after it reads the mark.
-    public function close(): void
+    // The deploy's drain and the mark that names it land in one hold of the round-start lock, so a mark an earlier deploy left is replaced in the same step and no owner change can come between the two.
+    public function placeTheDeploysDrain(DateTimeImmutable $until): string
     {
-        $drain = $this->holds->placementOf(SharedHold::Drain) ?? throw DeployMarkUnusable::withoutADrain($this->file());
+        $drain = bin2hex(random_bytes(16));
 
-        new Filesystem()->dumpFile($this->file(), $drain);
+        $this->underTheRoundStartLock(function () use ($until, $drain): void {
+            $this->holds->place(SharedHold::Drain, $until);
+            $this->write($drain, false);
+        });
+
+        return $drain;
     }
 
-    // Removes whatever stands at the mark's path, also a folder or a FIFO, so lifting the drain recovers from an unusable mark too.
-    /**
-     * @throws DeployMarkUnusable
-     */
+    // The drain lands before the mark is rewritten, so a placement that fails leaves the deploy's drain and its mark as they were; a closed mark stays closed, as the deploy that wrote it may still run.
+    public function placeAnOwnersDrain(DateTimeImmutable $until): void
+    {
+        $this->underTheRoundStartLock(function () use ($until): void {
+            $this->holds->place(SharedHold::Drain, $until);
+            $mark = $this->read();
+
+            if (null !== $mark) {
+                $this->write(null, $mark['closed']);
+            }
+        });
+    }
+
+    // Called while the deploy lock is held, so no deploy runs; the mark goes only after the lift, so a lift that fails keeps admission closed.
+    public function liftTheDrain(): bool
+    {
+        return $this->underTheRoundStartLock(function (): bool {
+            $lifted = $this->holds->lift(SharedHold::Drain);
+            $this->remove();
+
+            return $lifted;
+        });
+    }
+
+    // Called with the round-start lock held, so a round start that comes after it reads the mark; a drain the owner changed during the wait no longer carries the deploy's token, so the mark then holds rounds back only while the deploy runs.
+    public function close(string $deploysDrain): void
+    {
+        $this->write($deploysDrain === ($this->read()['drain'] ?? null) ? $deploysDrain : null, true);
+    }
+
+    // Called with the round-start lock held, by a deploy whose stop or deadline came after its mark.
     public function reopen(): void
     {
+        $mark = $this->read();
+
+        if (null !== $mark) {
+            $this->write($mark['drain'], false);
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $change
+     *
+     * @return T
+     */
+    private function underTheRoundStartLock(Closure $change): mixed
+    {
+        $lock = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+        $lock->acquire(true);
+
         try {
-            new Filesystem()->remove($this->file());
+            return $change();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @return array{drain: ?string, closed: bool}|null
+     */
+    private function read(): ?array
+    {
+        $this->assertSearchable();
+
+        if (!file_exists($this->file()) && !is_link($this->file())) {
+            return null;
+        }
+
+        // Checked first, because reading a folder or a FIFO would answer an empty string or block instead of failing.
+        if (!is_file($this->file())) {
+            throw DeployMarkUnusable::unreadable($this->file(), 'it is not a regular file');
+        }
+
+        $raw = @file_get_contents($this->file());
+
+        if (false === $raw) {
+            throw DeployMarkUnusable::unreadable($this->file(), error_get_last()['message'] ?? 'unknown reason');
+        }
+
+        return $this->decode($raw);
+    }
+
+    /**
+     * @return array{drain: ?string, closed: bool}
+     */
+    private function decode(string $raw): array
+    {
+        try {
+            $mark = json_decode($raw, true, 2, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            $mark = null;
+        }
+
+        if (!is_array($mark) || !array_key_exists('drain', $mark) || !(is_string($mark['drain']) || null === $mark['drain']) || !is_bool($mark['closed'] ?? null)) {
+            throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
+        }
+
+        return ['drain' => $mark['drain'], 'closed' => $mark['closed']];
+    }
+
+    private function write(?string $drain, bool $closed): void
+    {
+        try {
+            new Filesystem()->dumpFile($this->file(), json_encode(['drain' => $drain, 'closed' => $closed], JSON_THROW_ON_ERROR));
         } catch (IOException $failure) {
-            throw DeployMarkUnusable::unremovable($this->file(), $failure->getMessage());
+            throw DeployMarkUnusable::unwritable($this->file(), $failure->getMessage());
+        }
+    }
+
+    // Removes only a file or a link at the mark's path, never a folder and what it holds, so a mark path the owner put something else at is reported instead of cleared.
+    private function remove(): void
+    {
+        $this->assertSearchable();
+
+        if (!file_exists($this->file()) && !is_link($this->file())) {
+            return;
+        }
+
+        if (!is_file($this->file()) && !is_link($this->file())) {
+            throw DeployMarkUnusable::unremovable($this->file(), 'it is not a regular file');
+        }
+
+        if (!@unlink($this->file())) {
+            throw DeployMarkUnusable::unremovable($this->file(), error_get_last()['message'] ?? 'unknown reason');
+        }
+    }
+
+    // A folder this user may not search answers every mark as absent, so it is reported instead of read as open admission.
+    private function assertSearchable(): void
+    {
+        if (is_dir($this->directory) && !is_executable($this->directory)) {
+            throw DeployMarkUnusable::unreadable($this->file(), 'its folder cannot be searched by this user');
         }
     }
 
     private function file(): string
     {
         return $this->directory.'/'.self::FILE;
-    }
-
-    private function read(): string
-    {
-        // Checked first, because reading a folder or a FIFO would answer an empty string or block instead of failing.
-        if (!is_file($this->file())) {
-            throw DeployMarkUnusable::unreadable($this->file(), 'it is not a regular file');
-        }
-
-        $mark = @file_get_contents($this->file());
-
-        if (false === $mark) {
-            throw DeployMarkUnusable::unreadable($this->file(), error_get_last()['message'] ?? 'unknown reason');
-        }
-
-        return $mark;
     }
 }

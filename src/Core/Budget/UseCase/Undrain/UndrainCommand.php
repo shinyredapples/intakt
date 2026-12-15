@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Undrain;
 
-use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
-use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -21,7 +19,6 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final readonly class UndrainCommand
 {
     public function __construct(
-        private OwnerHolds $holds,
         private DeployOwnership $deploys,
         private DeployReviewAdmissionMark $admission,
     ) {
@@ -31,8 +28,8 @@ final readonly class UndrainCommand
     public function __invoke(SymfonyStyle $io): int
     {
         try {
-            $lifted = $this->deploys->whileOwned($this->liftWithTheDeploysMark(...));
-        } catch (DeployInProgress|DeployLockUnreadable $refused) {
+            $lifted = $this->deploys->whileOwned($this->admission->liftTheDrain(...));
+        } catch (DeployInProgress|DeployLockUnreadable|DeployMarkUnusable $refused) {
             $lifted = $refused;
         }
 
@@ -51,17 +48,5 @@ final readonly class UndrainCommand
         $io->note('No owner drain was in effect; nothing changed.');
 
         return Command::SUCCESS;
-    }
-
-    // The mark goes before the lift, so a mark that cannot be removed leaves the drain in place and the owner sees why, instead of a lifted drain with rounds still held back.
-    private function liftWithTheDeploysMark(): bool|DeployMarkUnusable
-    {
-        try {
-            $this->admission->reopen();
-        } catch (DeployMarkUnusable $unusable) {
-            return $unusable;
-        }
-
-        return $this->holds->lift(SharedHold::Drain);
     }
 }

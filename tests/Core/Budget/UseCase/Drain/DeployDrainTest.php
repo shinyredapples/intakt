@@ -251,6 +251,33 @@ final class DeployDrainTest extends TestCase
         self::assertSame("round started\n", $afterTheLift->getOutput(), $afterTheLift->getErrorOutput());
     }
 
+    // The owner replaces the deploy's drain while the deploy still waits for a running build, so the deploy writes its mark after the replacement; the build stops and the deploy ends only on the test's words.
+    public function testAnOwnerDrainPlacedBeforeTheDeployFindsTheInstallIdleHoldsRoundsBackOnlyWhileTheDeployRuns(): void
+    {
+        $this->migrateTheInstall();
+        $buildWord = new InputStream();
+        $build = $this->start(['--hold-a-build=running'], '/^running\n/m', $buildWord);
+        $deployWord = new InputStream();
+        $deploy = $this->start(['--deploy=+1 hour', '--wait-idle', '--until-told'], self::WAITING, $deployWord);
+
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+        $buildWord->write("stop\n");
+        $buildWord->close();
+        $build->wait();
+        $deploy->waitUntil(static fn (): bool => 1 === preg_match(self::IDLE, $deploy->getOutput()));
+        $whileTheDeployRuns = $this->runTheFixture(['--start-a-round']);
+        $deployWord->write("done\n");
+        $deployWord->close();
+        $deploy->wait();
+        $afterTheDeploy = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
+        self::assertSame("claimed\nwaiting\nidle\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $whileTheDeployRuns->getOutput(), $whileTheDeployRuns->getErrorOutput());
+        self::assertSame("round started\n", $afterTheDeploy->getOutput(), $afterTheDeploy->getErrorOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
     public function testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds(): void
     {
         $this->migrateTheInstall();

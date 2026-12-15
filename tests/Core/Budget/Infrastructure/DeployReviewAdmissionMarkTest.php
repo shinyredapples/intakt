@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
@@ -16,12 +18,16 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
 
 #[Group('persistence')]
 #[CoversClass(DeployReviewAdmissionMark::class)]
 #[CoversClass(DeployMarkUnusable::class)]
+#[CoversClass(ReviewAdmissionUnknown::class)]
 #[CoversClass(OwnerHolds::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(SharedHold::class)]
@@ -33,36 +39,42 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
 
     private string $directory;
 
-    public function testADrainWithNoMarkKeepsAdmittingReviewRounds(): void
+    private LockFactory $locks;
+
+    public function testAnOwnersDrainWithNoMarkKeepsAdmittingReviewRounds(): void
     {
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
+        $this->mark()->placeAnOwnersDrain($this->later('+2 hours'));
 
         self::assertFalse($this->mark()->closedByADeploy());
     }
 
-    public function testAMarkHoldsReviewAdmissionClosedWhileTheDrainItNamesIsInEffect(): void
+    public function testTheDeploysDrainAdmitsReviewRoundsUntilTheDeployFindsTheInstallIdle(): void
     {
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
+        $this->mark()->placeTheDeploysDrain($this->later('+2 hours'));
 
-        $this->mark()->close();
+        self::assertFalse($this->mark()->closedByADeploy());
+    }
+
+    public function testAClosedMarkHoldsReviewAdmissionClosedWhileTheDeploysDrainIsInEffect(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
 
         self::assertTrue($this->mark()->closedByADeploy());
     }
 
-    public function testLiftingTheDrainReopensReviewAdmission(): void
+    public function testLiftingTheDrainReopensReviewAdmissionAndRemovesTheMark(): void
     {
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
-        $this->mark()->close();
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
 
-        self::assertTrue($this->holds->lift(SharedHold::Drain));
+        self::assertTrue($this->mark()->liftTheDrain());
 
         self::assertFalse($this->mark()->closedByADeploy());
+        self::assertFileDoesNotExist($this->file());
     }
 
-    public function testTheLapseOfTheDrainReopensReviewAdmissionAtItsEnd(): void
+    public function testTheLapseOfTheDeploysDrainReopensReviewAdmissionAtItsEnd(): void
     {
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
-        $this->mark()->close();
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
 
         $this->clock->sleep(2 * 3600 - 1);
         self::assertTrue($this->mark()->closedByADeploy());
@@ -70,61 +82,49 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         self::assertFalse($this->mark()->closedByADeploy());
     }
 
-    public function testALaterManualDrainKeepsAdmittingReviewRoundsAlthoughTheOldMarkStays(): void
-    {
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
-        $this->mark()->close();
-        self::assertTrue($this->holds->lift(SharedHold::Drain));
-
-        $this->clock->sleep(60);
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
-
-        self::assertFileExists($this->directory.'/review-admission-closed');
-        self::assertFalse($this->mark()->closedByADeploy());
-    }
-
-    public function testADrainPlacedAgainWithTheSameEndIsANewPlacementThatAdmitsRounds(): void
+    public function testAnOwnersDrainWithTheSameEndInTheSameSecondAdmitsRoundsOnceNoDeployRuns(): void
     {
         $end = $this->later('+2 hours');
-        $this->holds->place(SharedHold::Drain, $end);
-        $this->mark()->close();
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($end));
 
-        $this->clock->sleep(60);
-        $this->holds->place(SharedHold::Drain, $end);
+        $this->mark()->placeAnOwnersDrain($end);
+
+        self::assertFalse($this->mark()->closedByADeploy());
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testAnOwnersDrainPlacedBeforeTheMarkIsWrittenHoldsRoundsBackOnlyWhileTheDeployRuns(): void
+    {
+        $this->ownership()->claim(function (): void {
+            $drain = $this->mark()->placeTheDeploysDrain($this->later('+1 hour'));
+            $this->mark()->placeAnOwnersDrain($this->later('+1 hour'));
+
+            $this->mark()->close($drain);
+
+            self::assertTrue($this->mark()->closedByADeploy());
+        });
 
         self::assertFalse($this->mark()->closedByADeploy());
     }
 
-    public function testClosingWithNoDrainInEffectIsRefusedAndWritesNoMark(): void
+    public function testAnOwnersDrainPlacedWhileTheDeployRunsKeepsAdmissionClosedUntilTheDeployEnds(): void
     {
-        try {
-            $this->mark()->close();
-            self::fail('A mark was written with no drain in effect.');
-        } catch (DeployMarkUnusable $refused) {
-            self::assertStringContainsString('No owner drain is in effect', $refused->getMessage());
-        }
+        $this->ownership()->claim(function (): void {
+            $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
 
-        self::assertFileDoesNotExist($this->directory.'/review-admission-closed');
-    }
+            $this->mark()->placeAnOwnersDrain($this->later('+3 hours'));
 
-    public function testAMarkPathThatIsNotAFileIsReportedInsteadOfReadAsOpen(): void
-    {
-        $this->holds->place(SharedHold::Drain, $this->later('+2 hours'));
-        new Filesystem()->mkdir($this->directory.'/review-admission-closed');
+            self::assertTrue($this->mark()->closedByADeploy());
+        });
 
-        try {
-            $this->mark()->closedByADeploy();
-            self::fail('A mark path that is not a file was read as open.');
-        } catch (DeployMarkUnusable $unusable) {
-            self::assertStringContainsString('it is not a regular file', $unusable->getMessage());
-        }
+        self::assertFalse($this->mark()->closedByADeploy());
+        self::assertFileDoesNotExist($this->file());
     }
 
     public function testAMarkHoldsAdmissionClosedAfterItsDrainLapsesWhileTheDeployStillOwnsTheInstall(): void
     {
         $this->ownership()->claim(function (): void {
-            $this->holds->place(SharedHold::Drain, $this->later('+5 seconds'));
-            $this->mark()->close();
+            $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+5 seconds')));
 
             $this->clock->sleep(6);
 
@@ -132,67 +132,108 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         });
     }
 
-    public function testAnOwnerDrainPlacedWhileTheDeployRunsKeepsAdmissionClosed(): void
+    public function testAMarkAnEarlierDeployLeftIsReplacedWhenTheNextDeployPlacesItsDrain(): void
     {
-        $this->ownership()->claim(function (): void {
-            $this->holds->place(SharedHold::Drain, $this->later('+1 hour'));
-            $this->mark()->close();
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
 
-            $this->clock->sleep(30);
-            $this->holds->place(SharedHold::Drain, $this->later('+3 hours'));
-
-            self::assertTrue($this->mark()->closedByADeploy());
-        });
-    }
-
-    public function testAnOwnerDrainPlacedDuringTheDeployAdmitsRoundsOnceTheDeployEnds(): void
-    {
-        $this->ownership()->claim(function (): void {
-            $this->holds->place(SharedHold::Drain, $this->later('+1 hour'));
-            $this->mark()->close();
-            $this->clock->sleep(30);
-            $this->holds->place(SharedHold::Drain, $this->later('+3 hours'));
-        });
-
-        self::assertFalse($this->mark()->closedByADeploy());
-        self::assertFileDoesNotExist($this->directory.'/review-admission-closed');
-    }
-
-    public function testTheSameEndPlacedAgainWithinASecondAfterALiftDoesNotReviveTheMark(): void
-    {
-        $this->clock = new MockClock('2026-12-15 10:00:00.100000 UTC');
-        $this->holds = new OwnerHolds($this->connection(), $this->clock);
-        $end = $this->later('+1 hour');
-        $this->holds->place(SharedHold::Drain, $end);
-        $this->mark()->close();
-        self::assertTrue($this->holds->lift(SharedHold::Drain));
-        self::assertFalse($this->mark()->closedByADeploy());
-
-        $this->clock->sleep(0.1);
-        $this->holds->place(SharedHold::Drain, $end);
+        $this->mark()->placeTheDeploysDrain($this->later('+2 hours'));
 
         self::assertFalse($this->mark()->closedByADeploy());
     }
 
-    public function testAnUnusableMarkStopsHoldingRoundsBackOnceTheDrainIsLiftedAndNoDeployRuns(): void
+    public function testAMarkTakenBackAfterAStopAdmitsRoundsAgain(): void
     {
-        $this->holds->place(SharedHold::Drain, $this->later('+1 hour'));
-        new Filesystem()->mkdir($this->directory.'/review-admission-closed');
-
-        self::assertTrue($this->ownership()->whileOwned(fn (): bool => $this->holds->lift(SharedHold::Drain)));
-
-        self::assertFalse($this->mark()->closedByADeploy());
-        self::assertFileDoesNotExist($this->directory.'/review-admission-closed');
-    }
-
-    public function testReopeningRemovesAnUnusableMarkSoTheNextDrainAdmitsRounds(): void
-    {
-        $this->holds->place(SharedHold::Drain, $this->later('+1 hour'));
-        new Filesystem()->mkdir($this->directory.'/review-admission-closed/inside');
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
 
         $this->mark()->reopen();
 
         self::assertFalse($this->mark()->closedByADeploy());
+    }
+
+    public function testARoundAskedToStartDuringTheLiftFindsTheRoundStartLockTaken(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $roundStartFree = null;
+        $connection = self::createStub(Connection::class);
+        $connection->method('executeStatement')->willReturnCallback(function () use (&$roundStartFree): int {
+            $roundStartFree = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false);
+
+            return 1;
+        });
+
+        self::assertTrue($this->markOver(new OwnerHolds($connection, $this->clock))->liftTheDrain());
+
+        self::assertFalse($roundStartFree);
+    }
+
+    public function testALiftThatFailsKeepsReviewAdmissionClosed(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $connection = self::createStub(Connection::class);
+        $failure = new RuntimeException('the database refused the delete');
+        $connection->method('executeStatement')->willThrowException($failure);
+
+        try {
+            $this->markOver(new OwnerHolds($connection, $this->clock))->liftTheDrain();
+            self::fail('A failed lift was reported as done.');
+        } catch (RuntimeException $failed) {
+            self::assertSame($failure, $failed);
+        }
+
+        self::assertTrue($this->mark()->closedByADeploy());
+        self::assertTrue($this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false));
+    }
+
+    public function testAFolderAtTheMarkPathIsReportedAndKeptWithWhatItHolds(): void
+    {
+        $this->mark()->placeAnOwnersDrain($this->later('+1 hour'));
+        new Filesystem()->dumpFile($this->file().'/inside', 'the owner\'s file');
+
+        try {
+            $this->mark()->liftTheDrain();
+            self::fail('A folder at the mark path was removed or ignored.');
+        } catch (DeployMarkUnusable $unusable) {
+            self::assertStringContainsString('cannot be removed (it is not a regular file)', $unusable->getMessage());
+        }
+
+        self::assertStringEqualsFile($this->file().'/inside', 'the owner\'s file');
+    }
+
+    public function testAFolderAtTheMarkPathIsReportedToTheRoundStartInsteadOfReadAsOpen(): void
+    {
+        new Filesystem()->mkdir($this->file());
+
+        $this->expectException(ReviewAdmissionUnknown::class);
+        $this->expectExceptionMessage('it is not a regular file');
+
+        $this->mark()->closedByADeploy();
+    }
+
+    public function testAMarkIntaktDidNotWriteIsReportedToTheRoundStart(): void
+    {
+        new Filesystem()->dumpFile($this->file(), 'the drain a deploy found idle under');
+
+        $this->expectException(ReviewAdmissionUnknown::class);
+        $this->expectExceptionMessage('it is not a mark Intakt wrote');
+
+        $this->mark()->closedByADeploy();
+    }
+
+    public function testAMarkFolderThisUserCannotSearchIsReportedInsteadOfReadAsOpen(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $mode = fileperms($this->directory) & 0o777;
+        chmod($this->directory, 0o600);
+
+        try {
+            self::assertFalse(is_executable($this->directory), 'The folder stayed searchable, so this run proves nothing.');
+            $this->mark()->closedByADeploy();
+            self::fail('A mark behind a folder this user cannot search was read as open.');
+        } catch (ReviewAdmissionUnknown $unknown) {
+            self::assertStringContainsString('its folder cannot be searched', $unknown->getMessage());
+        } finally {
+            chmod($this->directory, $mode);
+        }
     }
 
     protected function setUp(): void
@@ -201,6 +242,8 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         $this->clock = new MockClock('2026-12-15 10:00:00 UTC');
         $this->holds = new OwnerHolds($this->connection(), $this->clock);
         $this->directory = sys_get_temp_dir().'/intakt-review-admission-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->directory.'/locks');
+        $this->locks = new LockFactory(new FlockStore($this->directory.'/locks'));
     }
 
     protected function tearDown(): void
@@ -214,9 +257,19 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         return $this->clock->now()->modify($modifier);
     }
 
+    private function file(): string
+    {
+        return $this->directory.'/review-admission-closed';
+    }
+
     private function mark(): DeployReviewAdmissionMark
     {
-        return new DeployReviewAdmissionMark($this->directory, $this->holds, $this->ownership());
+        return $this->markOver($this->holds);
+    }
+
+    private function markOver(OwnerHolds $holds): DeployReviewAdmissionMark
+    {
+        return new DeployReviewAdmissionMark($this->directory, $holds, $this->ownership(), $this->locks);
     }
 
     private function ownership(): DeployOwnership

@@ -3,12 +3,10 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
-use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
@@ -53,8 +51,7 @@ if (array_key_exists('lift', $options)) {
     $services->get(DeployOwnership::class)->whileOwned(static function () use ($services): void {
         echo "lifting\n";
         fgets(STDIN);
-        $services->get(DeployReviewAdmissionMark::class)->reopen();
-        echo $services->get(OwnerHolds::class)->lift(SharedHold::Drain) ? "lifted\n" : "nothing lifted\n";
+        echo $services->get(DeployReviewAdmissionMark::class)->liftTheDrain() ? "lifted\n" : "nothing lifted\n";
     });
 
     exit(0);
@@ -139,11 +136,11 @@ if (array_key_exists('deploy', $options)) {
 
     try {
         $ownership->claim(static function () use ($services, $end, $holdTheClaim, $options, $idle): void {
-            $services->get(OwnerHolds::class)->place(SharedHold::Drain, $end);
+            $drain = $services->get(DeployReviewAdmissionMark::class)->placeTheDeploysDrain($end);
             echo "claimed\n";
 
             if (array_key_exists('wait-idle', $options)) {
-                echo $idle->closeReviewAdmissionOnceIdle(600, static fn (): bool => false)->value, "\n";
+                echo $idle->closeReviewAdmissionOnceIdle(600, $drain, static fn (): bool => false)->value, "\n";
             }
 
             $holdTheClaim();

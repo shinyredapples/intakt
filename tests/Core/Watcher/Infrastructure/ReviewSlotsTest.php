@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\Infrastructure;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
@@ -28,6 +29,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(ReviewSlotsMustBePositive::class)]
 #[CoversClass(NoFreeReviewSlot::class)]
 #[UsesClass(StartedRound::class)]
+#[UsesClass(ReviewAdmissionUnknown::class)]
 final class ReviewSlotsTest extends KernelTestCase
 {
     private EntityManagerInterface $entities;
@@ -173,6 +175,24 @@ final class ReviewSlotsTest extends KernelTestCase
             self::fail('A start ran while a deploy held review admission closed.');
         } catch (NoFreeReviewSlot $held) {
             self::assertSame([false, 'A deploy found the install idle and holds new review rounds back until its drain is lifted, so no round starts now.'], [$ran, $held->getMessage()]);
+        }
+
+        self::assertTrue($this->locks->createLock(ReviewSlots::START_LOCK)->acquire(false));
+    }
+
+    public function testAStartThatCannotReadTheDeploysMarkWaitsWithTheReasonInsteadOfFailingItsHead(): void
+    {
+        $this->deploy->becomeUnreadable(new ReviewAdmissionUnknown('The deploy\'s review admission mark cannot be read (it is not a regular file).'));
+        $ran = false;
+
+        try {
+            $this->slots(2)->startInAFreeSlot(static function () use (&$ran): void {
+                $ran = true;
+            });
+            self::fail('A start ran while the deploy\'s mark could not be read.');
+        } catch (NoFreeReviewSlot $held) {
+            self::assertFalse($ran);
+            self::assertStringContainsString('cannot be read, so no round starts now: The deploy\'s review admission mark cannot be read (it is not a regular file).', $held->getMessage());
         }
 
         self::assertTrue($this->locks->createLock(ReviewSlots::START_LOCK)->acquire(false));
