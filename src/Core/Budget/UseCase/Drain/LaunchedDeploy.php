@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Drain;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use UnexpectedValueException;
 
 // Known limit: a descendant that starts a session of its own and also clears its environment is neither in a tracked process group nor marked, so it is not tracked.
+// Built per launch around its process handle, so the container has no reason to hold it.
+#[Exclude]
 final class LaunchedDeploy
 {
     private const string MARK = 'INTAKT_DEPLOY_MARK';
@@ -112,11 +115,6 @@ final class LaunchedDeploy
         }
     }
 
-    private function groupIsEmpty(int $group): bool
-    {
-        return !posix_kill(-$group, 0) && PCNTL_ESRCH === posix_get_last_error();
-    }
-
     /**
      * @return list<int>
      */
@@ -168,5 +166,11 @@ final class LaunchedDeploy
         }
 
         return true;
+    }
+
+    // A group with a member the supervisor may not signal still counts as present, so only "no such process" empties it.
+    private function groupIsEmpty(int $group): bool
+    {
+        return !posix_kill(-$group, 0) && PCNTL_ESRCH === posix_get_last_error();
     }
 }

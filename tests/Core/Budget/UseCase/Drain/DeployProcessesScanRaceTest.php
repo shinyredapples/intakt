@@ -3,18 +3,20 @@
 declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Drain {
-    use Intakt\Tests\Core\Budget\UseCase\Drain\ScanRace;
+    use Intakt\Tests\Core\Budget\UseCase\Drain\DeployProcessesScanRaceTest;
 
-    // Lets the leader fork a child and exit after the cleanup listed the processes and before it reads them, a moment no test can time otherwise; with nothing armed it passes through, so it is harmless to every later test in the process.
+    // Lets the leader fork a child and exit after the cleanup listed the processes and before it reads them, a moment no test can time otherwise; without the test's marker file it passes through, so it is harmless to every later test in the process.
+    /**
+     * @return list<string>|false
+     */
     function glob(string $pattern, int $flags = 0): array|false
     {
-        // Called by its global name as a string, because the bare name resolves to this function.
-        $glob = 'glob';
-        $listing = $glob($pattern, $flags);
+        $listing = DeployProcessesScanRaceTest::listedForReal($pattern, $flags);
+        $armed = DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::ARMED;
 
-        if (ScanRace::$armed) {
-            ScanRace::$armed = false;
-            ScanRace::forkAfterTheListing();
+        if (is_file($armed)) {
+            unlink($armed);
+            DeployProcessesScanRaceTest::forkAfterTheListing();
         }
 
         return $listing;
@@ -31,80 +33,89 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Symfony\Component\Clock\NativeClock;
     use Symfony\Component\Filesystem\Filesystem;
 
-    final class ScanRace
-    {
-        public static bool $armed = false;
-
-        public static string $directory = '';
-
-        public static function forkAfterTheListing(): void
-        {
-            touch(self::$directory.'/go');
-            $deadline = microtime(true) + 5;
-
-            do {
-                $leader = (int) @file_get_contents(self::$directory.'/leader.pid');
-                $stat = @file_get_contents(sprintf('/proc/%d/stat', $leader));
-                $leaderGone = false === $stat || ' Z ' === substr($stat, (int) strrpos($stat, ')') + 1, 3);
-
-                if ((int) @file_get_contents(self::$directory.'/child.pid') > 0 && $leaderGone) {
-                    return;
-                }
-
-                usleep(1000);
-            } while (microtime(true) < $deadline);
-
-            throw new LogicException('The leader did not hand over to its child.');
-        }
-    }
-
     #[CoversClass(DeployProcesses::class)]
     #[CoversClass(LaunchedDeploy::class)]
     #[CoversClass(DeployEnd::class)]
     final class DeployProcessesScanRaceTest extends TestCase
     {
+        public const string ARMED = 'armed';
+
         public function testAChildForkedWhileTheCleanupScansIsStillStopped(): void
         {
-            $directory = ScanRace::$directory;
+            $folder = self::folder();
             $script = 'echo $$ > "$1/leader.pid"; while [ ! -e "$1/go" ]; do sleep 0.01; done; sleep 60 & echo $! > "$1/child.pid"';
-            $stop = static function () use ($directory): bool {
-                if ((int) @file_get_contents($directory.'/leader.pid') < 1) {
+            $stop = static function () use ($folder): bool {
+                if ((int) @file_get_contents($folder.'/leader.pid') < 1) {
                     return false;
                 }
 
-                ScanRace::$armed = true;
+                touch($folder.'/'.self::ARMED);
 
                 return true;
             };
 
-            try {
-                $end = new DeployProcesses(new NativeClock())->run(['sh', '-c', $script, 'deploy', $directory], $stop);
-            } finally {
-                $child = (int) @file_get_contents($directory.'/child.pid');
-            }
+            $end = new DeployProcesses(new NativeClock())->run(['sh', '-c', $script, 'deploy', $folder], $stop);
+            $child = (int) @file_get_contents($folder.'/child.pid');
 
             self::assertSame(DeployEnd::Stopped, $end);
             self::assertGreaterThan(0, $child, 'the leader never forked its child');
-            $stat = @file_get_contents(sprintf('/proc/%d/stat', $child));
-            self::assertTrue(false === $stat || ' Z ' === substr($stat, (int) strrpos($stat, ')') + 1, 3), 'the child forked during the scan outlived the cleanup');
+            self::assertFalse(self::isLive($child), 'the child forked during the scan outlived the cleanup');
+        }
+
+        // One folder per PHPUnit process, because the override above knows no test instance.
+        public static function folder(): string
+        {
+            return sys_get_temp_dir().'/intakt-scan-race-'.getmypid();
+        }
+
+        public static function forkAfterTheListing(): void
+        {
+            $folder = self::folder();
+            touch($folder.'/go');
+
+            for ($poll = 0; $poll < 5000; ++$poll) {
+                $leader = (int) @file_get_contents($folder.'/leader.pid');
+
+                if ((int) @file_get_contents($folder.'/child.pid') > 0 && !self::isLive($leader)) {
+                    return;
+                }
+
+                usleep(1000);
+            }
+
+            throw new LogicException('The leader did not hand over to its child.');
+        }
+
+        // Called from the override, because only a call outside its namespace reaches the real function.
+        /**
+         * @return list<string>|false
+         */
+        public static function listedForReal(string $pattern, int $flags): array|false
+        {
+            return glob($pattern, $flags);
         }
 
         protected function setUp(): void
         {
-            ScanRace::$directory = sys_get_temp_dir().'/deploy-scan-race-'.bin2hex(random_bytes(6));
-            new Filesystem()->mkdir(ScanRace::$directory);
+            new Filesystem()->mkdir(self::folder());
         }
 
         protected function tearDown(): void
         {
-            ScanRace::$armed = false;
-            $child = (int) @file_get_contents(ScanRace::$directory.'/child.pid');
+            $child = (int) @file_get_contents(self::folder().'/child.pid');
 
-            if ($child > 0) {
+            if ($child > 0 && self::isLive($child)) {
                 posix_kill($child, SIGKILL);
             }
 
-            new Filesystem()->remove(ScanRace::$directory);
+            new Filesystem()->remove(self::folder());
+        }
+
+        private static function isLive(int $pid): bool
+        {
+            $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
+
+            return false !== $stat && ' Z ' !== substr($stat, (int) strrpos($stat, ')') + 1, 3);
         }
     }
 }
