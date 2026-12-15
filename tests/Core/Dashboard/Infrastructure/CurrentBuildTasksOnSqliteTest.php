@@ -19,9 +19,11 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Ledger\Infrastructure\ProjectStoredEvents;
+use Intakt\Core\Ledger\UseCase\RemoveReplayedEvents\RemoveReplayedEventsHandler;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
@@ -45,6 +47,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LatestBuildRun::class)]
 #[UsesClass(FinalBuildStep::class)]
 #[UsesClass(PayloadFields::class)]
+#[UsesClass(RemoveReplayedEventsHandler::class)]
+#[UsesClass(RemoveReplayedEvents::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(BuildTask::class)]
@@ -290,6 +294,21 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '2', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 3);
 
         self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '2', true), new BuildTask('gadgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    // The demo project's removal deletes its rows of every kind and marks nothing, so a project that built after it must not keep the demo's tasks.
+    public function testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks(): void
+    {
+        $this->step(['project' => 'demo', 'step' => 'task']);
+        $this->step(['project' => 'widgets', 'step' => 'task']);
+        $this->current();
+        $demo = array_map(fn (mixed $id): mixed => $this->connection->convertToPHPValue($id, 'uuid'), $this->connection->fetchFirstColumn("SELECT id FROM ledger_event WHERE payload LIKE '%\"demo\"%'"));
+        self::assertContainsOnlyInstancesOf(Uuid::class, $demo);
+
+        new RemoveReplayedEventsHandler($this->connection)(new RemoveReplayedEvents(array_values($demo)));
+
+        self::assertEquals([new BuildTask('widgets', '1', true)], $this->current());
         self::assertEquals($this->boardInput(), $this->current());
     }
 

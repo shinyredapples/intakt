@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
+use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
 use Intakt\Core\Ledger\UseCase\RemoveReplayedEvents\RemoveReplayedEventsHandler;
@@ -29,6 +30,7 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(RemoveReplayedEventsHandler::class)]
 #[CoversClass(RemoveReplayedEvents::class)]
 #[UsesClass(EventRecord::class)]
+#[UsesClass(ProjectionPosition::class)]
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(LedgerEventsAreAppendOnly::class)]
 #[UsesClass(RefuseChangesToStoredEvents::class)]
@@ -68,6 +70,25 @@ final class RemoveReplayedEventsHandlerTest extends KernelTestCase
         $this->remove();
 
         self::assertSame(['{"round":"live"}'], $this->storedPayloads());
+    }
+
+    public function testARemovalLeavesEveryProjectionBehind(): void
+    {
+        $this->appliedProjection('First');
+        $this->appliedProjection('Second');
+
+        $this->remove($this->storedEvent('{"round":"replayed"}'));
+
+        self::assertEquals([ProjectionPosition::BEHIND, ProjectionPosition::BEHIND], $this->appliedRows());
+    }
+
+    public function testRemovingNoEventsLeavesTheProjectionsAsTheyWere(): void
+    {
+        $this->appliedProjection('First');
+
+        $this->remove();
+
+        self::assertEquals([1], $this->appliedRows());
     }
 
     public function testTheDatabaseStillRefusesADeleteAfterARemoval(): void
@@ -127,6 +148,19 @@ final class RemoveReplayedEventsHandlerTest extends KernelTestCase
     private function storedPayloads(): array
     {
         return array_values(array_filter($this->manager->getConnection()->fetchFirstColumn('SELECT payload FROM ledger_event ORDER BY position'), is_string(...)));
+    }
+
+    private function appliedProjection(string $name): void
+    {
+        $this->manager->getConnection()->insert(ProjectionPosition::TABLE, new ProjectionPosition($name, 1, 1)->row());
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function appliedRows(): array
+    {
+        return $this->manager->getConnection()->fetchFirstColumn('SELECT applied_rows FROM '.ProjectionPosition::TABLE.' ORDER BY name');
     }
 
     // Only SQLite has the triggers, because the migration adds them nowhere else; other engines rely on the Doctrine listener.

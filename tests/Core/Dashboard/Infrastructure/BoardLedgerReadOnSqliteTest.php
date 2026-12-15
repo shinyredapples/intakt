@@ -160,6 +160,20 @@ final class BoardLedgerReadOnSqliteTest extends KernelTestCase
         self::assertCount(1, [...$moment->events]);
     }
 
+    // Committed after the board applied a later position, as a step numbered before it commits on an engine with row locks; it moves no newest position, so the board shows it through the mark its own append leaves under the position's lock, which every append takes once the upgrade gave the state its position.
+    public function testABuildStepCommittedBelowTheAppliedPositionIsShownByTheNextBoard(): void
+    {
+        $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
+        self::assertCount(1, $this->boardRead()->now()->tasks);
+
+        $this->storeWithoutTheState(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 1);
+        $this->connection->transactional(function (): void {
+            new DoctrineLedgerProjections($this->connection)->catchUpWith(new CurrentBuildState($this->connection), 1);
+        });
+
+        self::assertSame(['widgets', 'gadgets'], array_map(static fn (BuildTask $task): string => $task->project, $this->boardRead()->now()->tasks));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -235,10 +249,10 @@ final class BoardLedgerReadOnSqliteTest extends KernelTestCase
     /**
      * @param array<string, string|null> $payload
      */
-    private function storeWithoutTheState(array $payload): void
+    private function storeWithoutTheState(array $payload, ?int $position = null): void
     {
         $this->clock->sleep(1);
-        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::BuildStepEnded->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => $this->clock->now(), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::BuildStepEnded->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => $this->clock->now(), 'subject' => null] + (null === $position ? [] : ['position' => $position]), ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
     private function reviews(): LedgerReviews

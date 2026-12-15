@@ -23,12 +23,16 @@ final readonly class CurrentBuildTasks
     ) {
     }
 
-    // Caught up first, because rows stored before the state existed, or by a release that did not keep it, are applied by the first read that finds them.
+    // Caught up first, because rows stored before the state existed, or by a release that did not keep it, are applied by the first read that finds them; a state found caught up is read at once, so a page asks only once on every request.
     /**
      * @return list<BuildTask>
      */
     public function all(): array
     {
+        if ($this->projections->isCaughtUp($this->state)) {
+            return $this->kept();
+        }
+
         $this->catchUp();
 
         return $this->current();
@@ -50,6 +54,14 @@ final readonly class CurrentBuildTasks
             return array_map(BuildTaskOfStep::of(...), new LedgerBuildSteps()->in($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded)));
         }
 
+        return $this->kept();
+    }
+
+    /**
+     * @return list<BuildTask>
+     */
+    private function kept(): array
+    {
         // Only a row with none of its shown fields is a task that shows no step; a row missing some of them is read, so shownOf() refuses it.
         $rows = $this->connection->fetchAllAssociative('SELECT project, task, in_flight, shown_first, shown_last FROM '.CurrentBuildTask::TABLE.' WHERE in_flight IS NOT NULL OR shown_first IS NOT NULL OR shown_last IS NOT NULL');
 

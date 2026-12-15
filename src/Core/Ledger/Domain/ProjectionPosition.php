@@ -13,7 +13,7 @@ final readonly class ProjectionPosition
 {
     public const string TABLE = 'ledger_projection';
 
-    // The applied rows of a state an append found a late row below, a count no ledger holds, so the next catch-up builds the state again and no reader trusts it until then.
+    // The applied rows of a state an append found a late row below, or whose rows a removal deleted, a count no ledger holds, so the next catch-up builds the state again and no reader trusts it until then.
     public const int BEHIND = -1;
 
     public function __construct(

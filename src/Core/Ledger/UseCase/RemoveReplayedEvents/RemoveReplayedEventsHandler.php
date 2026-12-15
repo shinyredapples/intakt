@@ -7,6 +7,7 @@ namespace Intakt\Core\Ledger\UseCase\RemoveReplayedEvents;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
+use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
@@ -28,7 +29,21 @@ final readonly class RemoveReplayedEventsHandler
             $refusal = $this->liftDeleteRefusal($connection);
             $this->delete($connection, $command->events);
             $this->restore($connection, $refusal);
+            $this->leaveProjectionsBehind($connection, $command->events);
         });
+    }
+
+    // In the transaction that removes the rows, because a reader checks a projection by its newest row and no count, so rows removed below it show only through this mark; the next catch-up then builds each state again from the rows that remain (#5085).
+    /**
+     * @param list<Uuid> $events
+     */
+    private function leaveProjectionsBehind(Connection $connection, array $events): void
+    {
+        if ([] === $events) {
+            return;
+        }
+
+        $connection->executeStatement('UPDATE '.ProjectionPosition::TABLE.' SET applied_rows = ?', [ProjectionPosition::BEHIND]);
     }
 
     // Read from the schema, not written again here, so the restored trigger is the one the migration created; null where there is none.

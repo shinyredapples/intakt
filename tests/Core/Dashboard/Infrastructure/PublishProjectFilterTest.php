@@ -15,6 +15,7 @@ use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\ConfiguredProjects;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
@@ -49,6 +50,7 @@ use Twig\Loader\FilesystemLoader;
 #[UsesClass(FilterProjects::class)]
 #[UsesClass(ConfiguredProjects::class)]
 #[UsesClass(LedgerReviews::class)]
+#[UsesClass(CurrentBuildTasks::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(RoundPayloads::class)]
@@ -163,6 +165,7 @@ final class PublishProjectFilterTest extends TestCase
 
             return 1 === $reads ? $this->eventsOf('alpha') : $this->eventsOf('alpha', 'beta');
         });
+        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
         $this->secondWorker = $this->publisher($this->hubThatAccepts(), $ledger, $locks);
 
         $this->publisher($this->hubThatAccepts(), $ledger, $locks)(new RoundOpened('r1', 'alpha'));
@@ -235,6 +238,7 @@ final class PublishProjectFilterTest extends TestCase
     {
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willReturn($this->eventsOf(...$projects));
+        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
 
         return $ledger;
     }

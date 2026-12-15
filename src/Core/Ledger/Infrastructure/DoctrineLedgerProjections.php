@@ -95,7 +95,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
     }
 
-    // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read. Only SQLite adds a missing position inside the append, because its write lock admits one writer; on another engine two locking reads of a missing row take gap locks that let neither insert it (InnoDB's repeatable read), so a missing position is not locked there, and the state is left for catchUp(), which adds the position outside any transaction.
+    // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read. Only SQLite adds a missing position inside the append, because its write lock admits one writer; on another engine two locking reads of a missing row take gap locks that let neither insert it (InnoDB's repeatable read), so a missing position is not locked there, and the state is left for catchUp(), which adds the position outside any transaction. That append then holds no lock a catch-up waits for, so its row could commit below a position a reader applied meanwhile with no mark; a migration adds the board's build state before any step is stored, so its appends never take this path.
     /**
      * @return ?array{int, int}
      */
