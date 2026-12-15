@@ -169,7 +169,7 @@ final class StoredParkedQuestionsTest extends TestCase
 
     private function park(string $project, int $task, string $question): void
     {
-        $this->store(new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN, null));
+        $this->store(new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN));
     }
 
     private function parkOnTheHead(): void
