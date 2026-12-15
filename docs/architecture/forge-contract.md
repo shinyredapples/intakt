@@ -524,4 +524,8 @@ It also covers a judged round that stays `status:in-review` until its publicatio
 
 It also covers a stored round that moves on replacing `status:in-review` without a comment, and a published approval that keeps `status:in-review`.
 
-The same test covers a judged round in Review's store that keeps `status:in-review` until an owner ask's publication is recorded and becomes `status:waiting-on-you` on the next tick. For an owner-only finding under an approval and an owner floor finding under a request for changes, open on the listed head, it shows `status:waiting-on-you` and a Waiting on you card, then `status:in-review` and the card out of Waiting on you after the tick whose fake forge reports the owner's approval of that head. `RoundStatusMirrorTest` shows that `reconcileOrThrow()` rethrows a failed labels read and a lock store that fails, and skips a busy lock without a failure. `StartedRoundsTest` shows that a round at an earlier stale head counts and another change or project does not.
+The same test covers a judged round in Review's store that keeps `status:in-review` until an owner ask's publication is recorded and becomes `status:waiting-on-you` on the next tick.
+
+For an owner-only finding under an approval and an owner floor finding under a request for changes, open on the listed head, it shows `status:waiting-on-you` and a Waiting on you card, then `status:in-review` and the card out of Waiting on you after the tick whose fake forge reports the owner's approval of that head.
+
+`RoundStatusMirrorTest` shows that `reconcileOrThrow()` rethrows a failed labels read and a lock store that fails, and skips a busy lock without a failure. `StartedRoundsTest` shows that a round at an earlier stale head counts and another change or project does not.

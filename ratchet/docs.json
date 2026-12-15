@@ -1843,11 +1843,11 @@
   },
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14692,
-    "docs/guide/accounts-and-costs.md": 2980,
+    "docs/guide/accounts-and-costs.md": 2976,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2235,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2366,
+    "docs/guide/steering-intakt.md": 2364,
     "docs/guide/symfony-in-intakt.md": 2640,
     "docs/guide/the-engine-room.md": 6109,
     "docs/guide/the-journey-of-a-task.md": 5323,

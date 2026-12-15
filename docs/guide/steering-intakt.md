@@ -86,7 +86,7 @@ When something needs you, the dashboard's "Waiting on you" column says what to d
 | What | How |
 |---|---|
 | merge a protected change | on the pull request: an approving review, or a comment `approve <sha>` naming that exact version |
-| an owner finding | on the pull request: a comment `approve <sha>` naming that exact version, after its review's comment |
+| an owner finding | `approve <sha>` after its review's comment |
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 
@@ -108,9 +108,7 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: Intakt approved a head touching protected paths and awaits your approval, or a review left a finding only you can settle open on the version the pull request is at now. Any other, also one waiting for its builder (red CI too), CI or the merge, carries `status:in-review`. Its board card matches ([board](a-tour-of-the-dashboard.md#the-board)). The label is read-only.
-
-For such a finding, your `approve <sha>` comment ([Approving](#approving)) moves the label and the card on at the next watcher pass, on the same version. A new version pushed to the pull request ends the wait too; going back to the old version brings it back until you approve it.
+Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: a protected head awaits your approval, or a finding only you can settle is open on the current version, until you approve it. Any other carries `status:in-review`. Its board card matches ([board](a-tour-of-the-dashboard.md#the-board)). The label is read-only.
 
 The label is written when the round is queued (as soon as a worker picks up its start message; the write is an attempt) and right after Intakt publishes a verdict. If you change it, every watcher pass that starts online tries to put it back, and the first pass that writes it does. A pass that starts offline reconciles nothing.
 
