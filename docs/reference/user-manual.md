@@ -1635,7 +1635,7 @@ After four failures in a row the ledger records `head_handed_over` once (the Mai
 
 The latest failure of each head is shown as a card at the top of `/reviews`. Such a failure holds every account (a [failure back-off](#cooldowns-pauses-and-outage-notices)) only when no single pull request causes it: GitHub refuses Intakt's credentials, the disk is full, a second pull request fails with the same error within an hour, or the hand-over itself cannot be recorded. One pull request that keeps failing never starts it.
 
-A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed or was cancelled starts nothing either, and is recorded once per cause as `head_red` (cause `ci_cancelled` when cancelled; a change between failed and cancelled is a new line).
+A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed or was cancelled starts nothing either, and is recorded once per cause as `head_red` (cause `ci_cancelled` when cancelled; a change between failed and cancelled is a new line). A cancelled head of a `reviewer-for-loop` project, or of a pull request handed to Intakt, also gets a `failure` status `intakt/review` saying so ([A cancelled head](#a-cancelled-head)).
 
 It is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts once the review lane lets it in, at the next read or a later one.
 
@@ -1708,7 +1708,7 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
-- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on or when Intakt withdrew its review (see below), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
 
   Intakt reviews each head once, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Push a new commit to the pull request, an empty one does (`git commit --allow-empty`), to have it reviewed again.
 
@@ -1753,9 +1753,11 @@ A pull request that was merged or closed gets no verdict. Intakt reads the pull 
 
 If the first read finds the pull request merged or closed, the round does not start: nothing is stored, the head is not counted as failed, and the log says at info level `The pull request <address> of <project> is merged, so its review at <head> stops before its diff is read.` (or `closed-unmerged`).
 
-If the pull request was open at the start but is merged or closed by the time the verdict is ready, Intakt writes no comment, no `intakt/review` status and no open P2 section, records no publication and logs `The pull request <address> is merged, so the verdict on <head> is not published.` The same goes for an `error` status and for a withdrawal.
+If the pull request was open at the start but is merged or closed by the time the verdict is ready, Intakt writes no comment, no `intakt/review` status and no open P2 section, records no publication and logs `The pull request <address> is merged, so the verdict on <head> is not published.` The same goes for an `error` status, for a withdrawal and for the status of a cancelled head.
 
 When GitHub cannot be read at that moment, the publication fails and is tried again later, as with any other refused write.
+
+An open pull request whose diff is empty (for example an empty commit) is a fault of the review input, not a finding against the change. `LocalChangeReview::startAt()` refuses it before a panel is chosen: the start fails with `The review input is empty: the diff of <address> at <head> has no changes to review.`, the watcher records that cause in `head_failed`, with no round or forge write. A binary or mode-only change is not empty.
 
 The status and the comment always tell the same verdict, as the loop reads it. The loop counts an open P1 or P2 as changes, so an approval whose act list still holds a P1 (for example from the reviewer who was outvoted) is published as changes, with `failure` and `"verdict":"changes"`.
 
@@ -1773,7 +1775,11 @@ Another author's head, a head from a fork (also a deleted fork, whoever opened i
 
 The watcher keeps reading the CI of a head the review lane admitted by age (pending for 30 minutes) after its round starts. When it reads red CI there, it marks that round stale, which withdraws its approvals.
 
-When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again: that head's status becomes `failure` with the description "Intakt withdrew its review: this head failed a check after its round started (boot or CI)." and no comment (a round stored as a replay keeps its replay `error` instead). This replaces an approval already published, also when the mark lands while it is being posted.
+When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again.
+
+That head's status becomes `failure` with the description "Intakt withdrew its review: this head failed a check after its round started (boot or CI).", or "Intakt withdrew its review: the CI run was cancelled and no newer run replaced it." when its CI run was cancelled, and no comment (a round stored as a replay keeps its replay `error` instead).
+
+This replaces an approval already published, also when the mark lands while it is being posted.
 
 When the withdrawal cannot be recorded at once, the watcher keeps it owed and tries it again on the pull request's next check, also when the head boots by then, and starts no new round for that head before it succeeded.
 
@@ -1782,6 +1788,22 @@ Meanwhile the head backs off as a failing head does, and the cause on its `head_
 Intakt publishes the verdicts of one pull request one at a time (a publication that finds another one under way is tried again within a minute), so the last status on a commit is always the one of its latest round, withdrawn when that round was marked stale.
 
 A publication of a round is dropped when a later round of the same pull request that reviewed the same commit is already judged, because the later round's status is the one that commit stands at. A later round of another commit does not stop it: when a pull request moves from head A to head B and back to A, and A then fails to boot, A's old approval is still withdrawn.
+
+#### A cancelled head
+
+A head whose CI run was cancelled and no newer run of the same workflow, event and pull request replaced it gets no review (see [Capability tiers per project](#capability-tiers-per-project)). So that the loop does not wait for a verdict that never comes, the watcher publishes the commit status `intakt/review` on that exact head itself.
+
+It is `failure` with the description "The CI run was cancelled and no newer run replaced it.", the reason its `head_red` line carries too, and no comment, label or review.
+
+It does so in a `reviewer-for-loop` project and for a pull request [handed to Intakt](#pull-requests-handed-to-intakt), as for a verdict, until GitHub takes it, and then posts it no more for that cancellation. If the same head's CI later fails and is then cancelled again, the new cancellation gets the status once more.
+
+The status is sent right after the `head_red` line is written, before Intakt checks the head against older reviews, so a head whose repository cannot be read yet still gets it.
+
+When GitHub refuses the status, the head's `head_red` line is already written, so the head is red in the ledger meanwhile, and its review lane place is still freed in the same tick.
+
+The refusal goes to the log as a warning and does not count as a watcher failure: the head gets no `head_failed` card, does not back off and is not handed over for it, and it does not count toward the install-wide back-off. The next watcher tick reads the head again (once a minute) and sends the status again, until GitHub takes it.
+
+A head that a push moved on before Intakt read the pull request again waits for the next listing and gets no status. A head Intakt already started a review of, whose CI is rerun and then cancelled, gets its review withdrawn instead, with the cancelled description (see above).
 
 ### The status label of a pull request
 
@@ -3162,6 +3184,8 @@ Then it runs the steps of `intakt:build:task` on the pull request's branch: task
 When the branch moved or was deleted after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
+
+A question a rework parks is stored with the pull request and the sent-back head the decision accepted, never a head read later. As for any task, a later run of the issue whose build job passes removes it, and a newer run's question replaces it: on the same head it keeps that pull request and head, on another head it names that head, and from a first build it names none.
 
 The push never forces: a branch that moved since the clone is refused and keeps its head, and a branch deleted meanwhile is refused and not recreated. Each step is a `build_step_ended` event; the passed `push` event holds the branch and the new head.
 

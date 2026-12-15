@@ -15,6 +15,7 @@ final readonly class SettleHead
         private StaleVerdicts $stale,
         private HeadsWithoutRound $withoutRound,
         private RoundStarts $starts,
+        private CancelledHeadStatus $cancelled,
     ) {
     }
 
@@ -35,6 +36,8 @@ final readonly class SettleHead
 
         // Recorded before the stale check, because that check reads the new head from the repository and a commit not fetched yet must not keep a pending head from waiting its interval.
         $this->withoutRound->record($project->name, $decision);
+        // Right after the head's line and before the stale check, because that check keeps throwing while the repository cannot be read, and a cancelled head must not stay pending behind it; a refused status is logged, not thrown, so it skips nothing below.
+        $this->cancelled->publishFor($project->name, $decision);
         // Withdrawn before the stale check, because that check throws when the repository cannot be read and the head's next boot may pass or crash, so a withdrawal not owed by then would never be sent.
         $this->stale->noteRefusedHead($project, $decision);
         $this->stale->noteMovedHead($project, $decision->change, $task);

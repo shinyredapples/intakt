@@ -18,6 +18,8 @@ final readonly class ParkedQuestion
         public string $recommendation,
         public DateTimeImmutable $parkedAt,
         public string $run,
+        // Null for a first build's question and a row parked before rows named a head, because only a rework run is accepted for a head.
+        public ?PullRequestHead $pullRequestHead = null,
     ) {
     }
 }
