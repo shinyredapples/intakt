@@ -1641,10 +1641,10 @@ Several projects can map the tiers differently; a tier you leave out is reported
 
 The last column, `CLI calls`, lists for a tier on `claude_code` or `codex` each reviewer, the judge (`light` tier), sizing (`standard`) and the escalation review (`strong`), each with where its call runs: `review job` for a reviewer when `INTAKT_CONTAINER_ENGINE` names an engine, `in process` otherwise and always for the judge, sizing and the escalation review. A tier on another provider shows `-`.
 
-Every container start checks that CLI: for each project and each tier with an `in process` call on `claude_code` or `codex`, it runs `claude --version` or `codex --version` in Intakt's container. When one cannot run (not on `PATH`, a failing exit code, or no answer within 30 seconds), nothing starts, and the log names the project, the tier key and the CLI:
+Every container start checks that CLI: for each project and each tier with an `in process` call on `claude_code` or `codex`, it runs `claude --version` or `codex --version` in Intakt's container, with an empty home folder of its own that is removed afterwards and no environment variable but `PATH` and `HOME`, so the check never sees Intakt's secrets or provider keys. When one cannot run (not on `PATH` or not executable, a failing exit code, or no answer within 30 seconds), nothing starts, and the log names the project, the tier key and the CLI:
 
 ```
-[ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.
+[ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH, or not executable); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.
 intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above
 ```
 

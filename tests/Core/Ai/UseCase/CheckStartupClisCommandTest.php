@@ -38,7 +38,49 @@ final class CheckStartupClisCommandTest extends TestCase
         $tester = $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
 
         self::assertSame(1, $tester->getStatusCode());
-        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container (not found on PATH); its callers in Intakt\'s own process: judge.', $this->flat($tester->getErrorOutput()));
+        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container (not found on PATH, or not executable); its callers in Intakt\'s own process: judge.', $this->flat($tester->getErrorOutput()));
+    }
+
+    public function testACliOnPathThatMayNotBeExecutedFailsAsNotExecutable(): void
+    {
+        $this->cli('claude', 'echo "2.1.330 (Claude Code)"');
+        new Filesystem()->chmod($this->clis.'/claude', 0o644);
+
+        $tester = $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('not executable)', $this->flat($tester->getErrorOutput()));
+    }
+
+    public function testTheCheckedCliSeesNoneOfIntaktsOwnVariables(): void
+    {
+        $this->cli('claude', 'export -p > "${0%/*}/environment"');
+        putenv('INTAKT_PROBE_SECRET=from-the-environment');
+        $_ENV['INTAKT_PROBE_DOTENV'] = 'from-dotenv';
+
+        try {
+            $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
+        } finally {
+            putenv('INTAKT_PROBE_SECRET');
+            unset($_ENV['INTAKT_PROBE_DOTENV']);
+        }
+
+        $environment = (string) file_get_contents($this->clis.'/environment');
+        self::assertStringNotContainsString('INTAKT_PROBE_SECRET', $environment);
+        self::assertStringNotContainsString('INTAKT_PROBE_DOTENV', $environment);
+        self::assertStringContainsString($this->clis, $environment);
+    }
+
+    public function testTheCheckedCliGetsAnEmptyHomeOfItsOwnThatIsRemovedAfterwards(): void
+    {
+        $this->cli('claude', 'echo "$HOME" > "${0%/*}/home"; ls -A "$HOME" > "${0%/*}/home-contents"; touch "$HOME/.written"');
+
+        $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
+
+        $home = trim((string) file_get_contents($this->clis.'/home'));
+        self::assertNotSame(getenv('HOME'), $home);
+        self::assertSame('', file_get_contents($this->clis.'/home-contents'));
+        self::assertDirectoryDoesNotExist($home);
     }
 
     public function testAnInProcessTierWhoseCliRunsPasses(): void

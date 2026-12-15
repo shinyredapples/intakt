@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ProcessStartFailedException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
@@ -23,7 +24,9 @@ final readonly class CheckStartupClisCommand
 {
     private const float PROBE_SECONDS = 30.0;
 
-    // The shell's own status for a command it cannot find on PATH.
+    // The shell's own statuses for a command it cannot execute and one it cannot find on PATH.
+    private const int NOT_EXECUTABLE = 126;
+
     private const int NOT_FOUND = 127;
 
     public function __construct(
@@ -133,7 +136,18 @@ final readonly class CheckStartupClisCommand
     // The same name from PATH that the platform bridge starts, so a CLI that answers here is the one the callers get.
     private function whyItCannotRun(string $cli): ?string
     {
-        $probe = new Process([$cli, '--version'], timeout: self::PROBE_SECONDS);
+        $home = $this->emptyHome();
+
+        try {
+            return $this->probe($cli, $home);
+        } finally {
+            new Filesystem()->remove($home);
+        }
+    }
+
+    private function probe(string $cli, string $home): ?string
+    {
+        $probe = new Process([$cli, '--version'], $home, $this->isolatedEnvironment($home), timeout: self::PROBE_SECONDS);
 
         try {
             $probe->run();
@@ -145,8 +159,30 @@ final readonly class CheckStartupClisCommand
 
         return match ($probe->getExitCode()) {
             0 => null,
-            self::NOT_FOUND => 'not found on PATH',
+            self::NOT_EXECUTABLE => 'found on PATH but not executable',
+            // Some shells skip a file on PATH that they may not execute, so that case can end here as well.
+            self::NOT_FOUND => 'not found on PATH, or not executable',
             default => sprintf('"%s --version" exited with %d', $cli, $probe->getExitCode()),
         };
+    }
+
+    // Its own, because a CLI may write its settings or a login under HOME, and the probe must leave nothing in the container's home.
+    private function emptyHome(): string
+    {
+        $home = sys_get_temp_dir().'/intakt-cli-probe-'.bin2hex(random_bytes(8));
+        new Filesystem()->mkdir($home, 0o700);
+
+        return $home;
+    }
+
+    /**
+     * @return array<string, string|false>
+     */
+    // Process hands a child every inherited variable unless each is removed by name: the signing secrets the entrypoint exports and every provider key, which a version check needs none of.
+    private function isolatedEnvironment(string $home): array
+    {
+        $inherited = array_fill_keys(array_map(strval(...), array_keys([...getenv(), ...$_ENV])), false);
+
+        return [...$inherited, 'PATH' => (string) getenv('PATH'), 'HOME' => $home];
     }
 }

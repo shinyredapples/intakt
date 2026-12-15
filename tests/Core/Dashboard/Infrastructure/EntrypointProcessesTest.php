@@ -301,7 +301,7 @@ final class EntrypointProcessesTest extends TestCase
 
         $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
         self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
-        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container (not found on PATH); its callers in Intakt\'s own process: judge.', $errors);
+        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container (not found on PATH, or not executable); its callers in Intakt\'s own process: judge.', $errors);
         self::assertStringContainsString('so nothing is started; the project, tier and CLI are named above', $errors);
         self::assertFileDoesNotExist($this->directory.'/recovery');
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
@@ -326,7 +326,7 @@ final class EntrypointProcessesTest extends TestCase
 
         $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
         self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
-        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI cannot run in Intakt\'s container (not found on PATH); its callers in Intakt\'s own process: sizing.', $errors);
+        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI cannot run in Intakt\'s container (not found on PATH, or not executable); its callers in Intakt\'s own process: sizing.', $errors);
         self::assertStringNotContainsString('reviewer docs', $errors);
     }
 
@@ -440,10 +440,10 @@ final class EntrypointProcessesTest extends TestCase
         $this->entrypoint->setTimeout(self::SECONDS_TO_WAIT * 6);
     }
 
-    // Notes each call, so a test sees that the check started this CLI and not one elsewhere on the machine.
+    // Notes each call, so a test sees that the check started this CLI and not one elsewhere on the machine. The folder is written into the script, because the check hands the CLI none of the test's variables.
     private function cliFixture(string $name): void
     {
-        new Filesystem()->dumpFile($this->directory.'/clis/'.$name, "#!/bin/sh\necho \"\$*\" >> \"\$".self::STAND_IN_FOLDER.'/'.$name."-calls\"\necho '2.1.330 (Claude Code)'\n");
+        new Filesystem()->dumpFile($this->directory.'/clis/'.$name, "#!/bin/sh\necho \"\$*\" >> ".escapeshellarg($this->directory.'/'.$name.'-calls')."\necho '2.1.330 (Claude Code)'\n");
         new Filesystem()->chmod($this->directory.'/clis/'.$name, 0o755);
     }
 
