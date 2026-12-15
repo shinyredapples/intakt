@@ -30,11 +30,7 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 ## No verdict on a merged pull request
 
-A pull request merged or closed before the review reads it or posts its verdict gets no comment or `intakt/review` status; the log says why ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
-
-## No verdict on an empty pull request
-
-An open pull request whose diff is empty (no changes since its branch diverged from the target branch, for example an empty commit) gets no verdict either: no reviewer sees it, so no finding is raised against the change. Intakt records the head as failed with the cause `the review input is empty` (if the connection drops before it can record this, the head stays due and is retried once the connection returns), which is a problem with what was given to review, not with the change. Push a commit that changes something, or close the pull request ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A pull request merged or closed before the review reads it or posts its verdict gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
@@ -67,7 +63,7 @@ The owl marks each finding to fix now, to defer to a follow-up, or to reject. It
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
-A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to that file are told it is settled and why, until it changes. A reviewer may raise it again to show the reason no longer holds.
+A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to that file are told it is settled and why, until it changes.
 
 ## When the change is too long
 
