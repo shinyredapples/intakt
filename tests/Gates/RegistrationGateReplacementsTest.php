@@ -251,7 +251,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         self::assertCount(2, $findings);
         self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
-        self::assertContains(self::replacementOf('probe_show_probe'), $findings);
+        self::assertStringStartsWith('Routes of '.self::CONTROLLER.' were loaded past the attribute loaders the gate watches', $findings[1]);
     }
 
     #[DataProvider('attributeLoaderSubclassesThatMerge')]
@@ -414,11 +414,11 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
-    public function testAConfigRouteRegisteredOnlyWhenTheImportHoldsNoAliasFailsTheGate(): void
+    public function testAConfigRouteRegisteredOnlyWhenNoAliasOfTheImportDanglesFailsTheGate(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/careful.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nif ([] === \$routes->getAliases()) {\n    \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n}\n\nreturn \$routes;\n");
+        $sandbox->write('config/routes/careful.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nif (array_all(\$routes->getAliases(), static fn (\\Symfony\\Component\\Routing\\Alias \$alias): bool => isset(\$routes->all()[\$alias->getId()]))) {\n    \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n}\n\nreturn \$routes;\n");
         self::assertSame('/replacement', $this->listedPathIn($sandbox));
 
         self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
