@@ -6,11 +6,12 @@ namespace DoctrineMigrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 
 final class Version20261215100000 extends AbstractMigration
 {
-    // The class name the build state's projection keeps its position under (Dashboard\Infrastructure\CurrentBuildState), written out because a migration stays as it ran.
-    private const string BUILD_STATE = 'Intakt\Core\Dashboard\Infrastructure\CurrentBuildState';
+    // The name the build state's projection keeps its position under, its class, so a rename that would start the state from position 0 fails here first.
+    private const string BUILD_STATE = CurrentBuildState::class;
 
     public function getDescription(): string
     {
