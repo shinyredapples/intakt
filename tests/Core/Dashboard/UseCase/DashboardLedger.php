@@ -32,6 +32,9 @@ final class DashboardLedger implements Ledger
     private int $fullReads = 0;
 
     /** @var (Closure(self): void)|null */
+    private ?Closure $beforeTheNextFullRead = null;
+
+    /** @var (Closure(self): void)|null */
     private ?Closure $beforeTheNextReadOfKinds = null;
 
     public function failNextAppend(): void
@@ -61,7 +64,21 @@ final class DashboardLedger implements Ledger
     {
         ++$this->fullReads;
 
+        if ($this->beforeTheNextFullRead instanceof Closure) {
+            [$step, $this->beforeTheNextFullRead] = [$this->beforeTheNextFullRead, null];
+            $step($this);
+        }
+
         return new RecordedEvents($this->recorded);
+    }
+
+    // Forces a row in just before the next whole-ledger read, so a test sees which reads of a request share that read's moment.
+    /**
+     * @param Closure(self): void $step
+     */
+    public function beforeTheNextFullRead(Closure $step): void
+    {
+        $this->beforeTheNextFullRead = $step;
     }
 
     // Forces a row in just before the next read of several kinds, the board's shared read since #5085, so a test sees which reads of a request share that read's moment.
