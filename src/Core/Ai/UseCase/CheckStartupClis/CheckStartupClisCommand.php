@@ -10,6 +10,8 @@ use Intakt\Core\Ai\Contract\CliCallSites;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Job\Contract\ReviewImageClis;
+use Intakt\Core\Job\Contract\ReviewImageClisUnknown;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
@@ -20,7 +22,7 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 // Run by docker/entrypoint.sh before any worker, because a judge or sizing call whose CLI is missing is a setup error: failing every reviewed head with an error status later would hide it (#4713).
-#[AsCommand(name: 'intakt:ai:check-startup-clis', description: 'Check that the CLI of every tier with a caller in Intakt\'s own process can run here')]
+#[AsCommand(name: 'intakt:ai:check-startup-clis', description: 'Check that the CLI of every tier can run where its callers run: here, or in the review image for a tier only review jobs call')]
 final readonly class CheckStartupClisCommand
 {
     private const float PROBE_SECONDS = 30.0;
@@ -33,6 +35,7 @@ final readonly class CheckStartupClisCommand
     public function __construct(
         private TierResolver $resolver,
         private CliCallSites $callSites,
+        private ReviewImageClis $reviewImage,
     ) {
     }
 
@@ -52,37 +55,32 @@ final readonly class CheckStartupClisCommand
      */
     private function failures(SymfonyStyle $io): array
     {
-        $needs = $this->inProcessNeeds();
-        $reasons = $this->probed(array_values(array_unique(array_column($needs, 'cli'))));
+        $needs = $this->needs();
+        $reasons = [
+            CliCallLocation::InProcess->value => $this->probed($this->clisAt($needs, CliCallLocation::InProcess)),
+            CliCallLocation::ReviewJob->value => $this->inReviewImage($this->clisAt($needs, CliCallLocation::ReviewJob)),
+        ];
         $failures = [];
 
         foreach ($needs as $need) {
-            $reason = $reasons[$need['cli']];
+            $reason = $reasons[$need['location']->value][$need['cli']];
 
             if (null === $reason) {
-                $io->writeln(sprintf('Project "%s", tier "%s": the %s CLI runs in Intakt\'s container.', $need['project'], $need['tier']->value, $need['cli']));
+                $io->writeln($this->found($need));
 
                 continue;
             }
 
-            $failures[] = sprintf(
-                'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.',
-                $need['project'],
-                $need['tier']->value,
-                $need['cli'],
-                $reason,
-                implode(', ', $need['callers']),
-                $need['cli'],
-            );
+            $failures[] = $this->missing($need, $reason);
         }
 
         return $failures;
     }
 
     /**
-     * @return list<array{project: string, tier: Tier, cli: string, callers: list<string>}>
+     * @return list<array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}>
      */
-    private function inProcessNeeds(): array
+    private function needs(): array
     {
         $needs = [];
 
@@ -100,18 +98,36 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @return array{project: string, tier: Tier, cli: string, callers: list<string>}|null
+     * @return array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}|null
      */
     private function needOf(string $project, Tier $tier): ?array
     {
-        $inProcess = array_filter($this->callSites->of($project, $tier), static fn (CliCallSite $site): bool => CliCallLocation::InProcess === $site->location);
-        $cli = [] === $inProcess ? null : $this->cliOf($project, $tier);
+        $sites = $this->callSites->of($project, $tier);
+        $location = $this->checkedLocation($sites);
+        $cli = null === $location ? null : $this->cliOf($project, $tier);
 
-        if (null === $cli) {
+        if (null === $location || null === $cli) {
             return null;
         }
 
-        return ['project' => $project, 'tier' => $tier, 'cli' => $cli, 'callers' => array_values(array_map(static fn (CliCallSite $site): string => $site->caller, $inProcess))];
+        $callers = array_filter($sites, static fn (CliCallSite $site): bool => $location === $site->location);
+
+        return ['project' => $project, 'tier' => $tier, 'cli' => $cli, 'location' => $location, 'callers' => array_values(array_map(static fn (CliCallSite $site): string => $site->caller, $callers))];
+    }
+
+    /**
+     * @param list<CliCallSite> $sites
+     */
+    // Intakt's own process first, because a tier with a caller there needs its CLI in this container whatever its reviewers use; a tier only review jobs call needs it in the review image instead (#5119), and a refused caller runs nowhere.
+    private function checkedLocation(array $sites): ?CliCallLocation
+    {
+        $locations = array_map(static fn (CliCallSite $site): CliCallLocation => $site->location, $sites);
+
+        return match (true) {
+            in_array(CliCallLocation::InProcess, $locations, true) => CliCallLocation::InProcess,
+            in_array(CliCallLocation::ReviewJob, $locations, true) => CliCallLocation::ReviewJob,
+            default => null,
+        };
     }
 
     private function cliOf(string $project, Tier $tier): ?string
@@ -121,6 +137,18 @@ final readonly class CheckStartupClisCommand
         } catch (TierResolutionFailure) {
             return null;
         }
+    }
+
+    /**
+     * @param list<array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}> $needs
+     *
+     * @return list<string>
+     */
+    private function clisAt(array $needs, CliCallLocation $location): array
+    {
+        $clis = array_column(array_filter($needs, static fn (array $need): bool => $location === $need['location']), 'cli');
+
+        return array_values(array_unique($clis));
     }
 
     /**
@@ -187,5 +215,46 @@ final readonly class CheckStartupClisCommand
         $inherited = array_fill_keys(array_map(strval(...), array_keys([...getenv(), ...$_ENV])), false);
 
         return [...$inherited, 'PATH' => (string) getenv('PATH'), 'HOME' => $home];
+    }
+
+    /**
+     * @param list<string> $clis
+     *
+     * @return array<string, ?string>
+     */
+    private function inReviewImage(array $clis): array
+    {
+        return array_combine($clis, array_map($this->whyTheReviewImageLacks(...), $clis));
+    }
+
+    private function whyTheReviewImageLacks(string $cli): ?string
+    {
+        try {
+            return $this->reviewImage->includes($cli) ? null : 'no package the review image installs provides it';
+        } catch (ReviewImageClisUnknown $unknown) {
+            return $unknown->getMessage();
+        }
+    }
+
+    /**
+     * @param array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>} $need
+     */
+    private function found(array $need): string
+    {
+        $where = CliCallLocation::ReviewJob === $need['location'] ? 'is in the review image' : 'runs in Intakt\'s container';
+
+        return sprintf('Project "%s", tier "%s": the %s CLI %s.', $need['project'], $need['tier']->value, $need['cli'], $where);
+    }
+
+    /**
+     * @param array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>} $need
+     */
+    private function missing(array $need, string $reason): string
+    {
+        $template = CliCallLocation::ReviewJob === $need['location']
+            ? 'Project "%s", tier "%s": the %s CLI is not in the review image (%s); its callers in review jobs: %s. Add a package that provides %s to the review image\'s CLIs (docker/job/cli/package.json), or map the tier to another provider.'
+            : 'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.';
+
+        return sprintf($template, $need['project'], $need['tier']->value, $need['cli'], $reason, implode(', ', $need['callers']), $need['cli']);
     }
 }

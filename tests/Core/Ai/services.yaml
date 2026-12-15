@@ -1,5 +1,19 @@
+parameters:
+    # The manifest the release image builds review images from, unless a start test names a fixture.
+    test.intakt.review_image_manifest: !php/const Intakt\Core\Job\UseCase\BuildJobImage\CliManifest::PATH
+
 services:
     # Public under a test name, because only an enabled provider's AccountFailoverPlatform takes the pinned provider cooldowns, and a test proves the container builds them on its shared pool and clock without one.
     test.intakt.pinned_provider_cooldowns:
         alias: Intakt\Core\Ai\Contract\PinnedProviderCooldowns
         public: true
+
+    # A start test names a fixture manifest, because the shipped one lists both CLIs and so cannot show a review image without one.
+    Intakt\Core\Job\Contract\ReviewImageClis:
+        class: Intakt\Core\Job\UseCase\BuildJobImage\ManifestReviewImageClis
+        arguments: ['%env(default:test.intakt.review_image_manifest:INTAKT_TEST_REVIEW_IMAGE_MANIFEST)%']
+
+    # A start test names the tier whose in-process callers are dropped; without the variable the wired call sites pass through unchanged.
+    Intakt\Tests\Core\Ai\ReviewJobOnlyCallSites:
+        decorates: Intakt\Core\Ai\Contract\CliCallSites
+        arguments: ['@.inner', '%env(default::INTAKT_TEST_REVIEW_JOB_ONLY_TIER)%']

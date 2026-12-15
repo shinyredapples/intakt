@@ -14,6 +14,7 @@ final readonly class CliManifest
     public const string PATH = __DIR__.'/../../../../../docker/job/cli/package.json';
     private const string PACKAGE = '#\A(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*\z#';
     private const string EXACT_VERSION = '/\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.]+)?\z/';
+    private const string EXECUTABLE = '/\A[A-Za-z0-9][A-Za-z0-9._-]*\z/';
 
     /**
      * @return list<string>
@@ -22,22 +23,55 @@ final readonly class CliManifest
      */
     public static function installArgumentsFrom(string $manifest): array
     {
-        $dependencies = self::dependenciesIn($manifest, self::read($manifest));
         $arguments = [];
 
-        foreach ($dependencies as $package => $version) {
-            $arguments[] = self::installArgument($manifest, $package, $version);
+        foreach (self::pinnedPackages($manifest) as $package => $version) {
+            $arguments[] = $package.'@'.$version;
         }
 
         return $arguments;
     }
 
-    private static function read(string $manifest): string
+    /**
+     * @return list<string>
+     *
+     * @throws JobImageNotBuilt
+     */
+    // From the lock beside the manifest, because npm records there which commands each installed package puts on PATH, and only a package's own files name them.
+    public static function executablesFrom(string $manifest): array
+    {
+        $packages = array_keys(self::pinnedPackages($manifest));
+        $lock = dirname($manifest).'/package-lock.json';
+        $locked = self::lockedPackages($lock, self::read($lock));
+        $executables = [];
+
+        foreach ($packages as $package) {
+            $executables = [...$executables, ...self::executablesOf($lock, $package, $locked['node_modules/'.$package] ?? null)];
+        }
+
+        return $executables;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function pinnedPackages(string $manifest): array
+    {
+        $pinned = [];
+
+        foreach (self::dependenciesIn($manifest, self::read($manifest)) as $package => $version) {
+            $pinned[self::packageName($manifest, $package)] = self::exactVersion($manifest, $package, $version);
+        }
+
+        return $pinned;
+    }
+
+    private static function read(string $file): string
     {
         try {
-            return new Filesystem()->readFile($manifest);
+            return new Filesystem()->readFile($file);
         } catch (IOException) {
-            throw JobImageNotBuilt::unusableCliManifest($manifest, 'it cannot be read');
+            throw JobImageNotBuilt::unusableCliManifest($file, 'it cannot be read');
         }
     }
 
@@ -46,28 +80,56 @@ final readonly class CliManifest
      */
     private static function dependenciesIn(string $manifest, string $json): array
     {
-        try {
-            $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw JobImageNotBuilt::unusableCliManifest($manifest, 'it is not valid JSON: '.$exception->getMessage());
-        }
-
-        $dependencies = is_array($decoded) ? $decoded['dependencies'] ?? null : null;
+        $dependencies = self::decoded($manifest, $json)['dependencies'] ?? null;
 
         return is_array($dependencies) && [] !== $dependencies ? $dependencies : throw JobImageNotBuilt::unusableCliManifest($manifest, 'it names no dependencies');
     }
 
-    // Both parts end up in a RUN line, so only an npm package name and an exact version pass: no range, tag, URL or shell word.
-    private static function installArgument(string $manifest, int|string $package, mixed $version): string
+    /**
+     * @return array<mixed>
+     */
+    private static function decoded(string $file, string $json): array
     {
-        if (!is_string($package) || 1 !== preg_match(self::PACKAGE, $package)) {
-            throw JobImageNotBuilt::unusableCliManifest($manifest, sprintf('"%s" is not an npm package name', $package));
+        try {
+            $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw JobImageNotBuilt::unusableCliManifest($file, 'it is not valid JSON: '.$exception->getMessage());
         }
 
-        if (!is_string($version) || 1 !== preg_match(self::EXACT_VERSION, $version)) {
-            throw JobImageNotBuilt::unusableCliManifest($manifest, sprintf('%s has no exact version', $package));
-        }
+        return is_array($decoded) ? $decoded : [];
+    }
 
-        return $package.'@'.$version;
+    // Both parts end up in a RUN line, so only an npm package name and an exact version pass: no range, tag, URL or shell word.
+    private static function packageName(string $manifest, int|string $package): string
+    {
+        return is_string($package) && 1 === preg_match(self::PACKAGE, $package) ? $package : throw JobImageNotBuilt::unusableCliManifest($manifest, sprintf('"%s" is not an npm package name', $package));
+    }
+
+    private static function exactVersion(string $manifest, string $package, mixed $version): string
+    {
+        return is_string($version) && 1 === preg_match(self::EXACT_VERSION, $version) ? $version : throw JobImageNotBuilt::unusableCliManifest($manifest, sprintf('%s has no exact version', $package));
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private static function lockedPackages(string $lock, string $json): array
+    {
+        $packages = self::decoded($lock, $json)['packages'] ?? null;
+
+        return is_array($packages) ? $packages : [];
+    }
+
+    /**
+     * @return non-empty-list<string>
+     */
+    // A command name only, because the check compares it with the CLI a tier names, and a path would name a file of the package instead.
+    private static function executablesOf(string $lock, string $package, mixed $locked): array
+    {
+        $bin = is_array($locked) ? $locked['bin'] ?? null : null;
+        $names = is_array($bin) ? array_keys($bin) : [];
+        $valid = array_filter($names, static fn (int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name));
+
+        return [] !== $names && $valid === $names ? array_values(array_map(strval(...), $valid)) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
     }
 }

@@ -18,6 +18,11 @@ final class EntrypointProcessesTest extends TestCase
 
     private const int SECONDS_TO_WAIT = 20;
 
+    private const string CODEX_REVIEWERS = "standard: { provider: codex, model: gpt-6.3-astra }\n        review:\n            quorum: majority\n            reviewers:\n                - { role: docs, tier: standard, provider: codex, prompt: Look., budget: 5 }";
+
+    // Every tier has a caller in Intakt's own process as the container wires it, so only the test environment's call sites, which drop that caller for the tier this names, make a tier that only review jobs call.
+    private const array ONLY_REVIEW_JOBS_CALL_STANDARD = ['INTAKT_CONTAINER_ENGINE' => 'docker', 'INTAKT_TEST_REVIEW_JOB_ONLY_TIER' => 'standard'];
+
     // POSIX numbers rather than SIGKILL, SIGSTOP and SIGTERM, because those constants exist only with pcntl and the CI image has none.
     private const int KILL = 9;
     private const int STOP = 19;
@@ -330,6 +335,35 @@ final class EntrypointProcessesTest extends TestCase
         self::assertStringNotContainsString('reviewer docs', $errors);
     }
 
+    public function testACodexTierOnlyReviewJobsCallBootsWithoutLocalCodexWhenTheReviewImageHasIt(): void
+    {
+        $this->reviewImageFixture(['@openai/codex' => 'codex']);
+        $this->startTheRealCliCheck(self::CODEX_REVIEWERS, self::ONLY_REVIEW_JOBS_CALL_STANDARD);
+
+        $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
+
+        self::assertFileDoesNotExist($this->directory.'/clis/codex');
+        self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
+        $this->printForTheEvidence();
+    }
+
+    public function testACliTheReviewImageLacksStopsBootAndNamesTheProjectTierAndCli(): void
+    {
+        $this->reviewImageFixture(['@anthropic-ai/claude-code' => 'claude']);
+        $this->cliFixture('codex');
+        $this->startTheRealCliCheck(self::CODEX_REVIEWERS, self::ONLY_REVIEW_JOBS_CALL_STANDARD);
+
+        $this->entrypoint->wait();
+
+        $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
+        self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
+        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs.', $errors);
+        self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), so nothing is started; the project, tier and CLI are named above', $errors);
+        self::assertFileDoesNotExist($this->directory.'/recovery');
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+        $this->printForTheEvidence();
+    }
+
     public function testAnEntrypointATestLeftStoppedStillStopsEveryProcessWhenTheTestEnds(): void
     {
         $this->startEntrypoint();
@@ -438,6 +472,31 @@ final class EntrypointProcessesTest extends TestCase
             ...$environment,
         ]);
         $this->entrypoint->setTimeout(self::SECONDS_TO_WAIT * 6);
+    }
+
+    /**
+     * @param array<string, string> $executables
+     */
+    // A manifest and lock of the review image's CLIs in the test's folder, because the shipped one lists both CLIs and so cannot show a missing one.
+    private function reviewImageFixture(array $executables): void
+    {
+        $packages = [];
+
+        foreach ($executables as $package => $executable) {
+            $packages['node_modules/'.$package] = ['version' => '1.0.0', 'bin' => [$executable => 'bin/'.$executable]];
+        }
+
+        new Filesystem()->dumpFile($this->directory.'/image/package.json', json_encode(['dependencies' => array_fill_keys(array_keys($executables), '1.0.0')], JSON_THROW_ON_ERROR));
+        new Filesystem()->dumpFile($this->directory.'/image/package-lock.json', json_encode(['lockfileVersion' => 3, 'packages' => $packages], JSON_THROW_ON_ERROR));
+        $this->environment['INTAKT_TEST_REVIEW_IMAGE_MANIFEST'] = $this->directory.'/image/package.json';
+    }
+
+    // The start's output for a pull request's evidence, only when asked for, because a passing test prints nothing otherwise.
+    private function printForTheEvidence(): void
+    {
+        if (false !== getenv('INTAKT_STARTUP_EVIDENCE')) {
+            fwrite(STDERR, $this->entrypoint->getOutput().$this->entrypoint->getErrorOutput());
+        }
     }
 
     // Notes each call, so a test sees that the check started this CLI and not one elsewhere on the machine. The folder is written into the script, because the check hands the CLI none of the test's variables.

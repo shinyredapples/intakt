@@ -109,6 +109,60 @@ final class CliManifestTest extends TestCase
         yield 'trailing newline' => ["tool\n"];
     }
 
+    public function testTheExecutablesAreTheOnesTheLockRecordsForEachDependency(): void
+    {
+        $this->givenTheManifest('{"dependencies": {"@scope/tool": "1.2.3", "other": "0.10.0"}}');
+        $this->givenTheLock(['packages' => ['node_modules/@scope/tool' => ['bin' => ['tool' => 'cli.js']], 'node_modules/other' => ['bin' => ['other' => 'a.js', 'other-two' => 'b.js']], 'node_modules/nested' => ['bin' => ['nested' => 'c.js']]]]);
+
+        self::assertSame(['tool', 'other', 'other-two'], CliManifest::executablesFrom($this->manifest));
+    }
+
+    public function testALockThatCannotBeReadIsRefused(): void
+    {
+        $this->givenTheManifest('{"dependencies": {"tool": "1.2.3"}}');
+
+        $this->expectExceptionObject(JobImageNotBuilt::unusableCliManifest($this->lock(), 'it cannot be read'));
+
+        CliManifest::executablesFrom($this->manifest);
+    }
+
+    public function testALockThatIsNoJsonIsRefused(): void
+    {
+        $this->givenTheManifest('{"dependencies": {"tool": "1.2.3"}}');
+        new Filesystem()->dumpFile($this->lock(), '{"packages": ');
+
+        $this->expectExceptionObject(JobImageNotBuilt::unusableCliManifest($this->lock(), 'it is not valid JSON: Syntax error'));
+
+        CliManifest::executablesFrom($this->manifest);
+    }
+
+    /**
+     * @param array<mixed> $lock
+     */
+    #[DataProvider('withoutExecutables')]
+    public function testADependencyWhoseExecutablesTheLockDoesNotRecordIsRefused(array $lock): void
+    {
+        $this->givenTheManifest('{"dependencies": {"tool": "1.2.3"}}');
+        $this->givenTheLock($lock);
+
+        $this->expectExceptionObject(JobImageNotBuilt::unusableCliManifest($this->lock(), 'it records no executable of tool'));
+
+        CliManifest::executablesFrom($this->manifest);
+    }
+
+    /**
+     * @return iterable<string, array{array<mixed>}>
+     */
+    public static function withoutExecutables(): iterable
+    {
+        yield 'no packages' => [['lockfileVersion' => 3]];
+        yield 'package missing' => [['packages' => ['node_modules/other' => ['bin' => ['other' => 'cli.js']]]]];
+        yield 'no bin' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3']]]];
+        yield 'empty bin' => [['packages' => ['node_modules/tool' => ['bin' => []]]]];
+        yield 'bin not an object' => [['packages' => ['node_modules/tool' => ['bin' => 'cli.js']]]];
+        yield 'executable that is a path' => [['packages' => ['node_modules/tool' => ['bin' => ['../tool' => 'cli.js']]]]];
+    }
+
     protected function setUp(): void
     {
         $this->manifest = sys_get_temp_dir().'/intakt-cli-manifest-'.bin2hex(random_bytes(4)).'/package.json';
@@ -122,5 +176,18 @@ final class CliManifestTest extends TestCase
     private function givenTheManifest(string $json): void
     {
         new Filesystem()->dumpFile($this->manifest, $json);
+    }
+
+    /**
+     * @param array<mixed> $lock
+     */
+    private function givenTheLock(array $lock): void
+    {
+        new Filesystem()->dumpFile($this->lock(), json_encode($lock, JSON_THROW_ON_ERROR));
+    }
+
+    private function lock(): string
+    {
+        return dirname($this->manifest).'/package-lock.json';
     }
 }
