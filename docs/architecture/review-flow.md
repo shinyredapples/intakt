@@ -196,7 +196,7 @@ Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged defer
 
 In it, a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over. An unreadable latest head, or an undecodable `judge_done` on it, leaves the rework pending; one on an older head does not.
 
-`ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once.
+`ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once, also on a head a later round approved with green CI, where an unreadable budget leaves the rework undecided instead of `nothing_to_rework`.
 
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
