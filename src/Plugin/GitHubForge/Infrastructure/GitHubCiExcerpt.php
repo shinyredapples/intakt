@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\EligibleJobLog;
+use Intakt\Plugin\GitHubForge\Domain\LogCommitIds;
 
 // Inside the plugin until part 2 of #4895 redacts and publishes the result, so the forge's public answer stays the count of failed jobs.
 final readonly class GitHubCiExcerpt
@@ -65,7 +66,7 @@ final readonly class GitHubCiExcerpt
         $lines = iterator_to_array($this->logs->linesOf($repository, $this->listing->idOf($candidate['job'])), false);
         $mirror = $this->checkouts->mirrorOf($project);
         $named = $this->merges->idsIn($lines, $head, $base);
-        $merge = null === $named ? null : $this->merges->of($mirror, $named, $head);
+        $merge = $named instanceof LogCommitIds ? $this->merges->of($mirror, $named, $head) : null;
 
         return null !== $merge && $this->eligibility->allowsAnExcerptOfRun($mirror, new CiRunRevisions($head->hash, $base->hash, $merge))
             ? new EligibleJobLog($candidate['job'], $lines)

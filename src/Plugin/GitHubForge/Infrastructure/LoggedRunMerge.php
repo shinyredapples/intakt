@@ -40,7 +40,6 @@ final readonly class LoggedRunMerge
      */
     public function of(string $mirror, LogCommitIds $named, CommitId $head): ?string
     {
-
         $resolved = array_map(fn (string $id): ?string => $this->commits->onlyCommitNamed($mirror, $id), $named->ids);
         $commits = array_unique(array_filter($resolved, static fn (?string $commit): bool => null !== $commit));
         $merges = array_values(array_filter($commits, fn (string $commit): bool => $this->isAMergeOf($mirror, $commit, $head)));
