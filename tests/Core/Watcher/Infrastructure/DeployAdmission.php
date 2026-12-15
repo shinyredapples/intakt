@@ -26,7 +26,7 @@ final class DeployAdmission implements DeployReviewAdmission
 
     public function closedByADeploy(): bool
     {
-        if (null !== $this->unknown) {
+        if ($this->unknown instanceof ReviewAdmissionUnknown) {
             throw $this->unknown;
         }
 

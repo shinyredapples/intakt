@@ -157,7 +157,7 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
             $mark = null;
         }
 
-        if (!is_array($mark) || !array_key_exists('drain', $mark) || !(is_string($mark['drain']) || null === $mark['drain']) || !is_bool($mark['closed'] ?? null)) {
+        if (!is_array($mark) || !array_key_exists('drain', $mark) || !is_string($mark['drain']) && null !== $mark['drain'] || !is_bool($mark['closed'] ?? null)) {
             throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
         }
 
