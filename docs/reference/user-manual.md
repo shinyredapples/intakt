@@ -1760,7 +1760,9 @@ A pull request that fixes a gate failing on main's own head is a blocker (see [M
 
 Labeling the issue needs the GitHub App installation's `issues:write` permission; labeling the pull request needs only `pull_requests:write` (see [Forge contract](../architecture/forge-contract.md#marking-a-blocker-pair)). Grant `issues:write` before relying on the marks: without it, the issue's write fails, nothing is marked and Intakt logs a warning. If the repository has no `blocker` label yet, GitHub creates it on the first mark, with its default color and no description. To give it a color or description, create the label beforehand; no other label set-up is needed.
 
-Intakt marks a pair on its own when a pull request's head turns green for the first time while main's own CI fails the dependency audit (`audit`), and that head's own gate step passed after main's audit failed (a pass from before the failure does not count). Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
+Intakt marks a pair on its own when a pull request's head turns green for the first time while main's own CI fails the dependency audit (`audit`), and that head's own gate step passed after main's audit failed (a pass from before the failure does not count).
+
+Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
 
 Planned: marking for other gates and from heads that leave a gate's inputs untouched, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
 
