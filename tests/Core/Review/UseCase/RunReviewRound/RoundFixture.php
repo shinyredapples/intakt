@@ -631,7 +631,7 @@ final readonly class RoundFixture
         $rounds = $this->rounds($this->entities);
         $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads);
 
-        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts, $this->deployAdmission), $locks, $this->rejectedFindings());
+        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings(), $this->deployAdmission);
     }
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange

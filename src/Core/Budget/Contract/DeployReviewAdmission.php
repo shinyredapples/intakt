@@ -17,7 +17,7 @@ interface DeployReviewAdmission
      */
     public function closedByADeploy(): bool;
 
-    // For a round start that counts no slots (the escalation re-review, the dashboard's button), so it reads the mark under the same lock as the watcher's start; the lock is tried without waiting, because the caller may hold a change's lock that a round start holding this one waits for.
+    // For a round start that counts no slots (the escalation re-review, the dashboard's button, a local review from the CLI, the MCP tool or the bench), so it reads the mark under the same lock as the watcher's start. The caller wraps its whole start, database transaction included, so the lock is released only after the round has committed and a deploy's final idle read that comes next sees it. The lock is tried without waiting, as the watcher's is, so a start never queues behind another start or a deploy's idle read.
     /**
      * @template T
      *

@@ -793,6 +793,21 @@ final class EscalateRecurringP1Test extends KernelTestCase
         }
     }
 
+    public function testTheReReviewCommitsBeforeTheRoundStartLockIsReleased(): void
+    {
+        $this->recurredFromARepository();
+        $connection = $this->fixture->entities->getConnection();
+        $outside = $connection->getTransactionNestingLevel();
+        $atRelease = [];
+        $this->fixture->deployAdmission->onRelease(function () use ($connection, &$atRelease): void {
+            $atRelease[] = [$connection->getTransactionNestingLevel(), count($this->fixture->reviewStarts->starts)];
+        });
+
+        $this->escalateQueued($this->rejecting());
+
+        self::assertSame([[$outside, 1]], $atRelease);
+    }
+
     public function testARejectionHeldBackByADeployStartsItsReReviewOnceTheDeployReopensAdmission(): void
     {
         $this->recurredFromARepository();

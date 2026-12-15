@@ -16,6 +16,8 @@ final class DeployAdmission implements DeployReviewAdmission
 
     private ?ReviewAdmissionUnknown $unknown = null;
 
+    private ?Closure $onRelease = null;
+
     public function close(): void
     {
         $this->closed = true;
@@ -50,6 +52,18 @@ final class DeployAdmission implements DeployReviewAdmission
             throw ReviewAdmissionClosed::byADeploy();
         }
 
-        return $start();
+        try {
+            return $start();
+        } finally {
+            if ($this->onRelease instanceof Closure) {
+                ($this->onRelease)();
+            }
+        }
+    }
+
+    // Called where the real admission releases the round-start lock, so a test can see what has committed by then.
+    public function onRelease(Closure $release): void
+    {
+        $this->onRelease = $release;
     }
 }

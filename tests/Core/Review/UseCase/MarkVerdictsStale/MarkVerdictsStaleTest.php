@@ -181,7 +181,7 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         $this->fixture->startAtHead('7', str_repeat('b', 40));
         $original = $this->fixture->startFromRepositoryAtHead('7', str_repeat('a', 40));
         $openings = new ReReviewOpenings($this->fixture);
-        $holder = new HolderReReviews($this->fixture->transactions(), $this->fixture->ledger(), $this->fixture->ledgerPayloads(), $openings, $this->fixture->deployAdmission);
+        $holder = new HolderReReviews($this->fixture->transactions(), $this->fixture->ledger(), $this->fixture->ledgerPayloads(), $openings);
         $withdrawing = new EntityManager(DriverManager::getConnection($this->fixture->entities->getConnection()->getParams()), $this->fixture->entities->getConfiguration());
         $withdrawing->getEventManager()->addEventListener([Events::postLoad], new OpenOnTheFirstOtherRound($original, static fn () => $holder->startAfterRejectionIn($original)));
 

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
-use Intakt\Core\Budget\Contract\DeployReviewAdmission;
-use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -26,7 +24,6 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\PullRequestClosed;
-use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 // The next round of the change on the rejected round's head, because its reviewers get the rejection's reasons in their brief, so the holder can resolve the finding before a build is asked to fix it.
@@ -42,7 +39,6 @@ final readonly class HolderReReviews
         private Ledger $ledger,
         private LedgerPayloads $payloads,
         private MessageBusInterface $commands,
-        private DeployReviewAdmission $admission,
     ) {
     }
 
@@ -70,12 +66,7 @@ final readonly class HolderReReviews
             return;
         }
 
-        // Under the deploy's admission, because a round that ends in a rejection while a deploy holds rounds back must not start its re-review then; the message comes back and starts it once the drain is lifted.
-        try {
-            $this->admission->startWhileOpen(fn (): Envelope => $this->commands->dispatch($next));
-        } catch (ReviewAdmissionClosed $closed) {
-            throw ReReviewHeldBack::because($closed);
-        }
+        $this->commands->dispatch($next);
     }
 
     // Null without a head or a source, because the round is then read from no repository; on a head whose verdicts were withdrawn, because the new round's approval would stand in for the withdrawn one; and after a rejection the escalation handler settled in an earlier round on this head, because that rejection started this head's re-review already and holding the finding again is its answer (a rejection the judging reused started nothing).
