@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
 use JsonException;
@@ -48,6 +49,23 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
             return false;
         } catch (DeployMarkUnusable|DeployLockUnreadable|Exception $fault) {
             throw ReviewAdmissionUnknown::because($fault);
+        }
+    }
+
+    public function startWhileOpen(Closure $start): mixed
+    {
+        $lock = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+
+        if (!$lock->acquire(false)) {
+            throw ReviewAdmissionClosed::whileAnotherStartCounts();
+        }
+
+        try {
+            $this->refuseWhileClosed();
+
+            return $start();
+        } finally {
+            $lock->release();
         }
     }
 
@@ -112,6 +130,20 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
 
         if ($mark instanceof DeployMark) {
             $this->write(new DeployMark($mark->drain, false));
+        }
+    }
+
+    // A mark that cannot be read closes admission, because a round start must not guess whether a deploy holds rounds back.
+    private function refuseWhileClosed(): void
+    {
+        try {
+            $closed = $this->closedByADeploy();
+        } catch (ReviewAdmissionUnknown $unknown) {
+            throw ReviewAdmissionClosed::unknown($unknown);
+        }
+
+        if ($closed) {
+            throw ReviewAdmissionClosed::byADeploy();
         }
     }
 

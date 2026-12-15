@@ -157,6 +157,8 @@ final readonly class RoundFixture
     public FlippableOutageStatus $network;
     // Shared by every guard the fixture builds, so a hold a test places reaches each worker's start gate.
     public HoldsInMemory $holds;
+    // Open unless a test closes it, so a deploy's mark reaches every round start the fixture builds.
+    public DeployAdmission $deployAdmission;
     private LockFactory $locks;
     private Ledger $ledger;
     private SerializerInterface $serializer;
@@ -179,6 +181,7 @@ final readonly class RoundFixture
         $this->bus = new RecordingBus();
         $this->escalations = new QueuedEscalations();
         $this->settlements = new QueuedSettlements();
+        $this->deployAdmission = new DeployAdmission();
         $this->reviewStarts = new StartedReviews();
         $this->reviewStarts->taken = fn (string $change, int $number): bool => 0 < (int) $this->entities->createQuery(sprintf('SELECT COUNT(r) FROM %s r WHERE r.change.change = :change AND r.change.number = :number', ReviewRound::class))->setParameter('change', $change)->setParameter('number', $number)->getSingleScalarResult();
         $this->clock = new MockClock('2026-10-30 12:00:00', 'UTC');
@@ -469,7 +472,7 @@ final readonly class RoundFixture
     // The watcher's own end of a round, so a judging frees the review slot of the started round that names it.
     public function reviewSlots(): ReviewSlots
     {
-        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds(), new DeployAdmission());
+        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds(), $this->deployAdmission);
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler
@@ -628,7 +631,7 @@ final readonly class RoundFixture
         $rounds = $this->rounds($this->entities);
         $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads);
 
-        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings());
+        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts, $this->deployAdmission), $locks, $this->rejectedFindings());
     }
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange

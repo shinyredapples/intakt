@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Domain;
 
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use RuntimeException;
 use Throwable;
 
@@ -17,12 +18,12 @@ final class NoFreeReviewSlot extends RuntimeException
 
     public static function whileAnotherStartCounts(): self
     {
-        return new self('Another round start is counting the review slots, so this one starts no round now.');
+        return new self(ReviewAdmissionClosed::WHILE_ANOTHER_START_COUNTS);
     }
 
     public static function whileADeployRuns(): self
     {
-        return new self('A deploy found the install idle and holds new review rounds back until its drain is lifted, so no round starts now.');
+        return new self(ReviewAdmissionClosed::BY_A_DEPLOY);
     }
 
     public static function whileDeployAdmissionIsUnknown(Throwable $unknown): self

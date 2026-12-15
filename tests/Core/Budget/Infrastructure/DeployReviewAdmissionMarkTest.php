@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ConnectionException;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployMark;
@@ -32,6 +33,7 @@ use Symfony\Component\Lock\Store\FlockStore;
 #[CoversClass(DeployMarkUnusable::class)]
 #[CoversClass(ReviewAdmissionUnknown::class)]
 #[CoversClass(DeployMark::class)]
+#[CoversClass(ReviewAdmissionClosed::class)]
 #[CoversClass(OwnerHolds::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(SharedHold::class)]
@@ -368,6 +370,45 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         }
     }
 
+    public function testAStartWhileAdmissionIsOpenRunsUnderTheRoundStartLockAndAnswersItsResult(): void
+    {
+        $this->mark()->placeAnOwnersDrain($this->later('+1 hour'));
+
+        $answer = $this->mark()->startWhileOpen(fn (): bool => $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false));
+
+        self::assertFalse($answer);
+    }
+
+    public function testAStartWhileADeployHoldsRoundsBackIsRefusedAndNeverRuns(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+
+        self::assertSame([ReviewAdmissionClosed::BY_A_DEPLOY, false], $this->refusedStart());
+    }
+
+    public function testAStartWhileAnotherStartHoldsTheRoundStartLockIsRefusedWithoutWaiting(): void
+    {
+        $held = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+        $held->acquire(false);
+
+        try {
+            self::assertSame([ReviewAdmissionClosed::WHILE_ANOTHER_START_COUNTS, false], $this->refusedStart());
+        } finally {
+            $held->release();
+        }
+    }
+
+    public function testAStartWhoseMarkCannotBeReadIsRefusedWithTheReason(): void
+    {
+        new Filesystem()->dumpFile($this->file(), 'the drain a deploy found idle under');
+
+        [$message, $ran] = $this->refusedStart();
+
+        self::assertStringContainsString('cannot be read, so no round starts now', $message);
+        self::assertStringContainsString('it is not a mark Intakt wrote', $message);
+        self::assertFalse($ran);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -392,6 +433,23 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
     private function markOver(OwnerHolds $holds): DeployReviewAdmissionMark
     {
         return new DeployReviewAdmissionMark($this->directory, $holds, $this->ownership(), $this->locks);
+    }
+
+    /**
+     * @return array{string, bool}
+     */
+    private function refusedStart(): array
+    {
+        $ran = false;
+
+        try {
+            $this->mark()->startWhileOpen(static function () use (&$ran): void {
+                $ran = true;
+            });
+            self::fail('The start was admitted.');
+        } catch (ReviewAdmissionClosed $closed) {
+            return [$closed->getMessage(), $ran];
+        }
     }
 
     private function ownership(): DeployOwnership

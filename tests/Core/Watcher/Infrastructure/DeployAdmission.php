@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\Infrastructure;
 
+use Closure;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 
-// Open until a test closes it or makes it unreadable, because the watcher's tests run no deploy.
+// Open until a test closes it or makes it unreadable, because the round start tests run no deploy.
 final class DeployAdmission implements DeployReviewAdmission
 {
     private bool $closed = false;
@@ -17,6 +19,11 @@ final class DeployAdmission implements DeployReviewAdmission
     public function close(): void
     {
         $this->closed = true;
+    }
+
+    public function open(): void
+    {
+        $this->closed = false;
     }
 
     public function becomeUnreadable(ReviewAdmissionUnknown $unknown): void
@@ -31,5 +38,18 @@ final class DeployAdmission implements DeployReviewAdmission
         }
 
         return $this->closed;
+    }
+
+    public function startWhileOpen(Closure $start): mixed
+    {
+        if ($this->unknown instanceof ReviewAdmissionUnknown) {
+            throw ReviewAdmissionClosed::unknown($this->unknown);
+        }
+
+        if ($this->closed) {
+            throw ReviewAdmissionClosed::byADeploy();
+        }
+
+        return $start();
     }
 }
