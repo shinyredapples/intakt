@@ -181,8 +181,8 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         }
     }
 
-    // A folder at the mark's path fails the removal for every user, root too, so the failure does not depend on who runs the test.
-    public function testTheUndrainCommandReportsAMarkItCannotRemoveAndKeepsWhatStandsAtItsPath(): void
+    // A folder at the mark's path fails the read for every user, root too, so the failure does not depend on who runs the test.
+    public function testTheUndrainCommandReportsAMarkItCannotReadAndKeepsTheDrainAndWhatStandsAtItsPath(): void
     {
         $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
         $files = new Filesystem();
@@ -192,8 +192,8 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         try {
             $undrain = $this->console('intakt:undrain', []);
 
-            self::assertSame([Command::FAILURE, StartDecision::Start], [$undrain->getStatusCode(), $this->decide()]);
-            self::assertStringContainsString('(it is not a regular file), so review rounds stay held back', preg_replace('/\s+/', ' ', $undrain->getDisplay()) ?? '');
+            self::assertSame([Command::FAILURE, StartDecision::Draining], [$undrain->getStatusCode(), $this->decide()]);
+            self::assertStringContainsString('(it is not a regular file), so no review round starts', preg_replace('/\s+/', ' ', $undrain->getDisplay()) ?? '');
             self::assertStringEqualsFile($mark.'/inside', 'the owner\'s file');
         } finally {
             $files->remove($mark);

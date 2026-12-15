@@ -50,7 +50,7 @@ final readonly class UndrainCommand
         return Command::SUCCESS;
     }
 
-    // The mark goes after the delete, so a mark that cannot be removed is reported with the drain already lifted and rounds still held back, as its message says.
+    // Anything but a mark Intakt wrote at its path is reported before the delete, with the drain still in effect; the mark goes after the delete, so a mark that cannot be removed is reported with the drain already lifted and rounds still held back, as its message says.
     private function liftTheDrain(): bool|DeployMarkUnusable
     {
         try {

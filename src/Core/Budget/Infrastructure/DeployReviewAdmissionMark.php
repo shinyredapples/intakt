@@ -6,6 +6,7 @@ namespace Intakt\Core\Budget\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
@@ -13,6 +14,7 @@ use JsonException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
+use Throwable;
 
 // The mark names the deploy's own drain by a token it draws when it places that drain, and every other change of the drain rewrites or removes the mark under the round-start lock, so after the deploy ends only the deploy's own drain, still in effect, holds rounds back; while the deploy owns its lock, a closed mark holds them back whatever happens to the drain.
 final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
@@ -44,7 +46,7 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
             $this->remove();
 
             return false;
-        } catch (DeployMarkUnusable|DeployLockUnreadable $fault) {
+        } catch (DeployMarkUnusable|DeployLockUnreadable|Exception $fault) {
             throw ReviewAdmissionUnknown::because($fault);
         }
     }
@@ -58,36 +60,32 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         $drain = bin2hex(random_bytes(16));
 
         $this->underTheRoundStartLock(function () use ($until, $drain): void {
-            $this->holds->place(SharedHold::Drain, $until);
-            $this->write(new DeployMark($drain, false));
+            $this->placeWithTheMark($until, $this->read(), new DeployMark($drain, false));
         });
 
         return $drain;
     }
 
-    // The drain lands before the mark is rewritten, so a placement that fails leaves the deploy's drain and its mark as they were; a closed mark stays closed, as the deploy that wrote it may still run.
+    // A closed mark stays closed, as the deploy that wrote it may still run; only its token goes, because the drain is the owner's from now on.
     /**
      * @throws DeployMarkUnusable
      */
     public function placeAnOwnersDrain(DateTimeImmutable $until): void
     {
         $this->underTheRoundStartLock(function () use ($until): void {
-            $this->holds->place(SharedHold::Drain, $until);
             $mark = $this->read();
-
-            if ($mark instanceof DeployMark) {
-                $this->write(new DeployMark(null, $mark->closed));
-            }
+            $this->placeWithTheMark($until, $mark, $mark instanceof DeployMark ? new DeployMark(null, $mark->closed) : null);
         });
     }
 
-    // Called while the deploy lock is held, so no deploy runs; the mark goes only after the lift, so a lift that fails keeps admission closed.
+    // Called while the deploy lock is held, so no deploy runs; the mark is read first, so whatever else stands at its path is reported and kept with the drain still in effect, and it goes only after the lift, so a lift that fails keeps admission closed.
     /**
      * @throws DeployMarkUnusable
      */
     public function liftTheDrain(): bool
     {
         return $this->underTheRoundStartLock(function (): bool {
+            $this->read();
             $lifted = $this->holds->lift(SharedHold::Drain);
             $this->remove();
 
@@ -117,12 +115,36 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         }
     }
 
+    // The mark is written before the drain is placed, and put back when the placement fails, so a failure on either side leaves the earlier drain and the mark that names it as they were.
+    /**
+     * @throws DeployMarkUnusable
+     */
+    private function placeWithTheMark(DateTimeImmutable $until, ?DeployMark $before, ?DeployMark $after): void
+    {
+        if ($after instanceof DeployMark) {
+            $this->write($after);
+        }
+
+        try {
+            $this->holds->place(SharedHold::Drain, $until);
+        } catch (Throwable $failure) {
+            $before instanceof DeployMark ? $this->write($before) : $this->remove();
+
+            throw $failure;
+        }
+    }
+
     private function read(): ?DeployMark
     {
         $this->assertSearchable();
 
         if (!file_exists($this->file()) && !is_link($this->file())) {
             return null;
+        }
+
+        // A link is refused, because writing the mark through it would replace the file it points to.
+        if (is_link($this->file())) {
+            throw DeployMarkUnusable::unreadable($this->file(), 'it is a symbolic link');
         }
 
         // Checked first, because reading a folder or a FIFO would answer an empty string or block instead of failing.
@@ -139,11 +161,17 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         return $this->decode($raw);
     }
 
-    // A folder this user may not search answers every mark as absent, so it is reported instead of read as open admission.
+    // A folder this user may not search, the mark's own or one above it, answers every mark as absent, so it is reported instead of read as open admission; the nearest folder that exists decides, because a missing folder below a searchable one is a mark no deploy wrote.
     private function assertSearchable(): void
     {
-        if (is_dir($this->directory) && !is_executable($this->directory)) {
-            throw DeployMarkUnusable::unreadable($this->file(), 'its folder cannot be searched by this user');
+        $folder = $this->directory;
+
+        while (!is_dir($folder) && dirname($folder) !== $folder) {
+            $folder = dirname($folder);
+        }
+
+        if (!is_executable($folder)) {
+            throw DeployMarkUnusable::unreadable($this->file(), sprintf('the folder %s cannot be searched by this user', $folder));
         }
     }
 
@@ -168,7 +196,7 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         return new DeployMark($mark['drain'], $mark['closed']);
     }
 
-    // Removes only a file or a link at the mark's path, never a folder and what it holds, so a mark path the owner put something else at is reported instead of cleared.
+    // Called only after a read found a mark Intakt wrote or nothing; a folder or a link that came since is reported instead of cleared.
     private function remove(): void
     {
         $this->assertSearchable();
@@ -177,7 +205,7 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
             return;
         }
 
-        if (!is_file($this->file()) && !is_link($this->file())) {
+        if (is_link($this->file()) || !is_file($this->file())) {
             throw DeployMarkUnusable::unremovable($this->file(), 'it is not a regular file');
         }
 

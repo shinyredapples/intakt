@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ConnectionException;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
@@ -195,10 +197,144 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
             $this->mark()->liftTheDrain();
             self::fail('A folder at the mark path was removed or ignored.');
         } catch (DeployMarkUnusable $unusable) {
-            self::assertStringContainsString('cannot be removed (it is not a regular file)', $unusable->getMessage());
+            self::assertStringContainsString('cannot be read (it is not a regular file)', $unusable->getMessage());
         }
 
         self::assertStringEqualsFile($this->file().'/inside', 'the owner\'s file');
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testAnUnrelatedFileAtTheMarkPathSurvivesTheLiftAndKeepsTheDrain(): void
+    {
+        $this->mark()->placeAnOwnersDrain($this->later('+1 hour'));
+        new Filesystem()->dumpFile($this->file(), 'the owner\'s notes');
+
+        $this->expectRefusal(fn (): bool => $this->mark()->liftTheDrain(), 'it is not a mark Intakt wrote');
+
+        self::assertStringEqualsFile($this->file(), 'the owner\'s notes');
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testAnUnrelatedFileAtTheMarkPathSurvivesTheDeploysDrainAndNoDrainIsPlaced(): void
+    {
+        new Filesystem()->dumpFile($this->file(), 'the owner\'s notes');
+
+        $this->expectRefusal(fn (): string => $this->mark()->placeTheDeploysDrain($this->later('+1 hour')), 'it is not a mark Intakt wrote');
+
+        self::assertStringEqualsFile($this->file(), 'the owner\'s notes');
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testALinkAtTheMarkPathIsRefusedAndTheFileItPointsToSurvives(): void
+    {
+        $target = $this->directory.'/install-data';
+        new Filesystem()->dumpFile($target, '{"drain":null,"closed":false}');
+        symlink($target, $this->file());
+
+        $this->expectRefusal(fn (): string => $this->mark()->placeTheDeploysDrain($this->later('+1 hour')), 'it is a symbolic link');
+        $this->expectRefusal(fn (): bool => $this->mark()->liftTheDrain(), 'it is a symbolic link');
+
+        self::assertStringContainsString('it is a symbolic link', $this->unknownReason());
+        self::assertStringEqualsFile($target, '{"drain":null,"closed":false}');
+        self::assertTrue(is_link($this->file()));
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testAnOwnersDrainWhoseMarkCannotBeWrittenKeepsTheDeploysDrainAndItsMark(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $before = (string) file_get_contents($this->file());
+        $mode = fileperms($this->directory) & 0o777;
+        chmod($this->directory, 0o500);
+
+        try {
+            $this->skipUnlessTheRestrictionHolds(!is_writable($this->directory));
+            $this->expectRefusal(fn () => $this->mark()->placeAnOwnersDrain($this->later('+3 hours')), 'cannot be written');
+        } finally {
+            chmod($this->directory, $mode);
+        }
+
+        self::assertStringEqualsFile($this->file(), $before);
+        self::assertTrue($this->mark()->closedByADeploy());
+        $this->clock->sleep(3600);
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testAnOwnersDrainThatCannotBePlacedPutsTheDeploysMarkBack(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $before = (string) file_get_contents($this->file());
+        $connection = self::createStub(Connection::class);
+        $failure = new RuntimeException('the database refused the update');
+        $connection->method('update')->willThrowException($failure);
+
+        try {
+            $this->markOver(new OwnerHolds($connection, $this->clock))->placeAnOwnersDrain($this->later('+3 hours'));
+            self::fail('A failed placement was reported as done.');
+        } catch (RuntimeException $failed) {
+            self::assertSame($failure, $failed);
+        }
+
+        self::assertStringEqualsFile($this->file(), $before);
+        self::assertTrue($this->mark()->closedByADeploy());
+        $this->clock->sleep(3600);
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testADeploysDrainThatCannotBePlacedLeavesNoMark(): void
+    {
+        $connection = self::createStub(Connection::class);
+        $connection->method('update')->willThrowException(new RuntimeException('the database refused the update'));
+
+        try {
+            $this->markOver(new OwnerHolds($connection, $this->clock))->placeTheDeploysDrain($this->later('+1 hour'));
+            self::fail('A failed placement was reported as done.');
+        } catch (RuntimeException $failed) {
+            self::assertSame('the database refused the update', $failed->getMessage());
+        }
+
+        self::assertFileDoesNotExist($this->file());
+    }
+
+    public function testAFailedDrainLookupBehindAClosedMarkIsReportedToTheRoundStart(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $connection = self::createStub(Connection::class);
+        $connection->method('fetchOne')->willThrowException(new ConnectionException('the database went away'));
+
+        try {
+            $this->markOver(new OwnerHolds($connection, $this->clock))->closedByADeploy();
+            self::fail('A failed drain lookup escaped as a fault of the head.');
+        } catch (ReviewAdmissionUnknown $unknown) {
+            self::assertStringContainsString('the database went away', $unknown->getMessage());
+        }
+
+        self::assertFileExists($this->file());
+    }
+
+    public function testAMarkBehindAParentFolderThisUserCannotSearchIsReportedInsteadOfReadAsOpen(): void
+    {
+        $deploy = $this->directory.'/state/deploy';
+        $mark = new DeployReviewAdmissionMark($deploy, $this->holds, $this->ownership(), $this->locks);
+        $mark->close($mark->placeTheDeploysDrain($this->later('+1 hour')));
+        chmod($this->directory.'/state', 0o600);
+
+        try {
+            $this->skipUnlessTheRestrictionHolds(!is_dir($deploy));
+            $mark->closedByADeploy();
+            self::fail('A mark behind a parent folder this user cannot search was read as open.');
+        } catch (ReviewAdmissionUnknown $unknown) {
+            self::assertStringContainsString('/state cannot be searched by this user', $unknown->getMessage());
+        } finally {
+            chmod($this->directory.'/state', 0o700);
+        }
+    }
+
+    public function testAMissingMarkFolderBelowASearchableOneIsReadAsNoMark(): void
+    {
+        $mark = new DeployReviewAdmissionMark($this->directory.'/state/deploy', $this->holds, $this->ownership(), $this->locks);
+
+        self::assertFalse($mark->closedByADeploy());
     }
 
     public function testAFolderAtTheMarkPathIsReportedToTheRoundStartInsteadOfReadAsOpen(): void
@@ -222,11 +358,11 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         chmod($this->directory, 0o600);
 
         try {
-            self::assertFalse(is_executable($this->directory), 'The folder stayed searchable, so this run proves nothing.');
+            $this->skipUnlessTheRestrictionHolds(!is_executable($this->directory));
             $this->mark()->closedByADeploy();
             self::fail('A mark behind a folder this user cannot search was read as open.');
         } catch (ReviewAdmissionUnknown $unknown) {
-            self::assertStringContainsString('its folder cannot be searched', $unknown->getMessage());
+            self::assertStringContainsString('cannot be searched by this user', $unknown->getMessage());
         } finally {
             chmod($this->directory, $mode);
         }
@@ -282,6 +418,30 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         }
 
         self::fail('A mark path Intakt cannot use was read as a state.');
+    }
+
+    /**
+     * @param Closure(): mixed $change
+     */
+    private function expectRefusal(Closure $change, string $reason): void
+    {
+        try {
+            $change();
+        } catch (DeployMarkUnusable $unusable) {
+            self::assertStringContainsString($reason, $unusable->getMessage());
+
+            return;
+        }
+
+        self::fail('A mark path Intakt cannot use was changed instead of reported.');
+    }
+
+    // A privileged user reads and writes past file modes, so the run that cannot set up the restriction is skipped instead of failing before the code is exercised.
+    private function skipUnlessTheRestrictionHolds(bool $holds): void
+    {
+        if (!$holds) {
+            self::markTestSkipped('This user is not bound by file modes.');
+        }
     }
 
     private function connection(): Connection
