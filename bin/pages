@@ -96,7 +96,8 @@ $listed = static function (string $folder, string $extension): array {
 };
 
 // The front page, the other pages beside it and their assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
-$sources = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
+$pages = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
+$sources = $pages;
 
 if (is_dir($root.'/docs/pages/assets')) {
     // Walks every subfolder of assets/, so each file keeps its relative path under the site's assets/.
@@ -107,6 +108,22 @@ if (is_dir($root.'/docs/pages/assets')) {
 
 foreach ($sources as $file) {
     $files[substr($file, strlen($root.'/docs/pages/'))] = $readSource($file);
+}
+
+// Pages lets a browser keep a stylesheet or script for ten minutes, so a page names each one by its content's hash: an old copy would style a new page.
+$versioned = static fn (string $page): string => (string) preg_replace_callback(
+    '/<(?:script\b|link\b(?=[^>]*\brel=(["\']?)stylesheet\1[\s>\/]))[^>]*>/i',
+    static fn (array $tag): string => (string) preg_replace_callback(
+        '/(?<=\s)(?:src|href)=(["\'])(assets\/[^"\'?#]+)\1/i',
+        static fn (array $link): string => isset($files[$link[2]]) ? substr($link[0], 0, -1).'?v='.substr(hash('sha256', $files[$link[2]]), 0, 8).$link[1] : $link[0],
+        $tag[0],
+    ),
+    $page,
+);
+
+foreach ($pages as $page) {
+    $path = substr($page, strlen($root.'/docs/pages/'));
+    $files[$path] = $versioned($files[$path]);
 }
 
 foreach ($listed($root.'/docs/journey', 'svg') as $drawing) {

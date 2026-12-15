@@ -15,11 +15,15 @@ final class PagesCommandTest extends TestCase
     private const string BIN = __DIR__.'/../../bin';
     private const string FIXTURES = __DIR__.'/Fixtures';
     private const string JOURNEY_PAGE = __DIR__.'/../../docs/journey.md';
+    private const string HEAD = "<link rel=\"icon\" href=\"assets/favicon-32.png\">\n<script src=\"assets/theme.js\"></script>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
     private const array FRONT_PAGE = [
-        'index.html' => "<!doctype html>\n<title>Front</title>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n",
+        'index.html' => "<!doctype html>\n<title>Front</title>\n".self::HEAD,
+        'team.html' => "<!doctype html>\n<title>Team</title>\n".self::HEAD,
         'assets/site.css' => "body { color: #111; }\n",
         'assets/theme.js' => "document.documentElement.dataset.theme = 'light';\n",
+        'assets/favicon-32.png' => "png\n",
     ];
+    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png'];
     private const array DRAWINGS = ['tokens-by-lane', 'tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
 
     private string $root = '';
@@ -122,15 +126,77 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('| Unnamed | what | in progress | T1 |', $page);
     }
 
-    public function testTheFrontPageAndItsAssetsAreCopiedUnchangedToTheSiteRoot(): void
+    public function testTheAssetsOfTheFrontPageAreCopiedUnchangedToTheSiteRoot(): void
     {
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
 
-        foreach (self::FRONT_PAGE as $path => $content) {
-            self::assertSame($content, $this->site($path), $path);
+        foreach (self::ASSETS as $path) {
+            self::assertSame(self::FRONT_PAGE[$path], $this->site($path), $path);
         }
+    }
+
+    public function testThePublishedPagesLinkTheStylesheetAndTheScriptWithTheHashOfThePublishedFile(): void
+    {
+        $this->runPages();
+
+        foreach (['index.html', 'team.html'] as $page) {
+            self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'"></script>', $this->site($page), $page);
+            self::assertStringContainsString('<link rel="stylesheet" href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site($page), $page);
+        }
+    }
+
+    public function testChangedAssetContentChangesTheVersionInEveryPublishedPage(): void
+    {
+        $this->runPages();
+        $before = $this->version('assets/site.css').$this->version('assets/theme.js');
+        file_put_contents($this->root.'/docs/pages/assets/site.css', "body { color: #222; }\n");
+        file_put_contents($this->root.'/docs/pages/assets/theme.js', "document.documentElement.dataset.theme = 'dark';\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertNotSame($before, $this->version('assets/site.css').$this->version('assets/theme.js'));
+
+        foreach (['index.html', 'team.html'] as $page) {
+            self::assertStringContainsString('assets/theme.js?v='.$this->version('assets/theme.js').'"', $this->site($page), $page);
+            self::assertStringContainsString('assets/site.css?v='.$this->version('assets/site.css').'"', $this->site($page), $page);
+        }
+    }
+
+    public function testTheSourcePagesKeepTheirPlainLinks(): void
+    {
+        $this->runPages();
+
+        self::assertSame(self::FRONT_PAGE['index.html'], (string) file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertSame(self::FRONT_PAGE['team.html'], (string) file_get_contents($this->root.'/docs/pages/team.html'));
+    }
+
+    public function testALinkToAnAssetThatIsNeitherStylesheetNorScriptKeepsItsPlainPath(): void
+    {
+        $this->runPages();
+
+        self::assertStringContainsString('<link rel="icon" href="assets/favicon-32.png">', $this->site('index.html'));
+    }
+
+    public function testAScriptInAnAssetSubfolderIsLinkedWithItsVersion(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/pages/assets/js/menu.js', "menu();\n");
+        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<script defer src='assets/js/menu.js'></script>\n");
+
+        $this->runPages();
+
+        self::assertStringContainsString("src='assets/js/menu.js?v=".$this->version('assets/js/menu.js')."'", $this->site('index.html'));
+    }
+
+    public function testALinkToAFileOutsideTheAssetsKeepsItsPlainPath(): void
+    {
+        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<link rel=\"stylesheet\" href=\"team.html\">\n<script src=\"https://example.com/x.js\"></script>\n");
+
+        $this->runPages();
+
+        self::assertSame("<!doctype html>\n<link rel=\"stylesheet\" href=\"team.html\">\n<script src=\"https://example.com/x.js\"></script>\n", $this->site('index.html'));
     }
 
     public function testAnAssetInASubfolderArrivesUnchangedAtItsRelativePath(): void
@@ -295,6 +361,11 @@ final class PagesCommandTest extends TestCase
         sort($files);
 
         return $files;
+    }
+
+    private function version(string $asset): string
+    {
+        return substr(hash('sha256', $this->site($asset)), 0, 8);
     }
 
     private function expected(string $name): string
