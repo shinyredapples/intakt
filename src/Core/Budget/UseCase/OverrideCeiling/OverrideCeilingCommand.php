@@ -62,6 +62,17 @@ final readonly class OverrideCeilingCommand
         return Command::SUCCESS;
     }
 
+    private function account(string $key): Account
+    {
+        [$provider, $name] = explode('.', $key, 2) + ['', ''];
+        $knownProvider = Provider::tryFrom($provider);
+        if (!$knownProvider instanceof Provider || 1 !== preg_match(Account::NAME_PATTERN, $name)) {
+            throw OverrideNotUnderstood::because($key, 'an account is written as provider.name, such as claude_code.main');
+        }
+
+        return new Account($knownProvider, $name);
+    }
+
     // The placement is read under the account's lock, so an override committed by a competing command is always placed before it and is part of what the decision sees.
     /**
      * @return array{CeilingOverrideRecord, bool}
@@ -72,17 +83,6 @@ final readonly class OverrideCeilingCommand
         $override = new CeilingOverrideRecord($account, $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
 
         return [$override, $this->record($override)];
-    }
-
-    private function account(string $key): Account
-    {
-        [$provider, $name] = explode('.', $key, 2) + ['', ''];
-        $knownProvider = Provider::tryFrom($provider);
-        if (!$knownProvider instanceof Provider || 1 !== preg_match(Account::NAME_PATTERN, $name)) {
-            throw OverrideNotUnderstood::because($key, 'an account is written as provider.name, such as claude_code.main');
-        }
-
-        return new Account($knownProvider, $name);
     }
 
     private function window(string $window): UsageWindow

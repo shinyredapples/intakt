@@ -150,7 +150,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertSame([StartDecision::Start, StartDecision::AtCeiling], [$admitted, $this->startGuard()->decide($this->main(), 0)]);
     }
 
-    // The competing command runs at the first command's clock read when the account's lock is free then, as it could on another worker; when the lock is held it has to wait and runs after.
+    // The competing command runs inside the first one's clock read when the account's lock is free then, because another worker could commit there; a held lock makes it wait, so it runs after.
     public function testAnOverrideCommittedByACompetingCommandIsAlwaysPlacedBeforeTheCommandThatWaitedForIt(): void
     {
         $this->readMainAt(92.0);
@@ -158,7 +158,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $lock = self::getContainer()->get(AccountReadingLock::class);
         self::assertInstanceOf(AccountReadingLock::class, $lock);
         $competed = false;
-        $clock = $this->createStub(ClockInterface::class);
+        $clock = self::createStub(ClockInterface::class);
         $clock->method('now')->willReturnCallback(function () use ($lock, &$competed): DateTimeImmutable {
             $placement = $this->clock->now();
             $probe = $lock->of($this->main());
@@ -177,7 +177,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         }
 
         self::assertSame(Command::SUCCESS, $status);
-        self::assertSame([['95', '2026-12-08 10:00:00'], ['91', '2026-12-08 10:00:01']], array_map(static fn (array $row): array => [(string) $row['ceiling'], $row['placed_at']], $this->storedRows()));
+        self::assertSame([[95.0, '2026-12-08 10:00:00'], [91.0, '2026-12-08 10:00:01']], array_map(static fn (array $row): array => [$row['ceiling'], $row['placed_at']], $this->storedRows()));
     }
 
     public function testARelievingOverrideEndsTheBudgetBackOffAndKeepsACrashBackOff(): void

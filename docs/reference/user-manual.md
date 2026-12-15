@@ -2301,7 +2301,9 @@ From the second it is recorded until its expiry, the override replaces the confi
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
-In the start decision a hold in effect still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)). The one hold an override can end is the budget back-off: the command ends the one in effect when the override frees the account. That is, at the moment it is recorded, a ceiling held the account and, with the override, no ceiling does. The override must also run for at least 5 minutes from that moment (an expiry exactly 5 minutes later counts). A shorter override, or one that frees nothing, is recorded and ends no back-off.
+In the start decision a hold in effect still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
+
+The one hold an override can end is the budget back-off: the command ends the one in effect when the override frees the account. That is, at the moment it is recorded, a ceiling held the account and, with the override, no ceiling does. The override must also run for at least 5 minutes from that moment (an expiry exactly 5 minutes later counts). A shorter override, or one that frees nothing, is recorded and ends no back-off.
 
 The back-off ends at the override's placement and the override is stored in one step, so both happen or neither does. A crash back-off (`failure-back-off`), a pause, a drain, and a budget back-off placed after the command looked are never ended, so a crash back-off still holds every start until it ends.
 
