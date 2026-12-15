@@ -46,7 +46,14 @@ final readonly class CliManifest
         $executables = [];
 
         foreach ($packages as $package => $version) {
-            $executables = [...$executables, ...self::executablesOf($lock, $package, $version, $locked['node_modules/'.$package] ?? null)];
+            $entry = $locked['node_modules/'.$package] ?? null;
+
+            // Because the lock may be older than the manifest, and the commands it records are those of the version it locks.
+            if (is_array($entry) && ($entry['version'] ?? null) !== $version) {
+                throw JobImageNotBuilt::unusableCliManifest($lock, sprintf('it does not lock %s at %s', $package, $version));
+            }
+
+            $executables = [...$executables, ...self::executablesOf($lock, $package, $entry)];
         }
 
         return $executables;
@@ -124,12 +131,8 @@ final readonly class CliManifest
     /**
      * @return non-empty-list<string>
      */
-    private static function executablesOf(string $lock, string $package, string $version, mixed $locked): array
+    private static function executablesOf(string $lock, string $package, mixed $locked): array
     {
-        if (is_array($locked) && ($locked['version'] ?? null) !== $version) {
-            throw JobImageNotBuilt::unusableCliManifest($lock, sprintf('it does not lock %s at %s', $package, $version));
-        }
-
         $bin = is_array($locked) ? $locked['bin'] ?? null : null;
         $names = is_array($bin) ? array_keys($bin) : [];
         $valid = array_filter($names, static fn (int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name));
