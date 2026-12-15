@@ -219,9 +219,12 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         // Or marked behind, because on a transaction snapshot (InnoDB's repeatable read) the append's count misses the other writer's row.
         self::assertContains($this->appliedRows(), [$this->rowsUpToTheAppliedPosition(), ProjectionPosition::BEHIND]);
 
+        $behind = ProjectionPosition::BEHIND === $this->appliedRows();
+
         $this->projections->catchUp($this->projection);
 
-        self::assertSame([1, $rows], [$this->projection->forgotten, $this->projection->applied]);
+        // Built once more when the append marked the state behind, which is how the late row reaches it.
+        self::assertSame([$behind ? 2 : 1, $rows], [$this->projection->forgotten, $this->projection->applied]);
         self::assertSame([3, count($rows)], [$this->appliedPosition(), $this->appliedRows()]);
     }
 
@@ -330,7 +333,8 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     {
         $this->storeWithoutTheListener(1, 'first');
         $this->projections->catchUp($this->projection);
-        $this->append(LedgerEventKind::JudgeDone, 'other kind');
+        // Stored at its position like the first row, because an append would take the ledger's own next position, which on PostgreSQL's sequence is still 1.
+        $this->storeWithoutTheListener(2, 'other kind', kind: LedgerEventKind::JudgeDone);
 
         self::assertTrue($this->projections->isCaughtUp($this->projection));
     }
@@ -424,9 +428,9 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     }
 
     // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
-    private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null): void
+    private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null, LedgerEventKind $kind = LedgerEventKind::ReviewStarted): void
     {
-        ($connection ?? $this->connection)->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+        ($connection ?? $this->connection)->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => $kind->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
     private function rowsUpToTheAppliedPosition(): int
