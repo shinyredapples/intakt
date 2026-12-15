@@ -58,6 +58,8 @@ final class FakeDockerEngine
 
     private readonly FakeContainerSignals $signals;
 
+    public readonly FakeMountProbes $mountProbes;
+
     /** @var array<string, non-empty-list<string>> */
     private array $proxyHealth = [];
 
@@ -77,6 +79,7 @@ final class FakeDockerEngine
         $this->networks = new FakeNetworks(fn (): array => $this->containers);
         $this->logs = new FakeContainerLogs();
         $this->signals = new FakeContainerSignals();
+        $this->mountProbes = new FakeMountProbes();
     }
 
     public function client(): MockHttpClient
@@ -264,6 +267,14 @@ final class FakeDockerEngine
     }
 
     /**
+     * @return list<array<string, mixed>>
+     */
+    public function mountProbeDefinitions(): array
+    {
+        return array_values(array_filter($this->definitions, static fn (string $name): bool => str_starts_with($name, 'intakt-mount-probe-'), ARRAY_FILTER_USE_KEY));
+    }
+
+    /**
      * @return list<string>
      */
     public function containerIds(): array
@@ -337,7 +348,19 @@ final class FakeDockerEngine
             return $this->json(['message' => sprintf('network %s not found', implode(', ', $missing))], 404);
         }
 
-        $output = array_column($definition['HostConfig']['Mounts'] ?? [], 'Source', 'Target')['/output'] ?? '';
+        $mounts = $definition['HostConfig']['Mounts'] ?? [];
+        $refusal = $this->mountProbes->refusalOf($mounts);
+
+        if (null !== $refusal) {
+            return $this->json(['message' => $refusal], 400);
+        }
+
+        if ($this->mountProbes->isProbe($definition['Entrypoint'] ?? [], $mounts)) {
+            $this->behaviors[$job] = $this->mountProbes->behaviorOf($definition['Entrypoint'] ?? [], $mounts, $job);
+            $this->hanging = $this->mountProbes->hangs() ? [...$this->hanging, $job] : $this->hanging;
+        }
+
+        $output = array_column($mounts, 'Source', 'Target')['/output'] ?? '';
         $id = $this->nextId();
         $this->containers[$id] = new FakeContainer($name, $job, $output);
         $this->containers[$id]->networks = $networks;
