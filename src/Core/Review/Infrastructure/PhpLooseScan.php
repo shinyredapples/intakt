@@ -83,6 +83,10 @@ final class PhpLooseScan
         $this->atStart = false;
 
         if ($this->tokens->isStatementEnd($i)) {
+            if ($this->isEmptyStatement($i)) {
+                $this->markCode();
+            }
+
             $this->blocks->forgetExpectedBody();
 
             return $this->startStatement($i);
@@ -95,6 +99,14 @@ final class PhpLooseScan
         }
 
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
+    }
+
+    // An empty statement is a top-level statement of its own, so the one rule (only a namespace, declare, import or declaration before a proof) holds without exceptions. A `;` after a `}` is left alone, because it may end an expression that holds a closure (`const BOOT = static function () {};`).
+    private function isEmptyStatement(int $i): bool
+    {
+        $before = $this->tokens->previous($i);
+
+        return $this->atTopLevelStart && $this->tokens->is($i, [';']) && (null === $before || $this->tokens->is($before, [';', '{', T_CLOSE_TAG, T_INLINE_HTML]));
     }
 
     private function startStatement(int $i): int

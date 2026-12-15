@@ -56,6 +56,14 @@ final class DeclaredNamesTest extends TestCase
         self::assertSame(DeclarationSearch::NotFound, $this->search('Cart::refund()', 'method'));
     }
 
+    public function testAMethodIsNoProofOfAMissingFunctionOfTheSameMemberName(): void
+    {
+        $this->write('src/Cart.php', "<?php\nclass Cart\n{\n    public static function total(): void\n    {\n    }\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('\\Cart::total()', 'method'));
+        self::assertNotSame(DeclarationSearch::Declared, $this->search('\\Cart::total()', 'function'));
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -217,6 +225,7 @@ final class DeclaredNamesTest extends TestCase
         yield 'an exit' => ["exit;\n"];
         yield 'a function call' => ["bootstrap();\n"];
         yield 'an inline html block' => ["?>\nhtml\n<?php\n"];
+        yield 'an empty statement' => [";\n"];
     }
 
     #[DataProvider('statementsBeforeADeclaration')]
@@ -225,6 +234,20 @@ final class DeclaredNamesTest extends TestCase
         $this->write('src/Cart.php', "<?php\nnamespace Shop;\n".$before."class Cart\n{\n}\n");
 
         self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    public function testAnEmptyStatementOpeningTheFileMakesTheNextDeclarationUncertain(): void
+    {
+        $this->write('src/Cart.php', '<?php ; class Cart {}');
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('\\Cart', 'class'));
+    }
+
+    public function testASemicolonEndingAClosureConstantLeavesTheNextDeclarationCertain(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nconst BOOT = static function () {};\nclass Cart\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('Cart', 'class'));
     }
 
     public function testADeclarationInsideABlockIsUncertain(): void
