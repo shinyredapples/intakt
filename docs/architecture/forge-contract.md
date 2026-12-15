@@ -54,7 +54,7 @@ A marker quoted inside other text or shown in a code example is ignored, and the
 
 GitHub's closing keywords (`close`, `fixes`, `resolved` and the rest) in the section get a word joiner (U+2060) after the word, so a finding that quotes `Fixes #12` neither closes #12 on merge nor makes the pull request a rework of #12 for work intake.
 
-When the text ends inside a fence that was never closed, a line with the opener's fence closes it before the appended section, so the section never lands inside the fence.
+When the text ends inside a fence that was never closed, a line with the opener's fence, indented by the opener's own leading spaces, closes it before the appended section, so the section never lands inside the fence. The indent keeps a fence inside a list item closed within that item: a closer at column 0 would end the item and open a new fence around the section.
 
 When the text holds more than one complete section, the last one is replaced; a lone start marker below it changes nothing.
 
