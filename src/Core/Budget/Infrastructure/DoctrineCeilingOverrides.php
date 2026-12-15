@@ -111,7 +111,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->persist($override);
         $this->entities->flush();
         $ended = $this->endBudgetBackOffs($positions, $override->placedAt);
-        // One read and no restore after the commit, because only a write stalled past the caller's margin can still expire after it, an accepted limit.
+        // One read and none after the commit, because only a write stalled past the caller's 5-minute margin can still expire after it, an accepted limit.
         if ($this->clock->now() >= $override->until) {
             throw CeilingOverrideExpiredDuringWrite::rollBack();
         }

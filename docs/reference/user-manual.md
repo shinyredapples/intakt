@@ -2293,13 +2293,17 @@ The account is written as company and name, the window is `five-hour` or `weekly
 
 The expiry is required and must be a UTC time written exactly as `YYYY-MM-DDTHH:MM:SSZ`, ahead of now. Anything else, an impossible date such as February 30 included, is refused and nothing is recorded. So is an account name longer than 255 characters.
 
-On success the command prints what it recorded and until when. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires.
+On success the command prints what it recorded and until when, whether it ended the budget back-off (below), and that a crash back-off can still hold the account. Each override is stored in the database (the table comes with `doctrine:migrations:migrate`); a newer one for the same window counts first, and an older one still before its expiry counts again once the newer one expires.
 
 From the second it is recorded until its expiry, the override replaces the configured ceiling of that window for that account, in the start decision, the account ranking and `intakt:budget:replay` (a replay step before that second does not see it); a weekly override also sets the weekly pace.
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
-An override changes ceilings only. In the start decision a hold in effect, a budget back-off included, still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)). Ending the budget back-off that an override lifts, while a failure back-off stays, is planned for this command.
+An override changes ceilings only. In the start decision a hold in effect, a budget back-off included, still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
+
+The command itself ends the budget back-off in effect when the override frees the account: at the moment it is recorded, a ceiling held the account and, with the override, no ceiling does. The override must also run for at least 5 minutes from that moment (an expiry exactly 5 minutes later counts). A shorter override, or one that frees nothing, is recorded and ends no back-off.
+
+The back-off ends at the override's placement and the override is stored in one step, so both happen or neither does. A crash back-off (`failure-back-off`), a pause, a drain, and a budget back-off placed after the command looked are never ended, so a crash back-off still holds every start until it ends.
 
 ## Summarizing a branch
 

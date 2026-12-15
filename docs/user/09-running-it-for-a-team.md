@@ -74,6 +74,8 @@ An account without a reading from the last 30 minutes comes after every account 
 
 When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
 
+To let an account at its ceiling go on for a while, raise that ceiling until a time you choose with `intakt:budget:override` (see the user manual). An override that frees the account and runs for at least 5 minutes also ends a budget back-off; a crash back-off still holds every start until it ends.
+
 The weekly pace looks at all your accounts together, so a five-hour window held back only by that pace is free at the first moment Intakt would let it start.
 
 To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.

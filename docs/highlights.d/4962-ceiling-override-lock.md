@@ -1,0 +1,2 @@
+## Symfony components
+| Lock (ceiling override) | the owner's ceiling override holds the account's reading lock, waited for, from the read of the budget back-offs through the relief decision to the commit of the override and its end of the back-off (`LockFactory`, `AccountReadingLock::around()`), so a reading recorded meanwhile cannot change what the decision saw | in progress | #4962 (part 2 of #4784), `src/Core/Budget/UseCase/OverrideCeiling/OverrideCeilingCommand.php` |
