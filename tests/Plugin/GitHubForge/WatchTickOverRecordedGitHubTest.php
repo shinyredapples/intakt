@@ -23,6 +23,8 @@ use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -279,6 +281,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
         $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
+        $this->recordTheAskAtTheGreenHead($fixture, $roundId);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
@@ -421,6 +424,24 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $board = $this->pages()->cardRead()->board();
         self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1, []], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf($settled), $this->status->comments]);
+    }
+
+    // Evidence E1 of #4921 over the recorded listing and the real label adapter: the protected head shows waiting on you in the label and the board until the pass that reads the owner's approval, which moves both on at the same head.
+    public function testAProtectedHeadLeavesWaitingOnYouInTheLabelAndTheBoardOnThePassThatReadsItsApproval(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->protectedRoundAtTheGreenHead($fixture);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $waiting = [$this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
+        $this->ownerApproves = true;
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $board = $this->pages()->cardRead()->board();
+        self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1, []], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::Done), $this->status->comments]);
     }
 
     /**
@@ -744,6 +765,27 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
         $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
+
+        if (HeadStatus::Pending === $status) {
+            $this->recordTheAskAtTheGreenHead($fixture, $roundId);
+        }
+    }
+
+    // As the publisher writes it, for the head the recorded listing holds for #8, because a pending publication waits on the owner only while the ledger holds the ask for the listed head.
+    private function recordTheAskAtTheGreenHead(RoundFixture $fixture, string $roundId): void
+    {
+        $payload = ['project' => 'alpha', 'change' => self::GREEN_PULL, 'head' => self::GREEN, 'round' => $roundId, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
+        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+    }
+
+    // Pending, as an owner ask publishes it, over a round at the green head.
+    private function protectedRoundAtTheGreenHead(RoundFixture $fixture): void
+    {
+        $roundId = $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
+        $this->judge($fixture);
+        $rounds = $fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
+        $this->recordTheAskAtTheGreenHead($fixture, $roundId);
     }
 
     // At the head the recorded listing holds for #8, so the owner findings it publishes are open at the pull request's current head.

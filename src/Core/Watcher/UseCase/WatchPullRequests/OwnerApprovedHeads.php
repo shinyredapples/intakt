@@ -15,7 +15,7 @@ use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Symfony\Component\Lock\LockInterface;
 
-// Records the owner's approval of the round whose owner findings are open at a pull request's head, once per round, so the findings it settles are read from the ledger and not from the forge on every view.
+// Records the owner's approval of the round whose owner findings are open at a pull request's head, or whose protected-head ask is, once per round, so what it settles is read from the ledger and not from the forge on every view.
 final readonly class OwnerApprovedHeads
 {
     public function __construct(
@@ -33,18 +33,26 @@ final readonly class OwnerApprovedHeads
      */
     public function recordFor(string $project, OpenChange $change): void
     {
-        $round = $this->awaitedRoundOf($project, $change);
-
-        if (null === $round || !$this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
-            return;
+        foreach ($this->awaitedRoundsOf($project, $change) as $round) {
+            if ($this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
+                $this->recordUnderThePublicationLock($project, $change, $round);
+            }
         }
-
-        $this->recordUnderThePublicationLock($project, $change, $round);
     }
 
-    private function awaitedRoundOf(string $project, OpenChange $change): ?string
+    // The round of the open owner findings and the round of the protected ask, which are two rounds when a later round of the head found owner-only findings, because the owner approves each verdict they were shown.
+    /**
+     * @return list<string>
+     */
+    private function awaitedRoundsOf(string $project, OpenChange $change): array
     {
-        return $this->heads->ownerFindingsOpenAt($project, $change->id->value, $change->head->hash);
+        $ask = $this->heads->protectedAskAt($project, $change->id->value, $change->head->hash);
+        $rounds = [
+            $this->heads->ownerFindingsOpenAt($project, $change->id->value, $change->head->hash),
+            null === $ask || $ask->approved ? null : $ask->round,
+        ];
+
+        return array_values(array_unique(array_filter($rounds, static fn (?string $round): bool => null !== $round)));
     }
 
     // Under the lock a publication of the change holds through its record, and read again there, because a pass that overlaps this one may have recorded the same approval, and a publication may have replaced the round, since the forge read; a busy lock leaves the approval to the next pass, which reads it again.
@@ -57,7 +65,7 @@ final readonly class OwnerApprovedHeads
         }
 
         try {
-            if ($round === $this->awaitedRoundOf($project, $change)) {
+            if (in_array($round, $this->awaitedRoundsOf($project, $change), true)) {
                 $this->ledger->ownerApprovedHead($project, $change, $round);
             }
         } finally {

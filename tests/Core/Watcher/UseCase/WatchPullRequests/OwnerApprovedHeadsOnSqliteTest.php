@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -15,6 +16,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\RunReviewRound\OwnerFindingsPublished;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -35,6 +37,7 @@ use Symfony\Component\Uid\Uuid;
 // On SQLite through the stored rounds and the Doctrine ledger, because the order that decides is the ledger's append order between a round's publication and an approval.
 #[CoversClass(OwnerApprovedHeads::class)]
 #[CoversClass(WatchedHeads::class)]
+#[CoversClass(ProtectedAsk::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(ReviewRounds::class)]
 #[UsesClass(WatcherLedger::class)]
@@ -117,6 +120,60 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
 
         self::assertSame([$round], $this->approvedRounds());
         self::assertSame([$round, $round], $this->roundsAsked);
+    }
+
+    public function testAnApprovalOfAProtectedAskIsRecordedOnceAndSettlesIt(): void
+    {
+        $round = $this->askedForProtectedHead();
+        $this->forge = static fn (): bool => true;
+
+        $this->pass();
+        $this->pass();
+
+        self::assertSame([true], [$this->protectedAsk()?->approved]);
+        self::assertSame([$round], $this->approvedRounds());
+        self::assertSame([$round], $this->roundsAsked);
+    }
+
+    public function testAProtectedAskTheOwnerHasNotApprovedStaysOpen(): void
+    {
+        $this->askedForProtectedHead();
+
+        $this->pass();
+
+        self::assertSame([false, []], [$this->protectedAsk()?->approved, $this->approvedRounds()]);
+    }
+
+    public function testTwoOverlappingPassesRecordOneApprovalOfAProtectedAsk(): void
+    {
+        $round = $this->askedForProtectedHead();
+        $overlapped = false;
+        // The second pass inside the first one's forge read, because that forces the overlap in which the second records before the first takes the lock.
+        $this->forge = function () use (&$overlapped): bool {
+            if (!$overlapped) {
+                $overlapped = true;
+                $this->pass();
+            }
+
+            return true;
+        };
+
+        $this->pass();
+
+        self::assertSame([$round], $this->approvedRounds());
+    }
+
+    public function testAnOpenOwnerFindingAndAProtectedAskOfTwoRoundsAreEachApprovedByTheirOwnRound(): void
+    {
+        $asked = $this->askedForProtectedHead();
+        $found = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $found === $awaited->round->value;
+
+        $this->pass();
+
+        self::assertSame([$found], $this->approvedRounds());
+        self::assertSame([false, null], [$this->protectedAsk()?->approved, $this->awaitedRound()]);
+        self::assertContains($asked, $this->roundsAsked);
     }
 
     public function testAPassThatFindsThePublicationLockHeldLeavesTheApprovalToTheNextPass(): void
@@ -290,6 +347,22 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $this->roundsAsked[] = $awaited->round->value;
 
         return ($this->forge)($awaited);
+    }
+
+    // As the publisher writes it, because the status of a protected head reads the line.
+    private function askedForProtectedHead(): string
+    {
+        $round = $this->fixture->startAtHead(self::PULL, $this->head());
+        $this->publish($round, OwnerFindings::None);
+        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => $this->head(), 'round' => $round, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+
+        return $round;
+    }
+
+    private function protectedAsk(): ?ProtectedAsk
+    {
+        return new WatchedHeads($this->fixture->ledger())->protectedAskAt('alpha', self::PULL, $this->head());
     }
 
     private function awaitedRound(): ?string

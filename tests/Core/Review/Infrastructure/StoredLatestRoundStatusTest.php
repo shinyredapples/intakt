@@ -87,9 +87,62 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testAnApprovalPublishedAsAnOwnerAskIsWaitingOnYou(): void
     {
-        $this->publishedRound(HeadStatus::Pending);
+        $roundId = $this->askedRound();
 
-        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->latestStatus()->of('alpha', self::PULL), $this->latestStatus()->ofRound('alpha', self::PULL, $roundId)]);
+    }
+
+    public function testAnOwnerAskTheOwnerApprovedOnTheSameHeadIsApproved(): void
+    {
+        $roundId = $this->askedRound();
+
+        $this->ownerApproved(self::HEAD_A, $roundId);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAnApprovalOfAnotherHeadLeavesTheOwnerAskWaitingOnYou(): void
+    {
+        $roundId = $this->askedRound();
+
+        $this->ownerApproved(self::HEAD_B, $roundId);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAnApprovalOfAnotherRoundLeavesTheOwnerAskWaitingOnYou(): void
+    {
+        $this->askedRound();
+
+        $this->ownerApproved(self::HEAD_A, Uuid::v7()->toRfc4122());
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAReplacementHeadEndsTheWaitBeforeAnyCiLineOfItArrives(): void
+    {
+        $this->askedRound();
+
+        $this->listedAt(self::HEAD_B);
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAPendingRoundWithoutARecordedAskIsInReview(): void
+    {
+        $this->ownerRound(HeadStatus::Pending, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAnOpenOwnerFindingStillKeepsAnApprovedOwnerAskWaitingOnYou(): void
+    {
+        $roundId = $this->askedRound(OwnerFindings::Open);
+        $this->ownerApproved(self::HEAD_A, $roundId);
+        $this->watcherLine(LedgerEventKind::OwnerFindingsPublished, self::PULL, ['head' => self::HEAD_A, 'round' => $roundId, 'findings' => 'open']);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
     }
 
     public function testAJudgedRoundPublishedBeforeItsStatusWasKeptIsReadLikeAnUnpublishedOneWithoutAWrite(): void
@@ -114,12 +167,12 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testAPublishedOwnerAskStaysWaitingOnYouAfterTheStaleMarkUntilItsWithdrawalIsPublished(): void
     {
-        $roundId = $this->publishedRound(HeadStatus::Pending);
+        $roundId = $this->askedRound();
 
         // Through another worker's rounds, because the watcher marks a refused head while the withdrawal is still queued for the forge.
         $this->fixture->anotherWorkersRounds()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
 
-        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
     }
 
     public function testAPublishedApprovalStaysApprovedAfterTheStaleMarkUntilItsWithdrawalIsPublished(): void
@@ -629,6 +682,17 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
         $seen?->see($open);
         $entities->flush();
+    }
+
+    // A pending publication of a protected head, its ask recorded as the publisher writes it, and the head listed.
+    private function askedRound(OwnerFindings $findings = OwnerFindings::None): string
+    {
+        $roundId = $this->ownerRound(HeadStatus::Pending, self::HEAD_A, $findings);
+        $this->listedAt(self::HEAD_A);
+        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD_A, 'round' => $roundId, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => 'protected_paths'];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+
+        return $roundId;
     }
 
     private function ownerApproved(string $head, string $roundId): void

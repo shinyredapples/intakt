@@ -68,9 +68,21 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return match ($latest['published']) {
             HeadStatus::Success => ReviewStatus::Approved,
             HeadStatus::Failure => ReviewStatus::WithBuilder,
-            // Waiting on you, because only an owner ask publishes pending: an approved protected head that needs the owner's approval (docs/architecture/handed-to-intakt.md).
-            HeadStatus::Pending => ReviewStatus::WaitingOnYou,
+            HeadStatus::Pending => $this->protectedStatusOf($project, $change),
             HeadStatus::Error, null => ReviewStatus::InReview,
+        };
+    }
+
+    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's approval of that head is recorded, then approved like any approval; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    private function protectedStatusOf(string $project, string $change): ReviewStatus
+    {
+        $head = $this->listed->headOf($project, $change);
+        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
+
+        return match (true) {
+            null === $ask => ReviewStatus::InReview,
+            $ask->approved => ReviewStatus::Approved,
+            default => ReviewStatus::WaitingOnYou,
         };
     }
 

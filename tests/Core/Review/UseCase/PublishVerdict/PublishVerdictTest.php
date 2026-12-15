@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -62,6 +63,7 @@ use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -331,6 +333,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
         $this->github->refuseOnce('/statuses/'.SampleIdentity::HEAD, 502);
         $handler = $this->handler(new ConfiguredProjectModes([]));
@@ -493,6 +496,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
         $handler = $this->handler(new ConfiguredProjectModes([]));
         $this->labels->whileReading(static function () use ($handler, $roundId): void {
@@ -522,6 +526,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
         $forge = self::createStub(ForgeWrites::class);
         $forge->method('publishVerdict')->willReturn(false);
@@ -669,6 +674,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
 
         try {
@@ -1203,6 +1209,7 @@ final class PublishVerdictTest extends KernelTestCase
         });
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
 
         $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));
@@ -1597,10 +1604,19 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => $project, 'change' => $change, 'head' => SampleIdentity::HEAD], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
+    // As the watcher's listing holds it, because the status of a protected head reads its ask for the listed head.
+    private function listTheHead(): void
+    {
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        $entities->persist(new SeenChange('alpha', self::PULL, new OpenChange(new ChangeId(self::PULL), new CommitId(SampleIdentity::HEAD), $this->fixture->clock->now())));
+        $entities->flush();
+    }
+
     private function publishOwnerAsk(): void
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->listTheHead();
         $roundId = $this->judgedRound(self::PULL, []);
 
         $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));

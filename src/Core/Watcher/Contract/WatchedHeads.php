@@ -50,6 +50,28 @@ final readonly class WatchedHeads
         return $open;
     }
 
+    // The owner's ask for this head, or null when none was recorded. The first ask of the head decides, because a later round of the head records none, and an approval settles it only when it names the ask's round and comes after the ask in append order. Found by the head, because the ask and the approval write the pull request's address with different escaping.
+    public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
+    {
+        $round = null;
+        $approved = false;
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions($head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead) as $line) {
+            if (!$this->names($line, $project, $change) || $head !== PayloadFields::of($line)->text('head')) {
+                continue;
+            }
+
+            $named = PayloadFields::of($line)->text('round');
+            if (LedgerEventKind::OwnerAsked === $line->event->kind) {
+                $round ??= $named;
+            } elseif (null !== $round && $round === $named) {
+                $approved = true;
+            }
+        }
+
+        return null === $round ? null : new ProtectedAsk($round, $approved);
+    }
+
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
     private function mentionOf(string $change): Mentions
     {
