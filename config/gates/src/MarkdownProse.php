@@ -8,7 +8,7 @@ final readonly class MarkdownProse
 {
     private const array BLOCK_STARTS = [MarkdownLineKinds::HEADING, MarkdownLineKinds::LIST_ITEM, MarkdownLineKinds::THEMATIC_BREAK];
 
-    // CommonMark: an HTML block that opens with "<!--" at the start of a line, also of a list item, runs to the line holding "-->".
+    // Because CommonMark runs an HTML block opened by "<!--" at the start of a line or list item to the line holding "-->", no blank line inside ends it.
     private const string COMMENT_BLOCK = '/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?<!--/';
     private const string COMMENT_CLOSING = '-->';
 
@@ -32,8 +32,7 @@ final readonly class MarkdownProse
         return $paragraphs;
     }
 
-    // Because a code block ends with the quote that holds it, each run of lines at one quote depth is read on its own;
-    // inside an open fence a deeper quote marker is code, so it keeps the line in the run.
+    // Because a code block ends with its quote, each run at one quote depth is read alone, and because a deeper ">" in an open fence is code, it stays in the run.
     /**
      * @param list<string> $lines
      *
@@ -87,14 +86,14 @@ final readonly class MarkdownProse
         return array_values(array_filter(array_map($this->withoutBlankLines(...), $paragraphs)));
     }
 
-    private function opensACommentBlock(string $line): bool
-    {
-        return 1 === preg_match(self::COMMENT_BLOCK, $line, $opening) && !str_contains(substr($line, strlen($opening[0])), self::COMMENT_CLOSING);
-    }
-
     private function startsABlock(string $line): bool
     {
         return '' === trim($line) || array_any(self::BLOCK_STARTS, static fn (string $pattern): bool => 1 === preg_match($pattern, $line));
+    }
+
+    private function opensACommentBlock(string $line): bool
+    {
+        return 1 === preg_match(self::COMMENT_BLOCK, $line, $opening) && !str_contains(substr($line, strlen($opening[0])), self::COMMENT_CLOSING);
     }
 
     /**
