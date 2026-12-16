@@ -38,9 +38,13 @@ final readonly class GitHubCiExcerpt
     // Null whenever the log is not proven safe or no failed step can be cut from it, because the count alone is always safe to send back.
     public function excerptOf(FailedJobOfChange $failed): ?RedactedCiExcerpt
     {
+        $log = $this->eligibleLogOf($failed);
+        if (!$log instanceof EligibleJobLog) {
+            return null;
+        }
         try {
-            $excerpt = $this->failedStepOf($failed);
-        } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|BuildCheckoutFailed|CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
+            $excerpt = $this->excerpts->of($log->job, $log->lines);
+        } catch (ForgeReadFailed) {
             return null;
         }
         if (!$excerpt instanceof FailedStepExcerpt) {
@@ -59,22 +63,6 @@ final readonly class GitHubCiExcerpt
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|BuildCheckoutFailed|CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return null;
         }
-    }
-
-    /**
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     * @throws ChangeNotFound
-     * @throws BuildCheckoutFailed
-     * @throws CommitIdMalformed
-     * @throws CommitNotRead
-     * @throws RepositoryAttributesRefused
-     */
-    private function failedStepOf(FailedJobOfChange $failed): ?FailedStepExcerpt
-    {
-        $log = $this->clearedLogOf($failed);
-
-        return $log instanceof EligibleJobLog ? $this->excerpts->of($log->job, $log->lines) : null;
     }
 
     /**

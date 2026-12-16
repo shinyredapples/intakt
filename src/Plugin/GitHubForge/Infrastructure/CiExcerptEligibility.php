@@ -42,14 +42,10 @@ final readonly class CiExcerptEligibility
     public function allowsAnExcerptOfRun(string $repository, CiRunRevisions $run): bool
     {
         try {
-            $head = $this->commits->exact($repository, new CommitId($run->head));
-            $main = new CommitId($this->workflows->mainOf($repository));
-            $base = $this->commits->exact($repository, new CommitId($run->base));
             $this->commits->exact($repository, new CommitId($run->merge));
 
             // The run's merge as well, because main may have taken the head since in a merge that kept main's workflows, so the merge with main can differ from what ran.
-            return $this->history->statesHeldStillSince($repository, $main, $base)
-                && $this->staysInTheEnvelope($this->workflows->ofPinned($repository, $main->hash, $head->hash))
+            return $this->allowsALogOfRun($repository, new CommitId($run->head), new CommitId($run->base))
                 && $this->staysInTheEnvelope($this->workflows->ofRunMerge($repository, $run));
         } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return false;

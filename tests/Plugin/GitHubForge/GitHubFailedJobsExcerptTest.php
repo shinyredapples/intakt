@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -82,6 +84,8 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     private string $log = '';
     private string $headOfTheRun = '';
     private int $logRequests = 0;
+    private int $logLookups = 0;
+    private bool $strictRegexLimits = false;
 
     public function testAHeadWhoseWorkflowsAllClearReturnsTheCountAndTheRedactedExcerpt(): void
     {
@@ -202,6 +206,22 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertNull($result->excerpt);
     }
 
+    public function testASelectedTextTheRedactorCannotReadBecomesItsMarkerForTheWholeExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->checkoutLog($this->forgeMerge($head), $head)."\n".implode("\n", [
+            $this->stamped('Error: a test failed'),
+            $this->stamped("Authorization: ['".str_repeat('ab ', 900)),
+        ]);
+        $this->strictRegexLimits = true;
+
+        $result = $this->resultOf($head);
+
+        self::assertSame(1, $result->count);
+        self::assertNotNull($result->excerpt);
+        self::assertSame(Redaction::MARKER, $result->excerpt->text);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -229,6 +249,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertSame(1, $result->count);
         self::assertNull($result->excerpt);
         self::assertSame(0, $this->logRequests);
+        self::assertSame(0, $this->logLookups);
     }
 
     private function assertNoCommitStartsWith(string $prefix): void
@@ -284,6 +305,35 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return $this->forge($checkouts)->resultOf('widget', new ChangeId(self::PULL), $ci);
     }
 
+    // Tightens the regex limits only while the excerpt is redacted, so the selection before it reads the log as usual.
+    private function redactor(): Redactor
+    {
+        $real = new HeldCredentialRedactor(new Redaction(), new HeldCredentials([]));
+
+        return new readonly class($real, fn (): bool => $this->strictRegexLimits) implements Redactor {
+            public function __construct(private Redactor $real, private Closure $strict)
+            {
+            }
+
+            public function redact(string $text): string
+            {
+                if (!($this->strict)()) {
+                    return $this->real->redact($text);
+                }
+                $jit = (string) ini_get('pcre.jit');
+                $limit = (string) ini_get('pcre.backtrack_limit');
+                ini_set('pcre.jit', '0');
+                ini_set('pcre.backtrack_limit', '1000');
+                try {
+                    return $this->real->redact($text);
+                } finally {
+                    ini_set('pcre.jit', $jit);
+                    ini_set('pcre.backtrack_limit', $limit);
+                }
+            }
+        };
+    }
+
     private function forge(BuildCheckout $checkouts): GitHubExactHeadFailedJobs
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
@@ -315,7 +365,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
             new LoggedRunMerge(new LogStamps($moments), $commits),
             new CiExcerptEligibility(new MirrorWorkflows($commits), $commits, new MainWorkflowHistory($commits), $scan),
             new CiLogExcerpt(new LogStamps($moments)),
-            new HeldCredentialRedactor(new Redaction(), new HeldCredentials([])),
+            $this->redactor(),
         );
 
         return new GitHubExactHeadFailedJobs(new GitHubFailedJobs($listing, $repositories, $moments, new GitHubCiRuns($moments, $clock)), $excerpt, $repositories);
@@ -333,9 +383,16 @@ final class GitHubFailedJobsExcerptTest extends TestCase
                     $this->step(2, 'Run tests', 'failure'),
                 ]],
             ])),
-            'GET /repos/acme/widget/actions/jobs/42/logs' => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]),
+            'GET /repos/acme/widget/actions/jobs/42/logs' => $this->lookedUpLog('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]),
             default => throw new LogicException('No recorded answer for '.$method.' '.$url),
         };
+    }
+
+    private function lookedUpLog(): MockResponse
+    {
+        ++$this->logLookups;
+
+        return new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]);
     }
 
     /**
