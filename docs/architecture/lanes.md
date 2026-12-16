@@ -201,7 +201,9 @@ Known limits: a process that clears its environment is tracked only through the 
 
 `DeployProcessesTest` runs real processes: launch, launch failure, a nonzero exit with a leftover child, a stop that ends a child that left the group, a stop closure that throws, a program named `--version` and a group left with only a zombie (`succeeded`). A descendant that ignores SIGTERM is killed after the grace period, and with a clock whose every reading is past the deadline each phase still sends its signal.
 
-`DeployProcessesUnreadableEnvironmentTest` replaces `file_get_contents()` in the supervisor's namespace to refuse one process's environment. A detached process started by the deploy then leaves the cleanup `not cleaned up` and is not signaled; one started before the launch, or reported under another user, is left alone and the end is `succeeded`. It also forces two orders, each leaving a child the listing missed that is gone when `run()` returns: a marked leader that forks and ends between the reads of its status line and its environment (its environment then read as empty), and an undetermined process that forks and ends in the pass after the one that found it undetermined.
+`DeployProcessesUnreadableEnvironmentTest` replaces `file_get_contents()` in the supervisor's namespace to refuse one process's environment. A detached process started by the deploy then leaves the cleanup `not cleaned up` and is not signaled; one started before the launch, or reported under another user, is left alone and the end is `succeeded`.
+
+The same test forces two orders, each leaving a child the listing missed that is gone when `run()` returns: a marked leader that forks and ends between the reads of its status line and its environment (its environment then read as empty), and an undetermined process that forks and ends in the pass after the one that found it undetermined.
 
 Two other tests force the order by replacing a PHP function in the supervisor's namespace. `DeployProcessesEarlyLeaderTest` holds the first `proc_get_status()` until the leader has exited and left a child in its group, and checks that no signal goes to group 0.
 
