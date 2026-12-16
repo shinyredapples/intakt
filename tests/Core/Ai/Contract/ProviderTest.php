@@ -42,6 +42,14 @@ final class ProviderTest extends TestCase
         );
     }
 
+    public function testOnlyTheSubscriptionProvidersNameACliCommand(): void
+    {
+        self::assertSame(
+            ['anthropic' => null, 'openai' => null, 'openai_compatible' => null, 'claude_code' => 'claude', 'codex' => 'codex'],
+            array_combine(array_column(Provider::cases(), 'value'), array_map(static fn (Provider $provider): ?string => $provider->cliCommand(), Provider::cases())),
+        );
+    }
+
     public function testCodexNeedsNoVariableBecauseItsLoginIsAFile(): void
     {
         self::assertTrue(Provider::Codex->variables()->isEmpty());
