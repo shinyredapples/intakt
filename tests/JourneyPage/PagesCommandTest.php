@@ -180,7 +180,7 @@ final class PagesCommandTest extends TestCase
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         $css = $this->version('assets/site.css');
         $js = $this->version('assets/theme.js');
-        self::assertSame("<!doctype html>\n".$comment."<link rel = stylesheet href = assets/site.css?x=1&v=".$css."#top>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<script src=assets/theme.js?v=".$js."></script>\n".$plain, $this->site('index.html'));
+        self::assertSame("<!doctype html>\n".$comment.'<link rel = stylesheet href = assets/site.css?x=1&v='.$css."#top>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<script src=assets/theme.js?v=".$js."></script>\n".$plain, $this->site('index.html'));
     }
 
     public function testTheSourcePagesKeepTheirPlainLinks(): void
@@ -188,7 +188,7 @@ final class PagesCommandTest extends TestCase
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame(self::FRONT_PAGE['index.html'],(string) file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertSame(self::FRONT_PAGE['index.html'], (string) file_get_contents($this->root.'/docs/pages/index.html'));
         self::assertSame(self::FRONT_PAGE['team.html'], (string) file_get_contents($this->root.'/docs/pages/team.html'));
     }
 
