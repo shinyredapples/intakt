@@ -13,8 +13,10 @@ dashboard_port=${DASHBOARD_PORT:-7781}
 dashboard_host="localhost:${dashboard_port}"
 public_hub=${MERCURE_PUBLIC_URL:-}
 authority=''
-if [[ $public_hub == *://* ]]; then
-    authority=${public_hub#*://}
+# A scheme counts only at the start of the URL, so a `://` in the query or fragment never names the host.
+scheme='^[A-Za-z][A-Za-z0-9+.-]*://'
+if [[ $public_hub =~ $scheme ]]; then
+    authority=${public_hub#"${BASH_REMATCH[0]}"}
 elif [[ $public_hub == //* ]]; then
     authority=${public_hub#//}
 fi

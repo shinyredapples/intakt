@@ -246,6 +246,7 @@ final class HealthcheckScriptTest extends TestCase
         yield 'a hub on another host in capitals' => ['HTTP://Intakt.Example/.well-known/mercure', 'intakt.example'];
         yield 'a hub with user info' => ['http://user@intakt.example/.well-known/mercure', 'intakt.example'];
         yield 'a hub without a scheme' => ['//intakt.example/.well-known/mercure', 'intakt.example'];
+        yield 'a hub without a scheme and a URL in its query' => ['//intakt.example/.well-known/mercure?redirect=https://other.example/', 'intakt.example'];
         yield 'a hub on the IPv4 loopback address' => ['http://127.0.0.1:7781/.well-known/mercure', ''];
         yield 'a hub on the IPv6 loopback address' => ['http://[::1]:7781/.well-known/mercure', ''];
         yield 'a hub on another IPv6 address without a port' => ['http://[2001:db8::1]/.well-known/mercure', '[2001:db8::1]'];
