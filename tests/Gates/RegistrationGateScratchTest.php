@@ -71,6 +71,13 @@ final class RegistrationGateScratchTest extends RegistrationGateTestCase
      */
     private static function scratchFolders(): array
     {
-        return array_values(array_merge(...array_map(static fn (string $prefix): array => glob(sys_get_temp_dir().'/'.$prefix.'-*') ?: [], ['intakt-registration', 'intakt-route-classes'])));
+        $folders = [];
+
+        foreach (['intakt-registration', 'intakt-route-classes'] as $prefix) {
+            $matched = glob(sys_get_temp_dir().'/'.$prefix.'-*');
+            $folders = [...$folders, ...(false === $matched ? [] : $matched)];
+        }
+
+        return $folders;
     }
 }
