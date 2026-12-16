@@ -105,7 +105,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-The pre-push check refuses a commit message that links another project's issue, pull request or commit. A new commit on top does not help: reword the commit the finding names, putting the reference in backticks ([how](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
+The pre-push check refuses commit messages linking other projects ([fix](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
 
 `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks this install's sent-back pull request, three times at most, never a head the reviewed-head budget handed over (`review_budget_reached`, even approved). It builds on its branch with the task, findings, failed checks and reviews, and pushes signed, never forced; a question keeps its head ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 

@@ -1441,7 +1441,9 @@ On a pull request, GitHub checks out a merge of the branch into the base branch,
 
 GitHub turns a plain `owner/repo#123`, `owner/repo@<sha>` or `github.com/<owner>/<repo>/issues/<number>`, `/pull/<number>` or `/commit/<sha>` address into a link and puts an entry on that project's timeline. The `commits` gate fails a commit of your branch whose subject or body holds one for another repository, and names the commit, the line and the reference: the repository and the number or hash only, never the rest of an address. References to this repository stay as they are.
 
-To fix it before you push, write the reference in backticks (`` `symfony/symfony#68358` ``, also across a line break within one paragraph), in a fenced block, quoted or in a list item too, or in an HTML comment, none of which GitHub links, and reword that commit (`git commit --amend`, or an interactive rebase for an older one); a new commit on top does not help, since the gate reads every commit of the branch. An escaped backtick (`` \` ``) or a backtick without its closing run does not count, nor does an indented code block. Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
+To fix it before you push, write the reference in backticks (`` `symfony/symfony#68358` ``, also across a line break within one paragraph), in a fenced block, quoted or in a list item too, or in an HTML comment, none of which GitHub links, and reword that commit (`git commit --amend`, or an interactive rebase for an older one); a new commit on top does not help, since the gate reads every commit of the branch.
+
+An escaped backtick (`` \` ``) or a backtick without its closing run does not count, nor does an indented code block. Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
 ## Running a probe against an install
 
