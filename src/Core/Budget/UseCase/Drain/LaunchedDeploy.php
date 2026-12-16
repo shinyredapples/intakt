@@ -183,9 +183,10 @@ final class LaunchedDeploy
         foreach ($pids as $pid) {
             $finding = $this->find($pid);
 
+            // Only a process shown to be unrelated or already ended is remembered; an undetermined one may still fork and exit, so the next pass treats its end as new.
             if (ProcessFinding::Tracked === $finding) {
                 $this->live[] = $pid;
-            } elseif (ProcessFinding::Vanished !== $finding) {
+            } elseif (in_array($finding, [ProcessFinding::Untracked, ProcessFinding::Ended], true)) {
                 $this->seen[$pid] = true;
             }
 
@@ -219,12 +220,18 @@ final class LaunchedDeploy
     private function findByMark(int $pid, int $group, int $startedAt): ProcessFinding
     {
         $environment = @file_get_contents(sprintf('/proc/%d/environ', $pid));
+        $marked = false !== $environment && str_contains($environment, self::MARK.'='.$this->mark."\0");
+
+        // A marked process can fork and exit between the read of its status line and of its environment; the kernel then shows the zombie's environment empty or refuses it, so a fresh look at its status tells an ended process, whose child the listing may lack, from an unmarked or unreadable live one.
+        if (!$marked && $this->isGoneOrAZombie($pid)) {
+            return ProcessFinding::Ended;
+        }
 
         if (false === $environment) {
             return $this->findWithoutTheEnvironment($pid, $startedAt);
         }
 
-        if (!str_contains($environment, self::MARK.'='.$this->mark."\0")) {
+        if (!$marked) {
             return ProcessFinding::Untracked;
         }
 
@@ -234,6 +241,13 @@ final class LaunchedDeploy
         }
 
         return ProcessFinding::Tracked;
+    }
+
+    private function isGoneOrAZombie(int $pid): bool
+    {
+        $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
+
+        return false === $stat || false === ($end = strrpos($stat, ')')) || 'Z' === substr($stat, $end + 2, 1);
     }
 
     // Not even its own user may read the environment of a process that is not dumpable (it asked so, or it runs a setuid program), so the mark cannot tell whether the deploy started it. One that started before the launch cannot descend from it, and one that holds none of this user's ids could not be signaled; any other one is undetermined, is never signaled, and keeps the scan from proving the cleanup done.
