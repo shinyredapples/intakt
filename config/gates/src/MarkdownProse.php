@@ -70,15 +70,8 @@ final readonly class MarkdownProse
         $paragraphs = [[]];
         $previous = '';
         $inComment = false;
-        $position = $this->codeBlocks->start();
 
-        foreach ($run as $number => $line) {
-            // Because a comment block's lines are HTML, a fence marker inside it opens no code block, so code is only read outside comment blocks.
-            if (!$inComment) {
-                $position = $this->codeBlocks->after($line, $position);
-                $line = MarkdownLineKind::Code === $position->kind ? '' : $line;
-            }
-
+        foreach ($this->outsideCode($run) as $number => $line) {
             // Because a code span never reaches past its block, a blank line, a new block or the line after a heading ends the text it may span.
             if (!$inComment && ($this->startsABlock($line) || 1 === preg_match(MarkdownLineKinds::HEADING, $previous))) {
                 $paragraphs[] = [];
@@ -90,6 +83,29 @@ final readonly class MarkdownProse
         }
 
         return array_values(array_filter(array_map($this->withoutBlankLines(...), $paragraphs)));
+    }
+
+    // Because a comment block's lines are HTML, a fence marker inside it opens no code block, so code is only read outside comment blocks.
+    /**
+     * @param array<int, string> $run
+     *
+     * @return array<int, string>
+     */
+    private function outsideCode(array $run): array
+    {
+        $position = $this->codeBlocks->start();
+        $inComment = false;
+
+        foreach ($run as $number => $line) {
+            if (!$inComment) {
+                $position = $this->codeBlocks->after($line, $position);
+                $run[$number] = MarkdownLineKind::Code === $position->kind ? '' : $line;
+            }
+
+            $inComment = $inComment ? !str_contains($line, self::COMMENT_CLOSING) : $this->opensACommentBlock($run[$number]);
+        }
+
+        return $run;
     }
 
     private function startsABlock(string $line): bool
