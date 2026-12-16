@@ -758,14 +758,14 @@ Built in issue #5167 (part 1 of #4884; design: [Blockers](../design/05-architect
 It answers true only when all of these hold, read in this order:
 
 - `CiState::decidingState()` is `Failed`; a `Cancelled` head is never held and nothing is read.
-- `BlockerMarks::hasOpenBlockerBesides(project, change)`: another open pull request of the project carries the `blocker` label ([Forge contract](forge-contract.md#open-blockers)). The lane's own `blocker` column is not used, because the fix's entry leaves the queue when its round starts.
+- `BlockerMarks::hasOpenBlockerBesides(project, change)`: another open pull request of the project carries the `blocker` label, and Intakt's own App applied it last ([Forge contract](forge-contract.md#open-blockers)); a label a person or another App applied, or one taken off since, holds nothing. The lane's own `blocker` column is not used, because the fix's entry leaves the queue when its round starts.
 - `CiGateEvidence::soleFailedGateOf(project, change, head)` is `MarkConfirmedBlocker::ADVISORY_GATE` (`audit`): every failure of the head's newest runs is a failed gate step naming only that gate ([Forge contract](forge-contract.md#failed-gates-of-an-exact-head)).
 
 `ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound` or `ChangeIdEmpty` from either read is logged as a warning and answers false, so the head takes the ordinary path: a read that keeps failing never holds a head. The first hold of a head is logged at info and later looks at the same head at debug, remembered per process (a restart logs each held head once more), so a long-open blocker does not log every held head on every turn.
 
 Once no other open pull request carries the label (the blocker merged or closed), the next look sends the head back as before. Asking CI to run again once the blocker merges is planned (part 2 of #4884).
 
-Each held head costs, every turn, its CI read, one listing of the open `blocker` items and, while one is open, its gate evidence reads (runs, jobs and the failed jobs' logs).
+Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
 ### A missed CI start
 

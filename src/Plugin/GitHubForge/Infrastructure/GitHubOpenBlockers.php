@@ -6,12 +6,8 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
-use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
-use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use JsonException;
 use stdClass;
-use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // One page of GitHub's issue listing filtered by the label, because a project has a handful of blockers at a time and the whole listing would cost a page per hundred issues on every red look.
 final readonly class GitHubOpenBlockers
@@ -20,8 +16,7 @@ final readonly class GitHubOpenBlockers
     private const int PAGE_SIZE = 100;
 
     public function __construct(
-        private GitHubCalls $calls,
-        private CheckedInstallationTokens $tokens,
+        private PartIssueCalls $calls,
     ) {
     }
 
@@ -34,56 +29,25 @@ final readonly class GitHubOpenBlockers
      */
     public function pullRequestsIn(RepositoryAddress $repository): array
     {
-        $listed = $this->listed($repository->path().'/issues');
-        // A full page may hide more on the next, and a blocker missed there would let its heads go back.
-        if (count($listed) >= self::PAGE_SIZE) {
-            throw new ForgeReadFailed(sprintf('GitHub lists %d or more open items marked %s, more than this forge reads.', self::PAGE_SIZE, self::LABEL));
+        $read = $this->calls->read($repository->path().'/issues', ['state' => 'open', 'labels' => self::LABEL, 'per_page' => self::PAGE_SIZE]);
+        // A next page may hold a blocker, and one missed there would let its heads go back; only the `Link` header says whether there is one.
+        if ($read->hasNextPage) {
+            throw new ForgeReadFailed(sprintf('GitHub lists more open items marked %s than one page of %d, more than this forge reads.', self::LABEL, self::PAGE_SIZE));
         }
 
-        return array_values(array_map($this->numberOf(...), array_filter($listed, $this->isOpenMarkedPullRequest(...))));
+        return array_values(array_map($this->numberOf(...), array_filter($this->entriesOf($read->body), $this->isOpenMarkedPullRequest(...))));
     }
 
     /**
-     * @return list<array<mixed>>
+     * @param array<mixed> $entry
      *
      * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
      */
-    private function listed(string $path): array
+    private function numberOf(array $entry): int
     {
-        $options = ['auth_bearer' => $this->bearer(), 'query' => ['state' => 'open', 'labels' => self::LABEL, 'per_page' => self::PAGE_SIZE], 'headers' => ['Accept' => 'application/vnd.github+json']];
+        $number = $entry['number'] ?? null;
 
-        try {
-            $response = $this->calls->asInstallation('GET', $path, $options);
-            $status = $response->getStatusCode();
-            $body = $response->getContent(false);
-        } catch (ExceptionInterface $failure) {
-            throw $this->unreachable($failure::class);
-        }
-
-        if (200 !== $status) {
-            throw new ForgeReadFailed(sprintf('GitHub answered %d to a read of the open %s marks.', $status, self::LABEL));
-        }
-
-        return $this->entriesOf($body);
-    }
-
-    /**
-     * @throws ForgeReadFailed
-     */
-    private function bearer(): string
-    {
-        try {
-            return $this->tokens->current()->value;
-        } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
-            throw new ForgeReadFailed(sprintf('No GitHub read of the open %s marks: %s', self::LABEL, $refused->getMessage()), $refused->getCode(), previous: $refused);
-        }
-    }
-
-    // Not chained to the client's exception, because its trace holds the request options with the bearer token.
-    private function unreachable(string $failure): ForgeReadFailed
-    {
-        return new ForgeReadFailed(sprintf('GitHub could not be reached (%s).', $failure));
+        return is_int($number) && $number > 0 ? $number : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark without its number.', self::LABEL));
     }
 
     /**
@@ -106,18 +70,6 @@ final readonly class GitHubOpenBlockers
         }
 
         return array_map(static fn (mixed $entry, mixed $kind): array => $kind instanceof stdClass && is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark that is not an object.', self::LABEL)), $entries, $shape);
-    }
-
-    /**
-     * @param array<mixed> $entry
-     *
-     * @throws ForgeReadFailed
-     */
-    private function numberOf(array $entry): int
-    {
-        $number = $entry['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $number : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark without its number.', self::LABEL));
     }
 
     /**

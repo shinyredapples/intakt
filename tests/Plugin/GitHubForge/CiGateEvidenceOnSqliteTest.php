@@ -571,6 +571,16 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame('audit', $this->soleFailedGate());
     }
 
+    public function testTheFailedSuiteOfARunThatListsOnlyAnotherPullRequestLeavesTheSoleFailedGate(): void
+    {
+        $this->answers = [
+            ...$this->candidateFailing($this->fixture('audit_failed.log'), [...$this->workflowRun(823, self::SHARED_HEAD, 'failure'), 'workflow_id' => 11, 'path' => '.github/workflows/docs.yml', 'check_suite_id' => 7003, ...$this->ofPullRequest(4872)]),
+            'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7003, 'failure')]),
+        ];
+
+        self::assertSame('audit', $this->soleFailedGate());
+    }
+
     public function testAFailedCheckSuiteOfAnotherAppTakesTheSoleFailedGateAway(): void
     {
         $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7001, 'failure'), $this->suite(7002, 'success')])];

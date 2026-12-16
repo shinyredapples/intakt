@@ -10,12 +10,14 @@ use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerLabelings;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerMarks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOpenBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\ThisApp;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
@@ -31,6 +33,8 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(GitHubBlockerMarks::class)]
 #[CoversClass(GitHubLabelWrites::class)]
 #[CoversClass(GitHubOpenBlockers::class)]
+#[CoversClass(GitHubBlockerLabelings::class)]
+#[UsesClass(ThisApp::class)]
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(PullRequestAddress::class)]
@@ -65,6 +69,8 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
     /** @var array<int, list<array<string, mixed>>|null> */
     private array $events = [];
+
+    private ?string $listingLink = null;
 
     /** @var list<string> */
     private array $reads = [];
@@ -234,6 +240,24 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
     }
 
+    public function testAMarkIntaktAppliedAndThenRemovedIsNoOpenBlocker(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'unlabeled', 'label' => ['name' => 'blocker']]]];
+
+        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
+    public function testALabelingEventWithoutItsLabelFailsTheRead(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'unlabeled', 'label' => ['name' => 'blocker']], ['event' => 'labeled', 'performed_via_github_app' => null]]];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a labeling event without its label.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
     public function testAnUnreadableEventHistoryFailsTheRead(): void
     {
         $this->listed = [$this->marked(4871)];
@@ -244,18 +268,19 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
-    public function testAFullPageOfMarkedItemsFailsTheRead(): void
+    public function testAListingThatNamesANextPageFailsTheRead(): void
     {
         $this->listed = array_map($this->marked(...), range(4801, 4900));
+        $this->listingLink = '<https://api.github.com/repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page=2>; rel="next"';
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists 100 or more open items marked blocker, more than this forge reads.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
 
         (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
-    public function testNinetyNineMarkedItemsAreReadWhole(): void
+    public function testAFullPageThatNamesNoNextPageIsReadWhole(): void
     {
-        $this->listed = array_map($this->marked(...), range(4802, 4900));
+        $this->listed = array_map($this->marked(...), range(4801, 4900));
 
         self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
     }
@@ -282,6 +307,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     {
         $this->listed = [];
         $this->events = [];
+        $this->listingLink = null;
         $this->reads = [];
         $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
         $this->savedServer = [];
@@ -374,7 +400,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->reads[] = sprintf('%s %s?%s', $method, $address->getPath(), $address->getQuery());
 
-        return new MockResponse(null === $this->listed ? '{"message":"not a list"}' : json_encode($this->listed, JSON_THROW_ON_ERROR));
+        return new MockResponse(null === $this->listed ? '{"message":"not a list"}' : json_encode($this->listed, JSON_THROW_ON_ERROR), null === $this->listingLink ? [] : ['response_headers' => ['Link' => $this->listingLink]]);
     }
 
     private function eventListing(string $url): ?MockResponse

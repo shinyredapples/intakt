@@ -15,6 +15,7 @@ final readonly class GitHubBlockerLabelings
     private const int PAGE_SIZE = 100;
     private const int MAX_PAGES = 30;
     private const string LABELED = 'labeled';
+    private const string UNLABELED = 'unlabeled';
 
     public function __construct(
         private PartIssueCalls $calls,
@@ -23,7 +24,7 @@ final readonly class GitHubBlockerLabelings
     ) {
     }
 
-    // The latest `labeled` event decides, because a person can remove Intakt's mark and apply it again by hand, and that later label is theirs. No App id configured means no mark of Intakt's can be told apart, so nothing counts.
+    // The latest `labeled` event decides unless an `unlabeled` one follows it, because a person can remove Intakt's mark and apply it again by hand, and that later label is theirs. No App id configured means no mark of Intakt's can be told apart, so nothing counts.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -34,15 +35,15 @@ final readonly class GitHubBlockerLabelings
             return false;
         }
 
-        $latest = null;
+        $current = null;
         $path = $repository->path().'/issues/'.$number.'/events';
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             $read = $this->calls->readInPlace($path, ['per_page' => self::PAGE_SIZE, 'page' => $page]);
-            $latest = $this->latestMarkIn($this->eventsOf($read->body)) ?? $latest;
+            $current = array_reduce($this->eventsOf($read->body), $this->markAfter(...), $current);
 
             // Only the `Link` header ends the scan, because a page can come back short and still name a next one.
             if (!$read->hasNextPage) {
-                return null !== $latest && $this->isIntakts($latest);
+                return null !== $current && ThisApp::made($current, trim($this->appId));
             }
         }
 
@@ -70,36 +71,31 @@ final readonly class GitHubBlockerLabelings
         return array_map(static fn (mixed $event): array => is_array($event) ? $event : throw new ForgeReadFailed('GitHub listed an event that is not an object.'), $events);
     }
 
+    // The labeling that put the mark on last, or null once it is taken off, because a removal ends the provenance of every earlier mark. A labeling event without a readable label fails the read, because skipping it could leave an earlier mark of Intakt's in force for a label someone else applied.
     /**
-     * @param list<array<mixed>> $events
+     * @param array<mixed>|null $current
+     * @param array<mixed>      $event
      *
      * @return array<mixed>|null
+     *
+     * @throws ForgeReadFailed
      */
-    private function latestMarkIn(array $events): ?array
+    private function markAfter(?array $current, array $event): ?array
     {
-        $marks = array_values(array_filter($events, fn (array $event): bool => self::LABELED === ($event['event'] ?? null) && $this->namesTheMark($event)));
+        $kind = $event['event'] ?? null;
+        if (!in_array($kind, [self::LABELED, self::UNLABELED], true)) {
+            return $current;
+        }
 
-        return [] === $marks ? null : $marks[count($marks) - 1];
-    }
-
-    /**
-     * @param array<mixed> $event
-     */
-    private function namesTheMark(array $event): bool
-    {
         $label = $event['label'] ?? null;
+        $name = is_array($label) ? ($label['name'] ?? null) : null;
+        if (!is_string($name)) {
+            throw new ForgeReadFailed('GitHub listed a labeling event without its label.');
+        }
+        if (GitHubOpenBlockers::LABEL !== $name) {
+            return $current;
+        }
 
-        return is_array($label) && GitHubOpenBlockers::LABEL === ($label['name'] ?? null);
-    }
-
-    /**
-     * @param array<mixed> $event
-     */
-    private function isIntakts(array $event): bool
-    {
-        $app = $event['performed_via_github_app'] ?? null;
-        $id = is_array($app) ? ($app['id'] ?? null) : null;
-
-        return is_int($id) && (string) $id === trim($this->appId);
+        return self::LABELED === $kind ? $event : null;
     }
 }

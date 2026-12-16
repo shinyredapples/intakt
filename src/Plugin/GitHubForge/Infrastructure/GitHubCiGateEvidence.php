@@ -24,8 +24,6 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private const string GATE_STEP = 'Run the gates';
     // The workflow that holds the gate step, because a pull request's head can add a workflow of its own with a step of the same name.
     private const string GATE_WORKFLOW = '.github/workflows/ci.yml';
-    // Conclusions that are no failure; a cancel is left out, because a cancelled run or job is a failure the gates did not name.
-    private const array PASSED = ['success', 'neutral', 'skipped'];
     private const string FAILED = 'failure';
 
     public function __construct(
@@ -73,9 +71,9 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     public function soleFailedGateOf(string $project, ChangeId $change, CommitId $head): ?string
     {
         $repository = $this->repositories->addressOf($project);
-        $runs = $this->ci->runsCountedForChange($repository, $change, $head);
+        $runsAtHead = $this->ci->runsAt($repository, $head);
         $gates = [];
-        foreach ($this->ci->newest($runs) as $run) {
+        foreach ($this->ci->newest($this->ci->countedForChange($repository, $change, $runsAtHead)) as $run) {
             $failed = $this->gatesThatAloneFailed($repository, $run);
             if (null === $failed) {
                 return null;
@@ -86,7 +84,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $named = array_values(array_unique($gates));
 
         // The suites last, because most red heads are settled by their runs and need no further read.
-        return 1 === count($named) && !$this->ci->hasFailedSuiteOutside($repository, $head, $runs) ? $named[0] : null;
+        return 1 === count($named) && !$this->ci->hasFailedSuiteOutside($repository, $head, $runsAtHead) ? $named[0] : null;
     }
 
     /**
@@ -228,7 +226,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private function gatesThatAloneFailed(RepositoryAddress $repository, array $run): ?array
     {
         $conclusion = $this->conclusionOf($run);
-        if (in_array($conclusion, [null, ...self::PASSED], true)) {
+        if (in_array($conclusion, [null, ...GitHubCiJobs::NO_FAILURE], true)) {
             return [];
         }
         if (self::FAILED !== $conclusion || self::GATE_WORKFLOW !== $this->ci->workflowPathOf($run)) {
@@ -275,12 +273,12 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private function gatesOfJob(RepositoryAddress $repository, array $job): ?array
     {
         $conclusion = $this->conclusionOf($job);
-        if (in_array($conclusion, self::PASSED, true)) {
+        if (in_array($conclusion, GitHubCiJobs::NO_FAILURE, true)) {
             return [];
         }
 
         $steps = $this->stepsOf($job);
-        $otherStepFailed = array_any($steps, static fn (array $step): bool => self::GATE_STEP !== $step['name'] && !in_array($step['conclusion'] ?? null, [null, ...self::PASSED], true));
+        $otherStepFailed = array_any($steps, static fn (array $step): bool => self::GATE_STEP !== $step['name'] && !in_array($step['conclusion'] ?? null, [null, ...GitHubCiJobs::NO_FAILURE], true));
         $gateStep = self::FAILED === $conclusion && !$otherStepFailed ? $this->failedGateStepOf($job) : null;
         $gates = $gateStep instanceof GateStepWindow ? $this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep) : [];
 

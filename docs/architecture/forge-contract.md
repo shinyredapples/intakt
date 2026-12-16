@@ -193,7 +193,7 @@ Its production caller is the lane's blocker detection (#5108, part 2 of #5094): 
 
   A run still going or concluded `success`, `neutral` or `skipped` adds nothing. Any other conclusion than `failure`, or a failed run of another workflow than `.github/workflows/ci.yml`, is null. In each failed run, every job of the listed attempt that did not pass must have concluded `failure` with its gate step failed, no other step failed, and a vouched summary (as below); otherwise null.
 
-  When the summaries together name exactly one gate, it reads `GET .../commits/<sha>/check-suites` last: a completed suite that no listed run links by `check_suite_id` (another app's check) and that did not conclude `success`, `neutral` or `skipped` makes it null. Otherwise the answer is that gate.
+  When the summaries together name exactly one gate, it reads `GET .../commits/<sha>/check-suites` last: a completed suite that no run at that head links by `check_suite_id` (another app's check; the runs of every pull request with that head count here, because the suites at a commit are shared) and that did not conclude `success`, `neutral` or `skipped` makes it null. Otherwise the answer is that gate.
 - **The runs and jobs:** `GitHubCiJobs` picks the runs of both reads (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
 - **The gate step:** only a failed job whose `steps` list `Run the gates` (the step of `.github/workflows/ci.yml` that runs `bin/check`) with conclusion `failure` is read; any other failed job names no gate and its log is not downloaded. A job listed without its `steps`, or whose failed gate step has no `started_at` or `completed_at`, is `ForgeReadFailed`.
 - **The gates:** `CheckSummary` reads that job's log through `GitHubJobLogs`, each line's GitHub timestamp read by `LogStamps` (shared with `CiLogExcerpt`). Inside the step whose `##[group]Run ` header echoes `bin/check`, it takes a line starting with `{"result":` only when nothing but runner lines (`##[...]`) follow it up to the step's own `##[error]Process completed with exit code 1.`, the exit `bin/check` gives after its summary.
@@ -224,7 +224,7 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 
 For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null: the audit beside the tests, another workflow failed or cancelled, a failed push run listing no pull request, another app's failed check suite, a cancelled job, a step failing after the gate step, a job without a vouched summary.
 
-  The answer stays with another workflow that passed or still runs, a failed run listing only another pull request, or a failed suite the gate run links. A passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
+  The answer stays with another workflow that passed or still runs, a failed run listing only another pull request, a failed suite the gate run links, or the failed suite of a run that lists only another pull request at the same head. A passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
 
 ### Changed files between two commits
 
@@ -247,13 +247,14 @@ Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite te
 
 ### Open blockers
 
-`BlockerMarks::hasOpenBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884) says whether another open pull request of the project carries the `blocker` label. Its caller is the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker).
+`BlockerMarks::hasOpenBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884) says whether another open pull request of the project carries the `blocker` label that Intakt's own App applied. Its caller is the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker).
 
-- **GitHub:** `Infrastructure/GitHubOpenBlockers` asks `GET /repos/<owner>/<repo>/issues?state=open&labels=blocker&per_page=100` once, through `github.client`. It keeps the entries that GitHub lists as pull requests (`pull_request` present), `open` and labeled `blocker`, checked again on the answer.
+- **GitHub:** `Infrastructure/GitHubOpenBlockers` asks `GET /repos/<owner>/<repo>/issues?state=open&labels=blocker&per_page=100` once, through `PartIssueCalls::read()`. It keeps the entries that GitHub lists as pull requests (`pull_request` present), `open` and labeled `blocker`, checked again on the answer.
 - **Besides:** the asked pull request's own number is left out; a change outside the project's repository leaves every listed pull request in. An issue's label alone counts for nothing.
-- **Failures:** 100 entries or more (a page that may continue), an answer that is not a JSON list of objects, an entry without its labels or a positive number, any status but 200, an unreachable GitHub or no installation token is `ForgeReadFailed`.
+- **Whose mark:** for each listed pull request, `Infrastructure/GitHubBlockerLabelings` reads `GET .../issues/<n>/events?per_page=100&page=<p>` (no redirect followed) until the `Link` header names no next page, at most 30 pages (3,000 events). The last `labeled` event for `blocker` counts only when `performed_via_github_app.id` is the configured `GITHUB_APP_ID` (the rule of `ThisApp`, shared with the comment and part readers) and no `unlabeled` event for it follows. A person's label, another App's, or one removed since holds nothing.
+- **Failures:** a listing whose `Link` header names a next page, an answer that is not a JSON list of objects, an entry without its labels or a positive number, a status outside 2xx, an unreachable GitHub or no installation token is `ForgeReadFailed`. So is an event history that is not a JSON list of objects, a `labeled` or `unlabeled` event without its label's name, or one longer than 30 pages.
 
-Tests: in `BlockerMarksOnSqliteTest.php`: another open marked pull request, the asked pull request's own mark, an issue marked alone, closed or unmarked entries, another repository's change, 99 and 100 entries, an object answer and an entry without its number.
+Tests: in `BlockerMarksOnSqliteTest.php`: another open marked pull request, the asked pull request's own mark, an issue marked alone, closed or unmarked entries, another repository's change, a full page with and without a next page, an object answer and an entry without its number. For the mark's owner: a person's mark, another App's, a person's label applied again after Intakt's, Intakt's applied again after a person's, Intakt's removed, a labeling event without its label and an unreadable history.
 
 ### Forge budget
 
