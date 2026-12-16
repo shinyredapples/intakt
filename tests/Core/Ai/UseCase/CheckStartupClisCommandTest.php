@@ -174,7 +174,7 @@ final class CheckStartupClisCommandTest extends TestCase
         $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob)], $image);
 
         self::assertSame(1, $tester->getStatusCode());
-        self::assertStringContainsString('the codex CLI is not in the review image (The CLIs of the review image are unknown: the lock is gone);', $this->flat($tester->getErrorOutput()));
+        self::assertStringContainsString('whether the review image has the codex CLI is unknown (The CLIs of the review image are unknown: the lock is gone); its callers in review jobs: reviewer docs. Repair docker/job/cli/package.json and its package-lock.json', $this->flat($tester->getErrorOutput()));
     }
 
     public function testATierWithACallerInIntaktsOwnProcessIsCheckedThereAndNotInTheReviewImage(): void

@@ -1678,7 +1678,7 @@ A tier whose only calls run in a review job is checked against the review image 
 [ERROR] Project "alpha", tier "standard": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs. Add a package that provides codex to the review image's CLIs (docker/job/cli/package.json), or map the tier to another provider.
 ```
 
-A manifest or lock that cannot be read names its file in place of the reason. `php bin/console intakt:ai:check-startup-clis` runs the same checks by hand.
+A manifest or lock that cannot be read stops boot too, but then whether the CLI is there is unknown: the message says so, names the file and the reason, and asks you to repair `docker/job/cli/package.json` and its `package-lock.json` instead of adding a package. `php bin/console intakt:ai:check-startup-clis` runs the same checks by hand.
 
 A GitHub pause caught while the network is offline leaves the head due as it was, with no reset time stored.
 

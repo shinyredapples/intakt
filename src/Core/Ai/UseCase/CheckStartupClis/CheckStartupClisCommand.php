@@ -35,6 +35,8 @@ final readonly class CheckStartupClisCommand
 
     private const int NOT_FOUND = 127;
 
+    private const string NOT_PROVIDED = 'no package the review image installs provides it';
+
     public function __construct(
         private TierResolver $resolver,
         private CliCallSites $callSites,
@@ -231,7 +233,7 @@ final readonly class CheckStartupClisCommand
     private function whyTheReviewImageLacks(string $cli): ?string
     {
         try {
-            return $this->reviewImage->includes($cli) ? null : 'no package the review image installs provides it';
+            return $this->reviewImage->includes($cli) ? null : self::NOT_PROVIDED;
         } catch (ReviewImageClisUnknown $unknown) {
             return $unknown->getMessage();
         }
@@ -247,14 +249,17 @@ final readonly class CheckStartupClisCommand
         return sprintf('Project "%s", tier "%s": the %s CLI %s.', $need['project'], $need['tier']->value, $need['cli'], $where);
     }
 
+    // An unusable manifest or lock says nothing about whether the CLI is there, so the operator is sent to repair the files, not to add a package.
     /**
      * @param CliNeed $need
      */
     private function missing(array $need, string $reason): string
     {
-        $template = CliCallLocation::ReviewJob === $need['location']
-            ? 'Project "%s", tier "%s": the %s CLI is not in the review image (%s); its callers in review jobs: %s. Add a package that provides %s to the review image\'s CLIs (docker/job/cli/package.json), or map the tier to another provider.'
-            : 'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.';
+        $template = match (true) {
+            CliCallLocation::InProcess === $need['location'] => 'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.',
+            self::NOT_PROVIDED === $reason => 'Project "%s", tier "%s": the %s CLI is not in the review image (%s); its callers in review jobs: %s. Add a package that provides %s to the review image\'s CLIs (docker/job/cli/package.json), or map the tier to another provider.',
+            default => 'Project "%s", tier "%s": whether the review image has the %s CLI is unknown (%s); its callers in review jobs: %s. Repair docker/job/cli/package.json and its package-lock.json so the review image\'s CLIs can be read, then check %s again.',
+        };
 
         return sprintf($template, $need['project'], $need['tier']->value, $need['cli'], $reason, implode(', ', $need['callers']), $need['cli']);
     }
