@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Ledger;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception as DBALException;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -449,7 +449,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             $reader->beginTransaction();
             $reader->fetchOne('SELECT COUNT(*) FROM ledger_event');
             $this->projections->catchUp($this->projection);
-        } catch (DBALException) {
+        } catch (Exception) {
             // Any refusal, because DBAL's transactional() reports the busy commit as the failure of its own rollback (NoActiveTransaction).
             $refused = true;
         } finally {

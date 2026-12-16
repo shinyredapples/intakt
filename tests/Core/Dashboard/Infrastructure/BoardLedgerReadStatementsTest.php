@@ -107,7 +107,7 @@ final class BoardLedgerReadStatementsTest extends TestCase
         $connection->executeStatement('CREATE TABLE ledger_event (position INTEGER PRIMARY KEY, kind TEXT)');
         $connection->executeStatement('CREATE INDEX ledger_event_kind_position ON ledger_event (kind, position)');
         $connection->executeStatement('CREATE TABLE '.ProjectionPosition::TABLE.' (name TEXT PRIMARY KEY, position INTEGER, applied_rows INTEGER)');
-        // In the mapping's column order, the runs before the shown fields, with the index the board reads them by.
+        // In the mapping's column order with its index, because a table without the runs before the shown fields would hide a read that steps through them (#5085).
         $connection->executeStatement('CREATE TABLE '.CurrentBuildTask::TABLE.' (task_key TEXT PRIMARY KEY, project TEXT, task TEXT, runs TEXT, in_flight BOOLEAN, shown_first INTEGER, shown_last INTEGER)');
         $connection->executeStatement('CREATE INDEX '.CurrentBuildTask::SHOWN_INDEX.' ON '.CurrentBuildTask::TABLE.' (in_flight, shown_first, shown_last, task_key)');
     }

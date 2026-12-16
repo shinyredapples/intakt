@@ -482,7 +482,9 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
     private function bytesReadByTheProcess(): int
     {
-        self::assertSame(1, preg_match('/^rchar: (\d+)$/m', (string) file_get_contents('/proc/self/io'), $read));
+        if (1 !== preg_match('/^rchar: (\d+)$/m', (string) file_get_contents('/proc/self/io'), $read)) {
+            self::fail('The process reports no bytes read.');
+        }
 
         return (int) $read[1];
     }
