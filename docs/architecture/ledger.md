@@ -84,9 +84,13 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   A late row an append left is applied this way by the next read, and so are rows stored without the listener (before the projection existed, or straight into the table) once one of them is the newest of its kind.
 
-  On SQLite, a row stored without the listener below the applied position is marked too: the trigger `ledger_event_below_projection` (migration `Version20261216100000`) runs after every insert into `ledger_event` and sets `applied_rows` to `BEHIND` on each `ledger_projection` row whose position lies above the new row's, in the inserting transaction, so the next read builds the state again. SQLite numbers rows in commit order, so an append through the ledger never lands below a kept state and the trigger changes nothing then (tests `BelowProjectionTriggerMigrationTest`, `DoctrineLedgerProjectionsOnSqliteTest`, `CurrentBuildTasksOnSqliteTest`).
+  On SQLite, a row stored without the listener below the applied position is marked too. The trigger `ledger_event_below_projection` (migration `Version20261216100000`) runs after every insert into `ledger_event` and sets `applied_rows` to `BEHIND` on each `ledger_projection` row whose position lies above the new row's, in the inserting transaction, so the next read builds the state again.
 
-  The other engines have no such trigger, as they have no append-only triggers: there a row stored without the listener below the applied position leaves no mark, and `isCaughtUp()` counts nothing to find it, so a reader keeps showing the state without it until the next row of its kind. That next row clears it: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position. Every writer in `src/` appends through `ProjectStoredEvents`, so only rows written into the table by hand take this path.
+  SQLite numbers rows in commit order, so an append through the ledger never lands below a kept state and the trigger changes nothing then (tests `BelowProjectionTriggerMigrationTest`, `DoctrineLedgerProjectionsOnSqliteTest`, `CurrentBuildTasksOnSqliteTest`).
+
+  The other engines have no such trigger, as they have no append-only triggers: there a row stored without the listener below the applied position leaves no mark, and `isCaughtUp()` counts nothing to find it, so a reader keeps showing the state without it until the next row of its kind.
+
+  That next row clears it: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position. Every writer in `src/` appends through `ProjectStoredEvents`, so only rows written into the table by hand take this path.
 
   Removed rows are marked: `RemoveReplayedEventsHandler` sets every projection's `applied_rows` to `BEHIND` in the transaction that deletes them, so the next read builds each state again from the rows that remain (tests `RemoveReplayedEventsHandlerTest`, `CurrentBuildTasksOnSqliteTest::testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks`).
 

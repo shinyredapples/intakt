@@ -289,7 +289,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A state behind the `build_step_ended` rows its transaction sees, because a writer that does not keep it committed the newest step after the catch-up, or marked behind by an append that found a late step, by SQLite's trigger, by the upgrade or by the demo project's removal, is not read: the tasks come from those rows by kind through `LedgerBuildSteps::in()` instead.
 
-  So the tasks are never older than the rows read beside them for steps appended through the ledger, which is how every writer in `src/` stores them, and on SQLite for any step: a step stored there without the listener (straight into the table) below the applied one is marked behind by the trigger `ledger_event_below_projection`. On the other engines such a step leaves no mark, so the board leaves it out until the next step of any task is stored; an upgrade leaves the kept state behind once, so steps an earlier release stored are counted by the first read ([Projections](ledger.md)).
+  So the tasks are never older than the rows read beside them for steps appended through the ledger, which is how every writer in `src/` stores them. On SQLite this holds for any step: one stored without the listener (straight into the table) below the applied one is marked behind by the trigger `ledger_event_below_projection`.
+
+  On the other engines such a step leaves no mark, so the board leaves it out until the next step of any task is stored. An upgrade leaves the kept state behind once, so steps an earlier release stored are counted by the first read ([Projections](ledger.md)).
 
   `Infrastructure/BoardLedgerRead::now()` gives the board page one `BoardLedgerMoment`: it catches up first, because that writes, then in one transaction reads every kind but `build_step_ended` (`Ledger::readOfKinds()`, the kinds derived from `LedgerEventKind::cases()`) and `current()`.
 
