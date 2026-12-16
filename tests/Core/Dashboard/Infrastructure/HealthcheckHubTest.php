@@ -169,6 +169,8 @@ final class HealthcheckHubTest extends TestCase
             'MERCURE_JWT_ISSUER' => 'http://localhost:'.$this->port,
             'MERCURE_BOLT_PATH' => $this->directory.'/hub.db',
             'INTAKT_SAMPLE_REPOSITORY' => false,
+            // The copy's own, because the cache a test worker sets holds the checkout's container, which loads services from tests/ that the copy leaves out.
+            'APP_CACHE_DIR' => $this->directory.'/cache',
             'MERCURE_PUBLIC_URL' => false,
             // Off, so the server logs to its stderr as an install does, because that log is what these tests read.
             LogRecords::FILE_VARIABLE => false,
