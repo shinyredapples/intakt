@@ -32,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(BoardLedgerMoment::class)]
 #[UsesClass(CurrentBuildState::class)]
 #[UsesClass(BuildTask::class)]
+#[UsesClass(CurrentBuildTask::class)]
 final class BoardLedgerReadStatementsTest extends TestCase
 {
     private const int HISTORY = 16227;
@@ -43,7 +44,7 @@ final class BoardLedgerReadStatementsTest extends TestCase
     {
         $this->connection->executeStatement('WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < '.self::HISTORY.") INSERT INTO ledger_event SELECT i, 'build_step_ended' FROM n");
         $this->connection->insert(ProjectionPosition::TABLE, ['name' => CurrentBuildState::class, 'position' => self::HISTORY, 'applied_rows' => self::HISTORY]);
-        $this->connection->insert(CurrentBuildTask::TABLE, ['project' => 'widgets', 'task' => '1', 'in_flight' => 1, 'shown_first' => 1, 'shown_last' => self::HISTORY]);
+        $this->connection->insert(CurrentBuildTask::TABLE, new CurrentBuildTask(CurrentBuildTask::keyOf('widgets', '1'), 'widgets', '1', '[]', true, 1, self::HISTORY)->row(), CurrentBuildTask::rowTypes());
 
         $tasks = $this->boardRead()->now()->tasks;
 
@@ -106,7 +107,9 @@ final class BoardLedgerReadStatementsTest extends TestCase
         $connection->executeStatement('CREATE TABLE ledger_event (position INTEGER PRIMARY KEY, kind TEXT)');
         $connection->executeStatement('CREATE INDEX ledger_event_kind_position ON ledger_event (kind, position)');
         $connection->executeStatement('CREATE TABLE '.ProjectionPosition::TABLE.' (name TEXT PRIMARY KEY, position INTEGER, applied_rows INTEGER)');
-        $connection->executeStatement('CREATE TABLE '.CurrentBuildTask::TABLE.' (project TEXT, task TEXT, in_flight BOOLEAN, shown_first INTEGER, shown_last INTEGER)');
+        // In the mapping's column order, the runs before the shown fields, with the index the board reads them by.
+        $connection->executeStatement('CREATE TABLE '.CurrentBuildTask::TABLE.' (task_key TEXT PRIMARY KEY, project TEXT, task TEXT, runs TEXT, in_flight BOOLEAN, shown_first INTEGER, shown_last INTEGER)');
+        $connection->executeStatement('CREATE INDEX '.CurrentBuildTask::SHOWN_INDEX.' ON '.CurrentBuildTask::TABLE.' (in_flight, shown_first, shown_last, task_key)');
     }
 
     private function readInsideATransactionOn(AbstractPlatform $platform): void

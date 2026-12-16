@@ -62,8 +62,12 @@ final readonly class CurrentBuildTasks
      */
     private function kept(): array
     {
-        // Only a row with none of its shown fields is a task that shows no step; a row missing some of them is read, so shownOf() refuses it.
-        $rows = $this->connection->fetchAllAssociative('SELECT project, task, in_flight, shown_first, shown_last FROM '.CurrentBuildTask::TABLE.' WHERE in_flight IS NOT NULL OR shown_first IS NOT NULL OR shown_last IS NOT NULL');
+        // Only a row with none of its shown fields is a task that shows no step; a row missing some of them is read, so shownOf() refuses it. The shown fields come from their index and each shown row is then found by its key for its names, which stand before its runs, so the read never steps through the runs a task's history grows (#5085).
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT named.project, named.task, shown.in_flight, shown.shown_first, shown.shown_last FROM '.CurrentBuildTask::TABLE.' shown'
+            .' INNER JOIN '.CurrentBuildTask::TABLE.' named ON named.task_key = shown.task_key'
+            .' WHERE shown.in_flight IS NOT NULL OR shown.shown_first IS NOT NULL OR shown.shown_last IS NOT NULL',
+        );
 
         return array_map(
             static fn (array $shown): BuildTask => $shown['task'],

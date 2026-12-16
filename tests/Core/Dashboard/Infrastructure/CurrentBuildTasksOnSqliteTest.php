@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -17,10 +18,12 @@ use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\FinalBuildStep;
 use Intakt\Core\Dashboard\Infrastructure\LatestBuildRun;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
+use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Ledger\Infrastructure\ProjectStoredEvents;
@@ -55,6 +58,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(Board::class)]
+#[UsesClass(ProjectionPosition::class)]
 final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 {
     // The newer run's id sorts first, as it can with a random id, so only the order of the rows tells the runs apart.
@@ -330,6 +334,28 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertEquals($this->boardInput(), $this->current());
     }
 
+    // The bytes a warm read takes from the database file, each on a connection of its own so no page is cached: a reviewer's probe in #5085 found the kept read stepping through every task's runs, which grow with the task's history, because they stand before the shown fields in each row.
+    public function testAWarmReadOfTheKeptTasksDoesNotGrowWithTheirRuns(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform || !is_readable('/proc/self/io')) {
+            self::markTestSkipped('Counts the bytes SQLite reads from its file, which Linux reports for the process.');
+        }
+        $this->connection->executeStatement('DELETE FROM '.ProjectionPosition::TABLE);
+        $this->connection->insert(ProjectionPosition::TABLE, new ProjectionPosition(CurrentBuildState::class, 0, 0)->row());
+        foreach (range(1, 50) as $task) {
+            $shown = $task <= 3 ? $task : null;
+            $this->connection->insert(CurrentBuildTask::TABLE, new CurrentBuildTask(CurrentBuildTask::keyOf('widgets', (string) $task), 'widgets', (string) $task, '[]', null === $shown ? null : true, $shown, $shown)->row(), CurrentBuildTask::rowTypes());
+        }
+        // Once before measuring, so the classes the read loads are not counted as its bytes.
+        $this->bytesOfAWarmRead();
+
+        $short = $this->bytesOfAWarmRead();
+        $this->connection->executeStatement('UPDATE '.CurrentBuildTask::TABLE.' SET runs = ?', [str_repeat('{"run":"older"},', 2000)]);
+        $long = $this->bytesOfAWarmRead();
+
+        self::assertLessThan(2 * $short, $long, sprintf('The warm read took %d bytes with short runs and %d with long ones.', $short, $long));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -437,5 +463,27 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     private function boardInput(): array
     {
         return array_map(BuildTaskOfStep::of(...), new LedgerBuildSteps()->in($this->ledger->readInOrder()));
+    }
+
+    private function bytesOfAWarmRead(): int
+    {
+        $cold = DriverManager::getConnection($this->connection->getParams());
+
+        try {
+            $tasks = new CurrentBuildTasks($cold, new DoctrineLedgerProjections($cold), new CurrentBuildState($cold), self::createStub(Ledger::class));
+            $before = $this->bytesReadByTheProcess();
+            self::assertCount(3, $tasks->all());
+
+            return $this->bytesReadByTheProcess() - $before;
+        } finally {
+            $cold->close();
+        }
+    }
+
+    private function bytesReadByTheProcess(): int
+    {
+        self::assertSame(1, preg_match('/^rchar: (\d+)$/m', (string) file_get_contents('/proc/self/io'), $read));
+
+        return (int) $read[1];
     }
 }

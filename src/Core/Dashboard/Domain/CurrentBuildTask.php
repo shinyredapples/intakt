@@ -9,9 +9,13 @@ use Doctrine\ORM\Mapping as ORM;
 // One row per task the build has recorded a step for, kept from the ledger as each step is stored, so the board reads the current build state without reading the build's history. Written with statements on the connection, because the ledger applies it inside the flush that stores the step.
 #[ORM\Entity]
 #[ORM\Table(name: self::TABLE)]
+// The shown fields and the key in an index of their own, so the board finds the shown tasks without reading past each row's runs, which grow with the task's history (#5085).
+#[ORM\Index(name: self::SHOWN_INDEX, columns: ['in_flight', 'shown_first', 'shown_last', 'task_key'])]
 final readonly class CurrentBuildTask
 {
     public const string TABLE = 'dashboard_build_task';
+
+    public const string SHOWN_INDEX = 'dashboard_build_task_shown';
 
     public function __construct(
         // A digest of the length-prefixed project and task, because both are free text a forge sends, too long for a key and able to meet in a joined one.
