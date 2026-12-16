@@ -151,7 +151,9 @@ final class PagesCommandTest extends TestCase
 
     public function testChangedAssetContentChangesTheVersionInEveryPublishedPage(): void
     {
-        $this->runPages();
+        $first = $this->runPages();
+
+        self::assertSame(0, $first->getExitCode(), $first->getErrorOutput());
         $beforeCss = $this->version('assets/site.css');
         $beforeJs = $this->version('assets/theme.js');
         file_put_contents($this->root.'/docs/pages/assets/site.css', "body { color: #222; }\n");
@@ -192,14 +194,18 @@ final class PagesCommandTest extends TestCase
 
     public function testATagInsideAQuotedValueOfAnotherElementIsPublishedByteForByte(): void
     {
-        $page = "<!doctype html>\n<div data-example='<script src=\"assets/theme.js\"></script>'></div>\n"
+        $attributes = "<!doctype html>\n<div data-example='<script src=\"assets/theme.js\"></script>'></div>\n"
             ."<p title=\"<link rel='stylesheet' href='assets/site.css'>\">text</p>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $page);
+        file_put_contents($this->root.'/docs/pages/index.html', $attributes."<link rel=\"stylesheet\" href=\"assets/site.css\">\n<script src=\"assets/theme.js\"></script>\n");
 
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame($page, $this->site('index.html'));
+        self::assertSame(
+            $attributes.'<link rel="stylesheet" href="assets/site.css?v='.$this->version('assets/site.css')."\">\n"
+            .'<script src="assets/theme.js?v='.$this->version('assets/theme.js')."\"></script>\n",
+            $this->site('index.html'),
+        );
     }
 
     public function testAnUnquotedStylesheetRelStillVersionsAQuotedHref(): void
