@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use DoctrineMigrations\Version20261215170000;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
+use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -27,14 +28,15 @@ final class BuildStatePositionMigrationTest extends TestCase
         self::assertEquals([[CurrentBuildState::class, 0, 0]], $this->positions($connection));
     }
 
-    public function testAnUpgradeAfterTheStateWasBuiltKeepsItsPosition(): void
+    public function testAnUpgradeAfterTheStateWasBuiltKeepsItsPositionAndLeavesItBehind(): void
     {
         $connection = $this->positionsOnSqlite();
         $connection->insert('ledger_projection', ['name' => CurrentBuildState::class, 'position' => 7, 'applied_rows' => 3]);
+        $connection->insert('ledger_projection', ['name' => 'another state', 'position' => 5, 'applied_rows' => 2]);
 
         $this->migrate($connection, 'up');
 
-        self::assertEquals([[CurrentBuildState::class, 7, 3]], $this->positions($connection));
+        self::assertEquals([[CurrentBuildState::class, 7, ProjectionPosition::BEHIND], ['another state', 5, 2]], $this->positions($connection));
     }
 
     public function testTheWayBackRemovesAPositionNothingApplied(): void
@@ -81,6 +83,6 @@ final class BuildStatePositionMigrationTest extends TestCase
      */
     private function positions(Connection $connection): array
     {
-        return $connection->fetchAllNumeric('SELECT name, position, applied_rows FROM ledger_projection');
+        return $connection->fetchAllNumeric('SELECT name, position, applied_rows FROM ledger_projection ORDER BY name');
     }
 }

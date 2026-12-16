@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
@@ -25,6 +26,7 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Ledger\Infrastructure\ProjectStoredEvents;
 use Intakt\Core\Ledger\UseCase\RemoveReplayedEvents\RemoveReplayedEventsHandler;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Ledger\BelowProjectionTrigger;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -283,8 +285,24 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertEquals($this->boardInput(), $this->current());
     }
 
-    // The freshness check does not count the build history (#5085), so a row that no append's listener marked waits until a newer build step moves the newest position. Every writer in Intakt appends through the listener, which marks the state behind; only a process of an older release could store such a row, and a deploy updates the install only once it is idle, with no build left to store a step.
-    public function testARowNumberedBelowTheAppliedOnesThatCommitsLaterIsAppliedOnceANewerStepIsStored(): void
+    // On SQLite the migration's trigger marks the state behind when the row is stored, so the next read builds it again without waiting for a newer step.
+    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheNextReadOnSqlite(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite marks a row stored below a kept state through a trigger.');
+        }
+
+        BelowProjectionTrigger::in($this->connection);
+        $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
+        $this->current();
+        $this->storeWithoutTheState(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 1);
+
+        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    // Without the trigger, as on the engines that have none: the freshness check does not count the build history (#5085), so a row that no append's listener marked waits until a newer build step moves the newest position. Every writer in Intakt appends through the listener, which marks the state behind.
+    public function testARowNumberedBelowTheAppliedOnesThatCommitsLaterWithoutTheTriggerIsAppliedOnceANewerStepIsStored(): void
     {
         $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
         $this->current();

@@ -285,8 +285,53 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(2, $this->projection->forgotten);
     }
 
-    // A writer without the listener leaves no mark, and the check does not count the kind's rows, so the row waits until a newer row of its kind moves the newest position.
-    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheCatchUpAfterTheNextRowOfItsKind(): void
+    // On SQLite the migration's trigger marks the state behind in the writer's own statement, so the next catch-up builds it again from every row.
+    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheNextCatchUpOnSqlite(): void
+    {
+        $this->requireTheTrigger();
+        $this->storeWithoutTheListener(2, 'second');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(1, 'first');
+
+        self::assertFalse($this->projections->isCaughtUp($this->projection));
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame(2, $this->projection->forgotten);
+        self::assertTrue($this->projections->isCaughtUp($this->projection));
+    }
+
+    public function testAnAppendThroughTheLedgerAboveTheAppliedOnesIsAppliedWithoutForgettingTheStateWithTheTriggerOnSqlite(): void
+    {
+        $this->requireTheTrigger();
+        $this->append(LedgerEventKind::ReviewStarted, 'first');
+        $this->projections->catchUp($this->projection);
+
+        $second = $this->append(LedgerEventKind::ReviewStarted, 'second');
+        self::assertSame([$second - 1, 1], [$this->appliedPosition(), $this->appliedRows()]);
+        $this->projection->applied = [];
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[$second, '"second"']], $this->projection->applied);
+        self::assertSame(1, $this->projection->forgotten);
+    }
+
+    public function testARowOfAnotherKindStoredAboveTheAppliedOnesLeavesTheStateCaughtUpWithTheTriggerOnSqlite(): void
+    {
+        $this->requireTheTrigger();
+        $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+
+        $this->connection->insert('ledger_event', $this->rowOf(LedgerEventKind::JudgeDone, 2, 'other kind'), self::ROW_TYPES);
+
+        self::assertSame([1, 1], [$this->appliedPosition(), $this->appliedRows()]);
+        self::assertTrue($this->projections->isCaughtUp($this->projection));
+    }
+
+    // Without the trigger, as on the engines that have none: a writer without the listener leaves no mark, and the check does not count the kind's rows, so the row waits until a newer row of its kind moves the newest position.
+    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerOrTheTriggerIsAppliedByTheCatchUpAfterTheNextRowOfItsKind(): void
     {
         $this->storeWithoutTheListener(2, 'second');
         $this->projections->catchUp($this->projection);
@@ -387,6 +432,15 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertIsNumeric($position);
 
         return (int) $position;
+    }
+
+    private function requireTheTrigger(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite marks a row stored below a kept state through a trigger.');
+        }
+
+        BelowProjectionTrigger::in($this->connection);
     }
 
     private function refusedCommit(Connection $connection): bool

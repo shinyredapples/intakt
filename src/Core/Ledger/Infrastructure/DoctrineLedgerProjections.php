@@ -66,7 +66,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $this->applyAfter($projection, 0 === $applied[0] ? $this->forgotten($projection) : $applied);
     }
 
-    // The applied position against the newest row of its kind, one step down the ledger's index on kind and position, so a reader asking on every request never counts the kind's history. A row committed late below the applied position does not move the newest one, so the append that finds it marks the state behind instead (markBehind()).
+    // The applied position against the newest row of its kind, one step down the ledger's index on kind and position, so a reader asking on every request never counts the kind's history. A row committed late below the applied position does not move the newest one, so the append that finds it marks the state behind instead (markBehind()), and on SQLite a row stored there without the listener is marked by the trigger of migration Version20261216100000.
     public function isCaughtUp(LedgerProjection $projection): bool
     {
         [$position, $rows] = $this->appliedOf($projection);

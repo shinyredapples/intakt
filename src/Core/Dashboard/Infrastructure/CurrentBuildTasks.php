@@ -23,7 +23,7 @@ final readonly class CurrentBuildTasks
     ) {
     }
 
-    // Caught up first, because rows stored before the state existed, or by a release that did not keep it, are applied by the first read that finds them; a state found caught up is read at once, so a page asks only once on every request.
+    // Caught up first, because rows stored without the ledger's listener are applied by the first read that finds the state behind: one above the applied position moves the newest, one below it is marked by SQLite's trigger, and an upgrade marks a state kept before it (elsewhere such a row waits for the next step); a state found caught up is read at once, so a page asks only once on every request.
     /**
      * @return list<BuildTask>
      */
