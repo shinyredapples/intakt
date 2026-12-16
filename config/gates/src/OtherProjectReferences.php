@@ -12,8 +12,8 @@ final readonly class OtherProjectReferences
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
     private const string OPT_IN = '/\A<!--\s*upstream-link:\s*(?!-->)\S/';
 
-    // Because GitHub ends an address at white space or "<", the rest of it, a query string too, is consumed unreported instead of scanned for more references.
-    private const string ADDRESS_REST = '[^\s<]*';
+    // Because the rest of an address, a query string too, is consumed unreported, it ends at every character that may close a Markdown link, so an adjacent address is still scanned.
+    private const string ADDRESS_REST = '[^\s<>()\[\]]*';
 
     /**
      * @return list<array{int, string}>

@@ -67,12 +67,18 @@ final readonly class MarkdownProse
      */
     private function paragraphsOf(array $run): array
     {
-        $outsideCode = array_combine(array_keys($run), $this->codeBlocks->blanked(array_values($run)));
         $paragraphs = [[]];
         $previous = '';
         $inComment = false;
+        $position = $this->codeBlocks->start();
 
-        foreach ($outsideCode as $number => $line) {
+        foreach ($run as $number => $line) {
+            // Because a comment block's lines are HTML, a fence marker inside it opens no code block, so code is only read outside comment blocks.
+            if (!$inComment) {
+                $position = $this->codeBlocks->after($line, $position);
+                $line = MarkdownLineKind::Code === $position->kind ? '' : $line;
+            }
+
             // Because a code span never reaches past its block, a blank line, a new block or the line after a heading ends the text it may span.
             if (!$inComment && ($this->startsABlock($line) || 1 === preg_match(MarkdownLineKinds::HEADING, $previous))) {
                 $paragraphs[] = [];

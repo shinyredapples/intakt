@@ -230,9 +230,18 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after a fence its quote left open' => ["fix: round half up\n\n> ```\n> code\n\nsymfony/ai#12"];
         yield 'after a fence holding a quote marker' => ["fix: round half up\n\n~~~\n> example\n~~~\nsymfony/ai#12"];
         yield 'after a closed comment block' => ["fix: round half up\n\n<!--\nnote\n-->\nsymfony/ai#12"];
+        yield 'after a comment block holding a fence marker' => ["fix: round half up\n\n<!--\n~~~\n-->\nsymfony/ai#12"];
+        yield 'in a link right after another link' => ["fix: round half up\n\n[local](https://example.com/)[upstream](symfony/ai#12)"];
         yield 'after an inline comment opening a blank line ends' => ["fix: round half up\n\nSee <!--\n\nsymfony/ai#12 -->"];
         yield 'in the next list item after an unmatched backtick' => ["fix: round half up\n\n- see `this\n- symfony/ai#12 and `that"];
         yield 'on the line after a heading with an unmatched backtick' => ["fix: round half up\n\n## see `this\nsymfony/ai#12 and `that"];
+    }
+
+    public function testAGithubPullRequestAddressRightAfterAnotherLinkFails(): void
+    {
+        $message = "fix: round half up\n\n[local](https://example.com/)[upstream](https://github.com/symfony/ai/pull/12)";
+
+        self::assertSame(['github.com/symfony/ai/pull/12'], array_column(new OtherProjectReferences()->in($message), 1));
     }
 
     public function testAReferenceToAnotherProjectAlreadyOnTheBaseBranchIsNotChecked(): void
