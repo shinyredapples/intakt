@@ -210,7 +210,7 @@ final class PagesCommandTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         $css = $this->version('assets/site.css');
-        self::assertSame("<link rel=stylesheet href=\"assets/site.css?v=".$css."\">\n<link REL = Stylesheet href='assets/site.css?v=".$css."'>\n", $this->site('index.html'));
+        self::assertSame('<link rel=stylesheet href="assets/site.css?v='.$css."\">\n<link REL = Stylesheet href='assets/site.css?v=".$css."'>\n", $this->site('index.html'));
     }
 
     public function testTheSourcePagesKeepTheirPlainLinks(): void
