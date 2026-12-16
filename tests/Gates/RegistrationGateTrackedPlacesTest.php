@@ -38,6 +38,16 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$this->import(__DIR__.'/ShowProbeController.php', 'attribute')->all() as \$name => \$route) {\n            \$routes->add(\$name, \$route);\n        }\n\n        return \$routes;");
         $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
 
+        self::assertContains(sprintf(self::LOST_ANYWHERE, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteEndingWithTheNameOfAnAttributeRouteALoaderCopiedWithoutAliasesFailsTheGateAsLostByItsSuffix(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$this->import(__DIR__.'/ShowProbeController.php', 'attribute')->all() as \$name => \$route) {\n            \$routes->add(\$name, \$route);\n        }\n\n        return \$routes;");
+        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
+
         self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
@@ -48,14 +58,14 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST, 'p_probe_show_probe'), sprintf(self::LOST, 'p_probe_show_probe_raw')], $findings);
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST_ANYWHERE, 'p_probe_show_probe_raw'), sprintf(self::LOST_ANYWHERE, 'p_probe_show_probe')], $findings);
     }
 
     public function testACopyALoaderMadeWithoutAliasesBesideTheIntactImportFailsTheGateClosedOnTheCopiesAlone(): void
     {
         $findings = $this->sandboxCopyingAnImportUnderAPrefix()->gateResult(new RegistrationGate())->findings;
 
-        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST, 'p_probe_show_probe'), sprintf(self::LOST, 'p_probe_show_probe_raw')], $findings);
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST_ANYWHERE, 'p_probe_show_probe'), sprintf(self::LOST_ANYWHERE, 'p_probe_show_probe_raw')], $findings);
     }
 
     public function testAConfigRouteAtTheBareNameALoaderMovedAnAttributeRouteBackToFailsTheGate(): void
@@ -143,7 +153,16 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         $this->importControllerWith($sandbox, '');
         $sandbox->write('config/routes/moved.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$route = \$routes->get('probe_show_probe');\n\$routes->remove('probe_show_probe');\n\$routes->add('show', \$route);\n\$routes->add('show', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\nreturn \$routes;\n");
 
-        self::assertContains(sprintf(self::LOST, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertContains(sprintf(self::LOST_ANYWHERE, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteOverACloneALoaderMadeUnderAnUnrelatedNameBesideTheIntactOriginalFailsTheGateAsLost(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/cloned.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('show', clone \$routes->get('probe_show_probe'));\n\$routes->add('show', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\nreturn \$routes;\n");
+
+        self::assertContains(sprintf(self::LOST_ANYWHERE, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testAVendorRouteOverTheOnlyCopyOfARouteALoaderRenamedKeepingItsAliasesFailsTheGateAsLost(): void
@@ -153,7 +172,7 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$imported = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$imported->all() as \$name => \$route) {\n            \$routes->add('p_'.\$name, \$route);\n        }\n        foreach (\$imported->getAliases() as \$name => \$alias) {\n            \$routes->addAlias(\$name, \$alias->getId());\n        }\n\n        return \$routes;");
         $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
 
-        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertContains(sprintf(self::LOST_ANYWHERE, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testAConfigRouteThatReplacesOnlyARouteOfTheExactRouteClassFailsTheGate(): void
@@ -173,6 +192,52 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         $sandbox->write('config/routes/exact.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nif (\\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class) {\n    \$routes->add('only_when_followed', new \\Symfony\\Component\\Routing\\Route('/followed'));\n}\n\nreturn \$routes;\n");
 
         self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testARouteWhoseMethodsAloneDifferWhenTheGateFollowsCopiesFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/methods.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', methods: \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? ['GET'] : ['POST']));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because debug:router itself encodes the defaults as JSON when the gate lists the routes, a jsonSerialize() would run in Symfony's own command, not in the gate's digest.
+    public function testARouteThatHoldsAnObjectFailsTheGateClosedWithoutRunningAMethodOfIt(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\nif (!class_exists('HeldValue', false)) {\n    final class HeldValue implements \\Stringable\n    {\n        public function __serialize(): array\n        {\n            throw new \\RuntimeException('__serialize ran');\n        }\n\n        public function __toString(): string\n        {\n            throw new \\RuntimeException('__toString ran');\n        }\n    }\n}\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => new HeldValue()]));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testObjectsOfOneClassWithDifferentStateDifferBetweenTheLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => new \\ArrayObject([\$followed ? 1 : 2])]));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAnArrayShapedLikeAnObjectAndTheObjectDifferBetweenTheLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \$followed ? new \\ArrayObject() : ['object' => \\ArrayObject::class]]));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testARouteWhoseOnlyDifferenceIsAStringJsonCannotHoldDiffersBetweenTheLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/bytes.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? \"\\xFF\" : \"\\xFE\"]));\n\nreturn \$routes;\n");
+
+        self::assertContains(self::DIFFERS, $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     private function sandboxCopyingAnImportUnderAPrefix(): Sandbox
