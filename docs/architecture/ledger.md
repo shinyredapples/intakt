@@ -84,7 +84,9 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   A late row an append left is applied this way by the next read, and so are rows stored without the listener (before the projection existed, or straight into the table) once one of them is the newest of its kind.
 
-  The guarantee is narrower for rows stored without the listener: such a row stored below the applied position leaves no mark, and `isCaughtUp()` counts nothing to find it, so a reader keeps showing the state without it until the next row of its kind: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position. Every writer in `src/` appends through `ProjectStoredEvents`, so only a process of a release before the projection that still runs during an upgrade, or rows written into the table by hand, take this path.
+  The guarantee is narrower for rows stored without the listener: such a row stored below the applied position leaves no mark, and `isCaughtUp()` counts nothing to find it, so a reader keeps showing the state without it until the next row of its kind.
+
+  That next row clears it: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position. Every writer in `src/` appends through `ProjectStoredEvents`, so only a process of a release before the projection that still runs during an upgrade, or rows written into the table by hand, take this path.
 
   Removed rows are marked: `RemoveReplayedEventsHandler` sets every projection's `applied_rows` to `BEHIND` in the transaction that deletes them, so the next read builds each state again from the rows that remain (tests `RemoveReplayedEventsHandlerTest`, `CurrentBuildTasksOnSqliteTest::testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks`).
 
