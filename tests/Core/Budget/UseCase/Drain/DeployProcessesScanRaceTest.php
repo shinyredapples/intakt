@@ -11,6 +11,14 @@ namespace Intakt\Core\Budget\UseCase\Drain {
      */
     function glob(string $pattern, int $flags = 0): array|false
     {
+        $noisy = DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::NOISY;
+
+        if (is_file($noisy)) {
+            unlink($noisy);
+
+            return DeployProcessesScanRaceTest::listedWhileAnUnrelatedProcessComesAndGoes($pattern, $flags);
+        }
+
         $listing = DeployProcessesScanRaceTest::listedForReal($pattern, $flags);
         $armed = DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::ARMED;
 
@@ -31,6 +39,8 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
     use PHPUnit\Framework\TestCase;
+    use Symfony\Component\Clock\ClockInterface;
+    use Symfony\Component\Clock\DatePoint;
     use Symfony\Component\Clock\NativeClock;
     use Symfony\Component\Filesystem\Filesystem;
 
@@ -42,6 +52,9 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     {
         public const string ARMED = 'armed';
 
+        public const string NOISY = 'noisy';
+
+        // Nothing has reaped the leader when the scan reads it, so it is a zombie then, not a vanished process.
         public function testAChildForkedWhileTheCleanupScansIsStillStopped(): void
         {
             $folder = self::folder();
@@ -79,6 +92,25 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             self::assertFalse(self::isLive($child), 'the child of the detached leader outlived the cleanup');
         }
 
+        // A busy host starts and ends processes all the time; here the first listing of every pass (each follows a look at the clock) holds one that is gone before it is read.
+        public function testUnrelatedProcessesThatComeAndGoDuringEachPassDoNotKeepTheCleanupFromEnding(): void
+        {
+            $folder = self::folder();
+            $clock = self::createStub(ClockInterface::class);
+            $clock->method('now')->willReturnCallback(static function () use ($folder): DatePoint {
+                touch($folder.'/'.self::NOISY);
+
+                return new DatePoint();
+            });
+            $clock->method('sleep')->willReturnCallback(static function (float|int $seconds): void {
+                usleep((int) ($seconds * 1_000_000));
+            });
+
+            $end = new DeployProcesses($clock)->run(['true'], static fn (): bool => false);
+
+            self::assertSame(DeployEnd::Succeeded, $end);
+        }
+
         // One folder per PHPUnit process, because the override above knows no test instance.
         public static function folder(): string
         {
@@ -110,6 +142,27 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
         public static function listedForReal(string $pattern, int $flags): array|false
         {
             return glob($pattern, $flags);
+        }
+
+        /**
+         * @return list<string>|false
+         */
+        public static function listedWhileAnUnrelatedProcessComesAndGoes(string $pattern, int $flags): array|false
+        {
+            $nowhere = ['file', '/dev/null', 'r'];
+            $discard = ['file', '/dev/null', 'w'];
+            $unrelated = proc_open(['sleep', '60'], [$nowhere, $discard, $discard], $pipes);
+
+            if (false === $unrelated) {
+                throw new LogicException('The unrelated process did not start.');
+            }
+
+            try {
+                return glob($pattern, $flags);
+            } finally {
+                proc_terminate($unrelated, SIGKILL);
+                proc_close($unrelated);
+            }
         }
 
         protected function setUp(): void

@@ -13,6 +13,8 @@ final class LaunchedDeploy
 {
     private const string MARK = 'INTAKT_DEPLOY_MARK';
 
+    private const int MOST_LISTINGS_PER_SCAN = 10;
+
     /** @var array<int, int> */
     private array $groups;
 
@@ -116,31 +118,52 @@ final class LaunchedDeploy
         }
     }
 
-    // A process seen untracked can neither join a tracked group (those lie in other sessions) nor gain the random mark, and neither can its children, so its vanishing leaves nothing behind; any other vanished process makes the scan inconclusive.
+    // A process that ended (vanished, or a zombie) after the listing may have forked a child the listing missed, but that child was forked before its parent ended, so a fresh listing shows it among the pids the last one lacked; only those are read, until a listing adds no ended process. Other processes come and go on a busy host all the time, which made a rule of waiting for a whole pass without any ended process never end there. A process seen untracked or ended by the previous pass can neither join a tracked group (those lie in other sessions) nor gain the random mark, and neither can its children, so it needs no fresh listing.
     private function scan(): bool
     {
-        $conclusive = true;
         $live = [];
         $untracked = [];
-        $directories = glob('/proc/[0-9]*', GLOB_ONLYDIR);
+        $listing = $this->listing();
+        $unread = $listing;
 
-        foreach (false === $directories ? [] : $directories as $directory) {
-            $pid = (int) basename($directory);
-            $finding = $this->find($pid);
+        for ($listings = 1; $listings <= self::MOST_LISTINGS_PER_SCAN; ++$listings) {
+            $ended = false;
 
-            if (ProcessFinding::Tracked === $finding) {
-                $live[] = $pid;
-            } elseif (ProcessFinding::Untracked === $finding) {
-                $untracked[$pid] = true;
-            } elseif (!isset($this->untracked[$pid])) {
-                $conclusive = false;
+            foreach ($unread as $pid) {
+                $finding = $this->find($pid);
+
+                if (ProcessFinding::Tracked === $finding) {
+                    $live[] = $pid;
+                } elseif (ProcessFinding::Vanished !== $finding) {
+                    $untracked[$pid] = true;
+                }
+
+                $ended = $ended || (in_array($finding, [ProcessFinding::Ended, ProcessFinding::Vanished], true) && !isset($this->untracked[$pid]));
             }
+
+            if (!$ended || [] !== $live) {
+                break;
+            }
+
+            $previous = $listing;
+            $listing = $this->listing();
+            $unread = array_diff($listing, $previous);
         }
 
         $this->live = $live;
         $this->untracked = $untracked;
 
-        return $conclusive;
+        return !$ended;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function listing(): array
+    {
+        $directories = glob('/proc/[0-9]*', GLOB_ONLYDIR);
+
+        return array_map(static fn (string $directory): int => (int) basename($directory), false === $directories ? [] : $directories);
     }
 
     private function find(int $pid): ProcessFinding
@@ -155,9 +178,9 @@ final class LaunchedDeploy
         $fields = explode(' ', substr($stat, $end + 2));
         $group = (int) $fields[2];
 
-        // A zombie runs nothing and forks nothing, so it counts as gone, also when it is the last member of a tracked group.
+        // A zombie runs nothing and forks nothing any more, so it counts as gone, also when it is the last member of a tracked group; only what it forked before it ended is left to find.
         if ('Z' === $fields[0]) {
-            return ProcessFinding::Untracked;
+            return ProcessFinding::Ended;
         }
 
         return isset($this->groups[$group]) ? ProcessFinding::Tracked : $this->findByMark($pid, $group);

@@ -185,7 +185,7 @@ Built in issue #5184 (part 1 of #4970, plan T69); no command calls it yet (part 
 
 Cleanup runs after every launch, whatever the end, also when the `<stop>` closure throws (the exception then goes on to the caller). It tracks the launch's group, every process whose environment holds the launch's mark (so a descendant that moved to a new session is found too) and the group of each marked process that leads one.
 
-Each pass reaps the leader and reads every process listed in `/proc`. A pass that finds no tracked process ends the cleanup only if no listed process vanished before it was read, other than one the previous pass saw as untracked. A process that forks and exits between the listing and its read leaves a child the listing missed, so such a pass proves nothing and the next one decides; the tracked groups are kept until then.
+Each pass reaps the leader and reads every process listed in `/proc`. A process that forks and then ends (vanishes, or is left a zombie) between the listing and its read leaves a child the listing missed. That child was forked before its parent ended, so when a pass finds no tracked process but some listed process ended, other than one the previous pass saw as untracked or ended, it lists `/proc` again at once and reads only the pids the last listing lacked. It repeats until a listing adds no ended process, at most ten listings per pass; a pass that never gets there proves nothing and the next one decides, and the tracked groups are kept until a pass ends the cleanup. Other processes on a busy host start and end all the time, so the fresh listings read only the new pids instead of waiting for a whole pass in which nothing ended.
 
 It sends SIGTERM to the groups and the live processes and polls for up to two seconds, then SIGKILL for up to two more. A zombie counts as gone, also when it is the last member of a tracked group. It answers `not cleaned up` when a tracked process is still there at the deadline, or no pass was conclusive by then.
 
@@ -195,7 +195,7 @@ Known limit: a descendant that starts a new session and also clears its environm
 
 Two tests force the order by replacing a PHP function in the supervisor's namespace. `DeployProcessesEarlyLeaderTest` holds the first `proc_get_status()` until the leader has exited and left a child in its group, and checks that no signal goes to group 0.
 
-`DeployProcessesScanRaceTest` lets a process fork a child and exit right after the cleanup's `/proc` listing: the leader itself, and a marked leader of a new session whose group was not yet recorded. In each the child is gone when `run()` returns.
+`DeployProcessesScanRaceTest` lets a process fork a child and exit right after the cleanup's `/proc` listing: the leader itself (left a zombie, since nothing has reaped it yet), and a marked leader of a new session whose group was not yet recorded. In each the child is gone when `run()` returns. Its third test lists, in the first listing of every pass, an unrelated process that is reaped before it is read, as on a busy host; the cleanup still ends `succeeded`.
 
 `DeployProcessesOnTheInstallTest` runs the supervisor in a process of a migrated SQLite install (`Fixtures/deploy-processes.php`) with local stand-ins: success, launch failure, a failing command, a leader that exits at once, a program named `--version`, and a stop asked only once the descendant was seen running, after which it is gone.
 
