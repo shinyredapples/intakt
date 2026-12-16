@@ -435,7 +435,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         }
 
         $this->reads[] = sprintf('%s %s?%s', $method, $address->getPath(), $address->getQuery());
-        parse_str($address->getQuery(), $asked);
+        parse_str((string) $address->getQuery(), $asked);
         $page = is_string($asked['page'] ?? null) ? (int) $asked['page'] : 1;
         $listed = 1 === $page ? $this->listed : $this->laterPages[$page] ?? [];
         $next = '<https://api.github.com/repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page='.($page + 1).'>; rel="next"';

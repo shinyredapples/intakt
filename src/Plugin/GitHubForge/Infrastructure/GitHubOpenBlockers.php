@@ -21,8 +21,7 @@ final readonly class GitHubOpenBlockers
     ) {
     }
 
-    // Checked on the answer too, because the filter is GitHub's to apply and its answer is not trusted to have applied it.
-    // Only the `Link` header says whether a next page follows, because a page can come back short and still name one.
+    // Checked on the answer too, because GitHub's filter is not trusted; only the `Link` header says whether a next page follows.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
