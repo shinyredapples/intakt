@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
+use Intakt\Core\Budget\UseCase\Drain\ListedProcess;
 use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -20,6 +21,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(DeployProcesses::class)]
 #[CoversClass(DeployEnd::class)]
 #[CoversClass(LaunchedDeploy::class)]
+#[CoversClass(ListedProcess::class)]
 #[CoversClass(ProcessFinding::class)]
 final class DeployProcessesTest extends TestCase
 {

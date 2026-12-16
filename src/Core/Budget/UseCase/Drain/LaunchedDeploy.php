@@ -127,15 +127,7 @@ final class LaunchedDeploy
     // Every descendant started at or after the leader, so the leader's start time bounds them; /proc/uptime is no clock for it, since a container may report its own. A leader already reaped falls back to this process's start time, which is earlier and can only leave more processes undetermined.
     private static function startTimeOf(int $leader): int
     {
-        foreach ([sprintf('/proc/%d/stat', $leader), '/proc/self/stat'] as $path) {
-            $stat = @file_get_contents($path);
-
-            if (false !== $stat && false !== ($end = strrpos($stat, ')'))) {
-                return (int) (explode(' ', substr($stat, $end + 2))[19] ?? 0);
-            }
-        }
-
-        return 0;
+        return (ListedProcess::read($leader) ?? ListedProcess::read(posix_getpid()))->startedAt ?? 0;
     }
 
     // A process that ended (vanished, or a zombie) after the listing may have forked a child the listing missed, but that child was forked before its parent ended, so a fresh listing shows it among the pids the last one lacked; only those are read, until a listing adds no ended process. Other processes come and go on a busy host all the time, which made a rule of waiting for a whole pass without any ended process never end there. A process seen untracked or ended by the previous pass can neither join a tracked group (those lie in other sessions) nor gain the random mark, and neither can its children, so it needs no fresh listing.
@@ -199,36 +191,32 @@ final class LaunchedDeploy
 
     private function find(int $pid): ProcessFinding
     {
-        $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
+        $process = ListedProcess::read($pid);
 
-        // The command name may hold spaces and parentheses, so the fields are read after its last parenthesis.
-        if (false === $stat || false === ($end = strrpos($stat, ')'))) {
+        if (!$process instanceof ListedProcess) {
             return ProcessFinding::Vanished;
         }
 
-        $fields = explode(' ', substr($stat, $end + 2));
-        $group = (int) $fields[2];
-
         // A zombie runs nothing and forks nothing any more, so it counts as gone, also when it is the last member of a tracked group; only what it forked before it ended is left to find.
-        if ('Z' === $fields[0]) {
+        if ($process->isZombie()) {
             return ProcessFinding::Ended;
         }
 
-        return isset($this->groups[$group]) ? ProcessFinding::Tracked : $this->findByMark($pid, $group, (int) ($fields[19] ?? 0));
+        return isset($this->groups[$process->group]) ? ProcessFinding::Tracked : $this->findByMark($process);
     }
 
-    private function findByMark(int $pid, int $group, int $startedAt): ProcessFinding
+    private function findByMark(ListedProcess $process): ProcessFinding
     {
-        $environment = @file_get_contents(sprintf('/proc/%d/environ', $pid));
+        $environment = $process->environment();
         $marked = false !== $environment && str_contains($environment, self::MARK.'='.$this->mark."\0");
 
         // A marked process can fork and exit between the read of its status line and of its environment; the kernel then shows the zombie's environment empty or refuses it, so a fresh look at its status tells an ended process, whose child the listing may lack, from an unmarked or unreadable live one.
-        if (!$marked && $this->isGoneOrAZombie($pid)) {
+        if (!$marked && $process->hasEndedSince()) {
             return ProcessFinding::Ended;
         }
 
         if (false === $environment) {
-            return $this->findWithoutTheEnvironment($pid, $startedAt);
+            return $this->findWithoutTheEnvironment($process);
         }
 
         if (!$marked) {
@@ -236,44 +224,23 @@ final class LaunchedDeploy
         }
 
         // A marked process that leads a group of its own made that group for the deploy, so its members are tracked too, also those that cleared their environment.
-        if ($group === $pid) {
-            $this->groups[$group] = $group;
+        if ($process->group === $process->pid) {
+            $this->groups[$process->group] = $process->group;
         }
 
         return ProcessFinding::Tracked;
     }
 
-    private function isGoneOrAZombie(int $pid): bool
-    {
-        $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
-
-        return false === $stat || false === ($end = strrpos($stat, ')')) || 'Z' === substr($stat, $end + 2, 1);
-    }
-
     // Not even its own user may read the environment of a process that is not dumpable (it asked so, or it runs a setuid program), so the mark cannot tell whether the deploy started it. One that started before the launch cannot descend from it, and one that holds none of this user's ids could not be signaled; any other one is undetermined, is never signaled, and keeps the scan from proving the cleanup done.
-    private function findWithoutTheEnvironment(int $pid, int $startedAt): ProcessFinding
+    private function findWithoutTheEnvironment(ListedProcess $process): ProcessFinding
     {
-        $status = @file_get_contents(sprintf('/proc/%d/status', $pid));
+        $ours = $process->holdsOneOfTheseUserIds(posix_getuid(), posix_geteuid());
 
-        if (false === $status) {
-            return is_dir(sprintf('/proc/%d', $pid)) ? ProcessFinding::Undetermined : ProcessFinding::Vanished;
+        if (null === $ours) {
+            return ProcessFinding::Vanished;
         }
 
-        if ($startedAt < $this->launchedAt || !$this->holdsOneOfOurIds($status)) {
-            return ProcessFinding::Untracked;
-        }
-
-        return ProcessFinding::Undetermined;
-    }
-
-    // An unreadable Uid line cannot rule this user out, so it counts as holding one of its ids.
-    private function holdsOneOfOurIds(string $status): bool
-    {
-        if (1 !== preg_match('/^Uid:\s+(\d+)\s+(\d+)\s+(\d+)/m', $status, $ids)) {
-            return true;
-        }
-
-        return [] !== array_intersect([(int) $ids[1], (int) $ids[2], (int) $ids[3]], [posix_getuid(), posix_geteuid()]);
+        return $process->startedAt < $this->launchedAt || !$ours ? ProcessFinding::Untracked : ProcessFinding::Undetermined;
     }
 
     private function endedSinceThePreviousPass(int $pid, ProcessFinding $finding): bool

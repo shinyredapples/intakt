@@ -43,6 +43,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
     use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
     use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
+    use Intakt\Core\Budget\UseCase\Drain\ListedProcess;
     use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
@@ -54,6 +55,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
     #[CoversClass(DeployProcesses::class)]
     #[CoversClass(LaunchedDeploy::class)]
+    #[CoversClass(ListedProcess::class)]
     #[CoversClass(DeployEnd::class)]
     #[CoversClass(ProcessFinding::class)]
     final class DeployProcessesScanRaceTest extends TestCase

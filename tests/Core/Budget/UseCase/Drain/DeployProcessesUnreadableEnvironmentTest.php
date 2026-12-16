@@ -8,31 +8,7 @@ namespace Intakt\Core\Budget\UseCase\Drain {
     // Refuses the environment of the process the test names, as the kernel does for a process that is not dumpable, and can report that process under another user; it can also let a named process fork and exit at the one read a test picks, a moment no test can time otherwise. Without the test's marker files it passes through, so it is harmless to every later test in the process.
     function file_get_contents(string $filename): string|false
     {
-        $hidden = DeployProcessesUnreadableEnvironmentTest::hiddenPid();
-        $racer = DeployProcessesUnreadableEnvironmentTest::racerPid();
-
-        if ($racer > 0 && sprintf('/proc/%d/environ', $racer) === $filename && DeployProcessesUnreadableEnvironmentTest::disarm(DeployProcessesUnreadableEnvironmentTest::ARMED)) {
-            DeployProcessesUnreadableEnvironmentTest::handOverToTheChildOf($racer);
-
-            // Some kernels refuse a zombie's environment and others show it empty; the empty one is the case that reads as an unmarked process.
-            return DeployProcessesUnreadableEnvironmentTest::readForReal($filename) ?: '';
-        }
-
-        if ($hidden > 0 && sprintf('/proc/%d/environ', $hidden) === $filename) {
-            touch(DeployProcessesUnreadableEnvironmentTest::folder().'/'.DeployProcessesUnreadableEnvironmentTest::SCANNED);
-
-            return false;
-        }
-
-        if ($hidden > 0 && sprintf('/proc/%d/stat', $hidden) === $filename && DeployProcessesUnreadableEnvironmentTest::disarm(DeployProcessesUnreadableEnvironmentTest::NEXT_PASS)) {
-            DeployProcessesUnreadableEnvironmentTest::handOverToTheChildOf($hidden);
-        }
-
-        if ($hidden > 0 && sprintf('/proc/%d/status', $hidden) === $filename && DeployProcessesUnreadableEnvironmentTest::isForeign()) {
-            return sprintf("Name:\tsleep\nUid:\t%1\$d\t%1\$d\t%1\$d\t%1\$d\n", posix_getuid() + 1);
-        }
-
-        return DeployProcessesUnreadableEnvironmentTest::readForReal($filename);
+        return DeployProcessesUnreadableEnvironmentTest::forcedRead($filename) ?? DeployProcessesUnreadableEnvironmentTest::readForReal($filename);
     }
 }
 
@@ -40,6 +16,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
     use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
     use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
+    use Intakt\Core\Budget\UseCase\Drain\ListedProcess;
     use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
@@ -51,6 +28,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
     #[CoversClass(DeployProcesses::class)]
     #[CoversClass(LaunchedDeploy::class)]
+    #[CoversClass(ListedProcess::class)]
     #[CoversClass(DeployEnd::class)]
     #[CoversClass(ProcessFinding::class)]
     final class DeployProcessesUnreadableEnvironmentTest extends TestCase
@@ -172,24 +150,14 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             return is_file(self::folder().'/'.self::FOREIGN);
         }
 
+        public static function forcedRead(string $filename): string|false|null
+        {
+            return self::readOfTheRacer($filename) ?? self::readOfTheHidden($filename);
+        }
+
         public static function disarm(string $marker): bool
         {
             return is_file(self::folder().'/'.$marker) && unlink(self::folder().'/'.$marker);
-        }
-
-        public static function handOverToTheChildOf(int $parent): void
-        {
-            file_put_contents(self::folder().'/go', "go\n");
-
-            for ($poll = 0; $poll < 5000; ++$poll) {
-                if ((int) self::readForReal(self::folder().'/child.pid') > 0 && !self::isLive($parent)) {
-                    return;
-                }
-
-                usleep(1000);
-            }
-
-            throw new LogicException('The process did not hand over to its child.');
         }
 
         // Called from the override, because only a call outside its namespace reaches the real function.
@@ -215,6 +183,66 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             }
 
             new Filesystem()->remove(self::folder());
+        }
+
+        private static function readOfTheRacer(string $filename): ?string
+        {
+            $racer = self::racerPid();
+
+            if ($racer < 1 || sprintf('/proc/%d/environ', $racer) !== $filename || !self::disarm(self::ARMED)) {
+                return null;
+            }
+
+            self::handOverToTheChildOf($racer);
+            $environment = self::readForReal($filename);
+
+            // Shown empty because some kernels show a zombie's environment so where others refuse it, and only the empty one reads as an unmarked process.
+            return false === $environment ? '' : $environment;
+        }
+
+        private static function readOfTheHidden(string $filename): string|false|null
+        {
+            $hidden = self::hiddenPid();
+
+            return match (true) {
+                $hidden < 1 => null,
+                sprintf('/proc/%d/environ', $hidden) === $filename => self::refusedEnvironment(),
+                sprintf('/proc/%d/stat', $hidden) === $filename => self::statusLineAfterAnyHandOver($hidden, $filename),
+                sprintf('/proc/%d/status', $hidden) === $filename && self::isForeign() => sprintf("Name:\tsleep\nUid:\t%1\$d\t%1\$d\t%1\$d\t%1\$d\n", posix_getuid() + 1),
+                default => null,
+            };
+        }
+
+        // Only a cleanup pass reads the environment, so the clock's next sleep is the one between two passes, and the hand-over then falls in the pass after this one.
+        private static function refusedEnvironment(): false
+        {
+            touch(self::folder().'/'.self::SCANNED);
+
+            return false;
+        }
+
+        private static function statusLineAfterAnyHandOver(int $hidden, string $filename): string|false
+        {
+            if (self::disarm(self::NEXT_PASS)) {
+                self::handOverToTheChildOf($hidden);
+            }
+
+            return self::readForReal($filename);
+        }
+
+        private static function handOverToTheChildOf(int $parent): void
+        {
+            file_put_contents(self::folder().'/go', "go\n");
+
+            for ($poll = 0; $poll < 5000; ++$poll) {
+                if ((int) self::readForReal(self::folder().'/child.pid') > 0 && !self::isLive($parent)) {
+                    return;
+                }
+
+                usleep(1000);
+            }
+
+            throw new LogicException('The process did not hand over to its child.');
         }
 
         // Every reading is an hour after the last, so every deadline has passed by its next look; the sleeps are real, so the command gets to end.

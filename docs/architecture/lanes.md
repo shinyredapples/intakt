@@ -187,7 +187,7 @@ Cleanup runs after every launch, whatever the end, also when the `<stop>` closur
 
 Each pass reaps the leader and reads every process listed in `/proc`. A process that forks and then ends (vanishes, or is left a zombie) between the listing and its read leaves a child the listing missed. That child was forked before its parent ended.
 
-A process whose environment lacks the mark or cannot be read has its status line read again; if it is now a zombie or gone, it counts as ended. A marked process that forks and ends between the two reads would otherwise look unmarked or undetermined, since the kernel shows a zombie's environment empty or refuses it.
+`ListedProcess` holds one read of a process's status line (`/proc/<pid>/stat`: state, group, start time). A process whose environment lacks the mark or cannot be read has its status line read again; if it is now a zombie or gone, it counts as ended. A marked process that forks and ends between the two reads would otherwise look unmarked or undetermined, since the kernel shows a zombie's environment empty or refuses it.
 
 So when a pass finds no tracked process but some listed process ended, other than one the previous pass saw as untracked or ended (an undetermined one is not remembered), it lists `/proc` again at once and reads only the pids the last listing lacked. It repeats until a listing adds no ended process, at most ten listings per pass.
 
