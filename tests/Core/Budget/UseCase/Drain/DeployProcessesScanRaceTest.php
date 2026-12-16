@@ -5,12 +5,20 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Drain {
     use Intakt\Tests\Core\Budget\UseCase\Drain\DeployProcessesScanRaceTest;
 
-    // Lets the leader fork a child and exit after the cleanup listed the processes and before it reads them, a moment no test can time otherwise; without the test's marker file it passes through, so it is harmless to every later test in the process.
+    // Lets the leader fork a child and exit after the cleanup listed the processes and before it reads them, a moment no test can time otherwise, or fails or lists nothing; without the test's marker files it passes through, so it is harmless to every later test in the process.
     /**
      * @return list<string>|false
      */
     function glob(string $pattern, int $flags = 0): array|false
     {
+        if (is_file(DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::FAILED)) {
+            return false;
+        }
+
+        if (is_file(DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::EMPTY)) {
+            return [];
+        }
+
         $noisy = DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::NOISY;
 
         if (is_file($noisy)) {
@@ -54,6 +62,10 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
         public const string NOISY = 'noisy';
 
+        public const string FAILED = 'failed';
+
+        public const string EMPTY = 'empty';
+
         // Nothing has reaped the leader when the scan reads it, so it is a zombie then, not a vanished process.
         public function testAChildForkedWhileTheCleanupScansIsStillStopped(): void
         {
@@ -92,10 +104,36 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             self::assertFalse(self::isLive($child), 'the child of the detached leader outlived the cleanup');
         }
 
-        // The clock arms the noise because every pass looks at it before its first listing and the fresh listings within a pass do not, so each pass starts as on a busy host, with a listed process gone before it is read.
+        public function testACleanupWhoseProcessListingFailsEndsNotCleanedUp(): void
+        {
+            touch(self::folder().'/'.self::FAILED);
+
+            $end = new DeployProcesses(self::clockPastEveryDeadline())->run(['true'], static fn (): bool => false);
+
+            self::assertSame(DeployEnd::NotCleanedUp, $end);
+        }
+
+        public function testACleanupWhoseProcessListingIsEmptyEndsNotCleanedUp(): void
+        {
+            touch(self::folder().'/'.self::EMPTY);
+
+            $end = new DeployProcesses(self::clockPastEveryDeadline())->run(['true'], static fn (): bool => false);
+
+            self::assertSame(DeployEnd::NotCleanedUp, $end);
+        }
+
+        public function testACleanupWhoseProcessListingWorksEndsAsTheCommandDid(): void
+        {
+            $end = new DeployProcesses(self::clockPastEveryDeadline())->run(['true'], static fn (): bool => false);
+
+            self::assertSame(DeployEnd::Succeeded, $end);
+        }
+
+        // The noise is armed before the run and again at every clock reading, so the cleanup's first listing and later passes start as on a busy host, with a listed process gone before it is read.
         public function testUnrelatedProcessesThatComeAndGoDuringEachPassDoNotKeepTheCleanupFromEnding(): void
         {
             $folder = self::folder();
+            touch($folder.'/'.self::NOISY);
             $clock = self::createStub(ClockInterface::class);
             $clock->method('now')->willReturnCallback(static function () use ($folder): DatePoint {
                 touch($folder.'/'.self::NOISY);
@@ -181,6 +219,21 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             }
 
             new Filesystem()->remove(self::folder());
+        }
+
+        // Every reading is an hour after the last, so every deadline has passed by its next look; the sleeps are real, so the command gets to end.
+        private static function clockPastEveryDeadline(): ClockInterface
+        {
+            $now = new DatePoint();
+            $clock = self::createStub(ClockInterface::class);
+            $clock->method('now')->willReturnCallback(static function () use (&$now): DatePoint {
+                return $now = $now->modify('+1 hour');
+            });
+            $clock->method('sleep')->willReturnCallback(static function (float|int $seconds): void {
+                usleep((int) ($seconds * 1_000_000));
+            });
+
+            return $clock;
         }
 
         private static function isLive(int $pid): bool

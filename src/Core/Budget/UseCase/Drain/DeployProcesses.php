@@ -80,16 +80,18 @@ final readonly class DeployProcesses
         return $this->stopAll($deploy, SIGTERM) || $this->stopAll($deploy, SIGKILL);
     }
 
+    // The allowance starts at the first signal, so a slow scan can use it up but never skip the signal itself.
     private function stopAll(LaunchedDeploy $deploy, int $signal): bool
     {
         $seconds = SIGKILL === $signal ? self::KILL_SECONDS : self::GRACE_SECONDS;
-        $deadline = $this->clock->now()->modify(sprintf('+%d milliseconds', (int) ($seconds * 1000)));
+        $deadline = null;
 
         while ($deploy->hasProcessesLeft()) {
-            if ($this->clock->now() >= $deadline) {
+            if (null !== $deadline && $this->clock->now() >= $deadline) {
                 return false;
             }
 
+            $deadline ??= $this->clock->now()->modify(sprintf('+%d milliseconds', (int) ($seconds * 1000)));
             $deploy->signal($signal);
             $this->clock->sleep(self::POLL_SECONDS);
         }

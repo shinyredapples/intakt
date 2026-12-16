@@ -191,17 +191,21 @@ So when a pass finds no tracked process but some listed process ended, other tha
 
 A pass that never gets there proves nothing and the next one decides; the tracked groups are kept until a pass ends the cleanup. Other processes on a busy host start and end all the time, so the fresh listings read only the new pids instead of waiting for a whole pass in which nothing ended.
 
-It sends SIGTERM to the groups and the live processes and polls for up to two seconds, then SIGKILL for up to two more. A zombie counts as gone, also when it is the last member of a tracked group. It answers `not cleaned up` when a tracked process is still there at the deadline, or no pass was conclusive by then.
+A pass is also inconclusive when `/proc` cannot be listed or lists nothing, and when it finds an undetermined process: one whose environment cannot be read (a process that is not dumpable, or runs a setuid program), that started at or after the deploy's leader and holds one of this user's ids. An undetermined process is never signaled. One that started earlier, or holds none of this user's ids, is unrelated.
 
-Known limit: a descendant that starts a new session and also clears its environment is not tracked.
+It sends SIGTERM to the groups and the live processes and polls for up to two seconds, then SIGKILL for up to two more. Each phase signals at least once while anything is left; its two seconds start at that signal. A zombie counts as gone, also when it is the last member of a tracked group. It answers `not cleaned up` when a tracked process is still there at the deadline, or no pass was conclusive by then.
 
-`DeployProcessesTest` runs real processes: launch, launch failure, a nonzero exit with a leftover child, a stop that ends a child that left the group, a stop closure that throws, a program named `--version`, a group left with only a zombie (`succeeded`), and `not cleaned up` with a clock whose every reading is past the deadline.
+Known limits: a process that clears its environment is tracked only through the launch's group or a group a pass saw a marked process lead. So one that starts a new session is not tracked, nor one whose marked group leader ended before any pass saw it. A descendant that holds none of this user's ids (a setuid program that changed all of them) is not tracked either; this user could not signal it.
+
+`DeployProcessesTest` runs real processes: launch, launch failure, a nonzero exit with a leftover child, a stop that ends a child that left the group, a stop closure that throws, a program named `--version` and a group left with only a zombie (`succeeded`). A descendant that ignores SIGTERM is killed after the grace period, and with a clock whose every reading is past the deadline each phase still sends its signal.
+
+`DeployProcessesUnreadableEnvironmentTest` replaces `file_get_contents()` in the supervisor's namespace to refuse one process's environment. A detached process started by the deploy then leaves the cleanup `not cleaned up` and is not signaled; one started before the launch, or reported under another user, is left alone and the end is `succeeded`.
 
 Two tests force the order by replacing a PHP function in the supervisor's namespace. `DeployProcessesEarlyLeaderTest` holds the first `proc_get_status()` until the leader has exited and left a child in its group, and checks that no signal goes to group 0.
 
 `DeployProcessesScanRaceTest` lets a process fork a child and exit right after the cleanup's `/proc` listing: the leader itself (left a zombie, since nothing has reaped it yet), and a marked leader of a new session whose group was not yet recorded. In each the child is gone when `run()` returns.
 
-Its third test lists, in the first listing of every pass, an unrelated process that is reaped before it is read, as on a busy host; the cleanup still ends `succeeded`.
+Its third test lists, in the first listing of the cleanup and of later passes, an unrelated process that is reaped before it is read, as on a busy host; the cleanup still ends `succeeded`. Two more make the listing fail or list nothing, and the cleanup ends `not cleaned up`.
 
 `DeployProcessesOnTheInstallTest` runs the supervisor in a process of a migrated SQLite install (`Fixtures/deploy-processes.php`) with local stand-ins: success, launch failure, a failing command, a leader that exits at once, a program named `--version`, and a stop asked only once the descendant was seen running, after which it is gone.
 

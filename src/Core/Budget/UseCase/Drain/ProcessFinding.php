@@ -8,6 +8,7 @@ enum ProcessFinding: string
 {
     case Tracked = 'tracked';
     case Untracked = 'untracked';
+    case Undetermined = 'undetermined';
     case Ended = 'ended';
     case Vanished = 'vanished';
 }

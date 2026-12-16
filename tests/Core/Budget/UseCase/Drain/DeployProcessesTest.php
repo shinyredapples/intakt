@@ -74,21 +74,33 @@ final class DeployProcessesTest extends TestCase
         self::assertFalse($this->isLive($child), 'the descendant outlived the failed stop check');
     }
 
-    public function testADescendantStillPresentAtTheDeadlineEndsNotCleanedUp(): void
+    public function testADescendantThatIgnoresTheTermSignalIsKilledAfterTheGracePeriod(): void
     {
         $pid = $this->path('child.pid');
-        $child = 0;
+        $started = hrtime(true);
 
         try {
-            $end = $this->processes($this->clockPastEveryDeadline())->run(['sh', '-c', 'trap "" TERM; sleep 60 & echo $! > "$1"; exit 0', 'deploy', $pid], static fn (): bool => false);
-            $child = (int) file_get_contents($pid);
+            $end = $this->processes()->run(['sh', '-c', 'trap "" TERM; sleep 60 & echo $! > "$1"; exit 0', 'deploy', $pid], static fn (): bool => false);
 
-            self::assertSame(DeployEnd::NotCleanedUp, $end);
-            self::assertTrue($this->isLive($child), 'the descendant the result reports as left is gone');
+            self::assertSame(DeployEnd::Succeeded, $end);
+            self::assertFalse($this->isLive((int) file_get_contents($pid)), 'the descendant that ignored SIGTERM outlived the cleanup');
+            self::assertGreaterThanOrEqual(2.0, (hrtime(true) - $started) / 1e9, 'the cleanup ended before the grace period, so SIGTERM ended the descendant');
         } finally {
-            if ($child > 0) {
-                posix_kill($child, SIGKILL);
-            }
+            $this->kill((int) @file_get_contents($pid));
+        }
+    }
+
+    // Every reading of this clock is past every deadline, so only a signal sent before the first deadline check can end the descendant.
+    public function testEachPhaseSignalsOnceEvenWhenItsAllowanceIsGoneBeforeItsFirstSignal(): void
+    {
+        $pid = $this->path('child.pid');
+
+        try {
+            (void) $this->processes($this->clockPastEveryDeadline())->run(['sh', '-c', 'trap "" TERM; sleep 60 & echo $! > "$1"; exit 0', 'deploy', $pid], static fn (): bool => false);
+
+            self::assertTrue($this->endsWithin(5.0, (int) file_get_contents($pid)), 'no SIGKILL reached the descendant that ignored SIGTERM');
+        } finally {
+            $this->kill((int) @file_get_contents($pid));
         }
     }
 
@@ -124,7 +136,7 @@ final class DeployProcessesTest extends TestCase
             self::assertTrue($this->isZombie((int) file_get_contents($this->path('zombie.pid'))), 'the group did not end with only a zombie in it');
             self::assertSame(DeployEnd::Succeeded, $end);
         } finally {
-            posix_kill((int) @file_get_contents($this->path('parent.pid')), SIGKILL);
+            $this->kill((int) @file_get_contents($this->path('parent.pid')));
         }
     }
 
@@ -179,6 +191,29 @@ final class DeployProcessesTest extends TestCase
         $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
 
         return false !== $stat && !str_contains(substr($stat, (int) strrpos($stat, ')')), ' Z ');
+    }
+
+    private function endsWithin(float $seconds, int $pid): bool
+    {
+        $deadline = hrtime(true) + (int) ($seconds * 1e9);
+
+        while ($this->isLive($pid)) {
+            if (hrtime(true) >= $deadline) {
+                return false;
+            }
+
+            usleep(10_000);
+        }
+
+        return true;
+    }
+
+    // Only a positive pid, because posix_kill() with 0 or a negative pid signals a whole group, the test runner's own among them.
+    private function kill(int $pid): void
+    {
+        if ($pid > 0 && $this->isLive($pid)) {
+            posix_kill($pid, SIGKILL);
+        }
     }
 
     private function isZombie(int $pid): bool
