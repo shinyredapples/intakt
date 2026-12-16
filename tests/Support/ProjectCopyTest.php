@@ -6,6 +6,7 @@ namespace Intakt\Tests\Support;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(ProjectCopy::class)]
@@ -62,6 +63,28 @@ final class ProjectCopyTest extends TestCase
         $this->refresh();
 
         self::assertSame($before, $this->inodeOfTheCheckoutsAutoloadFile());
+    }
+
+    // Because a full vendor copy per test process filled the CI's 1 GB temporary directory when several of these classes ran side by side.
+    public function testTheCopysPackagesLinkToTheCheckoutsWhileItsAutoloadFilesAreItsOwn(): void
+    {
+        $this->refresh();
+        $vendor = $this->project.'/vendor';
+
+        self::assertTrue(is_link($vendor.'/symfony'));
+        self::assertSame(realpath(self::ROOT.'/vendor/symfony'), realpath($vendor.'/symfony'));
+        self::assertFalse(is_link($vendor.'/composer'));
+        self::assertFalse(is_link($vendor.'/autoload.php'));
+        self::assertFalse(is_link($vendor.'/bin'));
+        self::assertSame(realpath($this->project), dirname((string) realpath($vendor.'/composer'), 2));
+    }
+
+    public function testAFailedCopyReportsTheErrorOutputOfTheCopy(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessageMatches('/^copying the project to .+ failed with exit code 1: .*no-such-path.*No such file or directory/');
+
+        ProjectCopy::refresh(self::ROOT, $this->project, 'no-such-path');
     }
 
     protected function setUp(): void
