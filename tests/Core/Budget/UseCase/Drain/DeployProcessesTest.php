@@ -10,6 +10,7 @@ use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
 use Intakt\Core\Budget\UseCase\Drain\ListedProcess;
 use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
+use Intakt\Tests\Support\ProcessStatusLine;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -47,7 +48,7 @@ final class DeployProcessesTest extends TestCase
         $end = $this->processes()->run(['sh', '-c', sprintf('sleep 60 & echo $! > %s; exit 3', $pid)], static fn (): bool => false);
 
         self::assertSame(DeployEnd::Failed, $end);
-        self::assertFalse($this->isLive((int) file_get_contents($pid)));
+        self::assertFalse(ProcessStatusLine::isLive((int) file_get_contents($pid)));
     }
 
     public function testAStopCheckThatThrowsStillCleansUpTheDeploysProcesses(): void
@@ -73,7 +74,7 @@ final class DeployProcessesTest extends TestCase
         }
 
         self::assertGreaterThan(0, $child);
-        self::assertFalse($this->isLive($child), 'the descendant outlived the failed stop check');
+        self::assertFalse(ProcessStatusLine::isLive($child), 'the descendant outlived the failed stop check');
     }
 
     public function testADescendantThatIgnoresTheTermSignalIsKilledAfterTheGracePeriod(): void
@@ -85,7 +86,7 @@ final class DeployProcessesTest extends TestCase
             $end = $this->processes()->run(['sh', '-c', 'trap "" TERM; sleep 60 & echo $! > "$1"; exit 0', 'deploy', $pid], static fn (): bool => false);
 
             self::assertSame(DeployEnd::Succeeded, $end);
-            self::assertFalse($this->isLive((int) file_get_contents($pid)), 'the descendant that ignored SIGTERM outlived the cleanup');
+            self::assertFalse(ProcessStatusLine::isLive((int) file_get_contents($pid)), 'the descendant that ignored SIGTERM outlived the cleanup');
             self::assertGreaterThanOrEqual(2.0, (hrtime(true) - $started) / 1e9, 'the cleanup ended before the grace period, so SIGTERM ended the descendant');
         } finally {
             $this->kill((int) @file_get_contents($pid));
@@ -117,15 +118,16 @@ final class DeployProcessesTest extends TestCase
         $end = $this->processes()->run(['sh', '-c', $script], $stop);
 
         self::assertSame(DeployEnd::Stopped, $end);
-        self::assertFalse($this->isLive((int) file_get_contents($pid)));
+        self::assertFalse(ProcessStatusLine::isLive((int) file_get_contents($pid)));
     }
 
     public function testAGroupWhoseOnlyMemberLeftIsAZombieCountsAsCleanedUp(): void
     {
         $inner = 'sleep 0.2 & echo $! > "$1/zombie.pid"; echo $$ > "$1/parent.pid"; exec env -i setsid -- sleep 60';
         $outer = 'sh -c "$1" deploy "$2" & while [ ! -e "$2/go" ]; do sleep 0.01; done; exit 0';
+        // The test lets the deploy end only after the parent's setsid, because until then the parent is still a live member of the launch's group.
         $stop = function (): bool {
-            if ($this->isZombie((int) @file_get_contents($this->path('zombie.pid'))) && $this->leadsItsOwnGroup((int) @file_get_contents($this->path('parent.pid')))) {
+            if (ProcessStatusLine::isZombie((int) @file_get_contents($this->path('zombie.pid'))) && ProcessStatusLine::leadsItsOwnGroup((int) @file_get_contents($this->path('parent.pid')))) {
                 touch($this->path('go'));
             }
 
@@ -135,7 +137,7 @@ final class DeployProcessesTest extends TestCase
         try {
             $end = $this->processes()->run(['sh', '-c', $outer, 'deploy', $inner, $this->directory], $stop);
 
-            self::assertTrue($this->isZombie((int) file_get_contents($this->path('zombie.pid'))), 'the group did not end with only a zombie in it');
+            self::assertTrue(ProcessStatusLine::isZombie((int) file_get_contents($this->path('zombie.pid'))), 'the group did not end with only a zombie in it');
             self::assertSame(DeployEnd::Succeeded, $end);
         } finally {
             $this->kill((int) @file_get_contents($this->path('parent.pid')));
@@ -188,18 +190,11 @@ final class DeployProcessesTest extends TestCase
         return $this->directory.'/'.$name;
     }
 
-    private function isLive(int $pid): bool
-    {
-        $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
-
-        return false !== $stat && !str_contains(substr($stat, (int) strrpos($stat, ')')), ' Z ');
-    }
-
     private function endsWithin(float $seconds, int $pid): bool
     {
         $deadline = hrtime(true) + (int) ($seconds * 1e9);
 
-        while ($this->isLive($pid)) {
+        while (ProcessStatusLine::isLive($pid)) {
             if (hrtime(true) >= $deadline) {
                 return false;
             }
@@ -213,30 +208,9 @@ final class DeployProcessesTest extends TestCase
     // Only a positive pid, because posix_kill() with 0 or a negative pid signals a whole group, the test runner's own among them.
     private function kill(int $pid): void
     {
-        if ($pid > 0 && $this->isLive($pid)) {
+        if ($pid > 0 && ProcessStatusLine::isLive($pid)) {
             posix_kill($pid, SIGKILL);
         }
-    }
-
-    private function isZombie(int $pid): bool
-    {
-        $stat = $pid > 0 ? @file_get_contents(sprintf('/proc/%d/stat', $pid)) : false;
-
-        return false !== $stat && str_starts_with(substr($stat, (int) strrpos($stat, ')')), ') Z ');
-    }
-
-    // The test lets the deploy end only after the parent's setsid, because until then the parent is still a live member of the launch's group.
-    private function leadsItsOwnGroup(int $pid): bool
-    {
-        $stat = $pid > 0 ? @file_get_contents(sprintf('/proc/%d/stat', $pid)) : false;
-
-        if (false === $stat) {
-            return false;
-        }
-
-        $fields = explode(' ', substr($stat, (int) strrpos($stat, ')') + 2));
-
-        return (int) $fields[2] === $pid;
     }
 
     private function withPath(string $folder, Closure $work): mixed

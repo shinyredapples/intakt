@@ -30,7 +30,8 @@ namespace Intakt\Core\Budget\UseCase\Drain {
         $listing = DeployProcessesScanRaceTest::listedForReal($pattern, $flags);
         $armed = DeployProcessesScanRaceTest::folder().'/'.DeployProcessesScanRaceTest::ARMED;
 
-        if (is_file($armed)) {
+        // Armed before the launch, it waits for the leader's pid, so the listing made just before the launch passes through.
+        if (is_file($armed) && (int) @file_get_contents(DeployProcessesScanRaceTest::folder().'/leader.pid') > 0) {
             unlink($armed);
             DeployProcessesScanRaceTest::forkAfterTheListing();
         }
@@ -45,6 +46,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
     use Intakt\Core\Budget\UseCase\Drain\ListedProcess;
     use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
+    use Intakt\Tests\Support\ProcessStatusLine;
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
     use PHPUnit\Framework\TestCase;
@@ -88,7 +90,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
             self::assertSame(DeployEnd::Stopped, $end);
             self::assertGreaterThan(0, $child, 'the leader never forked its child');
-            self::assertFalse(self::isLive($child), 'the child forked during the scan outlived the cleanup');
+            self::assertFalse(ProcessStatusLine::isLive($child), 'the child forked during the scan outlived the cleanup');
         }
 
         public function testAChildOfAMarkedDetachedLeaderThatExitsWhileTheCleanupScansIsStillStopped(): void
@@ -103,7 +105,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
             self::assertSame(DeployEnd::Succeeded, $end);
             self::assertGreaterThan(0, $child, 'the detached leader never forked its child');
-            self::assertFalse(self::isLive($child), 'the child of the detached leader outlived the cleanup');
+            self::assertFalse(ProcessStatusLine::isLive($child), 'the child of the detached leader outlived the cleanup');
         }
 
         public function testACleanupWhoseProcessListingFailsEndsNotCleanedUp(): void
@@ -131,22 +133,22 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             self::assertSame(DeployEnd::Succeeded, $end);
         }
 
-        // The noise is armed before the run and again at every clock reading, so the cleanup's first listing and later passes start as on a busy host, with a listed process gone before it is read.
+        // The noise is armed at every clock sleep and reading; the command runs past the first poll, so the cleanup's first listing and later passes start as on a busy host, with a listed process gone before it is read.
         public function testUnrelatedProcessesThatComeAndGoDuringEachPassDoNotKeepTheCleanupFromEnding(): void
         {
             $folder = self::folder();
-            touch($folder.'/'.self::NOISY);
             $clock = self::createStub(ClockInterface::class);
             $clock->method('now')->willReturnCallback(static function () use ($folder): DatePoint {
                 touch($folder.'/'.self::NOISY);
 
                 return new DatePoint();
             });
-            $clock->method('sleep')->willReturnCallback(static function (float|int $seconds): void {
+            $clock->method('sleep')->willReturnCallback(static function (float|int $seconds) use ($folder): void {
+                touch($folder.'/'.self::NOISY);
                 usleep((int) ($seconds * 1_000_000));
             });
 
-            $end = new DeployProcesses($clock)->run(['true'], static fn (): bool => false);
+            $end = new DeployProcesses($clock)->run(['sleep', '0.2'], static fn (): bool => false);
 
             self::assertSame(DeployEnd::Succeeded, $end);
         }
@@ -165,7 +167,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             for ($poll = 0; $poll < 5000; ++$poll) {
                 $leader = (int) @file_get_contents($folder.'/leader.pid');
 
-                if ((int) @file_get_contents($folder.'/child.pid') > 0 && !self::isLive($leader)) {
+                if ((int) @file_get_contents($folder.'/child.pid') > 0 && !ProcessStatusLine::isLive($leader)) {
                     return;
                 }
 
@@ -215,7 +217,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             foreach (['child.pid', 'leader.pid'] as $name) {
                 $pid = (int) @file_get_contents(self::folder().'/'.$name);
 
-                if ($pid > 0 && self::isLive($pid)) {
+                if ($pid > 0 && ProcessStatusLine::isLive($pid)) {
                     posix_kill($pid, SIGKILL);
                 }
             }
@@ -236,13 +238,6 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             });
 
             return $clock;
-        }
-
-        private static function isLive(int $pid): bool
-        {
-            $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
-
-            return false !== $stat && ' Z ' !== substr($stat, (int) strrpos($stat, ')') + 1, 3);
         }
     }
 }

@@ -193,7 +193,11 @@ So when a pass finds no tracked process but some listed process ended, other tha
 
 A pass that never gets there proves nothing and the next one decides; the tracked groups are kept until a pass ends the cleanup. Other processes on a busy host start and end all the time, so the fresh listings read only the new pids instead of waiting for a whole pass in which nothing ended.
 
-A pass is also inconclusive when `/proc` cannot be listed or lists nothing, and when it finds an undetermined process: one whose environment cannot be read (a process that is not dumpable, or runs a setuid program), that started at or after the deploy's leader and holds one of this user's ids. An undetermined process is never signaled. One that started earlier, or holds none of this user's ids, is unrelated.
+A pass is also inconclusive when `/proc` cannot be listed or lists nothing, and when it finds an undetermined process. One kind is a process of this user whose status line cannot be read while its `/proc` folder stays: only a gone folder counts as vanished, and a folder of another user, as `hidepid` shows them, is left alone.
+
+The other kind is a process whose environment cannot be read (a process that is not dumpable, or runs a setuid program), that started at or after the deploy's leader and holds one of this user's ids. An undetermined process is never signaled. One that started earlier, or holds none of this user's ids, is unrelated.
+
+The deploy's start is the leader's start time. Just before the launch, `LaunchedDeploy` lists `/proc` and keeps each process's start time: a process in that listing with the same start time cannot descend from the launch, and when the leader has exited and been reaped before its status line is read, the newest start in that listing bounds the launch instead.
 
 It sends SIGTERM to the groups and the live processes and polls for up to two seconds, then SIGKILL for up to two more. Each phase signals at least once while anything is left; its two seconds start at that signal. A zombie counts as gone, also when it is the last member of a tracked group. It answers `not cleaned up` when a tracked process is still there at the deadline, or no pass was conclusive by then.
 
@@ -202,6 +206,8 @@ Known limits: a process that clears its environment is tracked only through the 
 `DeployProcessesTest` runs real processes: launch, launch failure, a nonzero exit with a leftover child, a stop that ends a child that left the group, a stop closure that throws, a program named `--version` and a group left with only a zombie (`succeeded`). A descendant that ignores SIGTERM is killed after the grace period, and with a clock whose every reading is past the deadline each phase still sends its signal.
 
 `DeployProcessesUnreadableEnvironmentTest` replaces `file_get_contents()` in the supervisor's namespace to refuse one process's environment. A detached process started by the deploy then leaves the cleanup `not cleaned up` and is not signaled; one started before the launch, or reported under another user, is left alone and the end is `succeeded`.
+
+It also refuses a detached marked process's status line, which leaves the cleanup `not cleaned up`, and a leader's first status line, as if the leader were already reaped: a process listed just before that launch is then left alone (`succeeded`).
 
 The same test forces two orders, each leaving a child the listing missed that is gone when `run()` returns: a marked leader that forks and ends between the reads of its status line and its environment (its environment then read as empty), and an undetermined process that forks and ends in the pass after the one that found it undetermined.
 

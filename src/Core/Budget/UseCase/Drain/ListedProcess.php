@@ -37,11 +37,17 @@ final readonly class ListedProcess
         return 'Z' === $this->state;
     }
 
+    // A status line that cannot be read while the process's folder is still there shows nothing about its end, so only a gone folder or a zombie counts as ended.
     public function hasEndedSince(): bool
     {
         $now = self::read($this->pid);
 
-        return !$now instanceof self || $now->isZombie();
+        return $now instanceof self ? $now->isZombie() : self::isGone($this->pid);
+    }
+
+    public static function isGone(int $pid): bool
+    {
+        return !is_dir(sprintf('/proc/%d', $pid));
     }
 
     public function environment(): string|false
@@ -55,7 +61,7 @@ final readonly class ListedProcess
         $status = @file_get_contents(sprintf('/proc/%d/status', $this->pid));
 
         if (false === $status) {
-            return is_dir(sprintf('/proc/%d', $this->pid)) ? true : null;
+            return self::isGone($this->pid) ? null : true;
         }
 
         if (1 !== preg_match('/^Uid:\s+(\d+)\s+(\d+)\s+(\d+)/m', $status, $ids)) {

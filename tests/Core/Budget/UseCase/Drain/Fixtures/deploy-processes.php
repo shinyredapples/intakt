@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Doctrine\DBAL\Connection;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Kernel;
+use Intakt\Tests\Support\ProcessStatusLine;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Dotenv\Dotenv;
 
@@ -21,12 +22,6 @@ assert(false !== $options && is_string($options['scenario'] ?? null) && is_strin
 $scenario = $options['scenario'];
 $folder = $options['folder'];
 $childFile = $folder.'/child.pid';
-
-$isLive = static function (int $pid): bool {
-    $stat = $pid > 0 ? @file_get_contents(sprintf('/proc/%d/stat', $pid)) : false;
-
-    return false !== $stat && !str_starts_with(substr($stat, (int) strrpos($stat, ')')), ') Z ');
-};
 
 $connection = $services->get(Connection::class);
 printf("install: %s, budget_owner_hold %s\n", $connection->getDatabasePlatform()::class, $connection->createSchemaManager()->tablesExist(['budget_owner_hold']) ? 'present' : 'missing');
@@ -51,10 +46,10 @@ if ('dash-led' === $scenario) {
 
 // Asks for the stop only once the descendant is seen running, so the report proves it was there before the cleanup began.
 if ('stopped' === $scenario) {
-    $stopRequested = static function () use ($childFile, $isLive): bool {
+    $stopRequested = static function () use ($childFile): bool {
         $child = (int) @file_get_contents($childFile);
 
-        if (!$isLive($child)) {
+        if (!ProcessStatusLine::isLive($child)) {
             return false;
         }
 
@@ -74,7 +69,7 @@ if (is_file($folder.'/out')) {
 $child = (int) @file_get_contents($childFile);
 
 if ($child > 0) {
-    $left = $isLive($child);
+    $left = ProcessStatusLine::isLive($child);
     printf("descendant: %s when run() returned\n", $left ? 'still running' : 'gone');
 
     if ($left) {

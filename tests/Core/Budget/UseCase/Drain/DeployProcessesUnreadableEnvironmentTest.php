@@ -18,6 +18,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
     use Intakt\Core\Budget\UseCase\Drain\ListedProcess;
     use Intakt\Core\Budget\UseCase\Drain\ProcessFinding;
+    use Intakt\Tests\Support\ProcessStatusLine;
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
     use PHPUnit\Framework\TestCase;
@@ -45,6 +46,10 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
         private const string FOREIGN = 'foreign';
 
+        private const string STATUS_REFUSED = 'status-refused';
+
+        private const string LEADER_UNREAD = 'leader-unread';
+
         // The marked leader runs in a session whose leader carries no mark and reaps nothing, so it stays a zombie once it exits; it forks and exits after the cleanup read its status line and before it reads its environment.
         public function testAChildOfAMarkedLeaderThatExitsBetweenTheReadsOfItsStatusAndItsEnvironmentIsStillStopped(): void
         {
@@ -59,7 +64,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
             self::assertSame(DeployEnd::Succeeded, $end);
             self::assertGreaterThan(0, $child, 'the marked leader never forked its child');
-            self::assertFalse(self::isLive($child), 'the child of the marked leader outlived the cleanup');
+            self::assertFalse(ProcessStatusLine::isLive($child), 'the child of the marked leader outlived the cleanup');
         }
 
         // The first pass finds the process undetermined; in the next one it forks and exits after the listing and before it is read, so only a fresh listing shows its child.
@@ -83,7 +88,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
             self::assertSame(DeployEnd::Succeeded, $end);
             self::assertGreaterThan(0, $child, 'the undetermined process never forked its child');
-            self::assertFalse(self::isLive($child), 'the child of the undetermined process outlived the cleanup');
+            self::assertFalse(ProcessStatusLine::isLive($child), 'the child of the undetermined process outlived the cleanup');
         }
 
         // The detached process leads a session of its own and its environment cannot be read, so nothing shows whether the deploy started it: it is neither signaled nor taken as gone.
@@ -92,7 +97,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             $end = new DeployProcesses(self::clockPastEveryDeadline())->run(self::deployLeavingADetachedSleep(), static fn (): bool => false);
 
             self::assertSame(DeployEnd::NotCleanedUp, $end);
-            self::assertTrue(self::isLive(self::hiddenPid()), 'the undetermined process was signaled');
+            self::assertTrue(ProcessStatusLine::isLive(self::hiddenPid()), 'the undetermined process was signaled');
         }
 
         public function testAProcessThatStartedBeforeTheLaunchIsLeftAloneWhenItsEnvironmentCannotBeRead(): void
@@ -112,7 +117,46 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
                 $end = new DeployProcesses(new NativeClock())->run(['true'], static fn (): bool => false);
 
                 self::assertSame(DeployEnd::Succeeded, $end);
-                self::assertTrue(self::isLive(self::hiddenPid()), 'the unrelated process was signaled');
+                self::assertTrue(ProcessStatusLine::isLive(self::hiddenPid()), 'the unrelated process was signaled');
+            } finally {
+                proc_terminate($unrelated, SIGKILL);
+                proc_close($unrelated);
+            }
+        }
+
+        // The detached process carries the mark, but neither its status line nor its environment can be read while its folder stays, so nothing shows that it ended: the scan stays inconclusive instead of taking it as gone.
+        public function testADetachedProcessWhoseStatusLineCannotBeReadLeavesTheCleanupNotCleanedUp(): void
+        {
+            touch(self::folder().'/'.self::STATUS_REFUSED);
+
+            $end = new DeployProcesses(self::clockPastEveryDeadline())->run(self::deployLeavingADetachedSleep(), static fn (): bool => false);
+
+            self::assertSame(DeployEnd::NotCleanedUp, $end);
+            self::assertTrue(ProcessStatusLine::isLive(self::hiddenPid()), 'the process whose status line could not be read was signaled');
+        }
+
+        // The leader's status line reads as gone, as when it exits and is reaped before the supervisor reads it, so the launch's start falls back to the listing made just before it, which already holds the unrelated process.
+        public function testAProcessListedJustBeforeTheLaunchIsLeftAloneWhenTheLeaderIsGoneBeforeItsStartIsRead(): void
+        {
+            $nowhere = ['file', '/dev/null', 'r'];
+            $discard = ['file', '/dev/null', 'w'];
+            $unrelated = proc_open(['sleep', '60'], [$nowhere, $discard, $discard], $pipes);
+
+            if (false === $unrelated) {
+                throw new LogicException('The unrelated process did not start.');
+            }
+
+            try {
+                file_put_contents(self::folder().'/'.self::HIDDEN, (string) proc_get_status($unrelated)['pid']);
+                usleep(50_000);
+                $listed = glob('/proc/[0-9]*', GLOB_ONLYDIR);
+                file_put_contents(self::folder().'/'.self::LEADER_UNREAD, implode(' ', array_map(intval(...), array_map(basename(...), false === $listed ? [] : $listed))));
+
+                $end = new DeployProcesses(self::clockPastEveryDeadline())->run(['sleep', '0.2'], static fn (): bool => false);
+
+                self::assertFalse(self::disarm(self::LEADER_UNREAD), 'the leader\'s status line was never read');
+                self::assertSame(DeployEnd::Succeeded, $end);
+                self::assertTrue(ProcessStatusLine::isLive(self::hiddenPid()), 'the unrelated process was signaled');
             } finally {
                 proc_terminate($unrelated, SIGKILL);
                 proc_close($unrelated);
@@ -126,7 +170,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             $end = new DeployProcesses(self::clockPastEveryDeadline())->run(self::deployLeavingADetachedSleep(), static fn (): bool => false);
 
             self::assertSame(DeployEnd::Succeeded, $end);
-            self::assertTrue(self::isLive(self::hiddenPid()), 'the process of another user was signaled');
+            self::assertTrue(ProcessStatusLine::isLive(self::hiddenPid()), 'the process of another user was signaled');
         }
 
         // One folder per PHPUnit process, because the override above knows no test instance.
@@ -152,7 +196,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
 
         public static function forcedRead(string $filename): string|false|null
         {
-            return self::readOfTheRacer($filename) ?? self::readOfTheHidden($filename);
+            return self::readOfTheRacer($filename) ?? self::readOfTheHidden($filename) ?? self::readOfANewChild($filename);
         }
 
         public static function disarm(string $marker): bool
@@ -177,7 +221,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             foreach ([self::HIDDEN, self::RACER, 'child.pid', 'session.pid'] as $name) {
                 $pid = (int) self::readForReal(self::folder().'/'.$name);
 
-                if ($pid > 0 && self::isLive($pid)) {
+                if ($pid > 0 && ProcessStatusLine::isLive($pid)) {
                     posix_kill($pid, SIGKILL);
                 }
             }
@@ -207,10 +251,30 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             return match (true) {
                 $hidden < 1 => null,
                 sprintf('/proc/%d/environ', $hidden) === $filename => self::refusedEnvironment(),
+                sprintf('/proc/%d/stat', $hidden) === $filename && is_file(self::folder().'/'.self::STATUS_REFUSED) => false,
                 sprintf('/proc/%d/stat', $hidden) === $filename => self::statusLineAfterAnyHandOver($hidden, $filename),
                 sprintf('/proc/%d/status', $hidden) === $filename && self::isForeign() => sprintf("Name:\tsleep\nUid:\t%1\$d\t%1\$d\t%1\$d\t%1\$d\n", posix_getuid() + 1),
                 default => null,
             };
+        }
+
+        // The leader's pid is unknown until the launch, so the first child of this process that was not listed when the test armed the read is taken for it.
+        private static function readOfANewChild(string $filename): ?false
+        {
+            $armed = self::folder().'/'.self::LEADER_UNREAD;
+
+            if (1 !== preg_match('#^/proc/(\d+)/stat$#', $filename, $match) || !is_file($armed)) {
+                return null;
+            }
+
+            $listed = array_map(intval(...), explode(' ', (string) self::readForReal($armed)));
+            $pid = (int) $match[1];
+
+            if (in_array($pid, $listed, true) || getmypid() !== ProcessStatusLine::parentOf($pid) || !self::disarm(self::LEADER_UNREAD)) {
+                return null;
+            }
+
+            return false;
         }
 
         // Only a cleanup pass reads the environment, so the clock's next sleep is the one between two passes, and the hand-over then falls in the pass after this one.
@@ -235,7 +299,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             file_put_contents(self::folder().'/go', "go\n");
 
             for ($poll = 0; $poll < 5000; ++$poll) {
-                if ((int) self::readForReal(self::folder().'/child.pid') > 0 && !self::isLive($parent)) {
+                if ((int) self::readForReal(self::folder().'/child.pid') > 0 && !ProcessStatusLine::isLive($parent)) {
                     return;
                 }
 
@@ -269,13 +333,6 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             $launcher = 'setsid -- sh -c "$1" deploy "$2" & while [ ! -s "$2/'.self::HIDDEN.'" ]; do sleep 0.01; done; exit 0';
 
             return ['sh', '-c', $launcher, 'deploy', $detached, self::folder()];
-        }
-
-        private static function isLive(int $pid): bool
-        {
-            $stat = $pid > 0 ? self::readForReal(sprintf('/proc/%d/stat', $pid)) : false;
-
-            return false !== $stat && ' Z ' !== substr($stat, (int) strrpos($stat, ')') + 1, 3);
         }
     }
 }

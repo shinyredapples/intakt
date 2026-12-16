@@ -46,6 +46,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
     use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
     use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
     use Intakt\Core\Budget\UseCase\Drain\LaunchedDeploy;
+    use Intakt\Tests\Support\ProcessStatusLine;
     use LogicException;
     use PHPUnit\Framework\Attributes\CoversClass;
     use PHPUnit\Framework\TestCase;
@@ -78,7 +79,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             self::assertFileDoesNotExist($folder.'/'.self::OWN_GROUP, 'cleanup signaled the supervisor\'s own process group');
             self::assertSame(DeployEnd::Succeeded, $end);
             self::assertGreaterThan(0, $child);
-            self::assertFalse(self::isLive($child), 'the leader\'s child outlived the cleanup');
+            self::assertFalse(ProcessStatusLine::isLive($child), 'the leader\'s child outlived the cleanup');
         }
 
         public function testALaunchWithoutAUsablePidIsRefusedBeforeAnySignal(): void
@@ -108,7 +109,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             for ($poll = 0; $poll < 5000; ++$poll) {
                 $leader = (int) @file_get_contents($folder.'/leader.pid');
 
-                if ($leader > 0 && !self::isLive($leader)) {
+                if ($leader > 0 && !ProcessStatusLine::isLive($leader)) {
                     rename($folder.'/'.self::HOLD, $folder.'/'.self::HELD);
 
                     return;
@@ -145,18 +146,11 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
         {
             $child = (int) @file_get_contents(self::folder().'/child.pid');
 
-            if ($child > 0 && self::isLive($child)) {
+            if ($child > 0 && ProcessStatusLine::isLive($child)) {
                 posix_kill($child, SIGKILL);
             }
 
             new Filesystem()->remove(self::folder());
-        }
-
-        private static function isLive(int $pid): bool
-        {
-            $stat = @file_get_contents(sprintf('/proc/%d/stat', $pid));
-
-            return false !== $stat && ' Z ' !== substr($stat, (int) strrpos($stat, ')') + 1, 3);
         }
     }
 }
