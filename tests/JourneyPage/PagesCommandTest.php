@@ -139,7 +139,9 @@ final class PagesCommandTest extends TestCase
 
     public function testThePublishedPagesLinkTheStylesheetAndTheScriptWithTheHashOfThePublishedFile(): void
     {
-        $this->runPages();
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
 
         foreach (['index.html', 'team.html'] as $page) {
             self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'"></script>', $this->site($page), $page);
@@ -150,14 +152,16 @@ final class PagesCommandTest extends TestCase
     public function testChangedAssetContentChangesTheVersionInEveryPublishedPage(): void
     {
         $this->runPages();
-        $before = $this->version('assets/site.css').$this->version('assets/theme.js');
+        $beforeCss = $this->version('assets/site.css');
+        $beforeJs = $this->version('assets/theme.js');
         file_put_contents($this->root.'/docs/pages/assets/site.css', "body { color: #222; }\n");
         file_put_contents($this->root.'/docs/pages/assets/theme.js', "document.documentElement.dataset.theme = 'dark';\n");
 
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertNotSame($before, $this->version('assets/site.css').$this->version('assets/theme.js'));
+        self::assertNotSame($beforeCss, $this->version('assets/site.css'));
+        self::assertNotSame($beforeJs, $this->version('assets/theme.js'));
 
         foreach (['index.html', 'team.html'] as $page) {
             self::assertStringContainsString('assets/theme.js?v='.$this->version('assets/theme.js').'"', $this->site($page), $page);
@@ -165,18 +169,34 @@ final class PagesCommandTest extends TestCase
         }
     }
 
+    public function testOtherValidSpellingsOfALocalAssetLinkAreVersionedAndTagLikeTextIsLeftAlone(): void
+    {
+        $comment = "<!-- <link rel=\"stylesheet\" href=\"assets/site.css\"> -->\n";
+        $plain = "<link data-rel=\"stylesheet\" href=\"assets/site.css\">\n<script>var a = '<link rel=\"stylesheet\" href=\"assets/site.css\">';</script>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n".$comment."<link rel = stylesheet href = ./assets/site.css?x=1#top>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css'>\n<script src=assets/theme.js></script>\n".$plain);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        $css = $this->version('assets/site.css');
+        $js = $this->version('assets/theme.js');
+        self::assertSame("<!doctype html>\n".$comment."<link rel = stylesheet href = assets/site.css?x=1&v=".$css."#top>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<script src=assets/theme.js?v=".$js."></script>\n".$plain, $this->site('index.html'));
+    }
+
     public function testTheSourcePagesKeepTheirPlainLinks(): void
     {
-        $this->runPages();
+        $run = $this->runPages();
 
-        self::assertSame(self::FRONT_PAGE['index.html'], (string) file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'],(string) file_get_contents($this->root.'/docs/pages/index.html'));
         self::assertSame(self::FRONT_PAGE['team.html'], (string) file_get_contents($this->root.'/docs/pages/team.html'));
     }
 
     public function testALinkToAnAssetThatIsNeitherStylesheetNorScriptKeepsItsPlainPath(): void
     {
-        $this->runPages();
+        $run = $this->runPages();
 
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertStringContainsString('<link rel="icon" href="assets/favicon-32.png">', $this->site('index.html'));
     }
 
@@ -185,8 +205,9 @@ final class PagesCommandTest extends TestCase
         new Filesystem()->dumpFile($this->root.'/docs/pages/assets/js/menu.js', "menu();\n");
         file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<script defer src='assets/js/menu.js'></script>\n");
 
-        $this->runPages();
+        $run = $this->runPages();
 
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertStringContainsString("src='assets/js/menu.js?v=".$this->version('assets/js/menu.js')."'", $this->site('index.html'));
     }
 
@@ -194,8 +215,9 @@ final class PagesCommandTest extends TestCase
     {
         file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<link rel=\"stylesheet\" href=\"team.html\">\n<script src=\"https://example.com/x.js\"></script>\n");
 
-        $this->runPages();
+        $run = $this->runPages();
 
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertSame("<!doctype html>\n<link rel=\"stylesheet\" href=\"team.html\">\n<script src=\"https://example.com/x.js\"></script>\n", $this->site('index.html'));
     }
 

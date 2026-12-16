@@ -111,13 +111,57 @@ foreach ($sources as $file) {
 }
 
 // Pages lets a browser keep a stylesheet or script for ten minutes, so a page names each one by its content's hash: an old copy would style a new page.
+$attribute = '(?<=\s)(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?:"(?<double>[^"]*)"|\'(?<single>[^\']*)\'|(?<bare>[^\s"\'>]+))';
+$versionOf = static function (string $link) use ($files): string {
+    if (1 !== preg_match('/^(?:\.\/)?(assets\/[^?#]+)(\?[^#]*)?(#.*)?$/', $link, $parts) || !isset($files[$parts[1]])) {
+        return $link;
+    }
+
+    $query = $parts[2] ?? '';
+
+    return $parts[1].('' === $query ? '?' : $query.'&').'v='.substr(hash('sha256', $files[$parts[1]]), 0, 8).($parts[3] ?? '');
+};
+// Comments and style blocks are skipped whole and a script's body is left alone, so only real tags are rewritten.
 $versioned = static fn (string $page): string => (string) preg_replace_callback(
-    '/<(?:script\b|link\b(?=[^>]*\brel=(["\']?)stylesheet\1[\s>\/]))[^>]*>/i',
-    static fn (array $tag): string => (string) preg_replace_callback(
-        '/(?<=\s)(?:src|href)=(["\'])(assets\/[^"\'?#]+)\1/i',
-        static fn (array $link): string => isset($files[$link[2]]) ? substr($link[0], 0, -1).'?v='.substr(hash('sha256', $files[$link[2]]), 0, 8).$link[1] : $link[0],
-        $tag[0],
-    ),
+    '/<!--.*?-->|<style\b.*?<\/style\s*>|<link\b(?<lattr>(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script\b(?<sattr>(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>)?/is',
+    static function (array $match) use ($attribute, $versionOf): string {
+        if (str_starts_with($match[0], '<!--') || 0 === stripos($match[0], '<style')) {
+            return $match[0];
+        }
+
+        $script = 0 === stripos($match[0], '<script');
+        $source = ($match['lattr'] ?? '').($match['sattr'] ?? '');
+        $stylesheet = false;
+
+        if (!$script) {
+            preg_match_all('/'.$attribute.'/i', $source, $found, PREG_SET_ORDER);
+
+            foreach ($found as $one) {
+                $value = strtolower(($one['bare'] ?? '') ?: ($one['single'] ?? '') ?: ($one['double'] ?? ''));
+                $stylesheet = $stylesheet || ('rel' === strtolower($one['name']) && in_array('stylesheet', preg_split('/\s+/', $value) ?: [], true));
+            }
+
+            if (!$stylesheet) {
+                return $match[0];
+            }
+        }
+
+        $attributes = (string) preg_replace_callback(
+            '/'.$attribute.'/i',
+            static function (array $one) use ($script, $versionOf): string {
+                if (strtolower($one['name']) !== ($script ? 'src' : 'href')) {
+                    return $one[0];
+                }
+
+                [$open, $value] = isset($one['bare']) && '' !== $one['bare'] ? ['', $one['bare']] : (isset($one['single']) && '' !== $one['single'] ? ["'", $one['single']] : ['"', $one['double'] ?? '']);
+
+                return $one['name'].$one['equals'].$open.$versionOf($value).$open;
+            },
+            $source,
+        );
+
+        return substr($match[0], 0, $script ? 7 : 5).$attributes.'>'.($match['body'] ?? '');
+    },
     $page,
 );
 
