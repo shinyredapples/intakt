@@ -155,9 +155,10 @@ final readonly class Sandbox
         $this->git('commit', '--quiet', '--allow-empty', '--message', $subject);
     }
 
+    // Without git's template files, because hooksPath points at /dev/null, so the sample hooks never run, yet they make up about two thirds of a fresh repository and every side by side worker keeps one per open sandbox.
     public function startRepository(): void
     {
-        $this->git('init', '--quiet', '--initial-branch=main');
+        $this->git('init', '--quiet', '--initial-branch=main', '--template=');
     }
 
     public function promiseMissingObjectsFrom(string $command): void
