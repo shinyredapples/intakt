@@ -30,8 +30,6 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(Workspace::class)]
 final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 {
-    private const string DIFFERS = 'The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
-
     public function testARouteOfAnApplicationClassRegisteredInYamlFailsTheGate(): void
     {
         $sandbox = $this->routeSandbox();
@@ -284,249 +282,12 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         yield 'a named class the application declares under the Symfony namespace' => ["\$container->services()->set(\\Symfony\\Fixture\\MergingLoader::class)->tag('routing.loader', ['priority' => 100]);", "require_once __DIR__.'/MergingLoader.php';", "<?php\n\nnamespace Symfony\\Fixture;\n\nfinal class MergingLoader ".$body."\n"];
     }
 
-    public function testAVendorRouteThatReplacesTheNamePrefixedNameOfAnAttributeRouteFailsTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
-        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
-
-        self::assertContains(self::replacementOf('p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAVendorRouteAtTheUnusedBareNameOfANamePrefixedImportFailsTheGateByItsRecordedName(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
-        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('probe_show_probe'));
-
-        // Because config can read and rename the aliases the final-name check follows, the check by recorded name stays, so a route at the bare name fails closed.
-        self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testControllerlessRoutesThatReplaceBothRoutesInsideAnEnclosingNamePrefixFailTheGateBesideABareImport(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
-        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /replaced\nprobe_show_probe_raw:\n    path: /replaced/raw\n");
-
-        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
-
-        self::assertSame([self::replacementOf('p_probe_show_probe'), self::replacementOf('p_probe_show_probe_raw')], $findings);
-    }
-
-    #[DataProvider('replacementsUnderAnImportThatSetsTheCanonicalRoute')]
-    public function testAnImportDefaultForTheCanonicalRouteHidesNoReplacement(string $import, string $replacement, string $name): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, $import);
-        $sandbox->write('config/routes/probe.yaml', $replacement);
-
-        self::assertContains(self::replacementOf($name), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    /**
-     * @return iterable<string, array{string, string, string}>
-     */
-    public static function replacementsUnderAnImportThatSetsTheCanonicalRoute(): iterable
-    {
-        $import = "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->defaults(['_canonical_route' => 'other_probe_show_probe'])";
-
-        yield 'a prefixed controllerless replacement' => [$import."->namePrefix('p_');", "p_probe_show_probe:\n    path: /replaced\n", 'p_probe_show_probe'];
-        yield 'a bare-name vendor replacement' => [$import.';', self::vendorRouteAt('probe_show_probe'), 'probe_show_probe'];
-    }
-
-    #[DataProvider('canonicalRoutesOfARouteAddedOnceMore')]
-    public function testAVendorRouteAtTheNameOfAnAttributeRouteThatStillServesUnderASecondNameFailsTheGate(string $canonical, string $attributeDefaults): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe'".$attributeDefaults.')]');
-        $sandbox->write('config/routes/again.php', "<?php\n\$attribute = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n".$canonical."\$attribute->add('probe_again', \$attribute->get('probe_show_probe'));\n\nreturn \$attribute;\n");
-        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('probe_show_probe'));
-
-        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function canonicalRoutesOfARouteAddedOnceMore(): iterable
-    {
-        yield 'no canonical route' => ['', ''];
-        yield 'a canonical route the attribute declares' => ['', ", defaults: ['_canonical_route' => 'other_probe_show_probe']"];
-        yield 'a canonical route the import defaults set' => ["\$attribute->addDefaults(['_canonical_route' => 'other_probe_show_probe']);\n", ''];
-    }
-
-    public function testASiblingAddedOnceMoreUnderASecondNameHidesNoReplacementAtTheDisplacedRoutesPrefixedName(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/../config/again/probe.php')->namePrefix('p_');");
-        $sandbox->write('config/again/probe.php', "<?php\n\$attribute = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$attribute->add('probe_sibling', \$attribute->get('probe_show_probe_raw'));\n\nreturn \$attribute;\n");
-        $sandbox->write('config/routes/probe.yaml', "p_probe_show_probe:\n    path: /replaced\n");
-
-        self::assertContains(self::replacementOf('p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAConfigRouteEndingWithTheNameOfAnAttributeRouteWhoseFinalNameALoaderHidFailsTheGateAsLost(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, "\$routes->import('own', 'own')->namePrefix('p_');");
-        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$this->import(__DIR__.'/ShowProbeController.php', 'attribute')->all() as \$name => \$route) {\n            \$routes->add(\$name, \$route);\n        }\n\n        return \$routes;");
-        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
-
-        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAVendorRouteReplacingTheCopyALoaderMadeWithoutAliasesBesideTheIntactImportFailsTheGateAsLost(): void
-    {
-        $sandbox = $this->sandboxCopyingAnImportUnderAPrefix();
-        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
-
-        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
-
-        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST, 'p_probe_show_probe'), sprintf(self::LOST, 'p_probe_show_probe_raw')], $findings);
-    }
-
-    public function testACopyALoaderMadeWithoutAliasesBesideTheIntactImportFailsTheGateClosedOnTheCopiesAlone(): void
-    {
-        $findings = $this->sandboxCopyingAnImportUnderAPrefix()->gateResult(new RegistrationGate())->findings;
-
-        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw'), sprintf(self::LOST, 'p_probe_show_probe'), sprintf(self::LOST, 'p_probe_show_probe_raw')], $findings);
-    }
-
-    public function testAConfigRouteAtTheBareNameALoaderMovedAnAttributeRouteBackToFailsTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/moved.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$originals = \$routes->all();\n\$routes->addNamePrefix('p_');\nforeach (\$originals as \$name => \$route) {\n    \$routes->remove('p_'.\$name);\n    \$routes->add(\$name, \$route);\n}\n\$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\nreturn \$routes;\n");
-        self::assertSame('/replacement', $this->listedPathIn($sandbox));
-
-        self::assertSame([self::replacementOf('probe_show_probe')], $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAConfigRouteAtARecordedNameWhosePlaceConfigRenamedToASecondAttributeRouteFailsTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/renamed.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nforeach (\$routes->getAliases() as \$name => \$alias) {\n    \$routes->remove(\$name);\n    \$routes->addAlias('x_'.\$name, \$alias->getId());\n}\n\$routes->add('x_probe_show_probe', \$routes->get('probe_show_probe_raw'));\n\$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\nreturn \$routes;\n");
-        self::assertSame('/replacement', $this->listedPathIn($sandbox));
-
-        self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAControllerlessRouteAtARecordedNameWhoseMarkedAliasConfigRenamedOntoASecondAttributeRouteFailsTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe')]\n    #[Route('/x', name: 'x_probe_show_probe')]");
-        $sandbox->write('config/routes/moved.php', <<<'PHP'
-            <?php
-            $routes = $loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');
-            $index = array_search('probe_show_probe', array_keys($routes->all()), true);
-            foreach ($routes->getAliases() as $name => $alias) {
-                if (str_contains($name, "\0") && str_ends_with($name, '.'.$index)) {
-                    $routes->remove($name);
-                    $routes->addAlias('x_'.$name, $alias->getId());
-                }
-            }
-            $routes->add('probe_show_probe', new \Symfony\Component\Routing\Route('/replacement'));
-
-            return $routes;
-            PHP);
-        self::assertSame('/replacement', $this->listedPathIn($sandbox));
-
-        self::assertSame([self::replacementOf('probe_show_probe')], $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testASecondAttributeRouteAtTheStalePrefixedNameHidesNoReplacementAtTheBareNameALoaderMovedTheRouteBackTo(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe')]\n    #[Route('/other', name: 'p_probe_show_probe')]");
-        $sandbox->write('config/routes/moved.php', <<<'PHP'
-            <?php
-            $routes = $loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');
-            $originals = $routes->all();
-            $routes->addNamePrefix('p_');
-            foreach ($originals as $name => $route) {
-                $routes->remove('p_'.$name);
-            }
-            foreach ($originals as $name => $route) {
-                $routes->add($name, $route);
-            }
-            $routes->add('probe_show_probe', new \Symfony\Component\Routing\Route('/replacement'));
-
-            return $routes;
-            PHP);
-        self::assertSame('/replacement', $this->listedPathIn($sandbox));
-
-        self::assertSame([self::replacementOf('probe_show_probe')], $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAConfigRouteRegisteredOnlyWhenNoAliasOfTheImportDanglesFailsTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/careful.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nif (array_all(\$routes->getAliases(), static fn (\\Symfony\\Component\\Routing\\Alias \$alias): bool => isset(\$routes->all()[\$alias->getId()]))) {\n    \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n}\n\nreturn \$routes;\n");
-        self::assertSame('/replacement', $this->listedPathIn($sandbox));
-
-        self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAConfigRouteOverTheOnlyCopyOfARouteALoaderMovedToAnUnrelatedNameFailsTheGateAsLost(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/moved.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$route = \$routes->get('probe_show_probe');\n\$routes->remove('probe_show_probe');\n\$routes->add('show', \$route);\n\$routes->add('show', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\nreturn \$routes;\n");
-
-        self::assertContains(sprintf(self::LOST, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAVendorRouteOverTheOnlyCopyOfARouteALoaderRenamedKeepingItsAliasesFailsTheGateAsLost(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
-        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$imported = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$imported->all() as \$name => \$route) {\n            \$routes->add('p_'.\$name, \$route);\n        }\n        foreach (\$imported->getAliases() as \$name => \$alias) {\n            \$routes->addAlias(\$name, \$alias->getId());\n        }\n\n        return \$routes;");
-        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
-
-        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testAConfigRouteThatReplacesOnlyARouteOfTheExactRouteClassFailsTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/exact.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nif (\\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class) {\n    \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n}\n\nreturn \$routes;\n");
-        self::assertSame('/replacement', $this->listedPathIn($sandbox));
-
-        self::assertSame([self::REPLACEMENT, self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    public function testRoutesThatDifferWhenTheGateFollowsCopiesOfAttributeRoutesFailTheGate(): void
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/exact.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\nif (\\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class) {\n    \$routes->add('only_when_followed', new \\Symfony\\Component\\Routing\\Route('/followed'));\n}\n\nreturn \$routes;\n");
-
-        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
     public function testAVendorRouteALoaderOutsideSymfonyLoadedThatNoConfigRouteReplacesPassesTheGate(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importThroughOwnLoader($sandbox, "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$routes->add('own_redirect', new \\Symfony\\Component\\Routing\\Route('/own', ['_controller' => 'Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction', 'path' => '/elsewhere']));\n\n        ");
 
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
-    }
-
-    private static function vendorRouteAt(string $name): string
-    {
-        return $name.":\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n";
-    }
-
-    private static function replacementOf(string $name): string
-    {
-        return str_replace('"probe_show_probe"', '"'.$name.'"', self::REPLACEMENT);
     }
 
     // Because a route the kernel's boot loads only on its first load is gone on any later one, the kernel imports the folder config/first-load only until its own boot has loaded the routes.
@@ -541,25 +302,10 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         return $sandbox;
     }
 
-    private function sandboxCopyingAnImportUnderAPrefix(): Sandbox
-    {
-        $sandbox = $this->routeSandbox();
-        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
-        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$imported = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$routes->addCollection(\$imported);\n        \$copy = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$imported->all() as \$name => \$route) {\n            \$copy->add(\$name, clone \$route);\n        }\n        \$copy->addNamePrefix('p_');\n        \$copy->addPrefix('/p');\n        \$routes->addCollection(\$copy);\n\n        return \$routes;");
-
-        return $sandbox;
-    }
-
     private function importThroughOwnLoader(Sandbox $sandbox, string $beforeReturn): void
     {
         $kernel = $sandbox->root.'/src/Kernel.php';
         $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
         $this->addOwnLoader($kernel, "\$routes = new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader()->load('".self::CONTROLLER."');\n        ".$beforeReturn.'return $routes;');
-    }
-
-    private function addOwnLoader(string $kernel, string $body): void
-    {
-        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
-        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        ".$body."\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
     }
 }

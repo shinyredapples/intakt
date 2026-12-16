@@ -51,6 +51,22 @@ abstract class RegistrationGateTestCase extends SandboxTestCase
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
     }
 
+    final protected static function vendorRouteAt(string $name): string
+    {
+        return $name.":\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n";
+    }
+
+    final protected static function replacementOf(string $name): string
+    {
+        return str_replace('"probe_show_probe"', '"'.$name.'"', self::REPLACEMENT);
+    }
+
+    final protected function addOwnLoader(string $kernel, string $body): void
+    {
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
+        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        ".$body."\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
+    }
+
     final protected function addService(Sandbox $sandbox, string $definition, string $factoryBody): void
     {
         $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', '$container->services()->'.$definition."->public();\n        \$container->services()->set(");
