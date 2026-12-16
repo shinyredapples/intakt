@@ -42,7 +42,9 @@ The command computes everything before it writes, then writes each SVG and last 
 - `journey/index.md`: `docs/journey.md` with every `](journey/` turned into `](`, so the chart images resolve from `/journey/` (correct only because `docs/journey.md` links nothing under `journey/` except the `*.svg` drawings copied beside the page, which `PagesCommandTest` checks on the repository's page), and the Mermaid timeline block (matched by `MermaidTimeline::BLOCK`) replaced with `![Timeline](timeline.svg)`.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
-Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` (quoted or bare, with spaces around `=`, a leading `./`, a query or a fragment) gets `v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Comments, `<style>` blocks, script bodies and links that are not stylesheets are left alone. GitHub Pages sends `cache-control: max-age=600`, so without it a browser could style a new page with its cached old stylesheet.
+Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` (quoted or bare, with spaces around `=`, a leading `./`, a query or a fragment) gets `v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`.
+
+Comments, `<style>` blocks, script bodies and links that are not stylesheets are left alone. GitHub Pages sends `cache-control: max-age=600`, so without it a browser could style a new page with its cached old stylesheet.
 
 The assets themselves are copied unchanged. Other links (the favicon, images, links outside `assets/`) and the sources in `docs/pages/` stay plain. Identical assets give identical links, so a rerun still prints `site is current`.
 
