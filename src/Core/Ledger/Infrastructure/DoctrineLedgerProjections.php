@@ -6,6 +6,7 @@ namespace Intakt\Core\Ledger\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -13,6 +14,10 @@ use Intakt\Core\Ledger\Contract\LedgerProjection;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Domain\ProjectionPosition;
+use PDO;
+use PDOException;
+use SQLite3;
+use SQLite3Exception;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
@@ -39,16 +44,23 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
             return;
         }
 
-        $this->addPosition($projection);
-        $this->connection->transactional(function () use ($projection): void {
-            $applied = $this->lockedPositionOf($projection);
-            if (null !== $applied) {
-                $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->newestOf($projection)) ? $this->forgotten($projection) : $applied);
-            }
-        });
+        $outer = $this->connection->getTransactionNestingLevel();
+        try {
+            $this->addPosition($projection);
+            $this->connection->transactional(function () use ($projection): void {
+                $applied = $this->lockedPositionOf($projection);
+                if (null !== $applied) {
+                    $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->newestOf($projection)) ? $this->forgotten($projection) : $applied);
+                }
+            });
+        } catch (Exception $refused) {
+            $this->rollBackWhatTheRefusedCommitLeftOpen($outer);
+
+            throw $refused;
+        }
     }
 
-    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It builds the state again only at position 0, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its count cannot tell a late row from rows its snapshot misses; the state is marked behind and left for catchUp() in a transaction of its own. A state never applied is safe to build, because a writer that keeps it would have left a position.
+    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It builds the state again only at position 0, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its count cannot tell a late row from rows its snapshot misses; the state is marked behind and left for catchUp() in a transaction of its own. A state never applied is safe to build, because a writer that keeps it would have left a position. A state left behind is never built here, not even at position 0, because a removal marks it so, and this transaction's snapshot may still hold the rows the removal deleted (InnoDB's repeatable read).
     public function catchUpWith(LedgerProjection $projection, int $stored): void
     {
         $applied = $this->lockedAppliedOf($projection);
@@ -57,7 +69,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
             return;
         }
 
-        if (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored)) {
+        if (ProjectionPosition::BEHIND === $applied[1] || (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored))) {
             $this->markBehind($projection);
 
             return;
@@ -221,6 +233,28 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $subject = $row['subject'];
 
         return [(int) $position, new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt)];
+    }
+
+    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the write lock for every later request on the connection, as in BuildSlots. A failing rollback is not reported, so the caller gets the refused commit.
+    private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
+    {
+        if (0 !== $outer) {
+            return;
+        }
+
+        $native = $this->connection->getNativeConnection();
+        try {
+            if ($native instanceof PDO && $native->inTransaction()) {
+                $native->rollBack();
+            }
+
+            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after a refused commit only.
+            if ($native instanceof SQLite3) {
+                $native->exec('ROLLBACK');
+            }
+        } catch (PDOException|SQLite3Exception) {
+            return;
+        }
     }
 
     private function numberOf(mixed $value): int

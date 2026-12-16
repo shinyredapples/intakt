@@ -19,6 +19,7 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -410,6 +411,53 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         });
 
         self::assertFalse($this->projections->isCaughtUp($this->projection));
+    }
+
+    // A removal marks the state behind at whatever position it stood, 0 included, and an append's snapshot may predate the removal (InnoDB's repeatable read), so a build from it would bring the removed rows back as current; the append leaves it to the next catch-up, which reads after the removal.
+    public function testAnAppendLeavesAStateARemovalMarkedBehindAtPositionZeroToTheNextCatchUp(): void
+    {
+        $this->storeWithoutTheListener(1, 'first');
+        $this->connection->insert(ProjectionPosition::TABLE, new ProjectionPosition(RecordingProjection::class, 0, ProjectionPosition::BEHIND)->row());
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUpWith($this->projection, 1);
+        });
+
+        self::assertSame([[], 0, ProjectionPosition::BEHIND], [$this->projection->applied, $this->appliedPosition(), $this->appliedRows()]);
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[1, '"first"']], $this->projection->applied);
+    }
+
+    // Forced order on two connections: the other one holds a reader's lock, so SQLite refuses the catch-up's COMMIT as busy at once and keeps its transaction open, while DBAL already counts it as ended; left open, the write lock would refuse every later writer on the install.
+    public function testACatchUpWhoseCommitIsRefusedLeavesNoTransactionOpen(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite refuses a COMMIT as busy and keeps its transaction open.');
+        }
+        // Set here, because the mode stays in the shared file: in the write-ahead mode another test leaves, a reader does not hold back the commit.
+        self::assertSame('delete', $this->connection->fetchOne('PRAGMA journal_mode=DELETE'));
+        $wait = $this->connection->fetchOne('PRAGMA busy_timeout');
+        $this->connection->executeStatement('PRAGMA busy_timeout = 0');
+        $this->storeWithoutTheListener(1, 'first');
+        $reader = DriverManager::getConnection($this->connection->getParams());
+        $refused = false;
+
+        try {
+            $reader->beginTransaction();
+            $reader->fetchOne('SELECT COUNT(*) FROM ledger_event');
+            $this->projections->catchUp($this->projection);
+        } catch (LockWaitTimeoutException) {
+            $refused = true;
+        } finally {
+            $reader->close();
+            $this->connection->executeStatement('PRAGMA busy_timeout = '.(is_numeric($wait) ? (int) $wait : 0));
+        }
+
+        $native = $this->connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $native);
+        self::assertSame([true, false], [$refused, $native->inTransaction()]);
     }
 
     protected function setUp(): void
