@@ -35,14 +35,24 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         $this->writes->add($pullRequest->issuePath(), self::LABEL);
     }
 
-    // A change of another repository is no pull request of the listing, so every listed blocker counts besides it. Only a mark Intakt's own App applied counts, because a label a person or another bot adds orders nothing (docs/design/05-architecture/04-labels.md); an event history that cannot be read throws, so the head takes the ordinary path.
+    // A change of another repository is no pull request of the listing, so every listed blocker counts besides it. Only a mark Intakt's own App applied counts, because a label a person or another bot adds orders nothing (docs/design/05-architecture/04-labels.md); an event history that cannot be read throws, so the head takes the ordinary path. A page that shows a counted blocker answers without the next one; a listing longer than the pages read throws, because a blocker missed there would let its heads go back.
     #[Override]
     public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
     {
         $repository = $this->repositories->addressOf($project);
         $own = $this->ownNumberIn($repository, $change);
 
-        return array_any($this->open->pullRequestsIn($repository), fn (int $number): bool => $number !== $own && $this->labelings->lastAppliedByIntakt($repository, $number));
+        for ($page = 1; $page <= GitHubOpenBlockers::MAX_PAGES; ++$page) {
+            $listed = $this->open->pageIn($repository, $page);
+            if (array_any($listed->pullRequests, fn (int $number): bool => $number !== $own && $this->labelings->lastAppliedByIntakt($repository, $number))) {
+                return true;
+            }
+            if (!$listed->hasNextPage) {
+                return false;
+            }
+        }
+
+        throw new ForgeReadFailed(sprintf('GitHub lists more open items marked %s than %d pages, more than this forge reads.', self::LABEL, GitHubOpenBlockers::MAX_PAGES));
     }
 
     /**
