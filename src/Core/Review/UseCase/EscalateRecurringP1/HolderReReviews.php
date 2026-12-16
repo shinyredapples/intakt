@@ -62,9 +62,11 @@ final readonly class HolderReReviews
     {
         $next = $this->nextRoundAfter($round);
 
-        if ($next instanceof StartReviewAtHead) {
-            $this->commands->dispatch($next);
+        if (!$next instanceof StartReviewAtHead) {
+            return;
         }
+
+        $this->commands->dispatch($next);
     }
 
     // Null without a head or a source, because the round is then read from no repository; on a head whose verdicts were withdrawn, because the new round's approval would stand in for the withdrawn one; and after a rejection the escalation handler settled in an earlier round on this head, because that rejection started this head's re-review already and holding the finding again is its answer (a rejection the judging reused started nothing).

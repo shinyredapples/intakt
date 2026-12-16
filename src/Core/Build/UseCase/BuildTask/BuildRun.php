@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -21,6 +22,8 @@ final readonly class BuildRun
         public string $id,
         // Only in a run that reworks the task's open pull request, because it is what the builder is told to fix there.
         public ?Rework $rework = null,
+        // Only in a rework run, from its accepted decision, because a question it parks belongs to the head it was told to fix.
+        public ?PullRequestHead $pullRequestHead = null,
     ) {
     }
 
@@ -32,7 +35,7 @@ final readonly class BuildRun
 
     public static function reworking(BuildTaskRequest $request, Rework $rework): self
     {
-        return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework);
+        return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework, $request->pullRequest);
     }
 
     // After the task, which the start reads and records under its lock; a rework ends at the push, because its open pull request shows the new head (#4396, D3).

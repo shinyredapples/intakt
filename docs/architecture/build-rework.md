@@ -15,7 +15,7 @@ For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project
 It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
 
 - `rework accepted: run <n> of 3`;
-- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before the run count, when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
+- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
 - `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, or the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`) (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
 ## The checks
@@ -31,7 +31,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
 
    - A push that stopped after `POST /pulls` and before its `change_opened` row leaves no `created` row, and its retry records `updated_own`, so that pull request is refused here. The operator can rework that pull request by hand, or close it so the next build of the task opens a new one.
    - A release before `updated_own` recorded `created` for such a `PATCH` too. A `created` row of that time stays ambiguous: on an install that shared its App with another one then, it can name a pull request the other install opened.
-3. **Sent back on this head:** `SentBackHead::failedChecksOf()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without a failed check `SentBackHead::isAskedToChange()` asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`. The CI is read once per decision: an accepted `ReworkDecision` carries these failed checks into the builder input.
+3. **Sent back on this head:** `SentBackHead::failedChecksOf()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without a failed check `SentBackHead::isAskedToChange()` asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`, decided under the lock of Counting after the round budget's check. The CI is read once per decision: an accepted `ReworkDecision` carries these failed checks into the builder input.
 
    Which runs count as this pull request's CI:
 
@@ -47,7 +47,7 @@ A round still queued for publication asks for nothing yet and hides no round pub
 
 ## The builder input
 
-After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch and a `Rework` that holds what #4395 D2 names. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
+After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch, a `Rework` that holds what #4395 D2 names, and `sentBack`, a `Build/Contract/PullRequestHead` of the decided pull request's `ChangeId` and head `CommitId`. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
 
 - **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request (`TaskOfChange::numberOf()`, which the hand-over at the run limit uses too), then reads the open issue (`ListedIssue`) through `IssueReads::readOpen()`. No such row, or an issue that is closed, ends as `rework input not assembled`.
 - **Branch:** `BranchOfChange` takes the `branch` of the newest of this install's own `change_opened` rows of the project that names the pull request (`ChangeAddress::sameChange()`). No such row, or a newest one without a branch (also when an older row names one), ends as `rework input not assembled` with `No branch is recorded for pull request <n> ...`.
@@ -73,7 +73,7 @@ The failures (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ReworkIn
 
 ## The rework run
 
-After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the decision's head (`ReworkDecision::$change`), with the input's task and its `Rework` (#4396).
+After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the input's `sentBack` as its `pullRequest` (#5177), the decision's pull request and head and the request's only head, with the input's task and its `Rework` (#4396).
 
 The task, the branch and the head come from the input and the decision, never from the operator or a later read, because both were made for exactly this head of this pull request: the clone is made only when the branch is still at that head, and the build job's brief and the `-v` preview come from the same task.
 
@@ -83,7 +83,7 @@ The command prints `<step> passed` for each step that passed, then:
 
 - `rework pushed: the new head is on <branch>, the branch of pull request <n>`, exit 0;
 - `<step> failed: <message>`, exit 1, the message escaped for the console formatter;
-- `build_job asked: the task is parked until its question is answered`, exit 0, never the question;
+- `build_job asked: the task is parked until its question is answered`, exit 0, never the question; the stored question names the decided pull request and head ([The parked-task record](build-task.md#the-parked-task-record));
 - `rework not built: <message>`, exit 1, for a step the ledger did not record (`BuildStepNotRecorded`), after the accepted decision was counted; the same line for a remote outside the configured repository is printed before the decision, which records nothing then.
 
 The decision and the input stay recorded whatever the run does, and a run that failed counts as a run.
@@ -91,6 +91,8 @@ The decision and the input stay recorded whatever the run does, and a run that f
 ## Counting
 
 `DecideRework::MAX_RUNS` is 3. Under the Symfony Lock named by `ReworkRuns::subjectOf(<pull request>)`, taken without waiting, `DecideRework` first lists the open pull requests again: when the pull request is gone or its head is not the checked head, a push or a close came during the checks, and the decision ends as not decided.
+
+Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Only then does a head without red CI or a request for changes get `nothing_to_rework`.
 
 Then `ReworkRuns::countOf()` counts the `rework_accepted` rows of this pull request. Below 3 it records the next run; at 3 `ReworkRuns::recordLimitReached()` records the refusal. A held lock answers `rework not decided` and records nothing.
 
@@ -123,6 +125,7 @@ Tests, the first two in the `persistence` group:
 - The same file: the hand-over at the run limit (label, one comment and one Needs-you item), keyed on the task's newest build step (`NewestBuildStep`), a stop before its first record completed by the next request, no second comment or item after a completed one or after a head a person pushed at the limit, and no hand-over for a pull request without a recorded task.
 - The same file: a hand-over stopped after its record (the label failed) is completed first by the next request once CI is green (`nothing_to_rework`) or the pull request is no longer open (`not_open`), a second failure ends the request before its options are checked or anything is decided, a hand-over completed first is reported once though the limit refuses again, a completed one is not completed again, and one of another pull request or project is left alone.
 - `ReworkPullRequestCommandTest.php` too: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
+- The same file: a head the round budget handed over refused with `review_budget_reached` and handed over once, also with green CI and no request for changes, and an unreadable budget leaving it undecided.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.
 - The same file: a failed check named once (also a failed push and pull request run of one workflow) and a passed rerun not, the decision's failed check kept though a rerun passes before the input is assembled, and a preview that shows markup as text and escapes control bytes.
@@ -131,7 +134,7 @@ Tests, the first two in the `persistence` group:
 - The same file: the issue read once, and a branch name holding console tags printed as its text.
 - `tests/Core/Build/UseCase/HandOverTask/UnfinishedHandOversTest.php`: the ledger read and the rows it skips (a row without `build_step` included).
 - `tests/Core/Build/UseCase/HandOverTask/NewestBuildStepTest.php`: the newest build step row of the project's task, none for a task without one.
-- `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`.
+- `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`; a rework that asks storing its question with the decided pull request and head, and a later rework whose build job built clearing it.
 - `tests/Core/Build/UseCase/BuildTask/BuildTaskTest.php`: the rework run on a local git remote ([Build task](build-task.md#a-rework-run)).
 - `tests/Core/Review/Infrastructure/StoredHeadActListTest.php` (`persistence`): the act list of exactly the head's latest decided round. `tests/Core/Build/Domain/DeveloperPromptTest.php`: the new fences.
 - `tests/Plugin/GitHubForge/GitHubChangeReadsTest.php`: reviews of other heads, empty ones, deleted accounts, accounts without write access and Intakt's own marked ones left out (with Intakt's line comments on them), a writer's line comment on such a review kept under the writer, a writer or another App quoting a marker kept.

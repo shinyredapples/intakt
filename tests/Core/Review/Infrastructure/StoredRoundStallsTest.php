@@ -9,6 +9,7 @@ use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -56,7 +57,7 @@ final class StoredRoundStallsTest extends KernelTestCase
         $this->fixture->entities->persist(new StartedRound('alpha', RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), $roundId));
         $this->fixture->entities->flush();
         $this->fixture->entities->clear();
-        $slots = new ReviewSlots($this->fixture->entities, new LockFactory(new InMemoryStore()), 1, $this->stalls());
+        $slots = new ReviewSlots($this->fixture->entities, new LockFactory(new InMemoryStore()), 1, $this->stalls(), new DeployAdmission());
         $inTime = $slots->free();
         $this->fixture->clock->modify('+10800 seconds');
 

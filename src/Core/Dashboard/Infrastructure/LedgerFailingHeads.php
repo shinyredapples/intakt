@@ -6,12 +6,14 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\Dashboard\Domain\CancelledCiHead;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\RedCiCause;
 
 // Payloads are read by field here, because the Watcher module writes its lines without payload classes, so the card needs nothing from it.
 final readonly class LedgerFailingHeads
@@ -34,6 +36,17 @@ final readonly class LedgerFailingHeads
     public function now(): array
     {
         return $this->in($this->ledger->readInOrder());
+    }
+
+    // Both lists from one read, so a watcher line written meanwhile cannot put a pull request in both.
+    /**
+     * @return array{list<FailingHead>, list<CancelledCiHead>}
+     */
+    public function snapshot(): array
+    {
+        $events = $this->ledger->readInOrder();
+
+        return [$this->in($events), $this->cancelledIn($events)];
     }
 
     /**
@@ -80,6 +93,52 @@ final readonly class LedgerFailingHeads
             $head === $handedOver => $head,
             default => null,
         };
+    }
+
+    // The watcher's newest line of a pull request decides, because any later watcher line for it (WatcherLines::ALL) clears the cancellation.
+    /**
+     * @return list<CancelledCiHead>
+     */
+    private function cancelledIn(RecordedEvents $events): array
+    {
+        /** @var array<string, array<string, CancelledCiHead>> $cancelled */
+        $cancelled = [];
+
+        foreach ($events as $recorded) {
+            $kind = $recorded->event->kind;
+
+            if (!in_array($kind, WatcherLines::ALL, true)) {
+                continue;
+            }
+
+            $payload = PayloadFields::of($recorded);
+            $project = $payload->text('project');
+            $change = $payload->text('change');
+
+            if (null === $project || null === $change) {
+                continue;
+            }
+
+            unset($cancelled[$project][$change]);
+            $cancelled[$project] = ($cancelled[$project] ?? []) + $this->readableCancellation($kind, $project, $payload);
+        }
+
+        return array_merge(...array_map(array_values(...), array_values($cancelled)));
+    }
+
+    /**
+     * @return array<string, CancelledCiHead>
+     */
+    private function readableCancellation(LedgerEventKind $kind, string $project, PayloadFields $payload): array
+    {
+        $change = $payload->text('change');
+        $reason = $payload->text('reason');
+
+        if (LedgerEventKind::HeadRed !== $kind || RedCiCause::CiCancelled->value !== $payload->text('cause') || null === $reason || null === $change) {
+            return [];
+        }
+
+        return [$change => new CancelledCiHead($project, $change, $reason)];
     }
 
     /**

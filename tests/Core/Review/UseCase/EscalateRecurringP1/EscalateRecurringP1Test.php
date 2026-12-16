@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -60,6 +61,7 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalationHandler;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\ReReviewHeldBack;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\TransientEscalationFailures;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -113,6 +115,8 @@ use Throwable;
 #[CoversClass(EscalationRequests::class)]
 #[CoversClass(EscalationsOfChange::class)]
 #[CoversClass(HolderReReviews::class)]
+#[CoversClass(ReReviewHeldBack::class)]
+#[UsesClass(ReviewAdmissionClosed::class)]
 #[CoversClass(EscalationBusy::class)]
 #[CoversClass(EscalationCallFailed::class)]
 #[CoversClass(RecordRecurringP1s::class)]
@@ -769,6 +773,50 @@ final class EscalateRecurringP1Test extends KernelTestCase
             self::fail('The failed start was swallowed.');
         } catch (RuntimeException $failure) {
             self::assertSame('The repository could not be read.', $failure->getMessage());
+        }
+
+        $this->escalateQueued($this->rejecting());
+
+        self::assertCount(1, $this->fixture->reviewStarts->starts);
+    }
+
+    public function testARejectionWhileADeployHoldsRoundsBackStartsNoReReviewAndComesBackLater(): void
+    {
+        $this->recurredFromARepository();
+        $this->fixture->deployAdmission->close();
+
+        try {
+            $this->escalateQueued($this->rejecting());
+            self::fail('The re-review started while a deploy held rounds back.');
+        } catch (ReReviewHeldBack $held) {
+            self::assertSame([ReviewAdmissionClosed::BY_A_DEPLOY, true, []], [$held->getMessage(), $held->forceRetry(), $this->fixture->reviewStarts->starts]);
+        }
+    }
+
+    public function testTheReReviewCommitsBeforeTheRoundStartLockIsReleased(): void
+    {
+        $this->recurredFromARepository();
+        $connection = $this->fixture->entities->getConnection();
+        $outside = $connection->getTransactionNestingLevel();
+        $atRelease = [];
+        $this->fixture->deployAdmission->onRelease(function () use ($connection, &$atRelease): void {
+            $atRelease[] = [$connection->getTransactionNestingLevel(), count($this->fixture->reviewStarts->starts)];
+        });
+
+        $this->escalateQueued($this->rejecting());
+
+        self::assertSame([[$outside, 1]], $atRelease);
+    }
+
+    public function testARejectionHeldBackByADeployStartsItsReReviewOnceTheDeployReopensAdmission(): void
+    {
+        $this->recurredFromARepository();
+        $this->fixture->deployAdmission->close();
+
+        try {
+            $this->escalateQueued($this->rejecting());
+        } catch (ReReviewHeldBack) {
+            $this->fixture->deployAdmission->open();
         }
 
         $this->escalateQueued($this->rejecting());

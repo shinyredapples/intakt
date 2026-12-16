@@ -238,7 +238,7 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
 
   A failure (also a cut-off stream) marks every P1 and P2 finding `act`, so a broken verdict step leaves every blocking finding on the Developer's list. A steered verdict step that answers well-formed can only defer or drop P3 findings, and only the ids it was given: a `defer` or `reject` it gives a P1 or P2 is ignored, so it cannot hide a blocking finding from the Developer.
 
-  Its marks never change a reviewer's verdict or count toward the quorum. The task text, the changed-file list and the findings reach it only through the fence (`UntrustedSource::Task`, `ChangedFiles` and `FindingsToJudge`). It runs on the light tier through `Vendor::judge`. It decides only what the next build works on: it never turns a reviewer's `changes` into an approval, because the quorum counts the reviewers' own verdicts on the exact head.
+  Its marks never change a reviewer's verdict or count toward the quorum. The task text, the changed-file list and the findings reach it only through the fence (`UntrustedSource::Task`, `ChangedFiles` and `FindingsToJudge`). It runs on the light tier through `Vendor::verdictStep`. It decides only what the next build works on: it never turns a reviewer's `changes` into an approval, because the quorum counts the reviewers' own verdicts on the exact head.
 
 ### Tech lead: strong-tier plan for a cheaper build
 The Tech lead (`tech_lead`, formerly the planner) writing a plan for a build on a cheaper tier.
