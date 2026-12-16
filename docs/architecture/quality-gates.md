@@ -511,7 +511,9 @@ The route listing sends no default but `_controller`, and sends that one as `nul
 
 The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
-A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route. Since Symfony 8.2.2 the route compiler itself refuses a path or host variable named `_controller`, so with the locked Symfony such a route makes `debug:router` fail first, and the gate fails with the attribute run's exit code (255) before its own rule sees the route.
+A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
+
+Since Symfony 8.2.2 the route compiler itself refuses a path or host variable named `_controller`. With the locked Symfony such a route makes `debug:router` fail first, so the gate fails with the attribute run's exit code (255) before its own rule sees the route.
 
 Before anything is built, that run looks up every class or service ID a route without a function names, listed or not.
 
