@@ -169,18 +169,25 @@ final class PagesCommandTest extends TestCase
         }
     }
 
-    public function testOtherValidSpellingsOfALocalAssetLinkAreVersionedAndTagLikeTextIsLeftAlone(): void
+    public function testOtherQuotedSpellingsAreVersionedAndEverythingElseIsLeftByteForByte(): void
     {
-        $comment = "<!-- <link rel=\"stylesheet\" href=\"assets/site.css\"> -->\n";
-        $plain = "<link data-rel=\"stylesheet\" href=\"assets/site.css\">\n<script>var a = '<link rel=\"stylesheet\" href=\"assets/site.css\">';</script>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n".$comment."<link rel = stylesheet href = ./assets/site.css?x=1#top>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css'>\n<script src=assets/theme.js></script>\n".$plain);
+        $left = "<!-- <link rel=\"stylesheet\" href=\"assets/site.css\"> -->\n"
+            ."<link data-rel=\"stylesheet\" href=\"assets/site.css\">\n"
+            ."<script>var a = '<link rel=\"stylesheet\" href=\"assets/site.css\">';</script>\n"
+            ."<textarea><script src=\"assets/theme.js\"></script></textarea>\n"
+            ."<script-widget src=\"assets/theme.js\"></script-widget>\n"
+            ."<script src=\"assets/theme.js?v=old\"></script>\n"
+            ."<link rel=\"stylesheet\" href=\"assets/site.css#top\">\n"
+            ."<link rel=stylesheet href=assets/site.css>\n"
+            ."<script src=assets/theme.js></script>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css'>\n<SCRIPT SRC = \"assets/theme.js\"></SCRIPT>\n".$left);
 
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         $css = $this->version('assets/site.css');
         $js = $this->version('assets/theme.js');
-        self::assertSame("<!doctype html>\n".$comment.'<link rel = stylesheet href = assets/site.css?x=1&v='.$css."#top>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<script src=assets/theme.js?v=".$js."></script>\n".$plain, $this->site('index.html'));
+        self::assertSame("<!doctype html>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<SCRIPT SRC = \"assets/theme.js?v=".$js."\"></SCRIPT>\n".$left, $this->site('index.html'));
     }
 
     public function testTheSourcePagesKeepTheirPlainLinks(): void

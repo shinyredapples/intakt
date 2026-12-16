@@ -111,63 +111,62 @@ foreach ($sources as $file) {
 }
 
 // Pages lets a browser keep a stylesheet or script for ten minutes, so a page names each one by its content's hash: an old copy would style a new page.
-$attribute = '(?<=\s)(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?:"(?<double>[^"]*)"|\'(?<single>[^\']*)\'|(?<bare>[^\s"\'>]+))';
-$versionOf = static function (string $link) use ($files): string {
-    if (1 !== preg_match('/^(?:\.\/)?(assets\/[^?#]+)(\?[^#]*)?(#.*)?$/', $link, $parts) || !isset($files[$parts[1]])) {
-        return $link;
+$attribute = '/(?<=\s)(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?<quote>["\'])(?<value>.*?)\k<quote>/is';
+$intact = static function (?string $result, string $page): string {
+    if (null === $result) {
+        fwrite(STDERR, 'cannot version the links of '.$page.': '.preg_last_error_msg()."\n");
+        exit(1);
     }
 
-    $query = $parts[2] ?? '';
-
-    return $parts[1].('' === $query ? '?' : $query.'&').'v='.substr(hash('sha256', $files[$parts[1]]), 0, 8).($parts[3] ?? '');
+    return $result;
 };
-// Comments and style blocks are skipped whole and a script's body is left alone, so only real tags are rewritten.
-$versioned = static fn (string $page): string => (string) preg_replace_callback(
-    '/<!--.*?-->|<style\b.*?<\/style\s*>|<link\b(?<lattr>(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script\b(?<sattr>(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>)?/is',
-    static function (array $match) use ($attribute, $versionOf): string {
-        if (str_starts_with($match[0], '<!--') || 0 === stripos($match[0], '<style')) {
+$isStylesheet = static function (string $attributes) use ($attribute): bool {
+    preg_match_all($attribute, $attributes, $found, PREG_SET_ORDER);
+
+    foreach ($found as $one) {
+        if ('rel' === strtolower($one['name']) && in_array('stylesheet', preg_split('/\s+/', strtolower($one['value'])) ?: [], true)) {
+            return true;
+        }
+    }
+
+    return false;
+};
+// Only a quoted value that is exactly assets/<copied file> changes: a query, a fragment or a bare value is not ours to rewrite.
+$versionLink = static function (string $link) use ($files): string {
+    return isset($files[$link]) && str_starts_with($link, 'assets/') && !str_contains($link, '?') && !str_contains($link, '#')
+        ? $link.'?v='.substr(hash('sha256', $files[$link]), 0, 8)
+        : $link;
+};
+$versionAttribute = static function (string $attributes, string $name, string $page) use ($attribute, $versionLink, $intact): string {
+    return $intact(preg_replace_callback(
+        $attribute,
+        static fn (array $one): string => strtolower($one['name']) === $name ? $one['name'].$one['equals'].$one['quote'].$versionLink($one['value']).$one['quote'] : $one[0],
+        $attributes,
+    ), $page);
+};
+// Comments and elements whose content is text are skipped whole, so only real link and script tags are rewritten.
+$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/]).*?<\/\k<text>\s*>|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>)?/is';
+$versioned = static function (string $content, string $page) use ($tag, $isStylesheet, $versionAttribute, $intact): string {
+    return $intact(preg_replace_callback(
+        $tag,
+        static function (array $match) use ($isStylesheet, $versionAttribute, $page): string {
+            if (isset($match['sattr'])) {
+                return substr($match[0], 0, 7).$versionAttribute($match['sattr'], 'src', $page).'>'.($match['body'] ?? '');
+            }
+
+            if (isset($match['lattr']) && '' !== $match['lattr'] && $isStylesheet($match['lattr'])) {
+                return substr($match[0], 0, 5).$versionAttribute($match['lattr'], 'href', $page).'>';
+            }
+
             return $match[0];
-        }
-
-        $script = 0 === stripos($match[0], '<script');
-        $source = ($match['lattr'] ?? '').($match['sattr'] ?? '');
-        $stylesheet = false;
-
-        if (!$script) {
-            preg_match_all('/'.$attribute.'/i', $source, $found, PREG_SET_ORDER);
-
-            foreach ($found as $one) {
-                $value = strtolower(($one['bare'] ?? '') ?: ($one['single'] ?? '') ?: ($one['double'] ?? ''));
-                $stylesheet = $stylesheet || ('rel' === strtolower($one['name']) && in_array('stylesheet', preg_split('/\s+/', $value) ?: [], true));
-            }
-
-            if (!$stylesheet) {
-                return $match[0];
-            }
-        }
-
-        $attributes = (string) preg_replace_callback(
-            '/'.$attribute.'/i',
-            static function (array $one) use ($script, $versionOf): string {
-                if (strtolower($one['name']) !== ($script ? 'src' : 'href')) {
-                    return $one[0];
-                }
-
-                [$open, $value] = isset($one['bare']) && '' !== $one['bare'] ? ['', $one['bare']] : (isset($one['single']) && '' !== $one['single'] ? ["'", $one['single']] : ['"', $one['double'] ?? '']);
-
-                return $one['name'].$one['equals'].$open.$versionOf($value).$open;
-            },
-            $source,
-        );
-
-        return substr($match[0], 0, $script ? 7 : 5).$attributes.'>'.($match['body'] ?? '');
-    },
-    $page,
-);
+        },
+        $content,
+    ), $page);
+};
 
 foreach ($pages as $page) {
     $path = substr($page, strlen($root.'/docs/pages/'));
-    $files[$path] = $versioned($files[$path]);
+    $files[$path] = $versioned($files[$path], $path);
 }
 
 foreach ($listed($root.'/docs/journey', 'svg') as $drawing) {

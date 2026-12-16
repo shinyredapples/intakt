@@ -42,7 +42,7 @@ The command computes everything before it writes, then writes each SVG and last 
 - `journey/index.md`: `docs/journey.md` with every `](journey/` turned into `](`, so the chart images resolve from `/journey/` (correct only because `docs/journey.md` links nothing under `journey/` except the `*.svg` drawings copied beside the page, which `PagesCommandTest` checks on the repository's page), and the Mermaid timeline block (matched by `MermaidTimeline::BLOCK`) replaced with `![Timeline](timeline.svg)`.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
-Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` (quoted or bare, with spaces around `=`, a leading `./`, a query or a fragment) gets `v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`.
+Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` gets `?v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Only a quoted value that is exactly `assets/<file>` changes; a bare value, a leading `./`, a query or a fragment stays as written. Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies and tags such as `<script-widget>` are left alone. If a replacement fails, `bin/pages` exits with the PCRE error before writing the site.
 
 Comments, `<style>` blocks, script bodies and links that are not stylesheets are left alone. GitHub Pages sends `cache-control: max-age=600`, so without it a browser could style a new page with its cached old stylesheet.
 
