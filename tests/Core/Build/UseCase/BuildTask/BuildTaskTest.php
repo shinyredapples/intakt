@@ -19,6 +19,7 @@ use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TaskKind;
@@ -285,6 +286,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ChangeText::class)]
 #[UsesClass(ChangeId::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(PullRequestHead::class)]
 #[UsesClass(OpenChange::class)]
 #[UsesClass(OpenChangeListing::class)]
 #[UsesClass(OpenedChange::class)]
@@ -2142,10 +2144,10 @@ final class BuildTaskTest extends TestCase
         return $this->taskOf($ledger, [Issues::task(7)]);
     }
 
-    // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
+    // At the remote's tip when the rework is asked for, because that is the head its decision accepted; any head for a rework that ends at the task step before a branch exists.
     private function reworkRequest(): BuildTaskRequest
     {
-        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, $this->remoteTip());
+        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, new PullRequestHead(new ChangeId('https://github.com/acme/alpha/pull/1'), new CommitId($this->remoteTip() ?? str_repeat('a', 40))));
     }
 
     private function reworkInput(): Rework

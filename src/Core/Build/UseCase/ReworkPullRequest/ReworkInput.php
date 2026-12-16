@@ -6,19 +6,20 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 
-// The task, branch, fixes and decided head, because the rework run builds exactly that.
+// The task, branch, fixes and decided pull request head, because the rework run builds exactly that.
 final readonly class ReworkInput
 {
     public function __construct(
         public ListedIssue $task,
         public string $branch,
         public Rework $rework,
-        public string $head,
+        public PullRequestHead $sentBack,
     ) {
     }
 
