@@ -54,7 +54,8 @@ final class InMemoryLedger implements Ledger
     {
         $about = array_filter($this->events, static fn (LedgerEvent $event): bool => $kind === $event->kind && $subject === $event->subject);
 
-        return new RecordedEvents(array_values(array_map(static fn (LedgerEvent $event): RecordedEvent => new RecordedEvent(Uuid::v7(), $event, new DateTimeImmutable('2026-11-28T12:00:00Z')), $about)));
+        // Ids fixed by the position, because a caller keeps the id of a line and compares it with a later read of the same line.
+        return new RecordedEvents(array_map(static fn (LedgerEvent $event, int $position): RecordedEvent => new RecordedEvent(Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_OID), (string) $position), $event, new DateTimeImmutable('2026-11-28T12:00:00Z')), $about, array_keys($about)));
     }
 
     #[Override]

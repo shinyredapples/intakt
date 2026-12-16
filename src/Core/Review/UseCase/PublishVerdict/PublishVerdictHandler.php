@@ -9,9 +9,7 @@ use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
-use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
@@ -27,8 +25,7 @@ final readonly class PublishVerdictHandler
 {
     public function __construct(
         private ReviewRounds $rounds,
-        private ProjectModes $modes,
-        private HandedOverChanges $handed,
+        private PublishedReviews $published,
         private VerdictForTheLoop $verdicts,
         private OwnerAsks $ownerAsks,
         private ForgeWrites $forge,
@@ -42,17 +39,11 @@ final readonly class PublishVerdictHandler
     public function __invoke(PublishVerdict $command): void
     {
         $round = $this->rounds->stored($command->roundId);
-        if (!$this->isPublishedFor($round)) {
+        if (!$this->published->arePublishedFor($round->project(), $round->change())) {
             return;
         }
 
         $this->publications->whileHeld($round->project(), $round->change(), fn () => $this->publishLatestStateOf($command->roundId));
-    }
-
-    // In any mode for a pull request handed to Intakt, because the loop leaves it and Intakt's review is the one that counts there, while the loop's own heads of a live project stay with the weekly report.
-    private function isPublishedFor(ReviewRound $round): bool
-    {
-        return ProjectMode::ReviewerForLoop === $this->modes->of($round->project()) || $this->handed->isHandedToIntakt($round->project(), $round->change());
     }
 
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.

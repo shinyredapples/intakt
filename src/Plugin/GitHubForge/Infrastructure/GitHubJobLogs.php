@@ -18,7 +18,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
-// Inside the plugin until the exact-head CI result reads through it (part 3 of #4787), so no caller gets a log before that result's redaction exists.
+// Inside the plugin: the only caller is `GitHubCiExcerpt`, which redacts the selected lines together as one text, so no caller gets a raw log.
 final readonly class GitHubJobLogs
 {
     public const int MOST_BYTES = 8 * 1024 * 1024;

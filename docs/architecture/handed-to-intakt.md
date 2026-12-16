@@ -46,7 +46,7 @@ Not handed over:
 
 `Core/Watcher/Contract/HandedOverChanges::isHandedToIntakt(project, change)` answers from the `change_handed_to_intakt` lines alone (`Ledger::readOfKind()`), with the same project and the address compared without letter case, as the tick compares it; a line that is not valid JSON is skipped. The Review module reads it through that contract only.
 
-`Review/UseCase/PublishVerdict/PublishVerdictHandler` publishes a decided round when the project is `reviewer-for-loop` or when its change is handed to Intakt, whatever the mode, so in a `live` project only the handed-over pull requests get a status and a comment; the loop's own heads stay with the weekly report.
+`Review/UseCase/PublishVerdict/PublishVerdictHandler` publishes a decided round when the project is `reviewer-for-loop` or when its change is handed to Intakt, whatever the mode (`Watcher/Contract/PublishedReviews`, the rule the watcher's cancelled status uses too), so in a `live` project only the handed-over pull requests get a status and a comment; the loop's own heads stay with the weekly report.
 
 The publication is the one [Capability tiers](capability-tiers.md) describes: `VerdictForTheLoop` decides the `PublishedVerdict`, its `ReviewToken` is the round's id, and `GitHubForge::publishVerdict()` ends the comment with `<!-- intakt-verdict: <round id> -->` and posts it once, found again by that marker on a retry. The comment's `json` block is the same as in `reviewer-for-loop` mode, its `reviewers` list with each reviewer's own lane, tier, vote and highest severity included (issue #4807).
 

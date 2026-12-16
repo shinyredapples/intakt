@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\Domain;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
 // The key is the head, so a second round for the same head cannot be stored, whichever worker tries it.
@@ -36,6 +37,10 @@ final class StartedRound
     // Apart from the stale flag, because a move may have found the round stale before its head returned and failed to boot, and that approval is still on the forge.
     #[ORM\Column(name: 'withdrawal_requested', options: ['default' => false])]
     private bool $withdrawalRequested = false;
+
+    // Kept with the owed withdrawal, because a retry on a later tick no longer has the decision that refused the head; a failed check by default, because every withdrawal owed before migration Version20261215161000 was owed for one.
+    #[ORM\Column(name: 'withdrawal_cause', length: 32, enumType: WithdrawalCause::class, options: ['default' => 'failed_check'])]
+    private WithdrawalCause $withdrawalCause = WithdrawalCause::FailedCheck;
 
     // Apart from the stale flag, because a verdict, a close or a hand-over ends a round whose head stays current; written only by ReviewSlots, in the transaction that records the end, so the round holds its review slot until that end commits.
     #[ORM\Column(name: 'round_ended', options: ['default' => false])]
@@ -105,5 +110,10 @@ final class StartedRound
     public function withdrawalWasRequested(): bool
     {
         return $this->withdrawalRequested;
+    }
+
+    public function withdrawalCause(): WithdrawalCause
+    {
+        return $this->withdrawalCause;
     }
 }

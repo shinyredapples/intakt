@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictStanding;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\Uuid;
@@ -56,6 +57,10 @@ final class ReviewRound implements HasPlace
     #[ORM\Column(name: 'verdicts_stale', options: ['default' => false])]
     private bool $verdictsStale = false;
 
+    // Null on a round marked before migration Version20261215161000, which reads as a failed check because its withdrawal said so then.
+    #[ORM\Column(name: 'stale_cause', length: 32, nullable: true, enumType: WithdrawalCause::class)]
+    private ?WithdrawalCause $staleCause = null;
+
     #[ORM\Column(options: ['default' => false])]
     private bool $replay = false;
 
@@ -91,9 +96,19 @@ final class ReviewRound implements HasPlace
         return VerdictIdentity::fromRecorded($this->identity)->standingAt($current, $move);
     }
 
-    public function markVerdictsStale(): void
+    // The first cause stays once the round is stale, also the failed check a round marked before migration Version20261215161000 reads as, because a withdrawal the forge already shows must not change its reason when a later refusal marks the round again.
+    public function markVerdictsStale(WithdrawalCause $cause = WithdrawalCause::FailedCheck): void
     {
+        if (!$this->verdictsStale) {
+            $this->staleCause = $cause;
+        }
+
         $this->verdictsStale = true;
+    }
+
+    public function staleCause(): WithdrawalCause
+    {
+        return $this->staleCause ?? WithdrawalCause::FailedCheck;
     }
 
     // Never for a round stored before identities were recorded, because its head is not known.
