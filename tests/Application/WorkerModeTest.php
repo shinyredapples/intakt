@@ -51,6 +51,9 @@ final class WorkerModeTest extends TestCase
 
     private const string LEFTOVER = 'WORKER_MODE_LEFTOVER';
 
+    // Both, because Symfony 8.2.1 moved the reset of the user's token from the usage-tracking storage to the storage it wraps.
+    private const array TOKEN_STORAGES = ['security.token_storage', 'security.untracked_token_storage'];
+
     private ?KernelInterface $kernel = null;
 
     private ProcessSettings $processBefore;
@@ -193,7 +196,7 @@ final class WorkerModeTest extends TestCase
 
     public function testWithoutTheTokenStorageResetTheNextRequestSeesTheUserOfTheOneBefore(): void
     {
-        $kernel = $this->bootedKernel(new WorkerKernel('test', true, 'security.token_storage'));
+        $kernel = $this->bootedKernel(new WorkerKernel('test', true, ...self::TOKEN_STORAGES));
         $this->browserOn($kernel)->request('POST', '/mcp/owner', server: ['HTTP_AUTHORIZATION' => 'Bearer '.self::OWNER_TOKEN, 'HTTP_HOST' => 'localhost']);
 
         self::assertSame('mcp-owner', $this->nextRequestSees($kernel)->user);
@@ -219,7 +222,7 @@ final class WorkerModeTest extends TestCase
 
     public function testWithoutTheTokenStorageResetAReviewerRunLeavesTheUserForTheNextRequest(): void
     {
-        $kernel = $this->bootedKernel(new WorkerKernel('test', true, 'security.token_storage'));
+        $kernel = $this->bootedKernel(new WorkerKernel('test', true, ...self::TOKEN_STORAGES));
         $this->emptyDatabase($kernel);
         $this->browserOn($kernel)->request('POST', '/mcp/owner', server: ['HTTP_AUTHORIZATION' => 'Bearer '.self::OWNER_TOKEN, 'HTTP_HOST' => 'localhost']);
 
