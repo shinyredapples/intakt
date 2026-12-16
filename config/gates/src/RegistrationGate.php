@@ -247,15 +247,37 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             };
             $listingOf = static fn (RouteCollection $collection): array => array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $controllerOf($route), 'pathRegex' => $route->compile()->getRegex()], $collection->all());
             // Because config may tell the following load's routes from plain ones, the gate compares what each load registered, with priorities and aliases, and refuses routes that differ.
-            // Because config may change any value of a route, such as its methods, schemes, condition or a default, or point an alias elsewhere, every value of each route and the target of each alias count, and serialize() keeps every scalar exactly, also a string JSON cannot hold. Because an object can be compared only by running its code, a route that holds one at any depth gets a digest drawn for this load, so the loads differ and the gate fails closed.
-            $holdsObject = static function (mixed $value) use (&$holdsObject): bool {
-                return is_object($value) || (is_array($value) && array_any($value, $holdsObject));
+            // Because config may change any value of a route, such as its methods, schemes, condition or a default, or point an alias elsewhere, every value of each route and the target of each alias count, and serialize() keeps every scalar exactly, also a string JSON cannot hold.
+            // Because running an object's code would let it answer anything, an object counts by its class and its properties as PHP stores them, read without calling a method of it, each value tagged by its type so no array reads like an object; the hook's own Route subclass counts as Route without its two properties. An object of an internal class or a subclass of one, other than an enum case or a stdClass, keeps state no property shows, so it gets a value drawn for this load and the gate fails closed. The controller counts as the listing shows it, since the unnamed list judges every other one.
+            $followedClass = isset($followed) ? $followed::class : null;
+            $valueOf = static function (mixed $value, SplObjectStorage $seen) use (&$valueOf, $followedClass): array {
+                if (is_array($value)) {
+                    return ['array', array_map(static fn (mixed $item): array => $valueOf($item, $seen), $value)];
+                }
+                if (!is_object($value)) {
+                    return [get_debug_type($value), $value];
+                }
+                if ($seen->offsetExists($value)) {
+                    return ['seen', $seen[$value]];
+                }
+                $seen[$value] = count($seen);
+                for ($class = new ReflectionClass($value); false !== $class; $class = $class->getParentClass()) {
+                    if ($class->isInternal() && !$value instanceof UnitEnum && $value::class !== stdClass::class) {
+                        return ['unread', bin2hex(random_bytes(16))];
+                    }
+                }
+                $own = null === $followedClass ? null : "\0".$followedClass."\0";
+                $properties = array_filter(get_mangled_object_vars($value), static fn (int|string $key): bool => null === $own || !str_starts_with((string) $key, $own), ARRAY_FILTER_USE_KEY);
+
+                return ['object', $value::class === $followedClass ? Route::class : $value::class, array_map(static fn (mixed $item): array => $valueOf($item, $seen), $properties)];
             };
             $loaded = [$listingOf($routes), [], array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())];
             foreach ($routes->all() as $name => $route) {
-                $loaded[1][(string) $name] = $valuesOf($route, $routes->getPriority((string) $name));
+                $values = $valuesOf($route, $routes->getPriority((string) $name));
+                $values[2] = [...$values[2], ...$controllerOf($route)];
+                $loaded[1][(string) $name] = $valueOf($values, new SplObjectStorage());
             }
-            $digest = $holdsObject($loaded) ? bin2hex(random_bytes(32)) : hash('sha256', serialize($loaded));
+            $digest = hash('sha256', serialize($loaded));
             file_put_contents(%2$s, json_encode(['loaded' => [$digest], 'routes' => json_encode($listingOf($booted ?? $routes), JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys(array_filter($lost, static fn (bool $anywhere): bool => !$anywhere))), 'lostAnywhere' => array_map(strval(...), array_keys(array_filter($lost))), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
         });
 

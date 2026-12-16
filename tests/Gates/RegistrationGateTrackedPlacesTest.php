@@ -204,20 +204,20 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
     }
 
     // Because debug:router itself encodes the defaults as JSON when the gate lists the routes, a jsonSerialize() would run in Symfony's own command, not in the gate's digest.
-    public function testARouteThatHoldsAnObjectFailsTheGateClosedWithoutRunningAMethodOfIt(): void
+    public function testAnObjectARouteHoldsIsComparedBetweenTheLoadsWithoutRunningAMethodOfIt(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, '');
         $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\nif (!class_exists('HeldValue', false)) {\n    final class HeldValue implements \\Stringable\n    {\n        public function __serialize(): array\n        {\n            throw new \\RuntimeException('__serialize ran');\n        }\n\n        public function __toString(): string\n        {\n            throw new \\RuntimeException('__toString ran');\n        }\n    }\n}\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => new HeldValue()]));\n\nreturn \$routes;\n");
 
-        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testObjectsOfOneClassWithDifferentStateDifferBetweenTheLoads(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => new \\ArrayObject([\$followed ? 1 : 2])]));\n\nreturn \$routes;\n");
+        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => (object) ['state' => \$followed ? 1 : 2]]));\n\nreturn \$routes;\n");
 
         self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -226,7 +226,16 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
     {
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, '');
-        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \$followed ? new \\ArrayObject() : ['object' => \\ArrayObject::class]]));\n\nreturn \$routes;\n");
+        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$followed = \\Symfony\\Component\\Routing\\Route::class !== \$routes->get('probe_show_probe')::class;\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \$followed ? (object) [] : ['object', \\stdClass::class, []]]));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAnObjectOfAnInternalClassFailsTheGateClosed(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => new \\ArrayObject([1])]));\n\nreturn \$routes;\n");
 
         self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
