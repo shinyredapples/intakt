@@ -126,17 +126,6 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             new Filesystem()->remove(self::folder());
         }
 
-        /**
-         * @return non-empty-list<string>
-         */
-        private static function deployLeavingADetachedSleep(): array
-        {
-            $detached = 'echo $$ > "$1/next.pid"; mv "$1/next.pid" "$1/'.self::HIDDEN.'"; exec sleep 60';
-            $launcher = 'setsid -- sh -c "$1" deploy "$2" & while [ ! -s "$2/'.self::HIDDEN.'" ]; do sleep 0.01; done; exit 0';
-
-            return ['sh', '-c', $launcher, 'deploy', $detached, self::folder()];
-        }
-
         // Every reading is an hour after the last, so every deadline has passed by its next look; the sleeps are real, so the command gets to end.
         private static function clockPastEveryDeadline(): ClockInterface
         {
@@ -150,6 +139,17 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             });
 
             return $clock;
+        }
+
+        /**
+         * @return non-empty-list<string>
+         */
+        private static function deployLeavingADetachedSleep(): array
+        {
+            $detached = 'echo $$ > "$1/next.pid"; mv "$1/next.pid" "$1/'.self::HIDDEN.'"; exec sleep 60';
+            $launcher = 'setsid -- sh -c "$1" deploy "$2" & while [ ! -s "$2/'.self::HIDDEN.'" ]; do sleep 0.01; done; exit 0';
+
+            return ['sh', '-c', $launcher, 'deploy', $detached, self::folder()];
         }
 
         private static function isLive(int $pid): bool
