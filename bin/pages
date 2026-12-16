@@ -111,7 +111,7 @@ foreach ($sources as $file) {
 }
 
 // Pages lets a browser keep a stylesheet or script for ten minutes, so a page names each one by its content's hash: an old copy would style a new page.
-$attribute = '/(?<=\s)(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?<quote>["\'])(?<value>.*?)\k<quote>/is';
+$attribute = '/(?<=\s)(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?:(?<quote>["\'])(?<value>.*?)\k<quote>|(?<bare>[^\s"\'=<>`]+))/is';
 $intact = static function (?string $result, string $page): string {
     if (null === $result) {
         fwrite(STDERR, 'cannot version the links of '.$page.': '.preg_last_error_msg()."\n");
@@ -124,7 +124,9 @@ $isStylesheet = static function (string $attributes) use ($attribute): bool {
     preg_match_all($attribute, $attributes, $found, PREG_SET_ORDER);
 
     foreach ($found as $one) {
-        if ('rel' === strtolower($one['name']) && in_array('stylesheet', preg_split('/\s+/', strtolower($one['value'])) ?: [], true)) {
+        $value = '' !== $one['quote'] ? $one['value'] : ($one['bare'] ?? '');
+
+        if ('rel' === strtolower($one['name']) && in_array('stylesheet', preg_split('/\s+/', strtolower($value)) ?: [], true)) {
             return true;
         }
     }
@@ -140,12 +142,12 @@ $versionLink = static function (string $link) use ($files): string {
 $versionAttribute = static function (string $attributes, string $name, string $page) use ($attribute, $versionLink, $intact): string {
     return $intact(preg_replace_callback(
         $attribute,
-        static fn (array $one): string => strtolower($one['name']) === $name ? $one['name'].$one['equals'].$one['quote'].$versionLink($one['value']).$one['quote'] : $one[0],
+        static fn (array $one): string => strtolower($one['name']) === $name && '' !== $one['quote'] ? $one['name'].$one['equals'].$one['quote'].$versionLink($one['value']).$one['quote'] : $one[0],
         $attributes,
     ), $page);
 };
-// Comments and elements whose content is text are skipped whole, so only real link and script tags are rewritten.
-$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/]).*?<\/\k<text>\s*>|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>)?/is';
+// Comments, elements whose content is text and every other tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
+$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/]).*?<\/\k<text>\s*>|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>)?|<[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
 $versioned = static function (string $content, string $page) use ($tag, $isStylesheet, $versionAttribute, $intact): string {
     return $intact(preg_replace_callback(
         $tag,

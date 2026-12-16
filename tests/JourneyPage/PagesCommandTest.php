@@ -190,6 +190,29 @@ final class PagesCommandTest extends TestCase
         self::assertSame("<!doctype html>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<SCRIPT SRC = \"assets/theme.js?v=".$js."\"></SCRIPT>\n".$left, $this->site('index.html'));
     }
 
+    public function testATagInsideAQuotedValueOfAnotherElementIsPublishedByteForByte(): void
+    {
+        $page = "<!doctype html>\n<div data-example='<script src=\"assets/theme.js\"></script>'></div>\n"
+            ."<p title=\"<link rel='stylesheet' href='assets/site.css'>\">text</p>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', $page);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame($page, $this->site('index.html'));
+    }
+
+    public function testAnUnquotedStylesheetRelStillVersionsAQuotedHref(): void
+    {
+        file_put_contents($this->root.'/docs/pages/index.html', "<link rel=stylesheet href=\"assets/site.css\">\n<link REL = Stylesheet href='assets/site.css'>\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        $css = $this->version('assets/site.css');
+        self::assertSame("<link rel=stylesheet href=\"assets/site.css?v=".$css."\">\n<link REL = Stylesheet href='assets/site.css?v=".$css."'>\n", $this->site('index.html'));
+    }
+
     public function testTheSourcePagesKeepTheirPlainLinks(): void
     {
         $run = $this->runPages();
