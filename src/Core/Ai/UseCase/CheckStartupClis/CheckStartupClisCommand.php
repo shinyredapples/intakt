@@ -22,6 +22,9 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 // Run by docker/entrypoint.sh before any worker, because a judge or sizing call whose CLI is missing is a setup error: failing every reviewed head with an error status later would hide it (#4713).
+/**
+ * @phpstan-type CliNeed array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}
+ */
 #[AsCommand(name: 'intakt:ai:check-startup-clis', description: 'Check that the CLI of every tier can run where its callers run: here, or in the review image for a tier only review jobs call')]
 final readonly class CheckStartupClisCommand
 {
@@ -76,7 +79,7 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @return list<array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}>
+     * @return list<CliNeed>
      */
     private function needs(): array
     {
@@ -96,7 +99,7 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @return array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}|null
+     * @return CliNeed|null
      */
     private function needOf(string $project, Tier $tier): ?array
     {
@@ -138,7 +141,7 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @param list<array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>}> $needs
+     * @param list<CliNeed> $needs
      *
      * @return list<string>
      */
@@ -235,7 +238,7 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @param array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>} $need
+     * @param CliNeed $need
      */
     private function found(array $need): string
     {
@@ -245,7 +248,7 @@ final readonly class CheckStartupClisCommand
     }
 
     /**
-     * @param array{project: string, tier: Tier, cli: string, location: CliCallLocation, callers: list<string>} $need
+     * @param CliNeed $need
      */
     private function missing(array $need, string $reason): string
     {

@@ -127,16 +127,16 @@ final readonly class CliManifest
         return is_array($packages) ? $packages : [];
     }
 
-    // A command name only, because the check compares it with the CLI a tier names, and a path would name a file of the package instead.
+    // A command name only, because the check compares it with the CLI a tier names, and a path would name a file of the package instead; a name without a file to run would not install a command at all.
     /**
      * @return non-empty-list<string>
      */
     private static function executablesOf(string $lock, string $package, mixed $locked): array
     {
         $bin = is_array($locked) ? $locked['bin'] ?? null : null;
-        $names = is_array($bin) ? array_keys($bin) : [];
-        $valid = array_filter($names, static fn (int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name));
+        $entries = is_array($bin) ? $bin : [];
+        $valid = array_filter($entries, static fn (mixed $target, int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name) && is_string($target) && '' !== $target, ARRAY_FILTER_USE_BOTH);
 
-        return [] !== $names && $valid === $names ? array_map(strval(...), $valid) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
+        return [] !== $entries && $valid === $entries ? array_map(strval(...), array_keys($valid)) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
     }
 }

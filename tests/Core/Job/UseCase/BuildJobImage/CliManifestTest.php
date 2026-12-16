@@ -171,6 +171,10 @@ final class CliManifestTest extends TestCase
         yield 'empty bin' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => []]]]];
         yield 'bin not an object' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => 'cli.js']]]];
         yield 'executable that is a path' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['../tool' => 'cli.js']]]]];
+        yield 'executable without a target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => null]]]]];
+        yield 'executable with an empty target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '']]]]];
+        yield 'executable whose target is not a path' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => ['cli.js']]]]]];
+        yield 'one good executable and one without a target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['tool' => 'cli.js', 'codex' => null]]]]];
     }
 
     protected function setUp(): void
