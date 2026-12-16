@@ -97,9 +97,9 @@ Every setting, option and rule is in the [complete reference](../reference/user-
 
 The `left-undone` check refuses a new TODO, FIXME or XXX comment in PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
-Strings, lines indented under a YAML `run: |` and shell here-document bodies do not count; a comment after such a body does.
+Strings, YAML `run: |` blocks and shell here-documents do not count; a comment after one does.
 
-A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
+A `TODO(#123): <reason>` comment naming an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
 `intakt:build:task` runs these steps, stopping at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
