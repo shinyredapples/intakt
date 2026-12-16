@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Closure;
+use DateTimeImmutable;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
@@ -87,7 +88,7 @@ final readonly class DeployProcesses
         $deadline = null;
 
         while ($deploy->hasProcessesLeft()) {
-            if (null !== $deadline && $this->clock->now() >= $deadline) {
+            if ($deadline instanceof DateTimeImmutable && $this->clock->now() >= $deadline) {
                 return false;
             }
 
