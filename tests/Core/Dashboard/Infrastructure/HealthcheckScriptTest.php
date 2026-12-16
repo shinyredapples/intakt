@@ -162,20 +162,23 @@ final class HealthcheckScriptTest extends TestCase
         self::assertStringContainsString('-H Host: localhost:7781 http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
     }
 
-    public function testTheBoardRequestNamesTheHostOfAPublicHubOnAnotherHost(): void
+    #[DataProvider('publicHubsOnAnotherHost')]
+    public function testTheBoardRequestNamesTheHostOfAPublicHubOnAnotherHost(string $publicHub, string $expected): void
     {
-        $process = $this->check(['MERCURE_PUBLIC_URL' => 'http://intakt.example/.well-known/mercure']);
+        $process = $this->check(['MERCURE_PUBLIC_URL' => $publicHub]);
 
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
-        self::assertStringContainsString('-H Host: intakt.example http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+        self::assertStringContainsString('-H Host: '.$expected.' http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
     }
 
-    public function testTheBoardRequestKeepsThePortOfAPublicHubOnAnotherHost(): void
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function publicHubsOnAnotherHost(): iterable
     {
-        $process = $this->check(['MERCURE_PUBLIC_URL' => 'https://intakt.example:8443/.well-known/mercure?x=1']);
-
-        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
-        self::assertStringContainsString('-H Host: intakt.example:8443 http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+        yield 'a hub on another host' => ['http://intakt.example/.well-known/mercure', 'intakt.example'];
+        yield 'a hub on another host and port' => ['https://intakt.example:8443/.well-known/mercure?x=1', 'intakt.example:8443'];
+        yield 'a hub without a scheme' => ['//intakt.example/.well-known/mercure', 'intakt.example'];
     }
 
     public function testTheRealBoardRequestArrivesWithTheHostOfThePublicHub(): void
@@ -251,14 +254,6 @@ final class HealthcheckScriptTest extends TestCase
         yield 'a hub on the IPv6 loopback address' => ['http://[::1]:7781/.well-known/mercure', ''];
         yield 'a hub on another IPv6 address without a port' => ['http://[2001:db8::1]/.well-known/mercure', '[2001:db8::1]'];
         yield 'a URL without a host' => ['/.well-known/mercure', ''];
-    }
-
-    public function testTheBoardRequestNamesTheHostOfAPublicHubWithoutAScheme(): void
-    {
-        $process = $this->check(['MERCURE_PUBLIC_URL' => '//intakt.example/.well-known/mercure']);
-
-        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
-        self::assertStringContainsString('-H Host: intakt.example http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
     }
 
     #[DataProvider('publicHubsOnALoopbackAddress')]

@@ -8,7 +8,7 @@ admin=${CADDY_ADMIN:-localhost:2019}
 export FRANKENPHP_ADMIN_URL="http://${admin}"
 php bin/console intakt:server:health --no-ansi
 
-# The board is asked for under the host it is served under (the host and port of MERCURE_PUBLIC_URL, with or without a scheme), because the hub refuses its cookie to a page whose host is not its own or a parent domain of it (a loopback address included) and the board then logs that it rendered without live updates (#4757); a hub on a loopback name keeps that name with the published dashboard port, the only port the dashboard answers a loopback name on.
+# The board is asked for under the host it is served under (the host and port of MERCURE_PUBLIC_URL, with or without a scheme), because the hub refuses its cookie to a page whose host is not its own or a parent domain of it and the board then logs that it rendered without live updates (#4757). A hub on 127.0.0.1 or [::1] refuses it to a page on localhost too, so a hub on a loopback name keeps that name, with the published dashboard port, the only port the dashboard answers a loopback name on.
 dashboard_port=${DASHBOARD_PORT:-7781}
 dashboard_host="localhost:${dashboard_port}"
 public_hub=${MERCURE_PUBLIC_URL:-}
