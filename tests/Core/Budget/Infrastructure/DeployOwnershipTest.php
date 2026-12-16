@@ -77,10 +77,28 @@ final class DeployOwnershipTest extends TestCase
             new DeployOwnership($this->directory, $clock)->whileOwned(static fn (): bool => true);
             self::fail('The undrain should have been refused.');
         } catch (DeployInProgress $refused) {
-            self::assertStringContainsString('A deploy is running', $refused->getMessage());
+            self::assertStringContainsString('The deploy lock is busy', $refused->getMessage());
         }
 
         self::assertSame(0, $clock->sleptMicroseconds());
+    }
+
+    public function testTheInstallCountsAsTakenWhileAnotherHandleOwnsTheLock(): void
+    {
+        self::assertTrue(new DeployOwnership($this->directory, $this->clockThatGivesTheLockBackAfter(1))->isTaken());
+    }
+
+    public function testTheInstallIsFreeOnceTheLockIsGivenBackAndTheProbeKeepsNoHoldOfIt(): void
+    {
+        $this->giveTheLockBack();
+        $ownership = new DeployOwnership($this->directory, $this->clockThatGivesTheLockBackAfter(1));
+
+        self::assertFalse($ownership->isTaken());
+
+        $next = fopen($this->directory.'/intakt-deploy.lock', 'c');
+        self::assertNotFalse($next);
+        self::assertTrue(flock($next, LOCK_EX | LOCK_NB));
+        fclose($next);
     }
 
     protected function setUp(): void

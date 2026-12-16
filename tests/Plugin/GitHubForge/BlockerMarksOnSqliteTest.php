@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Plugin\Forge\Contract\BlockerMarks;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerMarks;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\ResponseInterface;
+use Uri\Rfc3986\Uri;
+
+// The marking as the SQLite test install wires it, with GitHub scripted in the shape of the advisory case (#4870 the issue, #4871 and #4872 its pull requests), so both writes and the labels they leave are proven through the container.
+#[CoversClass(GitHubBlockerMarks::class)]
+#[CoversClass(GitHubLabelWrites::class)]
+#[UsesClass(GitHubCalls::class)]
+#[UsesClass(CheckedInstallationTokens::class)]
+#[UsesClass(PullRequestAddress::class)]
+#[UsesClass(RepositoryAddress::class)]
+#[UsesClass(WatchedRepositories::class)]
+final class BlockerMarksOnSqliteTest extends KernelTestCase
+{
+    private const array SETTINGS = [
+        'GITHUB_APP_ID' => '12345',
+        'GITHUB_APP_INSTALLATION_ID' => '678',
+        'GITHUB_APP_PERMISSIONS' => 'contents:write,issues:write,pull_requests:write,workflows:write',
+        'GITHUB_APP_REPOSITORIES' => 'acme/widget,acme/gadget',
+    ];
+
+    private const string PRIVATE_KEY = 'GITHUB_APP_PRIVATE_KEY';
+    private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
+
+    /** @var array<int, list<string>> */
+    private array $labels = [];
+
+    /** @var list<string> */
+    private array $writes = [];
+
+    /** @var array<int, int> */
+    private array $failures = [];
+
+    /** @var array<string, mixed> */
+    private array $savedServer = [];
+
+    /** @var array<string, mixed> */
+    private array $savedEnv = [];
+
+    public function testTheSuppliedAdvisoryIssueAndItsPullRequestAreMarkedAndNothingElseIsTouched(): void
+    {
+        $this->marks()->markBlocker('widget', 4870, new ChangeId(self::PULL_4871));
+
+        self::assertSame([
+            4870 => ['intakt', 'priority:high', 'blocker'],
+            4871 => ['intakt', 'blocker'],
+            4872 => ['intakt'],
+            4873 => ['intakt', 'priority:low'],
+        ], $this->labels);
+        self::assertSame(['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}', 'POST /repos/acme/widget/issues/4871/labels {"labels":["blocker"]}'], $this->writes);
+    }
+
+    public function testARepeatAfterThePullRequestWriteFailedCompletesThePair(): void
+    {
+        $this->failures = [4871 => 502];
+        $marks = $this->marks();
+
+        try {
+            $marks->markBlocker('widget', 4870, new ChangeId(self::PULL_4871));
+            self::fail('The pull request write was scripted to fail.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertSame('GitHub answered 502 to a write.', $failed->getMessage());
+            self::assertSame([['intakt', 'priority:high', 'blocker'], ['intakt']], [$this->labels[4870], $this->labels[4871]]);
+        }
+
+        $this->failures = [];
+        $marks->markBlocker('widget', 4870, new ChangeId(self::PULL_4871));
+
+        self::assertSame([['intakt', 'priority:high', 'blocker'], ['intakt', 'blocker'], ['intakt']], [$this->labels[4870], $this->labels[4871], $this->labels[4872]]);
+    }
+
+    public function testAFailedIssueWriteLeavesThePullRequestUnwritten(): void
+    {
+        $this->failures = [4870 => 403];
+
+        try {
+            $this->marks()->markBlocker('widget', 4870, new ChangeId(self::PULL_4871));
+            self::fail('The issue write was scripted to fail.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertSame('GitHub answered 403 to a write.', $failed->getMessage());
+        }
+
+        self::assertSame(['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}'], $this->writes);
+        self::assertSame([['intakt', 'priority:high'], ['intakt']], [$this->labels[4870], $this->labels[4871]]);
+    }
+
+    public function testAPullRequestOfAnotherRepositoryIsNotFoundBeforeEitherWrite(): void
+    {
+        $this->expectExceptionObject(ChangeNotFound::named(new ChangeId('https://github.com/acme/gadget/pull/4871')));
+
+        try {
+            $this->marks()->markBlocker('widget', 4870, new ChangeId('https://github.com/acme/gadget/pull/4871'));
+        } finally {
+            self::assertSame([], $this->writes);
+        }
+    }
+
+    public function testAnIssueNumberBelowOneIsRefusedBeforeEitherWrite(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('0 is no issue number.'));
+
+        try {
+            $this->marks()->markBlocker('widget', 0, new ChangeId(self::PULL_4871));
+        } finally {
+            self::assertSame([], $this->writes);
+        }
+    }
+
+    public function testAnIssueThatIsThePullRequestItselfIsRefusedBeforeEitherWrite(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('The blocker issue #4871 is its own pull request.'));
+
+        try {
+            $this->marks()->markBlocker('widget', 4871, new ChangeId(self::PULL_4871));
+        } finally {
+            self::assertSame([], $this->writes);
+        }
+    }
+
+    public function testAProjectWithoutAGitHubRepositoryIsRefusedBeforeEitherWrite(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('Project "gizmo" has no GitHub repository in its watch section.'));
+
+        try {
+            $this->marks()->markBlocker('gizmo', 4870, new ChangeId(self::PULL_4871));
+        } finally {
+            self::assertSame([], $this->writes);
+        }
+    }
+
+    protected function setUp(): void
+    {
+        $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
+        $this->savedServer = [];
+        $this->savedEnv = [];
+        foreach ([...self::SETTINGS, self::PRIVATE_KEY => AppKey::generate()->private] as $name => $value) {
+            if (array_key_exists($name, $_SERVER)) {
+                $this->savedServer[$name] = $_SERVER[$name];
+            }
+            if (array_key_exists($name, $_ENV)) {
+                $this->savedEnv[$name] = $_ENV[$name];
+            }
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ([...array_keys(self::SETTINGS), self::PRIVATE_KEY] as $name) {
+            unset($_SERVER[$name], $_ENV[$name]);
+        }
+        $_SERVER = [...$_SERVER, ...$this->savedServer];
+        $_ENV = [...$_ENV, ...$this->savedEnv];
+        parent::tearDown();
+    }
+
+    private function marks(): BlockerMarks
+    {
+        self::bootKernel();
+        $container = self::getContainer();
+        $clock = $container->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $trust = new RecordedTrust($clock);
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $trust->answer($url, $options), 'https://api.github.com');
+        $container->set('http_client', $github);
+        $container->set('github.client', $github);
+        $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gizmo' => []]));
+        $marks = $container->get('intakt.test.blocker_marks');
+        self::assertInstanceOf(BlockerMarks::class, $marks);
+
+        return $marks;
+    }
+
+    // Adding a label to an issue needs issues:write, which the shared installation fixture does not grant, and the read-back compares the granted set exactly.
+    private function installation(string $url): ?MockResponse
+    {
+        $path = new Uri($url)->getPath();
+        if (!str_starts_with($path, '/app/installations/') || str_ends_with($path, '/access_tokens')) {
+            return null;
+        }
+
+        return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/installation_issues_write.json'));
+    }
+
+    /**
+     * @param array<mixed> $options
+     */
+    private function labelWrite(string $method, string $url, array $options): ?ResponseInterface
+    {
+        $path = new Uri($url)->getPath();
+        if (1 !== preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue)) {
+            return null;
+        }
+
+        $body = is_string($options['body'] ?? null) ? $options['body'] : '';
+        $this->writes[] = sprintf('%s %s %s', $method, $path, $body);
+
+        return $this->labelsAdded((int) $issue[1], $body);
+    }
+
+    private function labelsAdded(int $number, string $body): MockResponse
+    {
+        $current = $this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number);
+        if (array_key_exists($number, $this->failures)) {
+            return new MockResponse('{"message":"Server Error"}', ['http_code' => $this->failures[$number]]);
+        }
+
+        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
+        $this->labels[$number] = array_values(array_unique([...$current, ...$names]));
+
+        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+}

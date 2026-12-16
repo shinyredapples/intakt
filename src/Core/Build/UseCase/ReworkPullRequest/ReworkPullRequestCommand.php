@@ -6,7 +6,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
-use Intakt\Core\Build\Domain\BuilderPrompt;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -36,7 +36,7 @@ final readonly class ReworkPullRequestCommand
     public function __construct(
         private DecideRework $rework,
         private AssembleReworkInput $input,
-        private BuilderPrompt $prompt,
+        private DeveloperPrompt $prompt,
         private BuildTask $builds,
         private PushRemoteCheck $remotes,
         private TaskOfChange $tasks,
@@ -205,10 +205,18 @@ final readonly class ReworkPullRequestCommand
         );
     }
 
-    // The task, branch and head the decision names, never typed or read later, because the decision was made for exactly this head (#4396, D3).
+    // The task, branch, pull request and head the decision names, never typed or read later, because the decision was made for exactly this head (#4396, D3).
     private function built(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkInput $assembled): int
     {
-        $request = new BuildTaskRequest($input->project, $assembled->task->number, (string) $input->remote, $assembled->branch, (string) $input->directory, (string) $input->image, $assembled->head);
+        $request = new BuildTaskRequest(
+            $input->project,
+            $assembled->task->number,
+            (string) $input->remote,
+            $assembled->branch,
+            (string) $input->directory,
+            (string) $input->image,
+            $assembled->sentBack,
+        );
 
         try {
             $outcome = $this->builds->rework($request, $assembled->task, $assembled->rework);

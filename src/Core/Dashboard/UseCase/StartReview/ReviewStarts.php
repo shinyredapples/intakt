@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\UseCase\StartReview;
 
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\RoundSource;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
@@ -15,6 +16,7 @@ use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\StartReview;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
@@ -28,6 +30,7 @@ final readonly class ReviewStarts
         private MessageBusInterface $commands,
         private SampleChangeSource $sample,
         private RoundLock $locks,
+        private DeployReviewAdmission $admission,
     ) {
     }
 
@@ -71,8 +74,9 @@ final readonly class ReviewStarts
 
     private function started(StartReview $command): StartAnswer
     {
+        // Under the deploy's admission, as the watcher's start is; a refusal is a ReportableFailure, so the press shows its message.
         try {
-            $handled = $this->commands->dispatch($command)->last(HandledStamp::class);
+            $handled = $this->admission->startWhileOpen(fn (): Envelope => $this->commands->dispatch($command))->last(HandledStamp::class);
         } catch (PanelNotConfigured) {
             // The panel's own message names a configuration term a newcomer does not know yet; the CLI and MCP keep it.
             return new StartAnswer([self::FLASH_ERROR, 'This project has no reviewers set up yet, so nothing was started.']);

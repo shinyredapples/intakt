@@ -33,9 +33,9 @@ final readonly class ScriptedJourneyVendor implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return $this->vendor()->judge($project, $request);
+        return $this->vendor()->verdictStep($project, $request);
     }
 
     #[Override]

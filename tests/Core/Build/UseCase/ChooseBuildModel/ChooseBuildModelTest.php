@@ -18,7 +18,7 @@ use Intakt\Core\Build\UseCase\ChooseBuildModel\BuildAttempt;
 use Intakt\Core\Build\UseCase\ChooseBuildModel\ChooseBuildModel;
 use Intakt\Core\Build\UseCase\ChooseBuildModel\ChosenModel;
 use Intakt\Core\Build\UseCase\ChooseBuildModel\ModelChoiceNotRecorded;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\Labels;
@@ -34,7 +34,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(BuildAttempt::class)]
 #[CoversClass(ModelChoiceNotRecorded::class)]
 #[UsesClass(ChosenModel::class)]
-#[UsesClass(BuilderNotOnClaudeCode::class)]
+#[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(ConfiguredBuildRouting::class)]
 #[UsesClass(ModelRouting::class)]
 #[UsesClass(RoutingRules::class)]
@@ -141,8 +141,8 @@ final class ChooseBuildModelTest extends TestCase
         try {
             (void) $this->use($ledger, $tiers)->chooseFor($this->attemptNumber(1), BuildFacts::fromLabels(new Labels(), new Paths()));
             self::fail('A provider other than Claude Code was accepted.');
-        } catch (BuilderNotOnClaudeCode $refusal) {
-            self::assertEquals(new BuilderNotOnClaudeCode('alpha', Tier::Standard, Provider::Anthropic), $refusal);
+        } catch (DeveloperNotOnClaudeCode $refusal) {
+            self::assertEquals(new DeveloperNotOnClaudeCode('alpha', Tier::Standard, Provider::Anthropic), $refusal);
         }
 
         self::assertSame(0, $ledger->count());

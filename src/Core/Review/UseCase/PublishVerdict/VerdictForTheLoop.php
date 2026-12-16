@@ -11,8 +11,10 @@ use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
@@ -29,7 +31,7 @@ final readonly class VerdictForTheLoop
     private RoundDecision $decision;
 
     public function __construct(
-        StoredVerdicts $verdicts,
+        private StoredVerdicts $verdicts,
         private StoredFindings $findings,
         private RoundLedgerReading $ledger,
         ChangeDecision $decision,
@@ -50,9 +52,9 @@ final readonly class VerdictForTheLoop
             return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt does not count a replay as a review of this head.', null, $this->tokenOf($round)));
         }
 
-        // Before any vote is read, because the head was refused after the round started (it failed to boot, or its CI turned red or was cancelled), so an approval queued earlier must never reach the forge as a success; the stale mark carries no cause, so the description holds for every one; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
+        // Before any vote is read, because the head was refused after the round started (it failed to boot, or its CI turned red or was cancelled), so an approval queued earlier must never reach the forge as a success; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
         if ($round->hasStaleVerdicts()) {
-            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).', null, $this->tokenOf($round)));
+            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, $this->withdrawalOf($round->staleCause()), null, $this->tokenOf($round)));
         }
 
         return $this->reviewOf($round);
@@ -79,6 +81,15 @@ final readonly class VerdictForTheLoop
     private function withoutFindings(PublishedVerdict $verdict): LoopPublication
     {
         return new LoopPublication($verdict, OwnerFindings::None);
+    }
+
+    // The cause said apart, because the owner reruns a cancelled CI run but fixes a failed check.
+    private function withdrawalOf(WithdrawalCause $cause): string
+    {
+        return match ($cause) {
+            WithdrawalCause::CiCancelled => 'Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.',
+            WithdrawalCause::FailedCheck => 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).',
+        };
     }
 
     private function reviewOf(ReviewRound $round): LoopPublication
@@ -120,7 +131,7 @@ final readonly class VerdictForTheLoop
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
         $summary = sprintf('%d of %d Code reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
-        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()));
+        return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()), $this->outcomesOf($round, $votes));
     }
 
     // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.
@@ -134,5 +145,28 @@ final readonly class VerdictForTheLoop
         $wanted = [...$ids];
 
         return array_values(array_filter($act, static fn (Finding $entry): bool => Severity::P2 === $entry->severity && in_array($entry->id, $wanted, true)));
+    }
+
+    // Paired by position, because RoundDecision::votesOf() returns the votes in the round's reviewer order; the vote as the decision counted it, but the severity from the reviewer's own stored findings, because the act list may have merged or dropped the finding that sets it.
+    /**
+     * @param list<PanelVerdict> $votes
+     *
+     * @return list<OwnVerdict>
+     */
+    private function outcomesOf(ReviewRound $round, array $votes): array
+    {
+        return array_map(
+            fn (RoundReviewer $reviewer, PanelVerdict $vote): OwnVerdict => new OwnVerdict($vote->lane, $vote->tier, $vote->verdict->verdict, $this->highestOf($this->verdicts->ofReviewer($reviewer)->findings ?? [])),
+            $round->reviewers(),
+            $votes,
+        );
+    }
+
+    /**
+     * @param list<Finding> $findings
+     */
+    private function highestOf(array $findings): ?Severity
+    {
+        return array_find(Severity::cases(), static fn (Severity $severity): bool => array_any($findings, static fn (Finding $finding): bool => $severity === $finding->severity));
     }
 }

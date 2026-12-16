@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
+use Closure;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -14,14 +15,18 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
+use Intakt\Core\Review\Domain\MissingNameClaim;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewersAgree;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Infrastructure\DeclarationSearch;
+use Intakt\Core\Review\Infrastructure\SoughtName;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -53,7 +58,7 @@ final readonly class DecideRoundHandler
 
         $reported = $this->rounds->findingsOf($round);
         $moved = [] === $reported ? [] : $this->rounds->movedClaimIdsOf($round, $reported);
-        [$findings, $dropped] = $this->sortedByQuotes($round, $reported, $moved);
+        [$findings, $dropped] = $this->sortedBeforeTheVerdictStep($round, $reported, $moved);
         $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings)), $findings, $this->rounds->hunksOf($round));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
@@ -62,41 +67,76 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code the change does not hold is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head).
+    // Before the judge and the act list, so a finding quoting code the change does not hold, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name skips the quote check, because its quote is the name it says is absent.
     /**
      * @param list<Finding> $findings
      * @param list<string>  $moved
      *
      * @return array{list<Finding>, list<DroppedFinding>}
      */
-    private function sortedByQuotes(ReviewRound $round, array $findings, array $moved): array
+    private function sortedBeforeTheVerdictStep(ReviewRound $round, array $findings, array $moved): array
     {
         if ([] === $findings) {
             return [[], []];
         }
 
         $change = $this->rounds->changeOf($round);
-        $quotes = new QuotesInChange();
+        $addedLines = null;
+        // Read once and only for a round that drops a finding by its quotes, because most rounds drop none.
+        $linesAdded = function () use ($round, &$addedLines): array {
+            return $addedLines ??= $this->rounds->addedLinesOf($round);
+        };
         $kept = [];
         $dropped = [];
-        $addedLines = null;
 
         foreach ($findings as $finding) {
-            $reason = in_array($finding->id, $moved, true) ? null : $quotes->reasonToDrop($finding, $change);
+            $drop = match (true) {
+                in_array($finding->id, $moved, true) => null,
+                SearchTargetKind::Name === $finding->search_target?->kind => $this->refutedOf($round, $finding),
+                default => $this->quoteDropOf($finding, $change, $linesAdded),
+            };
 
-            if (null === $reason) {
+            if ($drop instanceof DroppedFinding) {
+                $dropped[] = $drop;
+            } else {
                 $kept[] = $finding;
-
-                continue;
             }
-
-            // Read once and only for a round that drops a finding, because most rounds drop none.
-            $addedLines ??= $this->rounds->addedLinesOf($round);
-            // Redacted, because a changed line may hold a credential and the judge_done row is printed and served as it is stored.
-            $dropped[] = DroppedFinding::of($finding, $reason, new NearestChangedLines($this->redactor->redact(...))->forQuotesOf($finding->text, $addedLines));
         }
 
         return [$kept, $dropped];
+    }
+
+    // Null unless the head's checkout declares the name for certain, because an uncertain or failed search proves nothing and the claim then stays for the verdict step. Read before the round is announced judged, because a listener removes the checkout; redacted, because the name comes from the reviewer's text and the judge_done row is printed and served as it is stored.
+    private function refutedOf(ReviewRound $round, Finding $finding): ?DroppedFinding
+    {
+        $sought = $this->claimOf($finding);
+
+        if (!$sought instanceof SoughtName || DeclarationSearch::Declared !== $this->rounds->declarationOf($round, $sought, $finding->file)) {
+            return null;
+        }
+
+        $name = $sought->classLike.(null === $sought->member ? '' : '::'.$sought->member).($sought->call ? '()' : '');
+
+        return DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the head declares the %s `%s` that the finding says is missing', '' === $sought->kind ? 'name' : $sought->kind, $name)));
+    }
+
+    // Null for any text that is more than the reviewer's own claim that the name is absent: a quoted error or diagnostic, a text that also says the name exists, or a missing call ("`Thing::guard()` is missing, so any user may save"), because a declaration disproves only that the name is undeclared.
+    private function claimOf(Finding $finding): ?SoughtName
+    {
+        $claim = MissingNameClaim::of($finding);
+
+        return $claim instanceof MissingNameClaim ? SoughtName::of($claim) : null;
+    }
+
+    /**
+     * @param Closure(): list<array{string, int, string}> $linesAdded
+     */
+    private function quoteDropOf(Finding $finding, string $change, Closure $linesAdded): ?DroppedFinding
+    {
+        $reason = new QuotesInChange()->reasonToDrop($finding, $change);
+
+        // Redacted, because a changed line may hold a credential and the judge_done row is printed and served as it is stored.
+        return null === $reason ? null : DroppedFinding::of($finding, $reason, new NearestChangedLines($this->redactor->redact(...))->forQuotesOf($finding->text, $linesAdded()));
     }
 
     /**
@@ -163,7 +203,7 @@ final readonly class DecideRoundHandler
     private function judged(ReviewRound $round, array $findings): VerdictStepCall
     {
         try {
-            return $this->vendor->judge($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
+            return $this->vendor->verdictStep($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
         } catch (ProviderRateLimited $limited) {
             throw VerdictStepLimited::after($limited->retryAfterSeconds);
         } catch (VendorAccountBusy|ProviderFailedTransiently) {

@@ -71,13 +71,27 @@ final readonly class StatusMirrors
         }
     }
 
-    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round.
+    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round. The approval first, so the label written after it already shows the status moving on, at the same head and in the same pass.
     private function reconcileOne(string $project, OpenChange $change): ?Throwable
     {
-        $label = $this->reconcileLabelOf($project, $change);
         $approval = $this->recordOwnerApprovalOf($project, $change);
+        $label = $this->reconcileLabelOf($project, $change);
 
-        return $label ?? $approval;
+        return $approval ?? $label;
+    }
+
+    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->approvals->recordFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
     }
 
     private function reconcileLabelOf(string $project, OpenChange $change): ?Throwable
@@ -91,20 +105,6 @@ final readonly class StatusMirrors
             // Boundary: kept and returned, so the pass goes on with the next pull request and rethrows it once all were tried.
         } catch (Throwable $failure) {
             $this->logger->error('The status label of {change} of {project} was not reconciled: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
-
-            return $failure;
-        }
-    }
-
-    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
-    {
-        try {
-            $this->approvals->recordFor($project, $change);
-
-            return null;
-            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
-        } catch (Throwable $failure) {
-            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

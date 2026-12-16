@@ -11,8 +11,11 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTaskNotCleared;
@@ -27,6 +30,8 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Support\KernelTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -48,6 +53,11 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(EndedStep::class)]
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(EventRecord::class)]
+#[UsesClass(PullRequestHead::class)]
+#[UsesClass(Rework::class)]
+#[UsesClass(StoredParkedQuestions::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
 final class ParkedTasksOnSqliteTest extends KernelTestCase
 {
     private const string QUESTION = '{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
@@ -62,6 +72,12 @@ final class ParkedTasksOnSqliteTest extends KernelTestCase
     private const string NEWER_RUN = 'f1d0e2c4-5b6a-4c8d-9e0f-000000000001';
 
     private const string FIRST_RUN = 'f1d0e2c4-5b6a-4c8d-9e0f-000000000003';
+
+    private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
+
+    private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
+
+    private const string OTHER_HEAD = '89abcdef0123456789abcdef0123456789abcdef';
 
     private string $root = '';
 
@@ -246,6 +262,70 @@ final class ParkedTasksOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->parkedRows());
     }
 
+    public function testAReworkQuestionIsStoredWithThePullRequestAndHeadItsRunReworked(): void
+    {
+        $this->parkedTasks()->park($this->reworking(self::NEWER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        self::assertSame([['Keep the old flag?', self::CHANGE, self::HEAD]], $this->parkedAssociations());
+    }
+
+    public function testANewerQuestionOnTheSameHeadReplacesTheTextAndKeepsTheAssociation(): void
+    {
+        $this->startBothRuns();
+        $parked = $this->parkedTasks();
+        $parked->park($this->reworking(self::OLDER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        $parked->park($this->reworking(self::NEWER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::NEWER_QUESTION), null);
+
+        self::assertSame([['Which name?', self::CHANGE, self::HEAD]], $this->parkedAssociations());
+    }
+
+    public function testANewerQuestionOnAnotherHeadReplacesTheAssociation(): void
+    {
+        $this->startBothRuns();
+        $parked = $this->parkedTasks();
+        $parked->park($this->reworking(self::OLDER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        $parked->park($this->reworking(self::NEWER_RUN, self::OTHER_HEAD), BuildQuestion::fromHandedBack(self::NEWER_QUESTION), null);
+
+        self::assertSame([['Which name?', self::CHANGE, self::OTHER_HEAD]], $this->parkedAssociations());
+    }
+
+    public function testANewerQuestionWithoutAHeadClearsTheAssociationAndStaysReadableByTask(): void
+    {
+        $this->startBothRuns();
+        $parked = $this->parkedTasks();
+        $parked->park($this->reworking(self::OLDER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        $parked->park($this->newerRun(), BuildQuestion::fromHandedBack(self::NEWER_QUESTION), null);
+
+        $read = new StoredParkedQuestions($this->connection())->of('sample', 42);
+        self::assertSame([['Which name?', null, null]], $this->parkedAssociations());
+        self::assertSame(['Which name?', self::NEWER_RUN, null], [$read?->question, $read?->run, $read?->pullRequestHead]);
+    }
+
+    public function testAnOlderReworkRunThatParksAfterANewerOneKeepsTheNewerQuestionAndItsAssociation(): void
+    {
+        $this->startBothRuns();
+        $parked = $this->parkedTasks();
+        $parked->park($this->reworking(self::NEWER_RUN, self::OTHER_HEAD), BuildQuestion::fromHandedBack(self::NEWER_QUESTION), null);
+
+        $parked->park($this->reworking(self::OLDER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        self::assertSame([['Which name?', self::CHANGE, self::OTHER_HEAD]], $this->parkedAssociations());
+    }
+
+    public function testALaterReworkRunWhoseBuildJobBuiltClearsTheQuestionOfItsHead(): void
+    {
+        $this->startBothRuns();
+        $parked = $this->parkedTasks();
+        $parked->park($this->reworking(self::OLDER_RUN, self::HEAD), BuildQuestion::fromHandedBack(self::QUESTION), null);
+
+        $parked->clear($this->reworking(self::NEWER_RUN, self::HEAD));
+
+        self::assertSame([], $this->parkedAssociations());
+    }
+
     public function testAQuestionWithANulCharacterInsideItsTextsIsStoredWhole(): void
     {
         $this->parkedTasks()->park(new BuildRun('sample', 42, 'run-1'), BuildQuestion::fromHandedBack('{"question":"Keep a\u0000b?","choices":["a\u0000b","c"],"recommendation":"a\u0000b"}'), null);
@@ -414,6 +494,22 @@ final class ParkedTasksOnSqliteTest extends KernelTestCase
     private function olderRun(): BuildRun
     {
         return new BuildRun('sample', 42, self::OLDER_RUN);
+    }
+
+    private function reworking(string $run, string $head): BuildRun
+    {
+        return new BuildRun('sample', 42, $run, new Rework([], null, ''), new PullRequestHead(new ChangeId(self::CHANGE), new CommitId($head)));
+    }
+
+    /**
+     * @return list<array{mixed, mixed, mixed}>
+     */
+    private function parkedAssociations(): array
+    {
+        return array_map(
+            static fn (array $row): array => [is_string($row['question']) ? json_decode($row['question'], true, flags: JSON_THROW_ON_ERROR) : $row['question'], $row['change_id'], $row['head_hash']],
+            $this->connection()->fetchAllAssociative('SELECT question, change_id, head_hash FROM build_parked_task'),
+        );
     }
 
     // The other run's write is forced into the lookup of the order, because that lookup stands between the parking's read of the row and its own write.

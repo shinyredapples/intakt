@@ -218,7 +218,7 @@ final class VerdictStepPublicationTest extends KernelTestCase
             $judged[] = $event->roundId;
         });
         $judge = self::createStub(Vendor::class);
-        $judge->method('judge')->willReturnCallback(function () use ($roundId): VerdictStepCall {
+        $judge->method('verdictStep')->willReturnCallback(function () use ($roundId): VerdictStepCall {
             $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedVerdictStep($roundId));
 
             return new VerdictStepCall([]);

@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\MarkVerdictsStale;
 
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -28,10 +29,10 @@ final readonly class MarkVerdictsStaleHandler
 
         // The round before its later rounds are listed, because a re-review opened before the mark is then in the list, and one opened after it finds the round marked and asks for this withdrawal again.
         $marked = [$round->id()];
-        $this->mark($round->id());
+        $this->mark($round->id(), $command->cause);
 
         foreach ($this->rounds->laterOnItsHead($round) as $later) {
-            $this->mark($later);
+            $this->mark($later, $command->cause);
             $marked[] = $later;
         }
 
@@ -42,10 +43,10 @@ final readonly class MarkVerdictsStaleHandler
         }
     }
 
-    private function mark(Uuid $round): void
+    private function mark(Uuid $round, WithdrawalCause $cause): void
     {
-        $this->rounds->withLockedRound($round, static function (ReviewRound $locked): void {
-            $locked->markVerdictsStale();
+        $this->rounds->withLockedRound($round, static function (ReviewRound $locked) use ($cause): void {
+            $locked->markVerdictsStale($cause);
         });
     }
 }

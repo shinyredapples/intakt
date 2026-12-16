@@ -8,9 +8,10 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## First steps
 
-1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start, and it changes nothing.
-2. Read its six lines: the web server (the dashboard answers), the worker threads (a worker is ready to take a request), the server metrics (its figures can be read), the Mercure hub (live updates work), the workers (the background workers that move reviews and builds run) and the forge (the GitHub App works). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
-3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
+1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
+2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
+3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
+4. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -23,7 +24,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
-- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a key set there by mistake is not printed.
+- **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a stray key is not printed.
 - **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
 
 ## The setup wizard says no provider has a key
@@ -54,8 +55,8 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 ## A CI run was cancelled
 
-- **What you see:** no review; the ledger's `head_red` line has the cause `ci_cancelled`.
-- **Why:** an unreplaced cancelled CI run counts as red.
+- **What you see:** no review; Reviews shows "CI cancelled"; the loop gets a failed `intakt/review` [status](../reference/user-manual.md#a-cancelled-head).
+- **Why:** unreplaced, it counts as red.
 - **What to do:** rerun CI or push again.
 
 ## The network is down
@@ -79,9 +80,9 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 ## A finding you expected is not on the list
 
-- **What you see:** a reviewer mentioned a problem, but it is not under To fix.
-- **Why:** the finding quoted code outside the change and was dropped, or the owl deferred or rejected a P3.
-- **What to do:** look for its card marked **Quote not found in the code** or **Dropped**, and open **Quoted code**.
+- **What you see:** a problem a reviewer mentioned is not under To fix.
+- **Why:** it quoted code outside the change, called a declared PHP name missing, or the owl deferred or rejected a P3.
+- **What to do:** look for its card: **Quote not found in the code**, **Refuted by the head's code** or **Dropped**.
 
 ## Your agent cannot start a review
 

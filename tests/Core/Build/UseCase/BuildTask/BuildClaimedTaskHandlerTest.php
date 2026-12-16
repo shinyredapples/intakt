@@ -20,10 +20,10 @@ use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
-use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
@@ -40,6 +40,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedBuildStillRunning;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskListingShort;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
@@ -96,6 +97,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -138,6 +140,8 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[CoversClass(FinishedClaims::class)]
 #[CoversClass(ClaimedTaskListingShort::class)]
 #[CoversClass(IssueRevisionChanged::class)]
+#[CoversClass(ClaimRunLock::class)]
+#[UsesClass(SlotClaim::class)]
 #[UsesClass(NewestBuildStep::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(BuildTask::class)]
@@ -190,7 +194,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
 #[UsesClass(BuildBrief::class)]
-#[UsesClass(BuilderPrompt::class)]
+#[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(GatesAtOnce::class)]
 #[UsesClass(GatesByDefault::class)]
 #[UsesClass(Fence::class)]
@@ -248,6 +252,12 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     /** @var ArrayObject<int, string> */
     private ArrayObject $jobImages;
+
+    /** @var list<SlotClaim> */
+    private array $probedWhileCloned = [];
+
+    /** @var list<bool> */
+    private array $runningWhileCloned = [];
 
     public function testAClaimedTaskRecordsTheSameStepsInTheLedgerAsABuildStartedByHand(): void
     {
@@ -616,6 +626,29 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
     }
 
+    public function testTheBuildMarksItsExactClaimRunningWhileItRunsAndFreesItAfter(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
+        $own = new SlotClaim('alpha', 7, 1, $this->claimedAt());
+        $this->probedWhileCloned = [$own, new SlotClaim('alpha', 7, 1, $this->claimedAt()->modify('+1 microsecond')), new SlotClaim('alpha', 7, 2, $this->claimedAt())];
+
+        $this->handler(new InMemoryLedger())($claimed);
+
+        self::assertSame([true, false, false], $this->runningWhileCloned);
+        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($own));
+    }
+
+    public function testABuildThatFailsAfterAStepFreesItsClaimsMarker(): void
+    {
+        $own = new SlotClaim('alpha', 7, 1, $this->claimedAt());
+        $this->probedWhileCloned = [$own];
+
+        $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
+
+        self::assertSame([true], $this->runningWhileCloned);
+        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($own));
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-build-claimed-task-'.bin2hex(random_bytes(6));
@@ -657,7 +690,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
             return $standing ?? new DateTimeImmutable('2026-11-10T10:00:00Z');
         });
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), $this->files);
+        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), new ClaimRunLock($this->locks), $this->files);
     }
 
     private function claimedAt(): DateTimeImmutable
@@ -673,7 +706,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->imageRecordingRunner(), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->imageRecordingRunner(), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
         $checkJobs = self::createStub(CheckJobs::class);
@@ -707,6 +740,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         });
         $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch, string $directory): void {
             $this->clonedInto[] = [$branch instanceof BranchHead ? $branch->branch : $branch, $directory];
+            $this->runningWhileCloned = array_map(fn (SlotClaim $claim): bool => new ClaimRunLock($this->locks)->isRunning($claim), $this->probedWhileCloned);
             new Filesystem()->mkdir($directory);
         });
 

@@ -34,7 +34,7 @@ The verdict itself comes from plain code, never from a reviewer's wording. Your 
 
 Reviewers like to talk. The owl's job is to keep only what matters for this change:
 
-- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check stays on the list, whatever the owl thinks of it, also when a reviewer marked it as a gap in a `bin/check` gate. A P3 marked that way goes to the follow-ups instead.
+- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check (for a finding that only says a PHP name is missing: that the head's code does not declare the name) stays on the list, whatever the owl thinks of it, also when a reviewer marked it as a gap in a `bin/check` gate. A P3 marked that way goes to the follow-ups instead.
 - **P3** is a small remark. It stays only when the owl marks it to fix now.
 - When two reviewers report the same problem at the same place, the list shows it once.
 
@@ -48,7 +48,13 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes or has been pending for 30 minutes (time waiting for a runner included), and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)).
 
-It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. `status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now; a pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`. A changed label is put back by the next watcher pass that writes it successfully.
+It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. A changed label is put back by the next watcher pass that writes it successfully.
+
+`status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now: a protected change awaits your approval, or a review left a finding only you can settle on its current version. Once you approve the version (protected change or finding), the label and the card move on at the next watcher pass. A pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`.
+
+When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first, as soon as a review place is free; merge it first yourself. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order.
+
+Intakt sees main failing in main's own CI, or in two other pull requests that leave the dependency files and the checks themselves alone and still fail the audit.
 
 When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
 

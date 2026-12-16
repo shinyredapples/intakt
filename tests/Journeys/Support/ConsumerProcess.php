@@ -10,7 +10,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Process\Process;
 
-// One concurrent messenger consumer of a journey, started as the image's entrypoint starts its async consumer, so a journey can stop it with a signal and time how long it takes to end.
+// One messenger consumer of a journey, concurrent or plain, started as the image's entrypoint starts its async consumer, so a journey can stop it with a signal and time how long it takes to end.
 final class ConsumerProcess
 {
     // The image's default (WORKER_MEMORY_CEILING_MB in the Dockerfile), so the consumer ends on the same limit as an install's.
@@ -61,6 +61,15 @@ final class ConsumerProcess
     public static function command(int $concurrency): array
     {
         return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
+    }
+
+    // As docker/entrypoint.sh starts each async consumer in production: several plain processes rather than one with --concurrency, so a message runs inside the consumer itself.
+    /**
+     * @return list<string>
+     */
+    public static function plainCommand(): array
+    {
+        return ['php', 'bin/console', 'messenger:consume', 'async', '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
     }
 
     // Beside the entrypoint's options, because the image sets no message limit and a journey sets a low one only to see a consumer end on it.

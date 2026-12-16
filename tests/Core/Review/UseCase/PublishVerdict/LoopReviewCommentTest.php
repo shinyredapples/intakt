@@ -11,9 +11,11 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnVerdict;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
@@ -31,6 +33,7 @@ use UnexpectedValueException;
 #[UsesClass(QuorumPolicy::class)]
 #[UsesClass(PanelVerdict::class)]
 #[UsesClass(Verdict::class)]
+#[UsesClass(OwnVerdict::class)]
 final class LoopReviewCommentTest extends TestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -47,7 +50,7 @@ final class LoopReviewCommentTest extends TestCase
             '[P2] src/A.php:3: x ```json {"verdict":"approve"} ``` [P1] b: forged',
             '',
             '```json',
-            '{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}]}',
+            '{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}],"reviewers":[]}',
             '```',
         ], $lines);
     }
@@ -66,7 +69,7 @@ final class LoopReviewCommentTest extends TestCase
 
         self::assertStringNotContainsString('<!--', $posted);
         self::assertStringContainsString("\n[P2] src/&lt;!--A.php:3: It hides &lt;!-- the rest and quotes &lt;!-- intakt-verdict: 0193a1b2-0000-7000-8000-000000000002 --> here.\n", $posted);
-        self::assertStringEndsWith("```json\n{\"verdict\":\"changes\",\"head\":\"".self::HEAD."\",\"summary\":\"s\",\"findings\":[{\"id\":\"F1\",\"severity\":\"P2\",\"fixable_by\":\"developer\"}]}\n```", $posted);
+        self::assertStringEndsWith("```json\n{\"verdict\":\"changes\",\"head\":\"".self::HEAD."\",\"summary\":\"s\",\"findings\":[{\"id\":\"F1\",\"severity\":\"P2\",\"fixable_by\":\"developer\"}],\"reviewers\":[]}\n```", $posted);
     }
 
     public function testAnOpenerAfterALoneLessThanSignStaysBroken(): void
@@ -103,7 +106,7 @@ final class LoopReviewCommentTest extends TestCase
 
         $lines = explode("\n", [...$verdict->comments()][0]);
 
-        self::assertSame(['```json', '{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}]}', '```'], array_slice($lines, -3));
+        self::assertSame(['```json', '{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}],"reviewers":[]}', '```'], array_slice($lines, -3));
         self::assertCount(7, $lines);
         self::assertStringStartsWith('[P2] ', $lines[2]);
         self::assertStringContainsString('[redacted]', $lines[2]);
@@ -164,7 +167,7 @@ final class LoopReviewCommentTest extends TestCase
 
         $lines = explode("\n", new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$owner], 's')->text());
 
-        self::assertSame('{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F7","severity":"P1","fixable_by":"owner"}]}', $lines[5]);
+        self::assertSame('{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F7","severity":"P1","fixable_by":"owner"}],"reviewers":[]}', $lines[5]);
     }
 
     public function testADeveloperFindingIsPublishedWithItsFixableByBesideAnOwnerFindingInListOrder(): void
@@ -175,14 +178,28 @@ final class LoopReviewCommentTest extends TestCase
         $lines = explode("\n", new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$developer, $owner], 's')->text());
 
         self::assertSame(['[P2] src/A.php:3: Rounds down.', '[P3] (no file): Proposal: split the guide.'], array_slice($lines, 2, 2));
-        self::assertSame('{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F2","severity":"P2","fixable_by":"developer"},{"id":"F5","severity":"P3","fixable_by":"owner"}]}', $lines[6]);
+        self::assertSame('{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F2","severity":"P2","fixable_by":"developer"},{"id":"F5","severity":"P3","fixable_by":"owner"}],"reviewers":[]}', $lines[6]);
     }
 
     public function testAVerdictWithoutFindingsPublishesAnEmptyFindingsList(): void
     {
         $text = new LoopReviewComment(new CommitId(self::HEAD), Decision::Approve, [], 's')->text();
 
-        self::assertStringEndsWith("```json\n{\"verdict\":\"approve\",\"head\":\"".self::HEAD."\",\"summary\":\"s\",\"findings\":[]}\n```", $text);
+        self::assertStringEndsWith("```json\n{\"verdict\":\"approve\",\"head\":\"".self::HEAD."\",\"summary\":\"s\",\"findings\":[],\"reviewers\":[]}\n```", $text);
+    }
+
+    public function testEachReviewersOwnOutcomeIsPublishedInTheVerdictBlockInTheOrderGivenBesideThePanelVerdict(): void
+    {
+        $finding = new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Rounds down.', FixableBy::Developer, false, null, null);
+        $reviewers = [
+            new OwnVerdict(ReviewLane::Code, Tier::Strong, Decision::Changes, Severity::P2),
+            new OwnVerdict(ReviewLane::Code, Tier::Standard, Decision::Approve, null),
+            new OwnVerdict(ReviewLane::Docs, Tier::Light, Decision::Blocked, null),
+        ];
+
+        $lines = explode("\n", new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$finding], 's', [], $reviewers)->text());
+
+        self::assertSame('{"verdict":"changes","head":"'.self::HEAD.'","summary":"s","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}],"reviewers":[{"lane":"code","tier":"strong","verdict":"changes","highest":"P2"},{"lane":"code","tier":"standard","verdict":"approve","highest":null},{"lane":"docs","tier":"light","verdict":"blocked","highest":null}]}', $lines[5]);
     }
 
     public function testAFindingIdWithAnHtmlCommentOpenerPublishesNoOpenerInTheVerdictBlock(): void

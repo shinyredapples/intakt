@@ -49,7 +49,7 @@ With the live connection down, a list still shows everything written down. A run
 
   Add `?project=name` to the address to pick that project in the project filter at the top (see below). Click anywhere on a row to open its review. The round's long id is in small type under the row; click it once to select it for copying.
 
-  Above the rounds, under "Pull requests that failed", a card for each pull request that failed the last time Intakt tried it names it and says whether Intakt is waiting to try again or handed it to the Maintainer, then why it failed (in red), how many times in a row, and when it is tried next; the card goes away once that pull request moves on or is closed.
+  Above the rounds, under "Pull requests that failed", a card for each pull request that failed when Intakt last tried it names it, says whether Intakt waits to retry or handed it to the Maintainer, then why it failed (in red), how often in a row, and the next try; a card saying "CI cancelled" gives the recorded reason instead. It goes once its pull request moves on or closes.
 
   At the top, "Forge budget this hour" shows, for each GitHub installation, how many calls Intakt has used and has left this hour, and says when the reserve is in force, that is when Intakt holds back its routine reads so the calls it cannot do without still have room.
 - **Components** (`/components`): every building block, in the light and dark look side by side, with a button to switch the look. It shows what a button, card or banner should look like, and the team's drawings (a meerkat for the code reviewer, an owl for the Code reviewers' verdict step, a tortoise for the maintainer, a beaver for the developer, a hedgehog for the security engineer, the octopus in four poses). The link at the bottom of Settings opens it.
@@ -197,7 +197,7 @@ The first line under the title tells a newcomer what the page is about in one se
 
 Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every review round.
 
-Each change under review is one card, in **In review** while its latest round runs and in **Done** once that round is checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so a request for changes, or red CI on the newest commit, keeps it in **In review**. Cards move by themselves while the board is open.
+Each change under review is one card: **In review** while its latest round runs, **Done** once checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so requested changes or red CI on the newest commit keep it in **In review**. The open board moves the cards by itself, also after a new commit or your recorded approval.
 
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 
@@ -205,7 +205,7 @@ Each round of a demo project, a recording played back rather than a real review 
 
 A card carries a **Replay** label when the round it shows (its latest) is a replay, and on the review page each replayed round carries the label beside its heading: those verdicts were never given on the change, and Intakt never counts them as one. Only when every round of a review is a replay does the review page also say so under its title.
 
-**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds only protected heads awaiting your approval; the rest is on the Waiting on you page.
+**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds pull requests awaiting your approval; the rest is on the Waiting on you page.
 
 The board always shows **Waiting on you**, **In review** and **Done**. The other six (**Backlog**, **Ready**, **Planned**, **Building**, **Checking** and **Merging**) belong to parts of Intakt that do not run yet, so while one of them is empty it is left out, and a single line above the columns, with a small **Coming next** label in front, lists them instead: "Backlog, Ready, Planned, Building, Checking and Merging show here once a task is in one of them".
 
@@ -323,7 +323,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-This is the only column that needs you. It holds only protected heads awaiting your approval; other cards and phone notifications are planned, and the rest is on the Waiting on you page (below).
+It holds pull requests awaiting your approval: a protected head, or a finding only you can settle on the current version. Other cards and phone notifications are planned; the rest is on the page below.
 
 Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;

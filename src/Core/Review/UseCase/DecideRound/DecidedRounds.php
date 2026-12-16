@@ -7,6 +7,8 @@ namespace Intakt\Core\Review\UseCase\DecideRound;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
+use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\CheckoutNotADirectory;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -23,9 +25,12 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\DeclarationSearch;
+use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
+use Intakt\Core\Review\Infrastructure\SoughtName;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -121,6 +126,18 @@ final readonly class DecidedRounds
         $recorded = array_map(static fn (TrackedFinding $tracked): Finding => $tracked->latest->withId($tracked->id), $this->findings->recordedBefore($round));
 
         return $this->scoped->movedClaimIdsOf($this->scoped->outOfScope($change, $recorded, $previous), $findings);
+    }
+
+    // Uncertain when the round's checkout is gone, because only a declaration read in the head may refute a claim.
+    public function declarationOf(ReviewRound $round, SoughtName $sought, ?string $citedPath): DeclarationSearch
+    {
+        try {
+            $checkout = new Checkout($round->checkoutRoot());
+        } catch (CheckoutNotADirectory) {
+            return DeclarationSearch::Uncertain;
+        }
+
+        return DeclaredNames::find($checkout, $sought, $citedPath ?? '');
     }
 
     public function changeOf(ReviewRound $round): string

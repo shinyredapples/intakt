@@ -40,14 +40,17 @@ final readonly class ReviewerLeases
      * @throws ReviewerNotFound
      * @throws ReviewerStillHeld
      */
-    public function take(string $reviewerId): RoundReviewer
+    public function take(string $reviewerId, ?string $deliveryId = null): RoundReviewer
     {
         $row = Uuid::fromString($reviewerId);
 
-        $take = function () use ($row): RoundReviewer {
+        $take = function () use ($row, $deliveryId): RoundReviewer {
             $reviewer = $this->lockedRow($row);
             // Read after the lock, because the wait for another writer can outlast a hold.
             $this->decide($reviewer, $this->clock->now());
+            // Running after the decision means this delivery holds the attempt now, so the hold is tied to it under the same row lock.
+            $reviewer->recordHolder($deliveryId);
+
             // Loaded here, because a resume writes no ledger row that would load the round, and the reads after this one clear the entity manager, after which the unloaded round can no longer load.
             $this->entities->initializeObject($reviewer->round());
 
@@ -150,7 +153,10 @@ final readonly class ReviewerLeases
                 return null;
             }
 
+            // The same delivery runs the new attempt, so its hold moves along under this row lock and a recovery of that delivery still ends it.
+            $holder = $stored->holdingDelivery();
             $this->moves->restart($stored, $now);
+            $stored->recordHolder($holder);
 
             return $stored;
         }, $reviewer->id()));
@@ -286,6 +292,10 @@ final readonly class ReviewerLeases
     // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
     private function withinTheHold(RoundReviewer $reviewer, DateTimeImmutable $now): bool
     {
+        if ($reviewer->holdHasEnded()) {
+            return false;
+        }
+
         $heldUntil = $reviewer->heldUntil();
 
         return $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;

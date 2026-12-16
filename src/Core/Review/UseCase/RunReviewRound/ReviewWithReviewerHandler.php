@@ -37,6 +37,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineReceivedStamp;
 use Throwable;
 
 #[AsCommandHandler]
@@ -63,7 +64,8 @@ final readonly class ReviewWithReviewerHandler
     ) {
     }
 
-    public function __invoke(ReviewWithReviewer $command): void
+    // The Doctrine stamp is passed by Messenger from the received envelope, so the hold knows the queue row a startup recovery may prove abandoned; a direct call and other transports have none.
+    public function __invoke(ReviewWithReviewer $command, ?DoctrineReceivedStamp $delivery = null): void
     {
         // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
         $decision = $this->guard->decideRound();
@@ -73,7 +75,7 @@ final readonly class ReviewWithReviewerHandler
             return;
         }
 
-        $reviewer = $this->leases->take($command->reviewerId);
+        $reviewer = $this->leases->take($command->reviewerId, $delivery?->getId());
         $roundId = $reviewer->round()->id();
 
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.

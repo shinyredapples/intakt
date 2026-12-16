@@ -15,9 +15,11 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -99,6 +101,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
@@ -111,6 +114,7 @@ use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
@@ -155,6 +159,8 @@ final readonly class RoundFixture
     public FlippableOutageStatus $network;
     // Shared by every guard the fixture builds, so a hold a test places reaches each worker's start gate.
     public HoldsInMemory $holds;
+    // Open unless a test closes it, so a deploy's mark reaches every round start the fixture builds.
+    public DeployAdmission $deployAdmission;
     private LockFactory $locks;
     private Ledger $ledger;
     private SerializerInterface $serializer;
@@ -177,6 +183,7 @@ final readonly class RoundFixture
         $this->bus = new RecordingBus();
         $this->escalations = new QueuedEscalations();
         $this->settlements = new QueuedSettlements();
+        $this->deployAdmission = new DeployAdmission();
         $this->reviewStarts = new StartedReviews();
         $this->reviewStarts->taken = fn (string $change, int $number): bool => 0 < (int) $this->entities->createQuery(sprintf('SELECT COUNT(r) FROM %s r WHERE r.change.change = :change AND r.change.number = :number', ReviewRound::class))->setParameter('change', $change)->setParameter('number', $number)->getSingleScalarResult();
         $this->clock = new MockClock('2026-10-30 12:00:00', 'UTC');
@@ -366,6 +373,12 @@ final readonly class RoundFixture
         return $this->leases($this->entities)->take($message->reviewerId);
     }
 
+    // As a consumer of the Doctrine queue takes it, so the hold names the queue row a startup recovery may prove abandoned.
+    public function takeAsDeliveryAndStop(ReviewWithReviewer $message, string $deliveryId): RoundReviewer
+    {
+        return $this->leases($this->entities)->take($message->reviewerId, $deliveryId);
+    }
+
     public function judge(Vendor $vendor): DecideRoundHandler
     {
         return $this->judgeSettlingOn($vendor, $this->settlements);
@@ -461,7 +474,7 @@ final readonly class RoundFixture
     // The watcher's own end of a round, so a judging frees the review slot of the started round that names it.
     public function reviewSlots(): ReviewSlots
     {
-        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds());
+        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds(), $this->deployAdmission);
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler
@@ -528,7 +541,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
@@ -579,6 +592,13 @@ final readonly class RoundFixture
         return $this->ledger;
     }
 
+    // The owner_asked line of a protected head as OwnerAsks appends it, without a subject, so every test reads the one ledger format the publisher writes.
+    public function askTheOwnerAt(string $change, string $head, string $round): void
+    {
+        $payload = ['project' => 'alpha', 'change' => $change, 'head' => $head, 'round' => $round, 'paths' => ['bin/check'], 'unreadable' => null, 'cause' => OutcomeCause::ProtectedPaths->value];
+        Assert::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+    }
+
     public function recordingLedger(): RoundLedger
     {
         return $this->roundLedger($this->ledger);
@@ -620,7 +640,7 @@ final readonly class RoundFixture
         $rounds = $this->rounds($this->entities);
         $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads);
 
-        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings());
+        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings(), $this->deployAdmission);
     }
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange

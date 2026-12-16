@@ -76,6 +76,16 @@ final readonly class CeilingStartGuard
         return new AccountRoom(null, array_first($known), $trusted);
     }
 
+    // Both sides judged on one read at the placement instant, so only the override tells them apart; a solo start, because a ceiling, not a running call, is what an override lifts.
+    public function relievedBy(CeilingOverrideRecord $override): bool
+    {
+        $at = $override->placedAt;
+        $readings = $this->readingsOf(new Account($override->provider, $override->account), $at);
+        $proposed = new DecisionReadings($readings->uses, $readings->overrides->withNewest($override), $readings->peers);
+
+        return $this->holdingAt($readings, $at) instanceof UsageWindow && !$this->holdingAt($proposed, $at) instanceof UsageWindow;
+    }
+
     private function readingsOf(Account $account, DateTimeImmutable $at): DecisionReadings
     {
         return new DecisionReadings($this->currentUsesOf($account, $at), $this->overrides->activeFor($account, $at), $this->pace->peersOf($account, $at));

@@ -11,7 +11,7 @@ final class DeployInProgress extends RuntimeException implements ReportableFailu
 {
     public static function at(string $lockFile): self
     {
-        return new self(sprintf('A deploy is running: another process holds the deploy lock %s. Its drain stays in place; run this again once that deploy has ended or was stopped.', $lockFile));
+        return new self(sprintf('The deploy lock is busy: another process holds %s (a running deploy, or a drain or undrain in progress). Nothing was changed, and a running deploy keeps its drain; run this again once the lock is free.', $lockFile));
     }
 
     public static function forAnotherDeploy(string $lockFile): self

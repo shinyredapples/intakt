@@ -13,6 +13,8 @@ use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictOrigin;
@@ -30,6 +32,7 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(Evidence::class)]
 #[UsesClass(VerdictOrigin::class)]
 #[UsesClass(FindingIds::class)]
+#[UsesClass(SearchTarget::class)]
 final class VerdictTest extends TestCase
 {
     public function testAFailureVerdictIsIntaktsAndAReviewersAnswerIsNot(): void
@@ -72,6 +75,23 @@ final class VerdictTest extends TestCase
             $failed->mayCountAsApproval(),
             Verdict::unreadApproval()->mayCountAsApproval(),
         ]);
+    }
+
+    public function testAChangesVerdictWhoseP1ClaimsANameIsMissingMayCountAsApprovalBecauseTheHeadMayDeclareIt(): void
+    {
+        self::assertTrue($this->claimingMissing(SearchTargetKind::Name)->mayCountAsApproval());
+    }
+
+    public function testAChangesVerdictWhoseP1ClaimsAFileIsMissingMayNotCountAsApproval(): void
+    {
+        self::assertFalse($this->claimingMissing(SearchTargetKind::File)->mayCountAsApproval());
+    }
+
+    public function testAnUnreadChangesVerdictClaimingANameIsMissingIsRefusedAsAnUnreadApproval(): void
+    {
+        $refusal = Verdict::unreadApproval();
+
+        self::assertSame($refusal, $this->claimingMissing(SearchTargetKind::Name)->countedAsRead(null, $refusal));
     }
 
     public function testAReviewersBlockedVerdictOfOnlyP3FindingsMayCountAsApprovalBecauseItIsRecordedAsChanges(): void
@@ -231,6 +251,13 @@ final class VerdictTest extends TestCase
             [ApprovalProof::CheckoutRead, null],
             [$this->changes(Severity::P2)->provedBy(ApprovalProof::CheckoutRead)->proof(), $this->changes(Severity::P2)->withInputCut()->provedBy(ApprovalProof::CheckoutRead)->proof()],
         );
+    }
+
+    private function claimingMissing(SearchTargetKind $kind): Verdict
+    {
+        $finding = new Finding('A', Severity::P1, 'src/A.php', 3, null, 'The class `Thing` does not exist.', FixableBy::Builder, false, null, null, search_target: new SearchTarget($kind, 'Thing'));
+
+        return new Verdict(Decision::Changes, [$finding], [], []);
     }
 
     private function changes(Severity ...$severities): Verdict

@@ -52,6 +52,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\ScriptedBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -114,6 +116,8 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private array $asked = [];
     private ?ReviewLaneAdmission $issuer = null;
     private int $completedCycles = 0;
+    // None by default, because most tests judge admission without a blocker; when set, the scripted detection confirms that project's head as the advisory case's fix.
+    private ?string $blocker = null;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
@@ -504,6 +508,53 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([['fresh'], ['publishing', 'fresh'], null], [$this->projectsOf($chosen), $this->projectsOf($this->heads()->due($this->clock->now())), $this->queued('publishing')->handedOverAt]);
     }
 
+    public function testAnAdvisoryBlockerTakesTheOnlyFreeSlotAheadOfAnUrgentHeadWhoseCiFinishedFirst(): void
+    {
+        $this->queue('urgent');
+        self::assertSame([], $this->admit(['urgent' => self::GREEN], 0), 'With no free slot the urgent head is only looked at, so its CI finished first.');
+        $this->clock->sleep(60);
+        $this->queue('blocker');
+        $this->blocker = 'blocker';
+
+        $firstTurn = $this->admit(['urgent' => self::GREEN, 'blocker' => self::GREEN], 1);
+        $this->clock->sleep(60);
+        $nextTurn = $this->admit(['urgent' => self::GREEN, 'blocker' => self::GREEN], 1);
+
+        self::assertSame([['blocker'], ['blocker'], true, false], [$this->projectsOf($firstTurn), $this->projectsOf($nextTurn), $this->queued('blocker')->blocker, $this->queued('urgent')->blocker]);
+    }
+
+    public function testABlockerAtItsReviewCycleLimitIsHandedOverAndTheUrgentHeadTakesItsSlot(): void
+    {
+        $this->queue('urgent');
+        $this->clock->sleep(60);
+        $this->queue('blocker');
+        $this->blocker = 'blocker';
+        $this->cyclesCompleted(['blocker' => self::CYCLE_LIMIT]);
+
+        $chosen = $this->admit(['urgent' => self::GREEN, 'blocker' => self::GREEN], 1);
+
+        self::assertSame([['urgent'], '10:01:00', [LedgerEventKind::ReviewCyclesHandedOver]], [$this->projectsOf($chosen), $this->queued('blocker')->handedOverAt?->format('H:i:s'), $this->ledger->kinds()]);
+    }
+
+    public function testAPushThatReplacesAMarkedBlockerStartsUnmarked(): void
+    {
+        $this->queue('blocker');
+        $this->blocker = 'blocker';
+        self::assertSame([], $this->admit(['blocker' => self::GREEN], 0));
+
+        $this->queueChange('blocker', '7', self::REPLACEMENT);
+
+        self::assertFalse($this->queued('blocker')->blocker);
+    }
+
+    public function testABlockerIsNotAdmittedPastAFullReviewCap(): void
+    {
+        $this->queue('blocker');
+        $this->blocker = 'blocker';
+
+        self::assertSame([[], true], [$this->admit(['blocker' => self::GREEN], 0), $this->queued('blocker')->blocker]);
+    }
+
     public function testAHeadAtTheLimitIsLeftAloneWhenNoSlotIsFree(): void
     {
         $this->queue('spent');
@@ -860,7 +911,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), null === $this->blocker ? NoBlockerDetection::create() : ScriptedBlockerDetection::confirming($this->blocker));
     }
 
     private function cycles(): ReviewCycles
