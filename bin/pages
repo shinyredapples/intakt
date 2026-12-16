@@ -147,7 +147,7 @@ $versionAttribute = static function (string $attributes, string $name, string $p
     ), $page);
 };
 // Comments, elements whose content is text and every other tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
-$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/]).*?<\/\k<text>\s*>|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>)?|<[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
+$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/]).*?<\/\k<text>\s*>|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>|.*)|<[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
 $versioned = static function (string $content, string $page) use ($tag, $isStylesheet, $versionAttribute, $intact): string {
     return $intact(preg_replace_callback(
         $tag,

@@ -208,6 +208,17 @@ final class PagesCommandTest extends TestCase
         );
     }
 
+    public function testTheRestOfThePageAfterAnUnclosedScriptIsPublishedByteForByte(): void
+    {
+        $body = "const example = '<link rel=\"stylesheet\" href=\"assets/site.css\">';\n<script src=\"assets/theme.js\"></script>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<script src=\"assets/theme.js\">\n".$body);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame("<!doctype html>\n<script src=\"assets/theme.js?v=".$this->version('assets/theme.js')."\">\n".$body, $this->site('index.html'));
+    }
+
     public function testAnUnquotedStylesheetRelStillVersionsAQuotedHref(): void
     {
         file_put_contents($this->root.'/docs/pages/index.html', "<link rel=stylesheet href=\"assets/site.css\">\n<link REL = Stylesheet href='assets/site.css'>\n");
