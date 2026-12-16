@@ -14,9 +14,11 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
 use Psr\Log\NullLogger;
 use Symfony\Component\Uid\Uuid;
 
@@ -29,6 +31,7 @@ use Symfony\Component\Uid\Uuid;
 final class HoldForOpenBlockerTest extends TestCase
 {
     private const string HEAD = '4872dddddddddddddddddddddddddddddddddddd';
+    private const string OTHER_HEAD = '4872eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
     public function testAHeadFailingOnlyTheAuditWhileABlockerIsOpenIsHeld(): void
     {
@@ -48,6 +51,36 @@ final class HoldForOpenBlockerTest extends TestCase
         self::assertFalse(new HoldForOpenBlocker($this->blockerOpen(), $this->soleFailure('tests'), new NullLogger())($this->red(), $this->ci(CiRunState::Failed)));
     }
 
+    public function testTheFirstHoldOfAHeadLogsAtInfoAndLaterLooksAtDebug(): void
+    {
+        $logger = new HoldLog();
+        $hold = new HoldForOpenBlocker($this->blockerOpen(), $this->soleFailure('audit'), $logger);
+
+        self::assertTrue($hold($this->red(), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red(), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red(self::OTHER_HEAD), $this->ci(CiRunState::Failed)));
+
+        self::assertSame([LogLevel::INFO, LogLevel::DEBUG, LogLevel::INFO], $logger->levels);
+    }
+
+    public function testARateLimitedReadOfTheBlockerMarksSendsTheHeadBackAsUsual(): void
+    {
+        $marks = self::createStub(BlockerMarks::class);
+        $marks->method('hasOpenBlockerBesides')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-11T10:00:00Z')));
+
+        self::assertFalse(new HoldForOpenBlocker($marks, $this->soleFailure('audit'), new NullLogger())($this->red(), $this->ci(CiRunState::Failed)));
+    }
+
+    public function testARateLimitedReadOfTheGateEvidenceSendsTheHeadBackAsUsual(): void
+    {
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('soleFailedGateOf')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-11T10:00:00Z')));
+        $logger = new HoldLog();
+
+        self::assertFalse(new HoldForOpenBlocker($this->blockerOpen(), $evidence, $logger)($this->red(), $this->ci(CiRunState::Failed)));
+        self::assertSame([LogLevel::WARNING], $logger->levels);
+    }
+
     private function blockerOpen(): BlockerMarks
     {
         $marks = self::createStub(BlockerMarks::class);
@@ -64,11 +97,11 @@ final class HoldForOpenBlockerTest extends TestCase
         return $evidence;
     }
 
-    private function red(): ReviewLaneHead
+    private function red(string $head = self::HEAD): ReviewLaneHead
     {
         $at = new DateTimeImmutable('2026-12-11T09:10:00Z');
 
-        return new ReviewLaneHead(Uuid::v7(), 'widget', 'https://github.com/acme/widget/pull/4872', self::HEAD, $at, null, null, 1, 1, null, null, null, null, 1, false);
+        return new ReviewLaneHead(Uuid::v7(), 'widget', 'https://github.com/acme/widget/pull/4872', $head, $at, null, null, 1, 1, null, null, null, null, 1, false);
     }
 
     private function ci(CiRunState $state): CiState

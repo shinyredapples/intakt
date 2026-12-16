@@ -73,8 +73,9 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     public function soleFailedGateOf(string $project, ChangeId $change, CommitId $head): ?string
     {
         $repository = $this->repositories->addressOf($project);
+        $runs = $this->ci->runsCountedForChange($repository, $change, $head);
         $gates = [];
-        foreach ($this->ci->newest($this->ci->runsOfChange($repository, $change, $head)) as $run) {
+        foreach ($this->ci->newest($runs) as $run) {
             $failed = $this->gatesThatAloneFailed($repository, $run);
             if (null === $failed) {
                 return null;
@@ -84,7 +85,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
 
         $named = array_values(array_unique($gates));
 
-        return 1 === count($named) ? $named[0] : null;
+        // The suites last, because most red heads are settled by their runs and need no further read.
+        return 1 === count($named) && !$this->ci->hasFailedSuiteOutside($repository, $head, $runs) ? $named[0] : null;
     }
 
     /**

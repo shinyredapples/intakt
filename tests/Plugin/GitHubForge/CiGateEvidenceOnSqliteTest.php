@@ -554,7 +554,39 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'));
 
         self::assertSame('audit', $this->soleFailedGate());
-        self::assertSame([self::CANDIDATE_RUNS, 'jobs/822', 'logs/9822'], $this->requests);
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/822', 'logs/9822', 'suites/'.self::SHARED_HEAD], $this->requests);
+    }
+
+    public function testAFailedPushRunThatListsNoPullRequestTakesTheSoleFailedGateAway(): void
+    {
+        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'), [...$this->workflowRun(823, self::SHARED_HEAD, 'failure'), 'workflow_id' => 11, 'path' => '.github/workflows/docs.yml', 'head_branch' => 'fix/advisory']);
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testARunThatListsOnlyAnotherPullRequestLeavesTheSoleFailedGate(): void
+    {
+        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'), [...$this->workflowRun(823, self::SHARED_HEAD, 'failure'), 'workflow_id' => 11, 'path' => '.github/workflows/docs.yml', ...$this->ofPullRequest(4872)]);
+
+        self::assertSame('audit', $this->soleFailedGate());
+    }
+
+    public function testAFailedCheckSuiteOfAnotherAppTakesTheSoleFailedGateAway(): void
+    {
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7001, 'failure'), $this->suite(7002, 'success')])];
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testAFailedCheckSuiteOfTheGateRunItselfLeavesTheSoleFailedGate(): void
+    {
+        $this->answers = [
+            ...$this->candidateFailing($this->fixture('audit_failed.log')),
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'check_suite_id' => 7001]]),
+            'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7001, 'failure')]),
+        ];
+
+        self::assertSame('audit', $this->soleFailedGate());
     }
 
     public function testTheAuditFailingBesideTheTestsIsNoSoleFailedGate(): void
@@ -693,6 +725,14 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     /**
      * @return array<string, mixed>
      */
+    private function suite(int $id, string $conclusion): array
+    {
+        return ['id' => $id, 'head_sha' => self::SHARED_HEAD, 'status' => 'completed', 'conclusion' => $conclusion, 'app' => ['slug' => 'other-checks']];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     private function gateStep(string $conclusion): array
     {
         return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => self::GATE_STEP_END];
@@ -773,6 +813,11 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             $this->requests[] = 'jobs/'.$run[1];
 
             return $this->answered('jobs/'.$run[1]);
+        }
+        if (1 === preg_match('#^/repos/acme/widget/commits/([0-9a-f]{40})/check-suites$#', $path, $commit)) {
+            $this->requests[] = 'suites/'.$commit[1];
+
+            return new MockResponse($this->answers['suites/'.$commit[1]] ?? $this->listing('check_suites', []));
         }
         if ('/repos/acme/widget/actions/runs' === $path) {
             $query = (string) $address->getQuery();

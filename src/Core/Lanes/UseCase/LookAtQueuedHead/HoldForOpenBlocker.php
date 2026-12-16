@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Platform\Contract\KeptForTheProcess;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
@@ -18,12 +19,20 @@ use NoDiscard;
 use Psr\Log\LoggerInterface;
 
 // While a blocker's pull request is open, a head that fails only the gate the blocker fixes failed for main's sake, not its own, so it is not sent back for rework (docs/design/05-architecture/08-merge.md#blockers).
-final readonly class HoldForOpenBlocker
+final class HoldForOpenBlocker
 {
+    // Bounded, because a watcher that runs for weeks must not grow with every head it ever held; starting over only logs a hold at info again.
+    private const int REMEMBERED = 1000;
+
+    // Per-process state on purpose: a blocker open for days logs each held head at info once, not on every watcher turn, and a reset between messages would bring that line back each turn; a restart logs each once more.
+    /** @var array<string, true> */
+    #[KeptForTheProcess]
+    private array $logged = [];
+
     public function __construct(
-        private BlockerMarks $marks,
-        private CiGateEvidence $evidence,
-        private LoggerInterface $logger,
+        private readonly BlockerMarks $marks,
+        private readonly CiGateEvidence $evidence,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -45,7 +54,7 @@ final readonly class HoldForOpenBlocker
         }
 
         if ($held) {
-            $this->logger->info('A red head fails only the audit while a blocker is open, so it stays queued and is not sent back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head]);
+            $this->logHold($red);
         }
 
         return $held;
@@ -64,5 +73,22 @@ final readonly class HoldForOpenBlocker
 
         return $this->marks->hasOpenBlockerBesides($red->project, $change)
             && MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, $change, $red->commitId());
+    }
+
+    private function logHold(ReviewLaneHead $red): void
+    {
+        $key = $red->project."\n".$red->change."\n".$red->head;
+        $context = ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
+        if (isset($this->logged[$key])) {
+            $this->logger->debug('An open blocker still holds a red head that fails only the audit.', $context);
+
+            return;
+        }
+
+        if (count($this->logged) >= self::REMEMBERED) {
+            $this->logged = [];
+        }
+        $this->logged[$key] = true;
+        $this->logger->info('A red head fails only the audit while a blocker is open, so it stays queued and is not sent back.', $context);
     }
 }

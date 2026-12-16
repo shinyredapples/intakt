@@ -17,6 +17,7 @@ use JsonException;
 final readonly class GitHubCiJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+    private const array SUITE_PASSED = ['success', 'neutral', 'skipped'];
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
     private const array NESTED_LISTS = ['pull_requests', 'steps'];
 
@@ -38,6 +39,37 @@ final readonly class GitHubCiJobs
         $number = $this->pullRequestNumberIn($repository, $change);
 
         return array_values(array_filter($this->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    // This pull request's runs and the runs that list none (a push, the nightly, a manual run), because the head's CI verdict counts those too; a run listing only other pull requests is theirs.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function runsCountedForChange(RepositoryAddress $repository, ChangeId $change, CommitId $head): array
+    {
+        $number = $this->pullRequestNumberIn($repository, $change);
+
+        return array_values(array_filter($this->runsOf($repository, $head, []), fn (array $run): bool => [] === $this->pullRequestsOf($run) || in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    // A suite no listed run links is another app's check, and its failure (a cancel or a stale suite too) is one the gate summaries cannot name.
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @throws ForgeReadFailed
+     */
+    public function hasFailedSuiteOutside(RepositoryAddress $repository, CommitId $head, array $runs): bool
+    {
+        $linked = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, $runs);
+        $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
+
+        return array_any($suites, fn (array $suite): bool => strtolower($this->text($suite, 'head_sha')) === $head->hash
+            && !in_array($this->positive($suite, 'id'), $linked, true)
+            && 'completed' === $this->text($suite, 'status')
+            && !in_array($this->text($suite, 'conclusion'), self::SUITE_PASSED, true));
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
