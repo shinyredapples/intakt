@@ -49,7 +49,9 @@ A call that runs out of accounts inside `AccountFailoverPlatform` (`outOfAccount
 
 A tier whose sites include `review job` but no `in process` is not probed: its CLI runs in the review image, so the command asks the Job module's `Contract\ReviewImageClis` (`ManifestReviewImageClis`) whether the image has it, and fails naming the project, the tier key, the CLI and the review-job callers when it does not.
 
-That list is the `bin` names `docker/job/cli/package-lock.json` records for each package `docker/job/cli/package.json` names (`CliManifest::executablesFrom()`), the same manifest `JobTools` installs into every review image; an unreadable or incomplete manifest or lock, including a `bin` name without a file to run, fails the check too (`ReviewImageClisUnknown`), with a message that the CLI's presence is unknown and that the manifest and lock need repair, not one that calls the CLI absent. As wired today the judge, sizing and the escalation review give each of the three tiers an `in process` site, so this branch runs only for a tier a later caller map leaves to review jobs.
+That list is the `bin` names `docker/job/cli/package-lock.json` records for each package `docker/job/cli/package.json` names (`CliManifest::executablesFrom()`), the same manifest `JobTools` installs into every review image.
+
+An unreadable or incomplete manifest or lock, including a `bin` name without a file to run, fails the check too (`ReviewImageClisUnknown`): the message says the CLI's presence is unknown and the manifest and lock need repair, not that the CLI is absent. As wired today the judge, sizing and the escalation review give each of the three tiers an `in process` site, so this branch runs only for a tier a later caller map leaves to review jobs.
 
 The probe runs in a fresh empty folder under the temp folder, which is its `HOME` and working directory and is removed afterwards, with every inherited variable removed but `PATH`, so it never gets the signing secrets the entrypoint exports or a provider key.
 
