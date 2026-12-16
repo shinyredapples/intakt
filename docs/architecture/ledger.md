@@ -80,6 +80,8 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   `Contract/LedgerProjections::catchUp()` (`DoctrineLedgerProjections`) is the readers' door: it writes nothing when `isCaughtUp()`, and otherwise catches up in its own transaction.
 
+  When SQLite refuses that transaction's commit as busy, it keeps the transaction open while DBAL counts it as ended, so `catchUp()` rolls the native connection back before it reports the failure, as `BuildSlots` does; the write lock would otherwise refuse every later writer (test `testACatchUpWhoseCommitIsRefusedLeavesNoTransactionOpen`).
+
   `isCaughtUp()` writes nothing, so a reader can ask inside the transaction it reads the state in, and counts nothing, so its cost does not grow with the kind's history (#5085). It is true when the applied position equals the newest position of the kind (one seek down the `kind, position` index) and `applied_rows` is not `BEHIND`.
 
   A late row an append left is applied this way by the next read, and so are rows stored without the listener (before the projection existed, or straight into the table) once one of them is the newest of its kind.
@@ -93,6 +95,8 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
   That next row clears it: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position. Every writer in `src/` appends through `ProjectStoredEvents`, so only rows written into the table by hand take this path.
 
   Removed rows are marked: `RemoveReplayedEventsHandler` sets every projection's `applied_rows` to `BEHIND` in the transaction that deletes them, so the next read builds each state again from the rows that remain (tests `RemoveReplayedEventsHandlerTest`, `CurrentBuildTasksOnSqliteTest::testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks`).
+
+  An append never builds a state marked `BEHIND`, not even at position 0, because its snapshot may predate the removal (InnoDB's repeatable read) and still hold the deleted rows; the next `catchUp()` reads after it (test `testAnAppendLeavesAStateARemovalMarkedBehindAtPositionZeroToTheNextCatchUp`).
 
   Tests: `tests/Core/Ledger/DoctrineLedgerProjectionsOnSqliteTest.php`, with two-connection cases on every engine: a stale-snapshot append, another writer adding the first position after an append's snapshot (no engine fails the append), and a first append inside an open transaction whose missing position another writer then inserts without waiting (on SQLite the append has built the state, and the other writer is refused).
 

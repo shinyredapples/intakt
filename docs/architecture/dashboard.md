@@ -273,6 +273,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `Infrastructure/CurrentBuildState` is a ledger projection of `build_step_ended` ([Projections](ledger.md)): it reads each row with `LedgerBuildSteps::taskRowOf()` and `stepOf()` and keeps one `Domain/CurrentBuildTask` row per task (table `dashboard_build_task`, keyed by a digest of the length-prefixed project and task).
 
+  The board reads the shown tasks through the index `dashboard_build_task_shown` (`in_flight`, `shown_first`, `shown_last`, `task_key`, migration `Version20261216210000`) and finds each one's names by its key. Each row's `runs` grows with the task's history and stands before the shown fields, so a scan of the table would read all of it (test `CurrentBuildTasksOnSqliteTest::testAWarmReadOfTheKeptTasksDoesNotGrowWithTheirRuns`).
+
   Migration `Version20261215170000` adds the position before any build step is stored, so every append applies its own step; steps stored before the upgrade are applied by the first catch-up, because the upgrade leaves an existing state behind. On SQLite, the trigger of `Version20261216100000` also marks the state behind when a row is stored below its applied position ([Projections](ledger.md)).
 
   The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id.
