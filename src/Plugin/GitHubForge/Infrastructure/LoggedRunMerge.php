@@ -7,7 +7,9 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use Generator;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\LogCommitIds;
 use SensitiveParameter;
@@ -51,6 +53,17 @@ final readonly class LoggedRunMerge
         $unresolved = array_keys(array_filter($resolved, static fn (?string $commit): bool => null === $commit));
 
         return array_all($unresolved, static fn (int $index): bool => str_starts_with($merges[0], $named->ids[$index])) ? $merges[0] : null;
+    }
+
+    // The log is written by the workflow under scan, so a job of another merge of the same base and head could print this merge's ID instead of its own; only a merge with no such sibling in the mirror is the one the run checked out.
+    /**
+     * @throws CommitIdMalformed
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function isTheOnlyMergeOf(string $mirror, CiRunRevisions $run): bool
+    {
+        return [$run->merge] === $this->commits->mergesOf($mirror, new CommitId($run->base), new CommitId($run->head));
     }
 
     /**
