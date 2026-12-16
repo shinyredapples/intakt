@@ -248,11 +248,24 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $listingOf = static fn (RouteCollection $collection): array => array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $controllerOf($route), 'pathRegex' => $route->compile()->getRegex()], $collection->all());
             // Because config may tell the following load's routes from plain ones, the gate compares what each load registered, with priorities and aliases, and refuses routes that differ.
             // Because config may change any value of a route, such as its methods, schemes, condition or a default, or point an alias elsewhere, every value of each route and the target of each alias count, and serialize() keeps every scalar exactly, also a string JSON cannot hold.
-            // Because running an object's code would let it answer anything, an object counts by its class and its properties as PHP stores them, read without calling a method of it, each value tagged by its type so no array reads like an object; the hook's own Route subclass counts as Route without its two properties. An object of an internal class or a subclass of one, other than an enum case or a stdClass, keeps state no property shows, so it gets a value drawn for this load and the gate fails closed. The controller counts as the listing shows it, since the unnamed list judges every other one. Because an array may hold itself by reference, nesting past 64 levels counts by its keys alone.
+            // Because running an object's code would let it answer anything, an object counts by its class and its properties as PHP stores them, read without calling a method of it, each value tagged by its type so no array reads like an object; the hook's own Route subclass counts as Route without its two properties. An object of an internal class or a subclass of one, other than an enum case or a stdClass, keeps state no property shows, so it gets a value drawn for this load and the gate fails closed. The controller counts as the listing shows it, since the unnamed list judges every other one. Because an array may hold itself by reference, a reference met before counts by the order it was first met in, which both loads share, so every value is read once and in full.
             $followedClass = isset($followed) ? $followed::class : null;
-            $valueOf = static function (mixed $value, SplObjectStorage $seen, int $depth = 0) use (&$valueOf, $followedClass): array {
+            $valueOf = static function (mixed $value, SplObjectStorage $seen, ArrayObject $references) use (&$valueOf, $followedClass): array {
                 if (is_array($value)) {
-                    return $depth >= 64 ? ['deep', array_keys($value)] : ['array', array_map(static fn (mixed $item): array => $valueOf($item, $seen, $depth + 1), $value)];
+                    $items = [];
+                    foreach (array_keys($value) as $key) {
+                        $reference = ReflectionReference::fromArrayElement($value, $key)?->getId();
+                        if (null !== $reference && isset($references[$reference])) {
+                            $items[$key] = ['reference', $references[$reference]];
+                            continue;
+                        }
+                        if (null !== $reference) {
+                            $references[$reference] = count($references);
+                        }
+                        $items[$key] = $valueOf($value[$key], $seen, $references);
+                    }
+
+                    return ['array', $items];
                 }
                 if (!is_object($value)) {
                     return [get_debug_type($value), $value];
@@ -269,13 +282,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $own = null === $followedClass ? null : "\0".$followedClass."\0";
                 $properties = array_filter(get_mangled_object_vars($value), static fn (int|string $key): bool => null === $own || !str_starts_with((string) $key, $own), ARRAY_FILTER_USE_KEY);
 
-                return ['object', $value::class === $followedClass ? Route::class : $value::class, array_map(static fn (mixed $item): array => $valueOf($item, $seen, $depth + 1), $properties)];
+                return ['object', $value::class === $followedClass ? Route::class : $value::class, array_map(static fn (mixed $item): array => $valueOf($item, $seen, $references), $properties)];
             };
             $loaded = [$listingOf($routes), [], array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())];
             foreach ($routes->all() as $name => $route) {
                 $values = $valuesOf($route, $routes->getPriority((string) $name));
                 $values[2] = [...$values[2], ...$controllerOf($route)];
-                $loaded[1][(string) $name] = $valueOf($values, new SplObjectStorage());
+                $loaded[1][(string) $name] = $valueOf($values, new SplObjectStorage(), new ArrayObject());
             }
             $digest = hash('sha256', serialize($loaded));
             file_put_contents(%2$s, json_encode(['loaded' => [$digest], 'routes' => json_encode($listingOf($booted ?? $routes), JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys(array_filter($lost, static fn (bool $anywhere): bool => !$anywhere))), 'lostAnywhere' => array_map(strval(...), array_keys(array_filter($lost))), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));

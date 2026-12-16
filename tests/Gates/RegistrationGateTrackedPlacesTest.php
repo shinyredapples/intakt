@@ -231,6 +231,15 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testRoutesThatDifferOnly65LevelsDeepDifferBetweenTheLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/deep.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$deep = \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? 1 : 2;\nfor (\$level = 0; \$level < 65; ++\$level) {\n    \$deep = [\$deep];\n}\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \$deep]));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testAnObjectOfAnInternalClassFailsTheGateClosed(): void
     {
         $sandbox = $this->routeSandbox();
