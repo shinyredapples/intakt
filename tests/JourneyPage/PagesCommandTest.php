@@ -210,7 +210,7 @@ final class PagesCommandTest extends TestCase
 
     public function testTheRestOfThePageAfterAnUnclosedScriptIsPublishedByteForByte(): void
     {
-        $body = "const example = '<link rel=\"stylesheet\" href=\"assets/site.css\">';\n<script src=\"assets/theme.js\"></script>\n";
+        $body = "const example = '<link rel=\"stylesheet\" href=\"assets/site.css\">';\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
         file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<script src=\"assets/theme.js\">\n".$body);
 
         $run = $this->runPages();
