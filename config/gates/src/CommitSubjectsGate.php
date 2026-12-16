@@ -94,17 +94,17 @@ final readonly class CommitSubjectsGate implements Gate
         return null !== $baseTip && $workspace->git(['merge-base', '--is-ancestor', $commit, $baseTip])->succeeded();
     }
 
+    // Because a subject may carry an address with secrets in its query string, the finding names the commit and the rule, never the subject text.
     /**
      * @return list<string>
      */
     private function subjectFindings(string $hash, string $subject): array
     {
-        return $this->conforms($subject) ? [] : [substr($hash, 0, 8).' '.$subject];
-    }
+        if (mb_strlen($subject) > self::MAXIMUM_LENGTH) {
+            return [substr($hash, 0, 8).' subject: longer than '.self::MAXIMUM_LENGTH.' characters ('.mb_strlen($subject).')'];
+        }
 
-    private function conforms(string $subject): bool
-    {
-        return mb_strlen($subject) <= self::MAXIMUM_LENGTH && 1 === preg_match(self::CONVENTIONAL_SUBJECT, $subject);
+        return 1 === preg_match(self::CONVENTIONAL_SUBJECT, $subject) ? [] : [substr($hash, 0, 8).' subject: not in the form type(scope): subject'];
     }
 
     /**

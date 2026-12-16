@@ -6,8 +6,6 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownPage
 {
-    public const string QUOTE_MARKER = '/^ {0,3}>[ \t]?/';
-
     // CommonMark: a closing run of hashes counts only after a space, so "In short###" is another heading.
     private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
 
@@ -104,14 +102,9 @@ final readonly class MarkdownPage
      */
     private function unquoted(string $line): array
     {
-        $depth = 0;
+        [$depth, $content] = new MarkdownQuotes()->unquoted($line);
 
-        while (1 === preg_match(self::QUOTE_MARKER, $line, $marker)) {
-            $line = substr($line, strlen($marker[0]));
-            ++$depth;
-        }
-
-        return [$depth, rtrim($line)];
+        return [$depth, rtrim($content)];
     }
 
     /**

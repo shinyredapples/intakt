@@ -12,11 +12,8 @@ final readonly class OtherProjectReferences
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
     private const string OPT_IN = '/\A<!--\s*upstream-link:\s*(?!-->)\S/';
 
-    public function __construct(
-        private MarkdownProse $prose = new MarkdownProse(new MarkdownCodeBlocks(new FencedCodeBlocks(), new MarkdownListIndents())),
-        private MarkdownVisibleText $visibleText = new MarkdownVisibleText(),
-    ) {
-    }
+    // Because GitHub ends an address at white space or "<", the rest of it, a query string too, is consumed unreported instead of scanned for more references.
+    private const string ADDRESS_REST = '[^\s<]*';
 
     /**
      * @return list<array{int, string}>
@@ -24,8 +21,9 @@ final readonly class OtherProjectReferences
     public function in(string $text): array
     {
         $references = [];
+        $prose = new MarkdownProse(new MarkdownCodeBlocks(new FencedCodeBlocks(), new MarkdownListIndents()), new MarkdownQuotes());
 
-        foreach ($this->prose->paragraphs($text) as $paragraph) {
+        foreach ($prose->paragraphs($text) as $paragraph) {
             $references = [...$references, ...$this->inParagraph($paragraph)];
         }
 
@@ -41,7 +39,7 @@ final readonly class OtherProjectReferences
     {
         $references = [];
 
-        foreach ($this->visibleText->of($paragraph) as $number => [$line, $comments]) {
+        foreach (new MarkdownVisibleText()->of($paragraph) as $number => [$line, $comments]) {
             foreach ($this->optedIn($comments) ? [] : $this->referencesOn($line) as $reference) {
                 $references[] = [$number, $reference];
             }
@@ -66,7 +64,8 @@ final readonly class OtherProjectReferences
     {
         $pattern = '~(?<![\w./@-])(?<shortOwner>'.self::OWNER.')/(?<shortRepository>'.self::REPOSITORY.')(?<shortId>#\d+|@[0-9a-f]{7,40})\b'
             .'|(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/(?<urlOwner>'.self::OWNER.')/(?<urlRepository>'.self::REPOSITORY.')/'
-            .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))~i';
+            .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))'.self::ADDRESS_REST
+            .'|(?<![\w.-])(?:https?://|www\.)'.self::ADDRESS_REST.'~i';
         preg_match_all($pattern, $line, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
 
         return array_values(array_filter(array_map($this->reported(...), $matches), static fn (?string $reference): bool => null !== $reference));
@@ -77,6 +76,10 @@ final readonly class OtherProjectReferences
      */
     private function reported(array $match): ?string
     {
+        if (null === ($match['shortOwner'] ?? $match['urlOwner'])) {
+            return null;
+        }
+
         $repository = ($match['shortOwner'] ?? $match['urlOwner']).'/'.($match['shortRepository'] ?? $match['urlRepository']);
 
         if (self::THIS_REPOSITORY === strtolower($repository)) {
