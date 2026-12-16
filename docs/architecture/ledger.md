@@ -82,9 +82,9 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   `isCaughtUp()` writes nothing, so a reader can ask inside the transaction it reads the state in, and counts nothing, so its cost does not grow with the kind's history (#5085). It is true when the applied position equals the newest position of the kind (one seek down the `kind, position` index) and `applied_rows` is not `BEHIND`.
 
-  A late row an append left is applied this way by the next read, and so are rows stored without the listener (before the projection existed, by a release that did not know it, or straight into the table) once one of them is the newest of its kind.
+  A late row an append left is applied this way by the next read, and so are rows stored without the listener (before the projection existed, or straight into the table) once one of them is the newest of its kind.
 
-  Such a row stored below the applied position without the listener leaves no mark, so it waits until the next row of its kind: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position.
+  The guarantee is narrower for rows stored without the listener: such a row stored below the applied position leaves no mark, and `isCaughtUp()` counts nothing to find it, so a reader keeps showing the state without it until the next row of its kind: an append through the listener counts the rows and marks the state behind, and a row stored without it moves the newest position. Every writer in `src/` appends through `ProjectStoredEvents`, so only a process of a release before the projection that still runs during an upgrade, or rows written into the table by hand, take this path.
 
   Removed rows are marked: `RemoveReplayedEventsHandler` sets every projection's `applied_rows` to `BEHIND` in the transaction that deletes them, so the next read builds each state again from the rows that remain (tests `RemoveReplayedEventsHandlerTest`, `CurrentBuildTasksOnSqliteTest::testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks`).
 

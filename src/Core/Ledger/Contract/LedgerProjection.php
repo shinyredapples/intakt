@@ -6,7 +6,7 @@ namespace Intakt\Core\Ledger\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 
-// State another module keeps from the rows of one kind, applied inside the transaction that stores each row, so it never shows a row the database took back, and caught up from the ledger for rows stored without it (before it existed, or by a release that did not know it).
+// State another module keeps from the rows of one kind, applied inside the transaction that stores each row, so it never shows a row the database took back, and caught up from the ledger for rows stored without it (before it existed, or by a release that did not know it) once one of them is the newest of its kind.
 #[AutoconfigureTag]
 interface LedgerProjection
 {

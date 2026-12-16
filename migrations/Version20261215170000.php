@@ -10,7 +10,6 @@ use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 
 final class Version20261215170000 extends AbstractMigration
 {
-    // The name the build state's projection keeps its position under: its class, as DoctrineLedgerProjections writes it.
     private const string BUILD_STATE = CurrentBuildState::class;
 
     public function getDescription(): string
