@@ -276,11 +276,7 @@ A reviewer answers in one of two places. The detail of the job path is in [Revie
 
 **The install decides first.** `JobReviews::of()` (`Core\Review\UseCase\RunReviewRound\JobReviews`) returns a `JobReview` only when `ContainerEngine::isConfigured()` is true, that is, when `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::VARIABLE`) is `docker`, the only engine it accepts. An unset or empty value makes it false, and every review of that install then runs in the app's own process. Any other value makes it throw, so a misconfigured install does not fall back to in-process review.
 
-**A reviewer in a job can run probes** (#4555). Each `JobReview` carries the reviewer's `JobProbes`: a budget, the canary's outcome and the runs, pinned to the round's head with its base as the harness. The job's `run_probe` tool hands a probe to the app, which runs it in the probe sandbox and answers, and a finding naming a run carries the recorded probe and output as its evidence ([Review job](review-job.md#the-probe-tool)).
-
-A reviewer in the app's own process has no probe tool.
-
-**The output says whether probes are available** (#2013). After the review, `intakt:review` and `intakt:demo` ask `HeadProbes::at()` (`Plugin\LocalGitForge\UseCase\ReviewChange`) for a `ProbeAvailability`, which `ReviewReport` prints as the `probes:` line and writes as `probes` in the JSON. An empty or unset `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::isLeftEmpty()`) is `unavailable` and runs nothing.
+**The output says whether probes are available** (#2013). No reviewer has a probe tool yet (#4555). After the review, `intakt:review` and `intakt:demo` ask `HeadProbes::at()` (`Plugin\LocalGitForge\UseCase\ReviewChange`) for a `ProbeAvailability`, which `ReviewReport` prints as the `probes:` line and writes as `probes` in the JSON. An empty or unset `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::isLeftEmpty()`) is `unavailable` and runs nothing.
 
 For any set value `HeadProbes` runs Intakt's canary (`ProbeCanary`) at the head the review read with the `bin/probe` of the base the review read (both resolved once by `LocalChangeReview::changeOf()`, so a push during the review changes neither), within its own `ProbeBudget::forOneReview()` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)): `available` when it passed, `canary_failed` otherwise, so a broken path is never read as a finding.
 

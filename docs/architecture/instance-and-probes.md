@@ -27,15 +27,13 @@ How `bin/probe` works:
 
 ## How a probe runs at a commit
 
-`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left, and optionally `withinSeconds`, one limit for the install and the run together (a review job's probe sets it to the job's time left).
-
-`RunProbeHandler` in the local git forge answers it with `UseCase/RunProbe/ProbeRun`, which never throws: every failure of the step is an outcome.
+`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left. `RunProbeHandler` in the local git forge answers it with `UseCase/RunProbe/ProbeRun`, which never throws: every failure of the step is an outcome.
 
 1. A budget with no run or no second left is `out_of_budget`, before any snapshot.
 2. It reads `bin/instance` and `bin/probe` at the harness commit, each of which must be a regular file there (mode `100644` or `100755`; a link, a folder, a gitlink, a missing or a binary file is `path_broken`, because the content read of a link is only the path it points to), and `composer.json` and `composer.lock` at the probed commit and at the harness commit.
 3. Unlike the [boot step](boot-step.md#how-a-commit-boots), whose worktree snapshot has a `.git` file that leads back to the repository, it exports the commit's tree (`LocalGitForge::withExportOf()`: `git archive --worktree-attributes` through `HardenedGit`, written by git to a file in a private folder beside the export and extracted from there with `tar`, so PHP never holds the archive) into a fresh temporary folder with no `.git`, beside the same kind of scratch home (`Infrastructure/CommitSnapshots::withExportOf()`).
 
-   The scratch home is made with a plain `mkdir` that fails when anything, a link included, already has its name, so a folder planted there is never used as the home (`path_broken`). It runs `composer install` there, in the sandbox below (600 seconds, or the fewer `RunProbe::$withinSeconds` a review job's probe gives for its install and run together, see [Review job](review-job.md#the-probe-tool)).
+   The scratch home is made with a plain `mkdir` that fails when anything, a link included, already has its name, so a folder planted there is never used as the home (`path_broken`). It runs `composer install` there, in the sandbox below (600 seconds).
 
    Each step runs through `Infrastructure/ChunkedRun`, which reads each pipe 8 KiB at a time and hands each chunk on at once: standard error to the kept tail, the probe's output to its listener. The install's standard output goes to `/dev/null` in the sandbox. Symfony's `Process` is not used here: it reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a fast writer would grow the worker's memory by all it writes.
 
@@ -94,9 +92,9 @@ So neither a Composer plugin of the commit nor its probe reads the install's cre
 
 PHP and Composer must live outside those folders. The step gets `COMPOSER_ALLOW_SUPERUSER=1`, because the namespace maps the user to root and Composer would turn plugins off for root.
 
-**The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left. `spent()` gives the one wording of a spent budget (`The review's probe budget is spent (<runs> runs and <seconds> seconds left).`), which the probe step's `out_of_budget` outcome and a review job's refusal both use.
+**The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left.
 
-The watcher runs the probe canary through it after a boot ([Boot step](boot-step.md)), and the `probes:` line of `intakt:review` and `intakt:demo` reports that canary's result. A reviewer in a review job runs probes through it with its `run_probe` tool, after a canary of its own, within one `ProbeBudget::forOneReview()` per reviewer ([Review job](review-job.md#the-probe-tool), #4555); a reviewer in the app's own process has no probe tool.
+The watcher runs the probe canary through it after a boot ([Boot step](boot-step.md)), and the `probes:` line of `intakt:review` and `intakt:demo` reports that canary's result; no reviewer has a probe tool yet (#4555).
 
 The image ships the sandbox's `unshare`, `mount` and `setpriv`, and `composer` and `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`.
 
