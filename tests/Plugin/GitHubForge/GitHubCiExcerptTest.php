@@ -9,6 +9,9 @@ use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
+use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -16,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\CiDefinition;
 use Intakt\Plugin\GitHubForge\Domain\CiFinding;
 use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
@@ -48,6 +52,8 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiExcerptEligibility;
+use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
+use Intakt\Plugin\GitHubForge\Infrastructure\FailedJobOfChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
@@ -225,7 +231,7 @@ final class GitHubCiExcerptTest extends TestCase
         $checkouts = self::createStub(BuildCheckout::class);
         $checkouts->method('mirrorOf')->willThrowException(BuildCheckoutFailed::because(new LogicException('no such project')));
 
-        self::assertNull($this->excerpt($checkouts)->eligibleLogOf('widget', new ChangeId(self::PULL), $this->ciOf($head)));
+        self::assertNull($this->eligibleLogWith($checkouts, $head));
     }
 
     public function testAnAbbreviatedMergeIdMissingFromTheMirrorWithholdsEligibilityThoughTheScannedMergeClears(): void
@@ -263,6 +269,31 @@ final class GitHubCiExcerptTest extends TestCase
         $other = $this->repository->craftMerge($head, 'README.md', "other\n");
         $this->repository->checkout('main');
         $this->log = $this->checkoutLog($merge, $head)."\n".$this->stamped('HEAD is now at '.substr($other, 0, 9));
+
+        self::assertNull($this->eligibleLogOf($head));
+    }
+
+    public function testALogNamingOnlyTheClearedMergeWithholdsEligibilityWhileTheMirrorHoldsARiskyMergeOfTheSameBaseAndHead(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $merge = $this->forgeMerge($head);
+        $this->repository->checkoutDetached($this->base);
+        $this->repository->craftMerge($head, '.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+        $this->repository->checkout('main');
+        $this->log = $this->checkoutLog($merge, $head);
+
+        self::assertNull($this->eligibleLogOf($head));
+    }
+
+    public function testAStoredCommitGitCannotReadWithholdsEligibilityBecauseItCouldBeAnotherMergeOfTheRun(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $merge = $this->forgeMerge($head);
+        $this->repository->checkoutDetached($this->base);
+        $crafted = $this->repository->craftMerge($head, '.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+        $this->repository->checkout('main');
+        $this->repository->corruptObject($crafted);
+        $this->log = $this->checkoutLog($merge, $head);
 
         self::assertNull($this->eligibleLogOf($head));
     }
@@ -500,10 +531,28 @@ final class GitHubCiExcerptTest extends TestCase
         $checkouts = self::createStub(BuildCheckout::class);
         $checkouts->method('mirrorOf')->willReturn($this->mirror);
 
-        return $this->excerpt($checkouts)->eligibleLogOf('widget', new ChangeId(self::PULL), $this->ciOf($head));
+        return $this->eligibleLogWith($checkouts, $head);
     }
 
-    private function excerpt(BuildCheckout $checkouts): GitHubCiExcerpt
+    private function eligibleLogWith(BuildCheckout $checkouts, string $head): ?EligibleJobLog
+    {
+        [$failedJobs, $excerpt] = $this->wired($checkouts);
+        $ci = $this->ciOf($head);
+        $change = new ChangeId(self::PULL);
+        try {
+            $first = array_first($failedJobs->failedJobsOfChange(new RepositoryAddress('acme', 'widget'), $change, $ci));
+        } catch (ForgeReadFailed) {
+            return null;
+        }
+        self::assertNotNull($first);
+
+        return $excerpt->eligibleLogOf(new FailedJobOfChange('widget', $change, $ci, $first['run'], $first['job']));
+    }
+
+    /**
+     * @return array{GitHubFailedJobs, GitHubCiExcerpt}
+     */
+    private function wired(BuildCheckout $checkouts): array
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
         $identity = new RecordedInstallation($clock, 'installation-secret')->client();
@@ -521,16 +570,17 @@ final class GitHubCiExcerptTest extends TestCase
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
 
-        return new GitHubCiExcerpt(
+        return [new GitHubFailedJobs($listing, $repositories, $moments, new GitHubCiRuns($moments, $clock)), new GitHubCiExcerpt(
             $repositories,
-            new GitHubFailedJobs($listing, $repositories, $moments, new GitHubCiRuns($moments, $clock)),
             $listing,
             new GitHubRunBases(),
             new GitHubJobLogs($calls, $checkedTokens, new MockHttpClient(fn (): MockResponse => new MockResponse($this->log))),
             $checkouts,
             new LoggedRunMerge(new LogStamps($moments), $commits),
             new CiExcerptEligibility(new MirrorWorkflows($commits), $commits, new MainWorkflowHistory($commits), $scan),
-        );
+            new CiLogExcerpt(new LogStamps($moments)),
+            new HeldCredentialRedactor(new Redaction(), new HeldCredentials([])),
+        )];
     }
 
     private function answer(string $method, string $url): ResponseInterface
