@@ -67,7 +67,25 @@ Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` h
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 
-The published verdict is the only thing it writes: nothing calls `ForgeWrites::postReview()`, and `PublishVerdictHandler` is the only caller of `publishVerdict()`, so Intakt never merges, pushes, labels or approves a protected head in this mode (D2).
+The published verdict is the only thing it writes: nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has two callers, `PublishVerdictHandler` and the watcher's `CancelledHeadStatus` (below), so Intakt never merges, pushes, labels or approves a protected head in this mode (D2).
+
+**A cancelled head** (#4793, part 2 of #4748). A head whose CI run was cancelled and not replaced gets no round, so no verdict names it. `Watcher/UseCase/WatchPullRequests/CancelledHeadStatus` publishes one for it, through `SettleHead`, under the head's watcher lock.
+
+It publishes only for a `CiCancelled` decision, by the rule `PublishVerdictHandler` uses too, `Watcher/Contract/PublishedReviews`: the project is `reviewer-for-loop`, or `HandedOverChanges` names the change. It sends `HeadStatus::Failure` on the decided head with the description `The CI run was cancelled and no newer run replaced it.` (`WatcherLedger::CI_CANCELLED_REASON`, the `head_red` line's `reason` too) and no comment.
+
+The `ReviewToken` is `ci-cancelled-` and the SHA-256 of the JSON list of project, change and head. It runs in `SettleHead` right after the `head_red` line and before the withdrawal, the stale check and `HeadsWithoutRound::settled()` (which clears the lane's finished mark), so a stale check that keeps throwing (an unreadable repository, a refused withdrawal) does not keep the cancelled head without a status. A refused status is logged, not thrown (below), so it skips none of the calls after it.
+
+A settling that fails after the status was taken writes the `head_red` line again on the head's next read, and that new line posts the same status once more (same context and description, so the forge shows no change).
+
+It is skipped while the `watcher_cancelled_status` row of the pull request (`Watcher/Domain/CancelledStatus`, migration `Version20261215161000`) names that head and its standing cancelled `head_red` line (`cancelled_line`, from `WatcherLedger::standingCancellation()`). The row is written only after `publishVerdict()` returned true, so a head whose cancelled line an earlier release wrote still gets its first status, and a new cancelled line on the same head, after a failed run or a pending line, gets one too.
+
+A write GitHub refuses (`ForgeWriteFailed`) is caught in `CancelledHeadStatus` and logged as a warning (`... was refused, it is sent again on the next tick`). It is not thrown, so `HeadBackOff` sees no failure: no `head_failed` line, no step toward the hand-over, nothing toward the install-wide back-off.
+
+The head stays red in the ledger meanwhile. The next tick's read of the head (every minute, #4780, also over an unchanged listing) sends the status again. Once the row names the head, those reads post nothing more.
+
+A cancelled run a newer run of the same origin replaced, and a head a push moved on before its confirmation, decide no `CiCancelled`, so they get no status. A cancelled head that `StartedRounds::roundAt()` finds a round for (a rerun of a head that was green) gets none either: `StaleVerdicts` owes its round's withdrawal with `WithdrawalCause::CiCancelled`, so Review's withdrawal status names the cancellation ([Review flow](review-flow.md#a-round-marked-stale)).
+
+The status stays on the head it names after a later push. Tests: `CancelledHeadStatusTest`, `WatchPullRequestsHandlerTest` and `WatchTickOverRecordedGitHubTest`.
 
 **Publishing the verdict** (issue #1251, part 2, D1). The `judge` transition of the `review_round` workflow runs inside the transaction of `DecidedRounds::record()`, once per round. `Review/UseCase/PublishVerdict/QueuePublicationOfDecidedRound` (`#[AsCompletedListener]` on `judge`) dispatches `PublishVerdict(roundId)` there, routed to the `async` transport, so a decided round is queued once with its decision record and a redelivered verdict step queues nothing.
 
@@ -75,7 +93,7 @@ A round that never reaches `judge` still gets a status: when a `DecideRound` mes
 
 A round whose reviewer messages are parked usually reaches `judge` anyway: before Messenger parks a reviewer message in the failure transport, `BlockReviewerOfFailedMessage` blocks its reviewer and completes the round once every reviewer is in. It blocks no one when the message names no reviewer id (a body written by an older release) or when `ReviewerLeases::recordBlocked()` throws. Then it only logs: the message stays in the failure transport, and this path neither blocks the reviewer nor completes the round.
 
-`PublishVerdictHandler` reads the round and the project's mode at that moment. It returns for any mode but `reviewer-for-loop` unless the round's change is handed to Intakt (`Watcher/Contract/HandedOverChanges`, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+`PublishVerdictHandler` reads the round and the project's mode at that moment. It returns for any mode but `reviewer-for-loop` unless the round's change is handed to Intakt (`Watcher/Contract/PublishedReviews` over `HandedOverChanges`, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 It also returns when a later round of the change that reviewed the same head commit is already decided (`ReviewRounds::judgedAfter()`). That check and the forge write run under the change's publication lock `ChangePublications`, and a round marked stale publishes a withdrawal (see [Review flow](review-flow.md#a-round-marked-stale)). The marks of the round's `verdict_received` rows are not read, so a round reviewed before the project was switched to `reviewer-for-loop` publishes its verdict like any other.
 

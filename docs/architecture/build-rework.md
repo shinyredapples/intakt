@@ -47,7 +47,7 @@ A round still queued for publication asks for nothing yet and hides no round pub
 
 ## The builder input
 
-After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch and a `Rework` that holds what #4395 D2 names. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
+After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch, a `Rework` that holds what #4395 D2 names, and `sentBack`, a `Build/Contract/PullRequestHead` of the decided pull request's `ChangeId` and head `CommitId`. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
 
 - **Task:** `TaskOfChange` finds the task through the newest passed `pull_request` step row of `build_step_ended` that names the project and the pull request (`TaskOfChange::numberOf()`, which the hand-over at the run limit uses too), then reads the open issue (`ListedIssue`) through `IssueReads::readOpen()`. No such row, or an issue that is closed, ends as `rework input not assembled`.
 - **Branch:** `BranchOfChange` takes the `branch` of the newest of this install's own `change_opened` rows of the project that names the pull request (`ChangeAddress::sameChange()`). No such row, or a newest one without a branch (also when an older row names one), ends as `rework input not assembled` with `No branch is recorded for pull request <n> ...`.
@@ -73,7 +73,7 @@ The failures (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ReworkIn
 
 ## The rework run
 
-After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the decision's head (`ReworkDecision::$change`), with the input's task and its `Rework` (#4396).
+After the input lines, the command calls `BuildTask::rework()` with a `BuildTaskRequest` of the project, the task's number, `<remote>`, the input's branch, `<folder>`, `<image>` and the input's `sentBack` as its `pullRequest` (#5177), the decision's pull request and head and the request's only head, with the input's task and its `Rework` (#4396).
 
 The task, the branch and the head come from the input and the decision, never from the operator or a later read, because both were made for exactly this head of this pull request: the clone is made only when the branch is still at that head, and the build job's brief and the `-v` preview come from the same task.
 
@@ -83,7 +83,7 @@ The command prints `<step> passed` for each step that passed, then:
 
 - `rework pushed: the new head is on <branch>, the branch of pull request <n>`, exit 0;
 - `<step> failed: <message>`, exit 1, the message escaped for the console formatter;
-- `build_job asked: the task is parked until its question is answered`, exit 0, never the question;
+- `build_job asked: the task is parked until its question is answered`, exit 0, never the question; the stored question names the decided pull request and head ([The parked-task record](build-task.md#the-parked-task-record));
 - `rework not built: <message>`, exit 1, for a step the ledger did not record (`BuildStepNotRecorded`), after the accepted decision was counted; the same line for a remote outside the configured repository is printed before the decision, which records nothing then.
 
 The decision and the input stay recorded whatever the run does, and a run that failed counts as a run.
@@ -134,7 +134,7 @@ Tests, the first two in the `persistence` group:
 - The same file: the issue read once, and a branch name holding console tags printed as its text.
 - `tests/Core/Build/UseCase/HandOverTask/UnfinishedHandOversTest.php`: the ledger read and the rows it skips (a row without `build_step` included).
 - `tests/Core/Build/UseCase/HandOverTask/NewestBuildStepTest.php`: the newest build step row of the project's task, none for a task without one.
-- `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`.
+- `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`; a rework that asks storing its question with the decided pull request and head, and a later rework whose build job built clearing it.
 - `tests/Core/Build/UseCase/BuildTask/BuildTaskTest.php`: the rework run on a local git remote ([Build task](build-task.md#a-rework-run)).
 - `tests/Core/Review/Infrastructure/StoredHeadActListTest.php` (`persistence`): the act list of exactly the head's latest decided round. `tests/Core/Build/Domain/DeveloperPromptTest.php`: the new fences.
 - `tests/Plugin/GitHubForge/GitHubChangeReadsTest.php`: reviews of other heads, empty ones, deleted accounts, accounts without write access and Intakt's own marked ones left out (with Intakt's line comments on them), a writer's line comment on such a review kept under the writer, a writer or another App quoting a marker kept.
