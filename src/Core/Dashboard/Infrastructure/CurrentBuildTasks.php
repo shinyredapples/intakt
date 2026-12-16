@@ -23,7 +23,7 @@ final readonly class CurrentBuildTasks
     ) {
     }
 
-    // Caught up first, because rows stored without the ledger's listener are applied by the first read that finds the state behind: one above the applied position moves the newest, one below it is marked by SQLite's trigger, and an upgrade marks a state kept before it (elsewhere such a row waits for the next step); a state found caught up is read at once, so a page asks only once on every request.
+    // Caught up first, because rows stored without the ledger's listener are applied by the first read that finds the state behind: one above the applied position moves the newest, one below it is marked by SQLite's trigger, and an upgrade marks a state kept before it. The check counts nothing, so on the other engines a row stored below the applied position without the listener is applied only once a newer build step is stored. A state found caught up is read at once, so a page asks only once on every request.
     /**
      * @return list<BuildTask>
      */
