@@ -24,6 +24,9 @@ final class LaunchedDeploy
     /** @var array<int, true> */
     private array $untracked = [];
 
+    /** @var array<int, true> */
+    private array $seen = [];
+
     private ?int $exitCode = null;
 
     /**
@@ -121,37 +124,18 @@ final class LaunchedDeploy
     // A process that ended (vanished, or a zombie) after the listing may have forked a child the listing missed, but that child was forked before its parent ended, so a fresh listing shows it among the pids the last one lacked; only those are read, until a listing adds no ended process. Other processes come and go on a busy host all the time, which made a rule of waiting for a whole pass without any ended process never end there. A process seen untracked or ended by the previous pass can neither join a tracked group (those lie in other sessions) nor gain the random mark, and neither can its children, so it needs no fresh listing.
     private function scan(): bool
     {
-        $live = [];
-        $untracked = [];
+        $this->live = [];
+        $this->seen = [];
         $listing = $this->listing();
-        $unread = $listing;
+        $ended = $this->read($listing);
 
-        for ($listings = 1; $listings <= self::MOST_LISTINGS_PER_SCAN; ++$listings) {
-            $ended = false;
-
-            foreach ($unread as $pid) {
-                $finding = $this->find($pid);
-
-                if (ProcessFinding::Tracked === $finding) {
-                    $live[] = $pid;
-                } elseif (ProcessFinding::Vanished !== $finding) {
-                    $untracked[$pid] = true;
-                }
-
-                $ended = $ended || (in_array($finding, [ProcessFinding::Ended, ProcessFinding::Vanished], true) && !isset($this->untracked[$pid]));
-            }
-
-            if (!$ended || [] !== $live) {
-                break;
-            }
-
+        for ($listings = 1; $ended && [] === $this->live && $listings < self::MOST_LISTINGS_PER_SCAN; ++$listings) {
             $previous = $listing;
             $listing = $this->listing();
-            $unread = array_diff($listing, $previous);
+            $ended = $this->read(array_diff($listing, $previous));
         }
 
-        $this->live = $live;
-        $this->untracked = $untracked;
+        $this->untracked = $this->seen;
 
         return !$ended;
     }
@@ -164,6 +148,28 @@ final class LaunchedDeploy
         $directories = glob('/proc/[0-9]*', GLOB_ONLYDIR);
 
         return array_map(static fn (string $directory): int => (int) basename($directory), false === $directories ? [] : $directories);
+    }
+
+    /**
+     * @param array<int> $pids
+     */
+    private function read(array $pids): bool
+    {
+        $ended = false;
+
+        foreach ($pids as $pid) {
+            $finding = $this->find($pid);
+
+            if (ProcessFinding::Tracked === $finding) {
+                $this->live[] = $pid;
+            } elseif (ProcessFinding::Vanished !== $finding) {
+                $this->seen[$pid] = true;
+            }
+
+            $ended = $this->endedSinceThePreviousPass($pid, $finding) || $ended;
+        }
+
+        return $ended;
     }
 
     private function find(int $pid): ProcessFinding
@@ -205,5 +211,10 @@ final class LaunchedDeploy
         }
 
         return ProcessFinding::Tracked;
+    }
+
+    private function endedSinceThePreviousPass(int $pid, ProcessFinding $finding): bool
+    {
+        return in_array($finding, [ProcessFinding::Ended, ProcessFinding::Vanished], true) && !isset($this->untracked[$pid]);
     }
 }

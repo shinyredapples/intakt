@@ -92,7 +92,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain {
             self::assertFalse(self::isLive($child), 'the child of the detached leader outlived the cleanup');
         }
 
-        // A busy host starts and ends processes all the time; here the first listing of every pass (each follows a look at the clock) holds one that is gone before it is read.
+        // The clock arms the noise because every pass looks at it before its first listing and the fresh listings within a pass do not, so each pass starts as on a busy host, with a listed process gone before it is read.
         public function testUnrelatedProcessesThatComeAndGoDuringEachPassDoNotKeepTheCleanupFromEnding(): void
         {
             $folder = self::folder();
