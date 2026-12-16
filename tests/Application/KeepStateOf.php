@@ -9,12 +9,17 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 final readonly class KeepStateOf implements CompilerPassInterface
 {
-    public function __construct(private string $serviceId)
+    /**
+     * @param list<string> $serviceIds
+     */
+    public function __construct(private array $serviceIds)
     {
     }
 
     public function process(ContainerBuilder $container): void
     {
-        $container->getDefinition($this->serviceId)->clearTag('kernel.reset');
+        foreach ($this->serviceIds as $serviceId) {
+            $container->getDefinition($serviceId)->clearTag('kernel.reset');
+        }
     }
 }
