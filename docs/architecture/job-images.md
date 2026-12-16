@@ -67,7 +67,7 @@ Between `USER root` and the job tools it adds Composer: `COPY --from=` the relea
 
 The image only holds the tools: which hosts a review job reaches is the job's egress allowlist ([Egress](job-containers.md#egress)), so a reviewer reaches its vendor only through the job's proxy.
 
-The job's command, `docker/job/review.sh`, and `ReviewJob`, which runs a job in the image a project's `review_job.image` names, are described in [Review job](review-job.md). The review flow starts one for each `claude_code` and `codex` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, and nothing builds the image on its own. The image's `node`, which the job tools install, also runs the [diff reader](review-job.md#the-diff-reader-for-codex) of a `codex` job given a diff file.
+The job's command, `docker/job/review.sh`, and `ReviewJob`, which runs a job in the image a project's `review_job.image` names, are described in [Review job](review-job.md). The review flow starts one for each `claude_code` and `codex` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, and nothing builds the image on its own. The image's `node`, which the job tools install, also runs the [diff reader](review-job.md#the-diff-reader-for-codex) of a `codex` job given a diff file and the [probe tool](review-job.md#the-probe-tool).
 
 The [boot step](boot-step.md#how-a-commit-boots) boots a project's commits in the same image (a project without one in `intakt-boot`, built from `docker/boot/`), by the id its tag names when the watcher's boot gate runs (`JobImages::idOf()`, `DockerEngine::imageId()`).
 
