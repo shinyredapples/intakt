@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
-use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
@@ -305,35 +304,6 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return $this->forge($checkouts)->resultOf('widget', new ChangeId(self::PULL), $ci);
     }
 
-    // Tightens the regex limits only while the excerpt is redacted, so the selection before it reads the log as usual.
-    private function redactor(): Redactor
-    {
-        $real = new HeldCredentialRedactor(new Redaction(), new HeldCredentials([]));
-
-        return new readonly class($real, fn (): bool => $this->strictRegexLimits) implements Redactor {
-            public function __construct(private Redactor $real, private Closure $strict)
-            {
-            }
-
-            public function redact(string $text): string
-            {
-                if (!($this->strict)()) {
-                    return $this->real->redact($text);
-                }
-                $jit = (string) ini_get('pcre.jit');
-                $limit = (string) ini_get('pcre.backtrack_limit');
-                ini_set('pcre.jit', '0');
-                ini_set('pcre.backtrack_limit', '1000');
-                try {
-                    return $this->real->redact($text);
-                } finally {
-                    ini_set('pcre.jit', $jit);
-                    ini_set('pcre.backtrack_limit', $limit);
-                }
-            }
-        };
-    }
-
     private function forge(BuildCheckout $checkouts): GitHubExactHeadFailedJobs
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
@@ -383,16 +353,9 @@ final class GitHubFailedJobsExcerptTest extends TestCase
                     $this->step(2, 'Run tests', 'failure'),
                 ]],
             ])),
-            'GET /repos/acme/widget/actions/jobs/42/logs' => $this->lookedUpLog('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]),
+            'GET /repos/acme/widget/actions/jobs/42/logs' => $this->lookedUpLog(),
             default => throw new LogicException('No recorded answer for '.$method.' '.$url),
         };
-    }
-
-    private function lookedUpLog(): MockResponse
-    {
-        ++$this->logLookups;
-
-        return new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]);
     }
 
     /**
@@ -429,5 +392,41 @@ final class GitHubFailedJobsExcerptTest extends TestCase
             'name' => $name, 'status' => 'completed', 'conclusion' => $conclusion, 'number' => $number,
             'started_at' => '2026-11-02T09:00:'.$window[0].'Z', 'completed_at' => '2026-11-02T09:00:'.$window[1].'Z',
         ];
+    }
+
+    private function lookedUpLog(): MockResponse
+    {
+        ++$this->logLookups;
+
+        return new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]);
+    }
+
+    // Tightens the regex limits only while the excerpt is redacted, so the selection before it reads the log as usual.
+    private function redactor(): Redactor
+    {
+        $real = new HeldCredentialRedactor(new Redaction(), new HeldCredentials([]));
+
+        return new readonly class($real, $this->strictRegexLimits) implements Redactor {
+            public function __construct(private Redactor $real, private bool $strict)
+            {
+            }
+
+            public function redact(string $text): string
+            {
+                if (!$this->strict) {
+                    return $this->real->redact($text);
+                }
+                $jit = (string) ini_get('pcre.jit');
+                $limit = (string) ini_get('pcre.backtrack_limit');
+                ini_set('pcre.jit', '0');
+                ini_set('pcre.backtrack_limit', '1000');
+                try {
+                    return $this->real->redact($text);
+                } finally {
+                    ini_set('pcre.jit', $jit);
+                    ini_set('pcre.backtrack_limit', $limit);
+                }
+            }
+        };
     }
 }
