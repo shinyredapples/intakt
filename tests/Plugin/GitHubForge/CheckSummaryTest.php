@@ -317,7 +317,8 @@ final class CheckSummaryTest extends TestCase
             self::fail('A summary that is not JSON fails the read.');
         } catch (ForgeReadFailed $failure) {
             self::assertNull($failure->getPrevious());
-            self::assertStringNotContainsString('private-log-marker', var_export($failure->getTrace(), true));
+            // print_r, because the frames' arguments hold objects that refer back to themselves, which var_export refuses with a warning.
+            self::assertStringNotContainsString('private-log-marker', print_r($failure->getTrace(), true));
         } finally {
             ini_set('zend.exception_ignore_args', (string) $ignored);
         }
