@@ -12,13 +12,11 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
-use Override;
 
 // Through the same REST reads as the CI start nudges, because both read one pull request of the project's own repository and check every answer the same way.
-final readonly class GitHubFailedJobs implements FailedJobs
+final readonly class GitHubFailedJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped'];
     private const string CANCELLED = 'cancelled';
@@ -32,7 +30,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
     ) {
     }
 
-    #[Override]
     public function countOf(string $project, ChangeId $change, CiState $ci): int
     {
         return count($this->failedJobsOfChange($this->repositories->addressOf($project), $change, $ci));

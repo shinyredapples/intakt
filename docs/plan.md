@@ -565,7 +565,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
   - D6 a run the orchestrator cancelled after the head went back to the builder holds nothing, never takes the missed-CI path and is never judged red, while a cancelled run it did not make is dropped as soon as a newer run of its origin exists, and one nothing replaced makes the head red with the reason that the run was cancelled;
   - a missed CI start on a dependency bot's pull request that conflicts with main waits for the bot's next head, with no merge by Intakt, no rework for the builder and no hand-over.
 - **Evidence:** a head sent back for red CI with its excerpt, on the test repository.
-- **Excerpt split (#4895):** part 1 (#5105) adds `GitHubCiExcerpt::eligibleLogOf()` inside the GitHub forge plugin with no caller yet; part 2 of #4895 (#5106) selects and redacts the log at the forge boundary, publishes the eligible result and is its first caller, so until then a red-CI send-back carries only the count.
+- **Excerpt split (#4895):** part 1 (#5105) adds `GitHubCiExcerpt::eligibleLogOf()` inside the GitHub forge plugin with no caller yet; part 2 of #4895 (#5106) selects and redacts the log at the forge boundary, publishes the eligible result and is its first caller (`FailedJobs::resultOf()`); the review lane's production caller is #4475, so until then a red-CI send-back carries only the count.
 - **Waits for:** T56, T38, T55. **Size:** L. **Labels:** `class:core`, `priority:high`, `plan:required`.
 
 ### T58 Review jobs with boot gate and probes
