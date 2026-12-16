@@ -50,7 +50,7 @@ The child is `php config/gates/run-gate.php <gate> <the arguments of bin/check>`
 
 The child entry sends PHP's warnings and notices to stderr (`display_errors=stderr`), so a PHP without its own `php.ini`, whose CLI prints them on stdout, cannot spoil the result line.
 
-The parent passes each ended child's stderr on to its own stderr with every line prefixed `[<gate>] ` and ended by a newline (`ChildStderr`). So nothing a gate's process writes there, the change's own code included, can pass for a gate line or run into the next line of a log that merges stdout and stderr.
+The parent passes each ended child's stderr (only a failing gate's under [Lines of failing gates only](#lines-of-failing-gates-only)) on to its own stderr with every line prefixed `[<gate>] ` and ended by a newline (`ChildStderr`). So nothing a gate's process writes there, the change's own code included, can pass for a gate line or run into the next line of a log that merges stdout and stderr.
 
 It holds those lines until every child has ended and writes them, in the order the parent observes the exits (the same order as the gate lines), just before the result line (`ChildStderr::writeAll()`). In a log that merges stdout and stderr into one pipe, such as the check job's, a large stderr therefore cannot fill the pipe while gates still run and hold back their lines. A run cancelled before every child has ended shows no child's stderr.
 
@@ -96,7 +96,7 @@ A signal that arrives while one child is being started waits until that child ha
 
 The parent prints each gate's line (only a failing gate's under [Lines of failing gates only](#lines-of-failing-gates-only)) the moment it finds that gate's child ended: `GateChildren` hands the gate's `GateReport` to the `afterEachEnd` closure `CheckCommand` passes. So with several slots the lines come in the order in which the parent observes the children's exits, not strictly the order they exited: several can exit between two polls, and those come in launch order. The result line comes once all have ended.
 
-A run cancelled from outside therefore still shows the line of every gate the parent had found ended and printed before the cancel, and no result line. The result line's `failed` list keeps the gate order whatever order the gates ended in (`CheckCommand::failedGatesOf()`).
+A run cancelled from outside therefore still shows the line of every gate the parent had found ended and printed before the cancel, and no result line. Under [Lines of failing gates only](#lines-of-failing-gates-only) a gate with no line there may have passed before the cancel. The result line's `failed` list keeps the gate order whatever order the gates ended in (`CheckCommand::failedGatesOf()`).
 
 #### Lines of failing gates only
 
@@ -132,7 +132,7 @@ Once every child has ended, the parent removes the folder, also when starting a 
 
 `GateReport::lineIsCut()` tells whether the line lost something: an omitted count above 0, or a finding that `GateResult::isCut()` counts as cut, one whose display width (`mb_strwidth()`, the measure `mb_strimwidth()` cuts by, both told UTF-8 whatever mbstring's internal encoding is; the character count without mbstring) is at least 297 columns (`MAXIMUM_FINDING_LENGTH - 3`). So an uncut finding that long counts as cut too; whitespace the line folds to single spaces is no cut.
 
-After it has printed the gate lines and taken the verdict and the `failed` list from them (`CheckCommand::failedGatesOf()`), the parent writes the full report (`FullReport`): one JSON document `{"whole":<bool>,"gates":[...]}` holding, in gate order, each gate's kept whole result, or its line when nothing was kept.
+After it has printed the gate lines and taken the verdict and the `failed` list from the collected reports of every gate, printed or not (`CheckCommand::failedGatesOf()`), the parent writes the full report (`FullReport`): one JSON document `{"whole":<bool>,"gates":[...]}` holding, in gate order, each gate's kept whole result, or its line when nothing was kept.
 
 Each is copied byte for byte rather than decoded and encoded again, so a NUL-prefixed key, which a PHP object cannot hold, keeps its shape (`FullReport::ascii()` checks it with `json_validate()`, and a gate whose JSON fails that check would leave the run with no report). `whole` is true only when no gate listed with its line has a cut line (`GateReport::lineIsCut()`).
 
