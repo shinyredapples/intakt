@@ -479,7 +479,9 @@ That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks
 
 Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
 
-Each load also answers a SHA-256 digest of the reloaded routes (listing, priorities and alias names, the hook's own aliases removed). When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
+Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority) and each alias with its target, the hook's own aliases removed. The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
+
+A route that holds an object among its values, at any depth, gets a digest drawn for that load, so the gate runs no method of the object and fails closed. When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
 
 Each wrapped load records its route names, these route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
 
@@ -505,11 +507,21 @@ A loader that copies the routes of a collection into another one leaves the alia
 
 So in the following load a place counts as tracked only when one of its alias names serves a recorded route loaded under the place's own name (the one it recorded, or one a second import of the class loaded) or a replacement the gate already names. An untracked place, and every place of a load one of whose routes was cloned, could end under any prefix of its loaded name.
 
-The hook then answers as `lost` each configured route whose name ends with that loaded name (a clone counts as configured, so the copies themselves are answered too). When the collection serves the untracked place's recorded route under no name at all, a loader may have moved it anywhere before config displaced it, so every configured route is `lost`. The gate fails closed:
+The hook then answers as `lost` each configured route whose name ends with that loaded name (a clone counts as configured, so the copies themselves are answered too). When the collection serves the untracked place's recorded route under no name at all, a loader may have moved it anywhere before config displaced it, so every configured route is `lost` anywhere.
+
+The same holds for every place of a load one of whose routes was cloned, also when the original is still served. The gate fails closed with one of two findings. A route lost by its name's suffix:
 
 ```
 Route "x" may replace an attribute route whose final name the gate cannot tell, because a loader kept the route but dropped what the gate follows it by, and its name ends with that route's name. Remove the route from config or give it a name that does not end with an attribute route's name, and import the class with the "attribute" type.
 ```
+
+A route lost anywhere, which no rename clears:
+
+```
+Route "x" may replace an attribute route whose final name the gate cannot tell, because a loader moved or copied that route out of the place the gate follows it by, so a config route under any name may stand in for it. Import the class with the "attribute" type and keep its routes where the import puts them, or remove the route from config.
+```
+
+A loader that adds the very route objects of an import, uncopied, to a second collection under other names is out of scope: no hook sees that add, and the check by recorded name never covered those names either (issue #5082, Decisions).
 
 A route of the collection boot loaded is a replacement too when it stands under an attribute route's final name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
@@ -598,6 +610,8 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected as a replacement by recorded name: a vendor route at the unused bare name of a `name_prefix` import, a route at the bare name a PHP route file moved a prefixed route back to (also while a second attribute route holds the stale prefixed name), and one config adds only when the import holds no alias;
 - rejected as a replacement by recorded name: a route whose place config renamed onto a second attribute route, also by renaming only that route's marked alias onto a second attribute route's name;
 - rejected as a replacement and as differing between the loads: a route a PHP route file adds only when the loaded route is exactly a `Route`; rejected as differing: a route it adds only when it is not;
+- rejected as differing: a route whose methods alone differ between the loads, one whose only difference is a string JSON cannot hold, objects of one class with different state, an array shaped like an object beside the object, and a route that holds an object whose methods would throw (none of them runs);
+- rejected as lost anywhere: a route over a clone a PHP route file made under an unrelated name beside the intact original;
 - rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource (that route also as lost), and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
