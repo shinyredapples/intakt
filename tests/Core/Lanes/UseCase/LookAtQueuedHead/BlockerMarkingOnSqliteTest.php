@@ -757,6 +757,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             '/repos/acme/widget/actions/runs' === $path => $this->answered('runs/'.$this->headAsked((string) $address->getQuery())),
             1 === preg_match('#^/repos/acme/widget/compare/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$#', $path, $range) => $this->comparedAt($range[1]),
             1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->answered('jobs/'.$run[1]),
+            // The recordings hold no check suite of another app, so every head's suites are only those of its workflow runs.
+            1 === preg_match('#^/repos/acme/widget/commits/[0-9a-f]{40}/check-suites$#', $path) => new MockResponse('{"total_count":0,"check_suites":[]}'),
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
