@@ -187,7 +187,7 @@ final class ProbeRequestsTest extends TestCase
         self::assertStringStartsWith('The probe First.php ran and exited with 0. This run is run-1.', $this->answer(1));
     }
 
-    // The canary takes the job's last seconds, so the request is answered for want of time instead of starting a probe the job would not outlive.
+    // The canary takes the job's last seconds, so no probe starts that the job would not outlive.
     public function testAProbeIsNotStartedWhenTheCanarySpentTheTimeTheJobHadLeft(): void
     {
         $clock = new MockClock(self::NOW);

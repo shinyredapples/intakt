@@ -14,7 +14,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// A folder beside a held file, because the engine mounts the folder the job reads its answers from, and the held file's lock tells the sweep whether its job still runs; the tool is a copy in that folder for the same reason as the diff reader. A job without probes gets none(), which mounts, watches and removes nothing.
+// A folder beside a held file: the engine mounts the folder the job reads its answers from, and the held file's lock tells the sweep its job still runs; the tool is copied in, as the diff reader is. none() mounts, watches and removes nothing.
 final readonly class ProbeFolder
 {
     public const string MOUNTED_AT = '/input/probes';

@@ -761,6 +761,16 @@ final class ProbeRunTest extends TestCase
         self::assertSame('composer install passed its time limit of 1 seconds.', $outcome->output);
     }
 
+    // Each git call stalls, so the harness read and the export spend the caller's one second.
+    public function testAnInstallGetsOnlyTheSecondsTheHarnessReadAndTheExportLeft(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $outcome = $this->withStandIn('git', "#!/bin/sh\nsleep 0.2\nexec /usr/bin/git \"$@\"\n", fn (): ProbeOutcome => $this->withStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nexec sleep 3\n", fn (): ProbeOutcome => new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\n"), ProbeBudget::forOneReview(), 1))));
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('The harness read and the export took all of the 1 seconds.', $outcome->output);
+    }
+
     public function testAnInstallThatTookAllTheSecondsTheCallerGaveRunsNoProbe(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");

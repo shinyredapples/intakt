@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One reviewer's probes across the jobs of its review: a retry in a new job spends what is left of the same budget, the canary runs once, and the evidence check sees every run of the review. Built per review and never a service, so its state ends with the review.
+// One reviewer's probes across its review's jobs: one budget, one canary, every run for the evidence check. Never a service.
 #[Exclude]
 final class JobProbes
 {
@@ -23,6 +23,8 @@ final class JobProbes
     public function __construct(
         // Null when the round recorded no repository to run probes in, so every probe is refused as unavailable.
         public readonly ?ProbeTarget $target = null,
+        // The round and role the budget is kept under between deliveries; null keeps it here alone.
+        public readonly ?string $review = null,
     ) {
         $this->budget = ProbeBudget::forOneReview();
     }
@@ -30,6 +32,12 @@ final class JobProbes
     public function budget(): ProbeBudget
     {
         return $this->budget;
+    }
+
+    // The smaller of each, so an earlier delivery's spending is never given back.
+    public function resume(ProbeBudget $kept): void
+    {
+        $this->budget = new ProbeBudget(min($this->budget->runs, $kept->runs), min($this->budget->seconds, $kept->seconds));
     }
 
     // Null until the first probe of the review asked for it, because a review whose reviewer runs no probe pays no canary.
@@ -43,7 +51,7 @@ final class JobProbes
         $this->canary = $outcome;
     }
 
-    // Every run that was handed to the sandbox is charged, a broken path too, because each one may have cost an install. Its identifier is new for each run of the review, also across its jobs, because two runs of one file name can show different output, and a finding must carry the one it cites.
+    // Every run handed to the sandbox is charged, as it may have cost an install. Each run gets a new identifier, because two runs of one file can differ and a finding carries the one it cites.
     public function keepRun(ProbeRan $run): string
     {
         $this->budget = $this->budget->after($run->outcome);

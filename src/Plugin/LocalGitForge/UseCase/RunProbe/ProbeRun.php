@@ -76,7 +76,14 @@ final readonly class ProbeRun
                 function (string $snapshot) use ($hidden, $harness, $run, $lockFailure, $started): ProbeOutcome {
                     $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
-                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, min(self::INSTALL_SECONDS, $run->withinSeconds ?? self::INSTALL_SECONDS)) ?? $this->placedAndRunIn($sandbox, $harness, $this->afterTheInstall($run, $started));
+                    // Less what the harness read and the export spent, in whole seconds, so a last second still installs.
+                    $install = min(self::INSTALL_SECONDS, ($run->withinSeconds ?? self::INSTALL_SECONDS) - intdiv(hrtime(true) - $started, 1_000_000_000));
+
+                    if ($install <= 0) {
+                        return ProbeOutcome::pathBroken(sprintf('The harness read and the export took all of the %d seconds.', $run->withinSeconds));
+                    }
+
+                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, $install) ?? $this->placedAndRunIn($sandbox, $harness, $this->afterTheInstall($run, $started));
                 },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
@@ -173,7 +180,7 @@ final readonly class ProbeRun
         };
     }
 
-    // The budget cut to what the caller's own limit leaves after the install, so the install and the run together end within it; the budget was checked to allow a run before, so only this cut can leave it no seconds.
+    // The budget cut to what the caller's limit leaves after the install, so both end within it; only this cut can leave it no seconds.
     private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
     {
         if (null === $run->withinSeconds) {

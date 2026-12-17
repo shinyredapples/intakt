@@ -15,11 +15,13 @@ use Intakt\Core\Review\Contract\ProbeTarget;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 
 // Maintainer decision of 2026-11-13 on #2017: an install without a container engine keeps reviewing in its own process, and only one with an engine reviews in a job.
 #[Group('persistence')]
@@ -68,6 +70,25 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         self::assertInstanceOf(ProbeTarget::class, $target);
         self::assertEquals($source, $target->at->source);
         self::assertEquals([$commits->head, $commits->base], [$target->at->commit, $target->harness]);
+    }
+
+    // The boot gate skips such a head, so no probe or canary may run its code either.
+    public function testAJobReviewOfAnUntrustedOrUncheckedAuthorsHeadGetsProbesThatAreRefused(): void
+    {
+        $denied = self::createStub(AuthorTrust::class);
+        $denied->method('isAuthorTrusted')->willReturn(false);
+        $unanswered = self::createStub(AuthorTrust::class);
+        $unanswered->method('isAuthorTrusted')->willThrowException(new RuntimeException('the forge is down'));
+
+        foreach ([$denied, $unanswered] as $authors) {
+            $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'), authors: $authors);
+            $fixture->startFromSource(new ChangeSource('/repos/alpha', 'main'));
+            $vendor = new VerdictPerRole();
+
+            $fixture->deliver($fixture->bus->messages[0], $vendor);
+
+            self::assertNull($vendor->jobs[0]?->probes->target);
+        }
     }
 
     public function testAJobReviewOfARoundWithoutARecordedRepositoryGetsProbesThatAreRefused(): void

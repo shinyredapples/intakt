@@ -69,8 +69,10 @@ final readonly class ReviewerInJob implements JobReviewer
         try {
             $wholeDiff = $this->wholeDiffFor($request, $model);
             $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
-            $prompt = $this->promptFor($request, $model, $diffFile);
-            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $job->probes);
+            // None in the docs lane, which may run no probe (docs/design/05-architecture/14-threat-model.md).
+            $probes = ReviewLane::Docs === $request->conversation->lane ? null : $job->probes;
+            $prompt = $this->promptFor($request, $model, $diffFile, $probes instanceof JobProbes);
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $probes);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (UnreadableJobAnswer $unreadable) {
@@ -86,7 +88,7 @@ final readonly class ReviewerInJob implements JobReviewer
         $parsed = $this->answerOrRefusal($run, $answer);
         $verdict = $this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer));
 
-        return new JobVerdict($verdict instanceof Verdict ? $this->withRecordedEvidence($verdict, $job->probes) : $verdict, $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+        return new JobVerdict($verdict instanceof Verdict ? $this->withRecordedEvidence($verdict, $job->probes, $run) : $verdict, $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
     // The whole diff of the lane, because the prompt cut that one; Claude Code reads its file with its Read tool, Codex through the diff reader the job gives it with the file.
@@ -99,10 +101,11 @@ final readonly class ReviewerInJob implements JobReviewer
         return $this->prompt->fencedWholeDiffOf($request->brief);
     }
 
-    private function promptFor(ReviewRequest $request, ResolvedModel $model, ?string $diffFile): string
+    private function promptFor(ReviewRequest $request, ResolvedModel $model, ?string $diffFile, bool $probes): string
     {
         $reviewer = null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
         $job = null === $diffFile ? $this->jobPrompt : $this->jobPrompt->withTheDiffIn($diffFile);
+        $job = $probes ? $job : $job->withoutProbes();
 
         return $job->textOf($reviewer->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
     }
@@ -169,10 +172,10 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // A finding's evidence names a probe Intakt ran for this review and is replaced by that probe and the output Intakt recorded, because the model's text could claim any output; evidence naming no such run is dropped, so only a demonstrated finding carries it (docs/design/05-architecture/07-reviews.md, reviewers can run code).
-    private function withRecordedEvidence(Verdict $verdict, JobProbes $probes): Verdict
+    // Evidence naming a run Intakt made for this review is replaced by the probe and output it recorded, redacted like the verdict, because the model could claim any output; other evidence is dropped (docs/design/05-architecture/07-reviews.md).
+    private function withRecordedEvidence(Verdict $verdict, JobProbes $probes, ReviewJobRequest $run): Verdict
     {
-        return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $finding->evidence instanceof Evidence ? $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence()) : $finding, $verdict->findings));
+        return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $finding->evidence instanceof Evidence ? $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence($run->withoutLogin(...))) : $finding, $verdict->findings));
     }
 
     // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite. The two sides stay apart, because one number names different lines in the old and the changed file.

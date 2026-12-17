@@ -78,7 +78,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
 
-// The whole way of a probe from a reviewer in a job to its finding: the real job script and probe tool under a scripted Codex, the runner's looks made by a loop because the build sandbox has no Docker daemon, and the sandbox's query answered by a stand-in, because a real probe needs a container engine.
+// A probe's whole way from a reviewer in a job to its finding: the real job script and probe tool under a scripted Codex, the runner's looks made by a loop (no Docker daemon here), and the sandbox's query answered by a stand-in.
 #[CoversClass(ReviewerInJob::class)]
 #[CoversClass(ProbeRequests::class)]
 #[CoversClass(ReviewProbes::class)]
@@ -192,7 +192,7 @@ final class ProbeInReviewJobTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // The model's tool call and its last message, because no test reaches a vendor; the message names the probe in its evidence and claims an output Intakt never recorded.
+    // The model's tool call and last message (no test reaches a vendor), whose evidence claims an output Intakt never recorded.
     private function givenACodexThatRunsAProbeAndCitesIt(string $claimed): void
     {
         $calls = json_encode([['run_probe', ['name' => 'CartProbe.php', 'content' => self::PROBE]]], JSON_THROW_ON_ERROR);
@@ -228,7 +228,7 @@ final class ProbeInReviewJobTest extends TestCase
         return new ReviewerInJob(RemembersNothing::prompt(), new JobPrompt(new ResponseFormatFactory()), new HeadClones(new Filesystem(), $this->folder.'/clones'), $job, $logins, new VerdictParser(), Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(), StoredSerializerFactory::create());
     }
 
-    // Looks every 50 milliseconds while the script runs, because ContainerJobRunner looks so (every 30 seconds) and a probe request is only seen at a look; the clone is read-only, as the job's mount makes it.
+    // Looks every 50 milliseconds, as ContainerJobRunner looks every 30 seconds and a request is only seen at a look; the clone is read-only, as the job's mount makes it.
     private function ranWithLooks(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
     {
         $this->clone = $spec->inputs[0]->hostPath;
@@ -265,7 +265,7 @@ final class ProbeInReviewJobTest extends TestCase
         return new JobOutput(...$files);
     }
 
-    // The stand-in for the no-network sandbox, because a real probe needs a container engine: the canary passes, and the reviewer's probe prints what the head's code would.
+    // The no-network sandbox's stand-in: the canary passes, and the reviewer's probe prints what the head's code would.
     private function sandboxed(RunProbe $run): ProbeOutcome
     {
         $this->ran[] = $run;

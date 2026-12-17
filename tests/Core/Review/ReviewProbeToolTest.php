@@ -74,7 +74,7 @@ final class ReviewProbeToolTest extends TestCase
         self::assertSame(['name' => 'TaxProbe.php', 'content' => '<?php echo 2;'], json_decode((string) file_get_contents($this->output.'/probe-2.json'), true, flags: JSON_THROW_ON_ERROR));
     }
 
-    // Every request stays in the job's output, which the runner refuses as a whole past its file and byte limits, so the tool stops handing over requests after its 30th and writes nothing more.
+    // The runner refuses the job's output as a whole past its limits, so the tool hands over no request after its 30th.
     public function testAJobThatMadeItsThirtyRequestsIsRefusedWithoutAnotherRequestFile(): void
     {
         for ($number = 1; $number <= 30; ++$number) {
@@ -112,7 +112,7 @@ final class ReviewProbeToolTest extends TestCase
         new Filesystem()->remove(dirname($this->answers));
     }
 
-    // $beforeCalls runs before the first line and $betweenCalls after each answer but the last, because a test may need the tool's process id to place a file it would write. Each line waits for the answer to the one before, so $betweenCalls sees a finished call.
+    // $beforeCalls runs before the first line and $betweenCalls after each answer but the last, so a test can place a file by the tool's process id. Each line waits for the answer before it.
     /**
      * @param list<string>               $lines
      * @param (callable(int): void)|null $beforeCalls

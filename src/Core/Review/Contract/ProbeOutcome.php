@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Closure;
+
 // A failure of the path is an outcome like a run, because a probe step that throws would stop the review it only serves; the output is what bin/probe printed for a run, and the reason otherwise; the seconds are the probe's own run time, which its review's budget is charged.
 final readonly class ProbeOutcome
 {
@@ -17,6 +19,14 @@ final readonly class ProbeOutcome
         public float $seconds,
     ) {
         $this->output = mb_scrub($output, 'UTF-8');
+    }
+
+    /**
+     * @param Closure(string): string $redacted
+     */
+    public function redactedBy(Closure $redacted): self
+    {
+        return new self($this->state, $this->exitCode, $redacted($this->output), $this->seconds);
     }
 
     public static function ran(int $exitCode, string $output, float $seconds): self

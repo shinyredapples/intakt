@@ -1,10 +1,10 @@
-// run_probe only hands a probe to Intakt and waits for its answer: the probe runs outside the job, in Intakt's no-network sandbox, so this server needs no network and runs nothing itself.
+// run_probe hands a probe to Intakt and waits for its answer: the probe runs in Intakt's no-network sandbox, so this server needs no network and runs nothing.
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const TOOL = 'run_probe';
-// The older versions stay because the CLI in the job image may ask for any of them, and MCP lets a server answer a version it does not know with one of its own.
+// Older versions stay, because the job's CLI may ask for any, and MCP lets a server answer an unknown version with its own.
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 // The same limits Intakt checks again, so a request it would refuse is refused here without a round trip.
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.php$/;
@@ -12,7 +12,7 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
-// Every request stays in the job's output, whose files and bytes the runner caps (JobOutputDirectories: 1000 files, 16 MiB) and refuses as a whole past them, so the review would end without a result; 30 requests of at most 64 KiB, even escaped to six bytes a byte in JSON, stay well below both, and leave three times the review's ten runs for refusals.
+// Requests stay in the job's output, which the runner refuses as a whole past 1000 files or 16 MiB (JobOutputDirectories); 30 requests of at most 64 KiB, even JSON-escaped six-fold, stay well below, with room for refusals.
 const LAST_NUMBER = 30;
 
 const INVALID_REQUEST = -32600;
@@ -129,7 +129,7 @@ async function runTheProbe(params) {
     return awaitTheAnswer(number);
 }
 
-// Requests and answers stay for the whole job while the CLI may restart this server, so a number is free only when neither its request nor its answer exists; linked into place, so Intakt never reads a request that is half written and two servers never claim one number.
+// Requests and answers stay for the whole job while the CLI may restart this server, so a number is free only when neither exists; linked into place, so Intakt never reads a half-written request and two servers never claim one number.
 function handOver(probe) {
     const part = freshPart(JSON.stringify({ name: probe.name, content: probe.content }));
     try {
@@ -149,7 +149,7 @@ function handOver(probe) {
     }
 }
 
-// Created exclusively under a name no earlier call used, because a part file whose removal failed is still linked to a request Intakt may not have read yet, and writing through it would change that request.
+// Exclusively under a new name, because a part file whose removal failed is still linked to a request Intakt may not have read.
 function freshPart(text) {
     for (;;) {
         lastPart += 1;
