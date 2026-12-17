@@ -16,6 +16,7 @@ use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\ExecutableFinder;
 
 #[CoversClass(TreeFiles::class)]
 #[UsesClass(Workspace::class)]
@@ -30,7 +31,8 @@ final class TreeFilesTest extends SandboxTestCase
     {
         $sandbox = $this->committedSandbox();
         $tools = $sandbox->root.'-tools';
-        $git = trim((string) shell_exec('command -v git'));
+        $git = new ExecutableFinder()->find('git');
+        self::assertNotNull($git);
         new Filesystem()->dumpFile($tools.'/git', "#!/bin/sh\nfor argument in \"\$@\"; do\n  if [ \"\$argument\" = ls-tree ]; then printf '100644 blob nothex 5\\tREADME.md\\0'; exit 0; fi\ndone\nexec ".$git." \"\$@\"\n");
         new Filesystem()->chmod($tools.'/git', 0o755);
         $previous = (string) getenv('PATH');
