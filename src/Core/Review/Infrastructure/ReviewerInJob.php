@@ -69,9 +69,9 @@ final readonly class ReviewerInJob implements JobReviewer
         try {
             $wholeDiff = $this->wholeDiffFor($request, $model);
             $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
-            // None in the docs lane, which may run no probe (docs/design/05-architecture/14-threat-model.md).
+                        // None in the docs lane, because it may run no probe (docs/design/05-architecture/14-threat-model.md).
             $probes = ReviewLane::Docs === $request->conversation->lane ? null : $job->probes;
-            $prompt = $this->promptFor($request, $model, $diffFile, $probes instanceof JobProbes);
+            $prompt = $this->promptFor($request, $model, $diffFile);
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $probes);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
@@ -101,11 +101,11 @@ final readonly class ReviewerInJob implements JobReviewer
         return $this->prompt->fencedWholeDiffOf($request->brief);
     }
 
-    private function promptFor(ReviewRequest $request, ResolvedModel $model, ?string $diffFile, bool $probes): string
+    private function promptFor(ReviewRequest $request, ResolvedModel $model, ?string $diffFile): string
     {
         $reviewer = null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
         $job = null === $diffFile ? $this->jobPrompt : $this->jobPrompt->withTheDiffIn($diffFile);
-        $job = $probes ? $job : $job->withoutProbes();
+        $job = ReviewLane::Docs === $request->conversation->lane ? $job->withoutProbes() : $job;
 
         return $job->textOf($reviewer->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
     }

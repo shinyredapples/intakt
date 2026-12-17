@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Answers a reviewer's probe in a review job: plain code decides whether it runs, only through RunProbe, in the no-network sandbox within the review's budget; the output is fenced as untrusted.
+// Plain code decides whether a reviewer's probe runs, and only through RunProbe, so it runs in the no-network sandbox within the review's budget or not at all; the output is fenced, because it is untrusted.
 final readonly class ReviewProbes
 {
     public const string NOTHING_RAN = 'No probe ran, and there is no output.';
@@ -50,7 +50,7 @@ final readonly class ReviewProbes
 
     private const string TIMED_OUT = 'The probe %s was stopped: %s A stopped probe is no evidence.';
 
-    // ProbeRun's own install (600 seconds) and run (240) limits.
+        // ProbeRun's own install (600 seconds) and run (240) limits, because a canary given less may have been cut by the job's.
     private const int CANARY_OWN_SECONDS = 840;
 
     private const int KEPT_BUDGET_SECONDS = 86400;
@@ -64,7 +64,7 @@ final readonly class ReviewProbes
         // Shared by every delivery of a review, so a restarted worker spends what is left, not a fresh budget.
         #[Autowire(service: ReviewServices::PROBE_BUDGETS)]
         private CacheItemPoolInterface $budgets = new ArrayAdapter(),
-        // The install's held credentials too; without one, the shapes Redaction knows.
+                // Null in a test without the container, so the shapes Redaction knows are still redacted.
         private ?Redactor $redactor = null,
     ) {
     }
@@ -95,6 +95,15 @@ final readonly class ReviewProbes
         return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
     }
 
+    private function resumed(JobProbes $probes): void
+    {
+        $kept = null === $probes->review ? null : $this->budgets->getItem($this->keyOf($probes->review))->get();
+
+        if ($kept instanceof ProbeBudget) {
+            $probes->resume($kept);
+        }
+    }
+
     // Once per review, uncharged, because it checks the path, not the head. A failure is kept unless the job's limit may have cut it, so a broken path is not tried again at every call, while one cut short does not refuse a retry job with a fresh limit.
     /**
      * @param Closure(): int $secondsLeft
@@ -107,7 +116,7 @@ final readonly class ReviewProbes
             $given = $secondsLeft();
             $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $given));
 
-            // Given less than its own limits, the job's may have cut it in either step, also with seconds left after it.
+                        // Not kept, because the job's limit may have cut it in either step, also with seconds left after it.
             if (null !== ProbeCanary::failureOf($canary) && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
                 return self::CANARY_CUT_SHORT;
             }
@@ -144,15 +153,6 @@ final readonly class ReviewProbes
     private function redacted(string $text): string
     {
         return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
-    }
-
-    private function resumed(JobProbes $probes): void
-    {
-        $kept = null === $probes->review ? null : $this->budgets->getItem($this->keyOf($probes->review))->get();
-
-        if ($kept instanceof ProbeBudget) {
-            $probes->resume($kept);
-        }
     }
 
     private function kept(JobProbes $probes): void

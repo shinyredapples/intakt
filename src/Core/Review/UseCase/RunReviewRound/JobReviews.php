@@ -57,16 +57,6 @@ final readonly class JobReviews
         return $source instanceof ChangeSource && $this->trusted($round, $commits) ? new ProbeTarget(new BootAt($round->project(), $source, $commits->head, self::NO_IMAGE), $commits->base) : null;
     }
 
-    private function trusted(ReviewRound $round, CommitRange $commits): bool
-    {
-        try {
-            return $this->authors->isAuthorTrusted(new ChangeId($round->change()), $commits->head);
-            // Boundary: a check that throws counts as untrusted, so probes are refused and the review goes on.
-        } catch (Throwable) {
-            return false;
-        }
-    }
-
     // From the round's review_started, because the stored round keeps no repository.
     private function sourceOf(string $roundId): ?ChangeSource
     {
@@ -79,5 +69,15 @@ final readonly class JobReviews
         }
 
         return null;
+    }
+
+    private function trusted(ReviewRound $round, CommitRange $commits): bool
+    {
+        try {
+            return $this->authors->isAuthorTrusted(new ChangeId($round->change()), $commits->head);
+            // Boundary: a check that throws counts as untrusted, so probes are refused and the review goes on.
+        } catch (Throwable) {
+            return false;
+        }
     }
 }

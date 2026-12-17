@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One reviewer's probes across its review's jobs: one budget, one canary, every run for the evidence check. Never a service.
+// One reviewer's probes across its review's jobs, so they share one budget, one canary and every run for the evidence check. Never a service, because its state ends with the review.
 #[Exclude]
 final class JobProbes
 {

@@ -41,14 +41,14 @@ final readonly class JobPrompt
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
         private ?string $diffFile = null,
-        private bool $probes = true,
+        private string $probeTool = self::PROBE_TOOL,
     ) {
     }
 
     // For a job without the probe tool (the docs lane), so its prompt does not promise one.
     public function withoutProbes(): self
     {
-        return clone ($this, ['probes' => false]);
+        return clone ($this, ['probeTool' => '']);
     }
 
     // Named, because a Codex job reads this file only through the diff reader, so its instructions must name that tool instead of promising none.
@@ -69,7 +69,7 @@ final readonly class JobPrompt
             default => '',
         }, $messages->getMessages());
 
-        return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, ...($this->probes ? [self::PROBE_TOOL] : []), $this->answerForm($form)]);
+        return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, ...('' === $this->probeTool ? [] : [$this->probeTool]), $this->answerForm($form)]);
     }
 
     // The citing form answers a job whose CLI reads no file of the checkout, so its instructions promise none: it judges and cites the diff it was given, and, with a diff file, reads it whole with its one tool that reads the change.

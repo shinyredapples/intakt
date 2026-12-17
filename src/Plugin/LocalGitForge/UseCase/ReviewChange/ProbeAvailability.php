@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
-// Available and CanaryFailed report the canary at the head, as job reviewers probe only behind a passed one; Unavailable is an install without an engine, reviewing in-process without probes (#1650).
+// Available and CanaryFailed report the canary at the head, because job reviewers probe only behind a passed one; Unavailable is an install without an engine, so its reviewers run in-process without probes (#1650).
 enum ProbeAvailability: string
 {
     case Unavailable = 'unavailable';

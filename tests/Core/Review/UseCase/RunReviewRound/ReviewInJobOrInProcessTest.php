@@ -81,7 +81,11 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         $unanswered->method('isAuthorTrusted')->willThrowException(new RuntimeException('the forge is down'));
 
         foreach ([$denied, $unanswered] as $authors) {
-            $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'), authors: $authors);
+            $fixture = new RoundFixture(
+                self::getContainer(),
+                engine: new ContainerEngine('docker'),
+                authors: $authors,
+            );
             $fixture->startFromSource(new ChangeSource('/repos/alpha', 'main'));
             $vendor = new VerdictPerRole();
 

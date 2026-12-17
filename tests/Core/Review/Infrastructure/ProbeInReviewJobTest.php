@@ -78,7 +78,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
 
-// A probe's whole way from a reviewer in a job to its finding: the real job script and probe tool under a scripted Codex, the runner's looks made by a loop (no Docker daemon here), and the sandbox's query answered by a stand-in.
+// A probe's whole way from a reviewer in a job to its finding: the real job script and probe tool under a scripted Codex, the runner's looks made by a loop because there is no Docker daemon here, and a stand-in sandbox, because a real probe needs a container engine.
 #[CoversClass(ReviewerInJob::class)]
 #[CoversClass(ProbeRequests::class)]
 #[CoversClass(ReviewProbes::class)]
@@ -192,7 +192,7 @@ final class ProbeInReviewJobTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // The model's tool call and last message (no test reaches a vendor), whose evidence claims an output Intakt never recorded.
+        // Scripted, because no test reaches a vendor; the evidence claims an output Intakt never recorded.
     private function givenACodexThatRunsAProbeAndCitesIt(string $claimed): void
     {
         $calls = json_encode([['run_probe', ['name' => 'CartProbe.php', 'content' => self::PROBE]]], JSON_THROW_ON_ERROR);
