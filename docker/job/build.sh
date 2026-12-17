@@ -681,6 +681,10 @@ if [ -n "$gates" ]; then
     INTAKT_GATE_SLOTS="$gates"
     export INTAKT_GATE_SLOTS
 fi
+# The builder's bin/check prints only the lines of the gates that failed, because every tool result stays in the session's context for each later turn;
+# its result line still names the full report, which holds every gate.
+INTAKT_CHECK_FAILURES_ONLY=1
+export INTAKT_CHECK_FAILURES_ONLY
 # The CLI's default and its most for one command, both at the orchestrator's limit, so the builder gets that limit by default (it may still ask for less, or run a command in the background).
 # Also passed as command-line settings, because the CLI applies the env of the clone's .claude/settings.json and .claude/settings.local.json after it starts,
 # and only command-line settings rank above those files, so the clone cannot raise the limit.
