@@ -273,7 +273,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The board reads the shown tasks through the index `dashboard_build_task_shown` (`in_flight`, `shown_first`, `shown_last`, `task_key`, migration `Version20261216210000`) and finds each one's names by its key. Each row's `runs` grows with the task's history and stands before the shown fields, so a scan of the table would read all of it (test `CurrentBuildTasksOnSqliteTest::testAWarmReadOfTheKeptTasksDoesNotGrowWithTheirRuns`).
 
-  Migration `Version20261215170000` adds the position before any build step is stored, so every append locks it: on SQLite the append applies its own step, while on another engine it only checks and marks the state behind when it finds a late step, and the next catch-up applies the step; an append that finds the state `BEHIND` leaves it to the next catch-up on every engine. Steps stored before the upgrade are applied by the first catch-up, because the upgrade leaves an existing state behind. On SQLite, the trigger of `Version20261216100000` also marks the state behind when a row is stored below its applied position ([Projections](ledger.md)).
+  Migration `Version20261215170000` adds the position before any build step is stored, so every append locks it. On SQLite the append applies its own step; on another engine it only checks and marks the state behind when it finds a late step, and the next catch-up applies the step.
+
+  An append that finds the state `BEHIND` leaves it to the next catch-up on every engine. Steps stored before the upgrade are applied by the first catch-up, because the upgrade leaves an existing state behind. On SQLite, the trigger of `Version20261216100000` also marks the state behind when a row is stored below its applied position ([Projections](ledger.md)).
 
   The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id.
 

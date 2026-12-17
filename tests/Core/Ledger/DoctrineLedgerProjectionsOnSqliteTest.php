@@ -228,7 +228,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         }
 
         $rows = $sqlite ? [[1, '"first"'], [3, '"third"']] : [[1, '"first"'], [2, '"second"'], [3, '"third"']];
-        // Only SQLite applies in the append; another engine leaves both rows to the next catch-up.
+        // Per engine, because only SQLite applies in the append; another engine leaves both rows to the next catch-up.
         self::assertSame([$sqlite, 1, $sqlite ? $rows : [[1, '"first"']]], [$refused, $this->projection->forgotten, $this->projection->applied]);
         // Or marked behind, because on a transaction snapshot (InnoDB's repeatable read) the append's count misses the other writer's row.
         self::assertContains($this->appliedRows(), [$this->rowsUpToTheAppliedPosition(), ProjectionPosition::BEHIND]);
@@ -569,7 +569,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         }
     }
 
-    // Removed and caught up on the other connection, with the same recorded state as this one, as the kept table serves every connection; false when SQLite refuses the removal's commit while this connection reads.
+    // With the same recorded state as this connection, because the kept table serves every connection; false when SQLite refuses the removal's commit while this connection reads.
     private function removedOn(Connection $connection, mixed $event): bool
     {
         self::assertInstanceOf(Uuid::class, $event);

@@ -221,8 +221,9 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->firstStep(['run' => self::OLDER, 'step' => 'task']);
         $this->step(['run' => self::NEWER, 'step' => 'no such step']);
 
-        self::assertEquals([['in_flight' => null, 'shown_first' => null, 'shown_last' => null]], $this->connection->fetchAllAssociative('SELECT in_flight, shown_first, shown_last FROM dashboard_build_task'));
+        // Read first, because only SQLite applies the step in its append; elsewhere the read's catch-up does.
         self::assertSame([], $this->current());
+        self::assertEquals([['in_flight' => null, 'shown_first' => null, 'shown_last' => null]], $this->connection->fetchAllAssociative('SELECT in_flight, shown_first, shown_last FROM dashboard_build_task'));
     }
 
     // The kept rows are read straight from their tables at each point, because a read through CurrentBuildTasks::all() catches up first and would repair a state the rollback left wrong.
@@ -238,7 +239,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
         self::assertEquals([[$this->newestPosition(), 1]], $before['position']);
         self::assertEquals([['in_flight' => 1, 'shown_last' => $this->newestPosition()]], array_map(static fn (array $task): array => ['in_flight' => $task['in_flight'], 'shown_last' => $task['shown_last']], $before['tasks']));
-        // Only SQLite applies the step in the append; another engine leaves it to the next catch-up.
+        // Per engine, because only SQLite applies the step in the append; another engine leaves it to the next catch-up.
         $applied = $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? [[[$this->newestPosition() + 1, 2]], 0] : [$before['position'], 1];
         self::assertEquals($applied, [$inside['position'], $inside['tasks'][0]['in_flight']]);
         self::assertEquals($before, $after);
