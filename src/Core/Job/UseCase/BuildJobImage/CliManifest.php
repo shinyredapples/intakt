@@ -41,7 +41,7 @@ final readonly class CliManifest
     public static function executablesFrom(string $manifest): array
     {
         $packages = self::pinnedPackages($manifest);
-        // Trusted as npm wrote it: a hand-edited lock that locks the pinned version but records other commands passes, and only the image build shows what npm installs.
+        // Trusted as npm wrote it, because only the image build shows what npm installs: a hand-edited lock that locks the pinned version but records other commands passes.
         $lock = dirname($manifest).'/package-lock.json';
         $locked = self::lockedPackages($lock, self::read($lock));
         $executables = [];
