@@ -1433,9 +1433,9 @@ The list may only shrink: a new entry, a new file (other than the moved file of 
 
 The former single file `ratchet/docs.json` is no longer read in your tree. It is read only from a target branch that has not split the list yet, so the change that splits it must keep the same entries.
 
-When you rename a listed page, move its file with it, for example `git mv ratchet/docs/docs/guide/old.md.json ratchet/docs/docs/guide/new.md.json`. The moved file passes when the old page is gone, each of its keys is in the old file and none of its counts is higher than there.
+When you rename a listed page, move its file with it, for example `git mv ratchet/docs/docs/guide/old.md.json ratchet/docs/docs/guide/new.md.json`. The moved file passes when the old page is gone, the new page is not on the target branch, each of its keys is in the old file and none of its counts is higher than there.
 
-A file that lists only a page count passes only when at least half of the new page's different paragraphs (a paragraph repeated on the page counts once) were on the old page, so a new page cannot take a deleted page's count.
+A file that lists a page count passes only when at least half of the words the new page counts (paragraphs, headings and table rows; a piece repeated on the page counts as often as the old page held it) were on the old page, so a new page cannot take a deleted page's count.
 
 A page renamed onto the name of another listed page that moves on in the same change is not recognized: rename them in two changes.
 

@@ -546,6 +546,70 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
+    public function testANewGuideKeepingOneListedParagraphCannotTakeTheDeletedGuidesPageCeiling(): void
+    {
+        $kept = $this->words(90, 'kept');
+        $old = "# Page\n\n".$kept."\n\n".$this->paragraphs('old', 19);
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $old], ['docs/guide/old.md' => [$this->key($kept) => 90]]);
+        unlink($sandbox->root.'/docs/guide/old.md');
+        $sandbox->write('docs/guide/other.md', "# Page\n\n".$kept."\n\n".$this->paragraphs('other', 19));
+        $this->writeList($sandbox, [...$this->listedParagraph(), 'docs/guide/other.md' => [$this->key($kept) => 90]], ['docs/guide/other.md' => 1592]);
+        $sandbox->commitAll('docs: replace the guide around one paragraph');
+
+        self::assertSame(['ratchet/docs/docs/guide/other.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAGuideTheTargetBranchHoldsCannotTakeTheCeilingOfADeletedGuideMergedIntoIt(): void
+    {
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
+        $sandbox->git('switch', '--quiet', 'main');
+        $sandbox->write('docs/guide/several.md', "# Several\n\nA short page.\n");
+        $sandbox->commitAll('docs: add a short guide');
+        $sandbox->git('switch', '--quiet', '-C', 'change', 'main');
+        unlink($sandbox->root.'/docs/guide/old.md');
+        $sandbox->write('docs/guide/several.md', $this->guide('old', 20));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/several.md' => 1581]);
+        $sandbox->commitAll('docs: merge the guide into another');
+
+        self::assertSame(['ratchet/docs/docs/guide/several.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAMovedGuideThatKeepsItsIntroButReplacesItsTableIsRefusedAsGrowth(): void
+    {
+        $intro = $this->words(21, 'intro');
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => "# Page\n\n".$intro."\n\n".$this->table('old')]);
+        unlink($sandbox->root.'/docs/guide/old.md');
+        $sandbox->write('docs/guide/moved.md', "# Page\n\n".$intro."\n\n".$this->table('new'));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1624]);
+        $sandbox->commitAll('docs: move the guide and replace its table');
+
+        self::assertSame(['ratchet/docs/docs/guide/moved.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAMovedGuideThatKeepsItsTableTakesItsPageCeiling(): void
+    {
+        $intro = $this->words(21, 'intro');
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => "# Page\n\n".$intro."\n\n".$this->table('old')]);
+        unlink($sandbox->root.'/docs/guide/old.md');
+        $sandbox->write('docs/guide/moved.md', "# Page\n\n".$this->words(21, 'fresh')."\n\n".$this->table('old'));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1624]);
+        $sandbox->commitAll('docs: move the guide and rewrite its intro');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testOnlyOneOfTwoCopiesOfADeletedGuideTakesItsPageCeiling(): void
+    {
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
+        unlink($sandbox->root.'/docs/guide/old.md');
+        $sandbox->write('docs/guide/a.md', $this->guide('old', 20));
+        $sandbox->write('docs/guide/b.md', $this->guide('old', 20));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/a.md' => 1581, 'docs/guide/b.md' => 1581]);
+        $sandbox->commitAll('docs: copy the guide twice');
+
+        self::assertSame(['ratchet/docs/docs/guide/b.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
     public function testAnUnreadableRenamedGuideOnTheTargetBranchFails(): void
     {
         $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
@@ -619,6 +683,29 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox = $this->changeFromATargetBranchWhoseListPathIs('ratchet/docs.json', static function (Sandbox $sandbox): void {
             $sandbox->write('ratchet/docs.json/cleanup.json', '{"cleanup": "#1"}');
         });
+
+        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAnEmptyFolderInPlaceOfTheLegacyListOnTheTargetBranchFailsAsMalformed(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $setup = $sandbox->runScript(<<<'SH'
+            set -eu
+            empty=$(git mktree </dev/null)
+            ratchet=$(printf '040000 tree %s\tdocs.json\n' "$empty" | git mktree)
+            root=$(printf '040000 tree %s\tratchet\n' "$ratchet" | git mktree)
+            commit=$(git -c user.name=Gate -c user.email=gate@example.test commit-tree "$root" -m 'chore: start with an empty legacy folder')
+            git update-ref refs/heads/main "$commit"
+            SH);
+        self::assertTrue($setup->succeeded(), $setup->output);
+        $sandbox->git('switch', '--quiet', '--create', 'change', 'main');
+        $paragraph = $this->words(81, 'fresh');
+        $sandbox->write('README.md', $paragraph."\n");
+        $sandbox->write('ratchet/docs/cleanup.json', '{"cleanup": "#1"}');
+        $sandbox->write('ratchet/docs/README.md.json', '{"paragraphs": {"'.$this->key($paragraph).'": 81}}');
+        $sandbox->commitAll('docs: list a new exception');
 
         self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
@@ -1009,11 +1096,18 @@ final class DocsGateTest extends SandboxTestCase
         return implode('', array_map(fn (int $index): string => $this->words(79, $word.$index)."\n\n", range(0, $count - 1)));
     }
 
+    // Because a table counts toward the page but holds no paragraph, its 20 rows of 80 words each carry most of the page.
+    private function table(string $word): string
+    {
+        return "| Term | Meaning |\n|---|---|\n".implode('', array_map(fn (int $index): string => '| '.$word.$index.' | '.$this->words(79, $word.$index)." |\n", range(0, 19)));
+    }
+
     // Because each guide is listed by its page count alone, only the text of the pages can show which guide moved where.
     /**
-     * @param array<string, string> $guides
+     * @param array<string, string>             $guides
+     * @param array<string, array<string, int>> $paragraphs
      */
-    private function changeWithGuidesOnMain(array $guides): Sandbox
+    private function changeWithGuidesOnMain(array $guides, array $paragraphs = []): Sandbox
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
@@ -1026,7 +1120,7 @@ final class DocsGateTest extends SandboxTestCase
             $ceilings[$path] = (int) preg_match_all('/\S*[\p{L}\p{N}]\S*/u', $text);
         }
 
-        $this->writeList($sandbox, $this->listedParagraph(), $ceilings);
+        $this->writeList($sandbox, [...$this->listedParagraph(), ...$paragraphs], $ceilings);
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
 

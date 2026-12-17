@@ -54,23 +54,23 @@ final readonly class DocsListFiles
         // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's files are read.
         $split = array_filter($entries, static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY), ARRAY_FILTER_USE_KEY);
 
-        return [] === $split ? $this->legacyAtBase($workspace, $entries) : $this->tree->contents($workspace, $split);
+        return [] === $split ? $this->legacyAtBase($workspace, $mergeBase) : $this->tree->contents($workspace, $split);
     }
 
     // A target branch that has not split the list yet still holds the shared file, so a change is compared with it until the split lands there.
     /**
-     * @param array<string, array{mode: string, object: string, size: ?int}> $entries
-     *
      * @return array<string, string>
      */
-    private function legacyAtBase(Workspace $workspace, array $entries): array
+    private function legacyAtBase(Workspace $workspace, string $mergeBase): array
     {
-        // Because a recursive listing names a folder only by its files, files under the shared file's path mean a folder there, which is no list file.
-        if ([] !== array_filter(array_keys($entries), static fn (string $path): bool => str_starts_with($path, DocsLegacyBaseFile::PATH.'/'))) {
-            return [DocsLegacyBaseFile::PATH => ''];
+        // Because a recursive listing never names an empty folder, the shared file's path is listed on its own: a folder there, empty or not, is no list file.
+        $entry = $this->tree->listed($workspace, $mergeBase, [DocsLegacyBaseFile::PATH], recursive: false)[DocsLegacyBaseFile::PATH] ?? null;
+
+        if (null === $entry) {
+            return [];
         }
 
-        return isset($entries[DocsLegacyBaseFile::PATH]) ? $this->tree->contents($workspace, [DocsLegacyBaseFile::PATH => $entries[DocsLegacyBaseFile::PATH]]) : [];
+        return TreeFiles::FOLDER_MODE === $entry['mode'] ? [DocsLegacyBaseFile::PATH => ''] : $this->tree->contents($workspace, [DocsLegacyBaseFile::PATH => $entry]);
     }
 
     // A linked folder is never followed and a plain file is no folder, so the list either would hold reads as one empty file and is malformed.

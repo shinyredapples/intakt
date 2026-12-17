@@ -145,11 +145,11 @@ final readonly class DocsGate implements Gate
         return new DocsListGrowth()->between($base, $list, $renamed);
     }
 
-    // Because the old text of every moved page arrives in one batch, a change with many renames still costs two git calls.
+    // Because the old text of every moved page arrives in one batch, a change with many renames still costs two git calls; a path the target branch holds is named even when it is no readable page.
     /**
      * @param list<string> $paths
      *
-     * @return array<string, MarkdownPage>
+     * @return array<string, ?MarkdownPage>
      */
     private function pagesOnBranch(Workspace $workspace, string $mergeBase, array $paths): array
     {
@@ -162,7 +162,7 @@ final readonly class DocsGate implements Gate
                 $pages[$path] = $this->reader->pageOf($path, $contents);
             } catch (MarkdownReadFailure) {
                 // An old page the reader refuses shows no move, so the new file stays refused as growth.
-                continue;
+                $pages[$path] = null;
             }
         }
 

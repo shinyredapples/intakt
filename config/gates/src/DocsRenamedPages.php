@@ -6,7 +6,7 @@ namespace Intakt\Gates;
 
 use Closure;
 
-// Because a renamed page moves its ratchet file, a new file whose entries fit those of a page the change deleted carries them instead of counting as growth.
+// Because a renamed page moves its ratchet file, a file new to the target branch whose entries fit those of a page the change deleted, for a page the target branch did not hold, carries them instead of counting as growth.
 final readonly class DocsRenamedPages
 {
     public function __construct(
@@ -15,21 +15,33 @@ final readonly class DocsRenamedPages
     ) {
     }
 
-    // Because the old pages are read from the target branch in one go, the closure takes every path at once; the result maps each new page to the deleted page it moved from.
+    // Because the target branch is read in one go, the closure takes every path at once and names each path it holds, with its page or null when that is no readable page; the result maps each new page to the deleted page it moved from.
     /**
-     * @param array<string, MarkdownPage>                        $pages
-     * @param Closure(list<string>): array<string, MarkdownPage> $pagesOnBase
+     * @param array<string, MarkdownPage>                         $pages
+     * @param Closure(list<string>): array<string, ?MarkdownPage> $onBase
      *
      * @return array<string, string>
      */
-    public function pairs(array $pages, Closure $pagesOnBase): array
+    public function pairs(array $pages, Closure $onBase): array
     {
-        $candidates = $this->candidates($pages);
-        $toRead = $this->pagesNeedingText($candidates);
-        // Because only a page listed by its page count alone needs its old text, a change without such a move reads nothing more.
-        $oldPages = [] === $toRead ? [] : $pagesOnBase($toRead);
+        $candidates = array_filter($this->candidates($pages), static fn (array $olds): bool => [] !== $olds);
 
-        return new DocsRenamePairing($this->movesShown($candidates, $pages, $oldPages))->pairs();
+        // Because only a change that could move a ceiling needs the target branch, a change without one reads nothing more.
+        if ([] === $candidates) {
+            return [];
+        }
+
+        $found = $onBase($this->toRead($candidates));
+        $shown = [];
+
+        foreach ($candidates as $page => $olds) {
+            // A page the target branch already holds took the deleted page in (a merge, not a rename), so it carries no ceiling of it.
+            if (!array_key_exists($page, $found)) {
+                $shown[$page] = $this->claimsPageCeiling($page) ? array_values(array_filter($olds, fn (string $old): bool => $this->showsTheMove($pages[$page] ?? null, $found[$old] ?? null))) : $olds;
+            }
+        }
+
+        return new DocsRenamePairing($shown)->pairs();
     }
 
     // Because a page that is still in the tree did not move, only a deleted page whose file is gone can hand its entries on, smallest ceilings first.
@@ -56,17 +68,18 @@ final readonly class DocsRenamedPages
         return $candidates;
     }
 
+    // Every new page is read to learn whether the target branch held it, and the deleted pages it may take a page ceiling of for their text.
     /**
      * @param array<string, list<string>> $candidates
      *
      * @return list<string>
      */
-    private function pagesNeedingText(array $candidates): array
+    private function toRead(array $candidates): array
     {
-        $toRead = [];
+        $toRead = array_keys($candidates);
 
         foreach ($candidates as $page => $olds) {
-            if ($this->isPageOnly($page)) {
+            if ($this->claimsPageCeiling($page)) {
                 array_push($toRead, ...$olds);
             }
         }
@@ -75,25 +88,6 @@ final readonly class DocsRenamedPages
         sort($toRead);
 
         return $toRead;
-    }
-
-    // A file with paragraph keys proves its move by those keys; one with only a page count could fit any deleted page of a larger count, so the text must show the move.
-    /**
-     * @param array<string, list<string>> $candidates
-     * @param array<string, MarkdownPage> $pages
-     * @param array<string, MarkdownPage> $oldPages
-     *
-     * @return array<string, list<string>>
-     */
-    private function movesShown(array $candidates, array $pages, array $oldPages): array
-    {
-        foreach ($candidates as $page => $olds) {
-            if ($this->isPageOnly($page)) {
-                $candidates[$page] = array_values(array_filter($olds, fn (string $old): bool => $this->showsTheMove($pages[$page] ?? null, $oldPages[$old] ?? null)));
-            }
-        }
-
-        return $candidates;
     }
 
     /**
@@ -120,34 +114,27 @@ final readonly class DocsRenamedPages
         return null === $ceiling || (null !== $before && $ceiling <= $before);
     }
 
-    private function isPageOnly(string $page): bool
+    // Paragraph keys prove only their own paragraphs, so a page ceiling moves only when the text shows the move, whatever keys the file also lists.
+    private function claimsPageCeiling(string $page): bool
     {
-        return [] === ($this->head->paragraphs[$page] ?? []);
+        return null !== $this->head->pageCeiling($page);
     }
 
-    // At least half of the new page's paragraphs must be paragraphs of the old page, so an unrelated page of the same size cannot take its count.
+    // At least half of the words the new page counts must stand in pieces of the old page, each piece counted at most as often as the old page holds it, so an unrelated page or a replaced table cannot take its count.
     private function showsTheMove(?MarkdownPage $page, ?MarkdownPage $old): bool
     {
         if (!$page instanceof MarkdownPage || !$old instanceof MarkdownPage) {
             return false;
         }
 
-        $keys = $this->keysOf($page);
+        $pieces = $page->countedPieces();
+        $before = $old->countedPieces();
+        $kept = 0;
 
-        return [] !== $keys && 2 * count(array_intersect_key($keys, $this->keysOf($old))) >= count($keys);
-    }
-
-    /**
-     * @return array<string, true>
-     */
-    private function keysOf(MarkdownPage $page): array
-    {
-        $keys = [];
-
-        foreach ($page->paragraphs() as $paragraph) {
-            $keys[$paragraph->key()] = true;
+        foreach ($pieces as $text => $words) {
+            $kept += min($words, $before[$text] ?? 0);
         }
 
-        return $keys;
+        return 0 < $kept && 2 * $kept >= array_sum($pieces);
     }
 }

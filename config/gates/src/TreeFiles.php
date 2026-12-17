@@ -7,10 +7,13 @@ namespace Intakt\Gates;
 // Because one git call per file made the docs gate slow on a long list, a commit's files are read in two calls whatever their number.
 final readonly class TreeFiles
 {
+    public const string FOLDER_MODE = '040000';
+
     private const array REGULAR_FILE_MODES = ['100644', '100755'];
     // Because git prints "-" for the size of a submodule and "BAD" for a missing object, such an entry fails only when that file is read.
     private const string ENTRY = '/\A([0-7]{6}) [a-z]+ ([0-9a-f]+) +([0-9]+|-|BAD)\t(.+)\z/s';
 
+    // Because a recursive listing never names a folder, an empty one included, a listing without recursion names the folder itself.
     /**
      * @param list<string> $pathspecs
      *
@@ -18,9 +21,9 @@ final readonly class TreeFiles
      *
      * @throws ScopeFailure
      */
-    public function listed(Workspace $workspace, string $commit, array $pathspecs): array
+    public function listed(Workspace $workspace, string $commit, array $pathspecs, bool $recursive = true): array
     {
-        $listing = $workspace->git(['ls-tree', '-r', '-l', '-z', $commit, '--', ...$pathspecs]);
+        $listing = $workspace->git(['ls-tree', ...($recursive ? ['-r'] : []), '-l', '-z', $commit, '--', ...$pathspecs]);
 
         if (!$listing->succeeded()) {
             throw new ScopeFailure($listing->firstErrorLine());
