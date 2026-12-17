@@ -314,6 +314,31 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
     }
 
+    public function testACdataSectionOutsideSvgAndMathmlIsNoSectionAndHidesNoLink(): void
+    {
+        $page = "<script>const a=\"<![CDATA[\"</script><link rel=\"stylesheet\" href=\"assets/site.css\"><script>const b=\"]]>\"</script>\n"
+            ."<p><![CDATA[ a</p>\n<script src=\"assets/theme.js\"></script>\n<p>]]></p>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', $page);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame(str_replace(['assets/site.css', 'assets/theme.js'], ['assets/site.css?v='.$this->version('assets/site.css'), 'assets/theme.js?v='.$this->version('assets/theme.js')], $page), $this->site('index.html'));
+    }
+
+    public function testTenKibibytesOfInlineStyleAndScriptAreReadWithPcresJit(): void
+    {
+        $inline = '<style>'.str_repeat(".a { color: #111; }\n", 520)."</style>\n<script>".str_repeat("var a = '<b>';\n", 700)."</script>\n";
+        self::assertGreaterThan(10_240, strlen($inline));
+        file_put_contents($this->root.'/docs/pages/index.html', $inline.self::HEAD);
+
+        $run = $this->runPages(ini: ['pcre.jit=1']);
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertStringStartsWith($inline, $this->site('index.html'));
+        self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
+    }
+
     public function testAPcreFailureWhileReadingAStylesheetRelFailsTheBuildBeforeAnythingIsWritten(): void
     {
         file_put_contents($this->root.'/docs/pages/index.html', '<link title="'.str_repeat('a', 1_000_001)."\" rel=\"stylesheet\" href=\"assets/site.css\">\n");
@@ -345,6 +370,57 @@ final class PagesCommandTest extends TestCase
         yield 'the folder itself' => ['docs/pages'];
         yield 'a path resolving to it' => ['docs//pages/'];
         yield 'a new folder inside it' => ['docs/pages/out'];
+    }
+
+    #[DataProvider('secondPathsToTheSources')]
+    public function testAFolderNamingTheSourcesByASecondPathIsRefusedAndLeavesThemUnchanged(string $mounted, string $folder, string $refusal): void
+    {
+        // On a case-insensitive file system docs/Pages names docs/pages and realpath() keeps that spelling; a bind mount gives Linux such a second path.
+        mkdir($this->root.'/alias');
+        $probe = new Process(['unshare', '--map-root-user', '--mount', 'mount', '--bind', $mounted, 'alias'], $this->root);
+        $probe->run();
+
+        if (!$probe->isSuccessful()) {
+            self::markTestSkipped('no mount namespace here to give the sources a second path: '.trim($probe->getErrorOutput()));
+        }
+
+        $run = new Process(['unshare', '--map-root-user', '--mount', 'sh', '-c', 'mount --bind "$1" alias && exec "$0" bin/pages "$2" --recorded="$3"', PHP_BINARY, $mounted, $folder, self::FIXTURES.'/api'], $this->root);
+        $run->run();
+
+        self::assertSame(1, $run->getExitCode(), $run->getOutput());
+        self::assertStringContainsString($refusal, $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertDirectoryDoesNotExist($this->root.'/docs/pages/out');
+        self::assertFileDoesNotExist($this->root.'/docs/index.html');
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function secondPathsToTheSources(): iterable
+    {
+        yield 'the page sources' => ['docs/pages', 'alias', 'alias is or lies inside docs/pages'];
+        yield 'a new folder inside them' => ['docs/pages', 'alias/out', 'alias/out is or lies inside docs/pages'];
+        yield 'the folder holding every source' => ['docs', 'alias', 'lies inside alias, so the build would read what it writes'];
+    }
+
+    #[DataProvider('rootFolders')]
+    public function testTheRootFolderIsRefusedBeforeAnythingIsWritten(string $folder): void
+    {
+        $run = $this->runPages(folder: $folder);
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString("'".$folder."' names the root folder, which holds the sources: build into a folder below it", $run->getErrorOutput());
+        self::assertFileDoesNotExist('/highlights/index.md');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function rootFolders(): iterable
+    {
+        yield 'a slash' => ['/'];
+        yield 'slashes' => ['//'];
     }
 
     public function testAStreamUrlToThePageSourcesIsRefusedAndLeavesThemUnchanged(): void
@@ -689,7 +765,8 @@ final class PagesCommandTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->root = sys_get_temp_dir().'/intakt-pages-'.bin2hex(random_bytes(6));
+        // Resolved, so an absolute site folder holds no symlink when the temporary folder lies behind one (/tmp on macOS).
+        $this->root = realpath(sys_get_temp_dir()).'/intakt-pages-'.bin2hex(random_bytes(6));
         $files = new Filesystem();
         $files->mkdir([$this->root.'/docs/journey', $this->root.'/docs/highlights.d']);
 

@@ -60,6 +60,12 @@ if ('' === $folder || in_array('.', $parts, true) || in_array('..', $parts, true
     exit(1);
 }
 
+// The root folder holds the sources, and a / that joins it to a source path would make the guard below read //.
+if ([] === $parts) {
+    fwrite(STDERR, "'".$folder."' names the root folder, which holds the sources: build into a folder below it\n");
+    exit(1);
+}
+
 // The canonical path of a folder that may not exist yet: the nearest existing parent resolved, the missing rest appended.
 $canonical = static function (string $path): string {
     $missing = [];
@@ -81,9 +87,27 @@ $canonical = static function (string $path): string {
 };
 $pagesSource = $canonical($root.'/docs/pages');
 $target = $canonical($folder);
+// A case-insensitive file system (macOS APFS) lets docs/Pages name docs/pages, and realpath() keeps the spelling given, so folders are compared by device and inode.
+$identity = static function (string $path): ?string {
+    $stat = @stat($path);
+
+    return false === $stat ? null : $stat['dev'].':'.$stat['ino'];
+};
+/** @return list<string> the identities of the path and of every existing folder above it */
+$within = static function (string $path) use ($identity): array {
+    $found = [];
+
+    do {
+        $found[] = $identity($path);
+        [$path, $above] = [dirname($path), $path];
+    } while ($path !== $above);
+
+    return array_values(array_filter($found, is_string(...)));
+};
+$pagesIdentity = $identity($pagesSource);
 
 // The site's pages carry versioned links, so building into the sources would overwrite the tracked pages with them.
-if ($target === $pagesSource || str_starts_with($target, $pagesSource.'/')) {
+if ($target === $pagesSource || str_starts_with($target, $pagesSource.'/') || (null !== $pagesIdentity && in_array($pagesIdentity, $within($target), true))) {
     fwrite(STDERR, $folder." is or lies inside docs/pages, whose sources the site would overwrite: build into another folder\n");
     exit(1);
 }
@@ -193,24 +217,38 @@ $versionAttribute = static function (string $attributes, string $name, string $p
         $attributes,
     ), $page);
 };
-// Comments, CDATA sections (inline SVG), elements whose content is text (opening tag with its quoted values, then up to the closing tag outside a CDATA section or the page's end; a self-closing one such as SVG's <title/> is a plain tag) and every other start or end tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
-$tag = '/<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])(?:[^>"\']|"[^"]*"|\'[^\']*\')*(?<!\/)>(?:(?:<!\[CDATA\[.*?\]\]>|.)*?<\/\k<text>\s*>|.*)|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>(?:<!\[CDATA\[.*?\]\]>|.)*?<\/script\s*>|.*)|<\/?[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
-$versioned = static function (string $content, string $page) use ($tag, $isStylesheet, $versionAttribute, $intact): string {
-    return $intact(preg_replace_callback(
-        $tag,
-        static function (array $match) use ($isStylesheet, $versionAttribute, $page): string {
-            if (isset($match['sattr'])) {
-                return substr($match[0], 0, 7).$versionAttribute($match['sattr'], 'src', $page).'>'.($match['body'] ?? '');
-            }
+// A tag's quoted values are read whole, so a > or a tag written inside one ends nothing. Every quantifier is possessive and text is taken in runs, so a long page costs no PCRE stack.
+$values = '(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+';
+// In HTML, comments, elements whose content is text (opening tag, then up to its closing tag or the page's end; a self-closing one such as SVG's <title/> is a plain tag) and every other tag are skipped whole, so only real link and script tags are rewritten. <svg> and <math> open foreign content.
+$html = '/\G(?:<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])'.$values.'(?<!\/)>(?:.*?<\/\k<text>\s*+>|.*+)|<link(?<lattr>(?=[\s\/>])'.$values.')>|<script(?<sattr>(?=[\s\/>])'.$values.')>(?<body>.*?<\/script\s*+>|.*+)|<(?<foreign>svg|math)(?=[\s\/>])(?<fattr>'.$values.')>|<\/?[a-z][^\s\/>"\']*+'.$values.'>|[^<]++|<)/is';
+// In SVG and MathML, a CDATA section holds text up to ]]>, its elements are not HTML's, so nothing is rewritten, and the foreign content ends with the closing tag of its outermost <svg> or <math>.
+$foreign = '/\G(?:<!--.*?-->|<!\[CDATA\[.*?(?:\]\]>|\z)|<(?<foreign>svg|math)(?=[\s\/>])(?<fattr>'.$values.')>|<\/(?<close>svg|math)(?=[\s\/>])'.$values.'>|<\/?[a-z][^\s\/>"\']*+'.$values.'>|[^<]++|<)/is';
+$versioned = static function (string $content, string $page) use ($html, $foreign, $isStylesheet, $versionAttribute, $failed): string {
+    $published = '';
+    $depth = 0;
+    $at = 0;
 
-            if (isset($match['lattr']) && '' !== $match['lattr'] && $isStylesheet($match['lattr'], $page)) {
-                return substr($match[0], 0, 5).$versionAttribute($match['lattr'], 'href', $page).'>';
-            }
+    while ($at < strlen($content)) {
+        if (1 !== preg_match(0 === $depth ? $html : $foreign, $content, $match, PREG_UNMATCHED_AS_NULL, $at)) {
+            $failed($page);
+        }
 
-            return $match[0];
-        },
-        $content,
-    ), $page);
+        $at += strlen((string) $match[0]);
+
+        if (null !== $match['foreign'] && !str_ends_with((string) $match['fattr'], '/')) {
+            ++$depth;
+        } elseif (null !== ($match['close'] ?? null)) {
+            --$depth;
+        }
+
+        $published .= match (true) {
+            null !== ($match['sattr'] ?? null) => substr((string) $match[0], 0, 7).$versionAttribute($match['sattr'], 'src', $page).'>'.$match['body'],
+            null !== ($match['lattr'] ?? null) && '' !== $match['lattr'] && $isStylesheet($match['lattr'], $page) => substr((string) $match[0], 0, 5).$versionAttribute($match['lattr'], 'href', $page).'>',
+            default => $match[0],
+        };
+    }
+
+    return $published;
 };
 
 foreach ($pages as $page) {
@@ -262,10 +300,12 @@ foreach (array_unique($prefixes) as $at) {
 $recordedStates = null === $recorded ? [] : [substr($recorded, strlen('--recorded=')).'/'.IssueStates::FILE];
 $read = [$root.'/docs/highlights.md', $root.'/docs/journey.md', ...$sources, ...$listed($root.'/docs/journey', 'svg'), ...$recordedStates];
 
+$targetIdentity = $identity($target);
+
 foreach ($read as $source) {
     $real = realpath($source);
 
-    if (is_link($source) || (false !== $real && ($real === $target || str_starts_with($real, $target.'/')))) {
+    if (is_link($source) || (false !== $real && ($real === $target || str_starts_with($real, $target.'/') || (null !== $targetIdentity && in_array($targetIdentity, $within($real), true))))) {
         $refuse($source, 'is a symlink or lies inside '.$folder.', so the build would read what it writes: keep the sources out of the site');
     }
 }

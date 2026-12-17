@@ -44,7 +44,9 @@ The command computes everything before it writes, then writes each SVG and last 
 
 Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` gets `?v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Only a quoted value that is exactly `assets/<file>` changes; a bare value, a leading `./`, a query or a fragment stays as written. The `rel` value may be quoted or bare (`rel=stylesheet`).
 
-Comments, CDATA sections (in inline SVG), `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone. A closing tag inside a CDATA section of a text element or script body, as in `<svg><style><![CDATA[ </style> ]]></style></svg>`, does not end it.
+Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone. The page is read one tag or run of text at a time, each pattern possessive, so a long inline stylesheet or script costs no PCRE stack (JIT included).
+
+Inline SVG and MathML, from `<svg>` or `<math>` to the closing tag of the outermost one, are foreign content: nothing in them is rewritten, `<style>` and `<script>` in them are plain elements, and a CDATA section runs to `]]>` (or the page's end), so `<svg><style><![CDATA[ </style> ]]></style></svg>` ends nowhere early. Outside foreign content `<![CDATA[` is no section, so it neither hides a link nor crosses a script's end tag.
 
 Every other start or end tag whose name begins with a letter is skipped with its quoted values, so a tag written inside such an attribute value stays as written. A self-closing text element, such as `<title/>` inside an inline SVG, is such a plain tag and holds no text. An attribute may follow a quoted value without a space (`rel="stylesheet"href=...`).
 
@@ -52,13 +54,13 @@ A text element's opening tag is read with its quoted values before its closing t
 
 If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before writing the site, so no page is published with a plain link.
 
-It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources.
+It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources. Besides the canonical paths, it compares the device and inode of `docs/pages` with those of the folder and every existing folder above it, so a second spelling on a case-insensitive file system (`docs/Pages` on macOS APFS) or a bind mount is refused too. A `<folder>` of only slashes, the root folder, is refused before anything runs.
 
 It also refuses, before running anything, a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, and a `<folder>` that is empty or holds a `.` or `..` part, which could hide a symlink until `mkdir()` normalizes the path.
 
 Before writing anything, it refuses a destination path that is or passes through a symlink, dangling links too: the folder and every folder above it, from the first part as given, and each part below it, because a link could lead the write to a source.
 
-It also refuses a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes.
+It also refuses a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes. When the folder exists, its device and inode are compared with those of each source and every folder above it, so another spelling of the folder is caught as well.
 
 It writes each file to a temporary file in the same folder and renames it into place, so a hard link at a destination (to a source, to the recorded `issue-states.json` or to another file of the site) is replaced, never written through.
 
