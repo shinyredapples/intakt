@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -199,6 +200,7 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
 
 // Opt-in and after the measurement: the same active and ended build tasks over a light and a heavy history of older finished runs, then the board render and its build read alone, as a baseline part 2 of #4834 repeats. Each workload is rolled back and the default fixture compared with its state before, because the review-card measurements keep their comparison with a fixture that seeds no build steps.
 if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
+    onSqliteOnly($connection, '--measure-build-steps');
     $before = defaultFixture($seed, $pages, $ledger);
     printf("default fixture: %s\n", $before);
 
@@ -228,6 +230,7 @@ if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
 
 // Opt-in and after the measurement: the same light and heavy build workloads, stored straight into the ledger as rows from before the kept state, so the state's first read applies them; then every task and its active flag compared with the board's build input. Each workload is rolled back with the state it wrote, and the default fixture and the empty state compared with before, so the review-card measurements keep their baseline.
 if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
+    onSqliteOnly($connection, '--verify-build-state');
     $before = defaultFixture($seed, $pages, $ledger).', '.keptBuildState($seed);
     printf("default fixture: %s\n", $before);
 
@@ -265,6 +268,14 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 }
 
 // The first read timed apart, because it applies every stored step, while the later reads find the state caught up and read it alone.
+// The build modes roll each workload back in an outer transaction, which the board's read refuses on MySQL, MariaDB and PostgreSQL (it cannot set the level of a transaction it did not open), and they expect an append to apply its step at once, which only SQLite does; so they run on the local SQLite fixture alone (#5085).
+function onSqliteOnly(Connection $connection, string $mode): void
+{
+    if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+        throw new RuntimeException(sprintf('%s runs on SQLite only.', $mode));
+    }
+}
+
 function buildState(LedgerReviewPages $pages, RecordedEvents $events, CurrentBuildTasks $current): string
 {
     $started = hrtime(true);
