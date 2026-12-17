@@ -256,6 +256,8 @@ Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite te
 
 Tests: in `BlockerMarksOnSqliteTest.php`: another open marked pull request, the asked pull request's own mark, an issue marked alone, closed or unmarked entries, another repository's change, a full page without a next page, a page with a counted blocker that answers before the next one, a next page read when the first holds none, a last page without one, a listing longer than 10 pages, an object answer and an entry without its number.
 
+Also there, for the event history: after Intakt's mark, an entry that is a JSON list or an event without its kind fails the read, and an event of another kind leaves the mark in force.
+
 For the mark's owner, the same file tests: a person's mark, another App's, a person's label applied again after Intakt's, Intakt's applied again after a person's, Intakt's removed, a labeling event without its label and an unreadable history.
 
 ### Forge budget
