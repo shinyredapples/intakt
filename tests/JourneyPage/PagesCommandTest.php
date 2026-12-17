@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\JourneyPage;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -253,6 +254,72 @@ final class PagesCommandTest extends TestCase
         self::assertSame('<link rel=stylesheet href="assets/site.css?v='.$css."\">\n<link REL = Stylesheet href='assets/site.css?v=".$css."'>\n", $this->site('index.html'));
     }
 
+    public function testAnEndTagWithAttributesIsSkippedWithItsQuotedValues(): void
+    {
+        $attributes = "<!doctype html>\n<div></div data-example='<script src=\"assets/theme.js\"></script>'>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', $attributes."<script src=\"assets/theme.js\"></script>\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame($attributes.'<script src="assets/theme.js?v='.$this->version('assets/theme.js')."\"></script>\n", $this->site('index.html'));
+    }
+
+    public function testAnAttributeRightAfterAQuotedValueIsStillRead(): void
+    {
+        file_put_contents($this->root.'/docs/pages/index.html', "<link rel=\"stylesheet\"href=\"assets/site.css\">\n<script type='module'src='assets/theme.js'></script>\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame(
+            '<link rel="stylesheet"href="assets/site.css?v='.$this->version('assets/site.css')."\">\n<script type='module'src='assets/theme.js?v=".$this->version('assets/theme.js')."'></script>\n",
+            $this->site('index.html'),
+        );
+    }
+
+    public function testASelfClosingSvgTitleDoesNotHideTheLinksAfterIt(): void
+    {
+        file_put_contents($this->root.'/docs/pages/index.html', "<svg><title/></svg>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame("<svg><title/></svg>\n<link rel=\"stylesheet\" href=\"assets/site.css?v=".$this->version('assets/site.css')."\">\n", $this->site('index.html'));
+    }
+
+    public function testAPcreFailureWhileReadingAStylesheetRelFailsTheBuildBeforeAnythingIsWritten(): void
+    {
+        file_put_contents($this->root.'/docs/pages/index.html', '<link title="'.str_repeat('a', 1_000_001)."\" rel=\"stylesheet\" href=\"assets/site.css\">\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('cannot version the links of index.html: ', $run->getErrorOutput());
+        self::assertSame([], $this->siteFiles());
+    }
+
+    #[DataProvider('pageSourceFolders')]
+    public function testBuildingIntoThePageSourcesIsRefusedAndLeavesThemUnchanged(string $folder): void
+    {
+        $run = $this->runPages(folder: $folder);
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString($folder.' is or lies inside docs/pages, whose sources the site would overwrite', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertDirectoryDoesNotExist($this->root.'/docs/pages/out');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function pageSourceFolders(): iterable
+    {
+        yield 'the folder itself' => ['docs/pages'];
+        yield 'a path resolving to it' => ['docs/journey/../pages/'];
+        yield 'a new folder inside it' => ['docs/pages/out'];
+    }
+
     public function testTheSourcePagesKeepTheirPlainLinks(): void
     {
         $run = $this->runPages();
@@ -430,9 +497,9 @@ final class PagesCommandTest extends TestCase
         return $api;
     }
 
-    private function runPages(string $recorded = self::FIXTURES.'/api'): Process
+    private function runPages(string $recorded = self::FIXTURES.'/api', string $folder = 'site'): Process
     {
-        $process = new Process([PHP_BINARY, 'bin/pages', 'site', '--recorded='.$recorded], $this->root);
+        $process = new Process([PHP_BINARY, 'bin/pages', $folder, '--recorded='.$recorded], $this->root);
         $process->run();
 
         return $process;

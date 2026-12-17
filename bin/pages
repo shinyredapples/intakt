@@ -46,6 +46,42 @@ if (null === $folder) {
 
 $root = dirname(__DIR__);
 
+// The canonical path of a folder that may not exist yet: the nearest existing parent resolved, the missing rest appended.
+$canonical = static function (string $path): string {
+    $missing = [];
+
+    while (false === ($real = realpath($path))) {
+        $missing[] = basename($path);
+        $parent = dirname($path);
+
+        if ($parent === $path) {
+            return $path;
+        }
+
+        $path = $parent;
+    }
+
+    $parts = explode('/', rtrim($real, '/'));
+
+    foreach (array_reverse($missing) as $part) {
+        if ('..' === $part) {
+            array_pop($parts);
+        } elseif ('.' !== $part && '' !== $part) {
+            $parts[] = $part;
+        }
+    }
+
+    return implode('/', $parts);
+};
+$pagesSource = $canonical($root.'/docs/pages');
+$target = $canonical($folder);
+
+// The site's pages carry versioned links, so building into the sources would overwrite the tracked pages with them.
+if ($target === $pagesSource || str_starts_with($target, $pagesSource.'/')) {
+    fwrite(STDERR, $folder." is or lies inside docs/pages, whose sources the site would overwrite: build into another folder\n");
+    exit(1);
+}
+
 foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$recorded])]] as $command) {
     $run = new Process([PHP_BINARY, $root.'/'.$command[0], ...array_slice($command, 1)]);
     $run->setTimeout(timeout: null);
@@ -111,17 +147,17 @@ foreach ($sources as $file) {
 }
 
 // Pages lets a browser keep a stylesheet or script for ten minutes, so a page names each one by its content's hash: an old copy would style a new page.
-$attribute = '/(?<=\s)(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?:(?<quote>["\'])(?<value>.*?)\k<quote>|(?<bare>[^\s"\'=<>`]+))/is';
-$intact = static function (?string $result, string $page): string {
-    if (null === $result) {
-        fwrite(STDERR, 'cannot version the links of '.$page.': '.preg_last_error_msg()."\n");
-        exit(1);
-    }
-
-    return $result;
+$attribute = '/(?<=[\s"\'])(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?:(?<quote>["\'])(?<value>.*?)\k<quote>|(?<bare>[^\s"\'=<>`]+))/is';
+// A PCRE failure stops the build before anything is written: a page published with a plain link could be styled by a cached old file.
+$failed = static function (string $page): never {
+    fwrite(STDERR, 'cannot version the links of '.$page.': '.preg_last_error_msg()."\n");
+    exit(1);
 };
-$isStylesheet = static function (string $attributes) use ($attribute): bool {
-    preg_match_all($attribute, $attributes, $found, PREG_SET_ORDER);
+$intact = static fn (?string $result, string $page): string => $result ?? $failed($page);
+$isStylesheet = static function (string $attributes, string $page) use ($attribute, $failed): bool {
+    if (false === preg_match_all($attribute, $attributes, $found, PREG_SET_ORDER)) {
+        $failed($page);
+    }
 
     foreach ($found as $one) {
         $value = '' !== $one['quote'] ? $one['value'] : ($one['bare'] ?? '');
@@ -146,8 +182,8 @@ $versionAttribute = static function (string $attributes, string $name, string $p
         $attributes,
     ), $page);
 };
-// Comments, elements whose content is text (opening tag with its quoted values, then up to the closing tag or the page's end) and every other tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
-$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])(?:[^>"\']|"[^"]*"|\'[^\']*\')*>(?:.*?<\/\k<text>\s*>|.*)|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>|.*)|<[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
+// Comments, elements whose content is text (opening tag with its quoted values, then up to the closing tag or the page's end; a self-closing one such as SVG's <title/> is a plain tag) and every other start or end tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
+$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])(?:[^>"\']|"[^"]*"|\'[^\']*\')*(?<!\/)>(?:.*?<\/\k<text>\s*>|.*)|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>|.*)|<\/?[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
 $versioned = static function (string $content, string $page) use ($tag, $isStylesheet, $versionAttribute, $intact): string {
     return $intact(preg_replace_callback(
         $tag,
@@ -156,7 +192,7 @@ $versioned = static function (string $content, string $page) use ($tag, $isStyle
                 return substr($match[0], 0, 7).$versionAttribute($match['sattr'], 'src', $page).'>'.($match['body'] ?? '');
             }
 
-            if (isset($match['lattr']) && '' !== $match['lattr'] && $isStylesheet($match['lattr'])) {
+            if (isset($match['lattr']) && '' !== $match['lattr'] && $isStylesheet($match['lattr'], $page)) {
                 return substr($match[0], 0, 5).$versionAttribute($match['lattr'], 'href', $page).'>';
             }
 
