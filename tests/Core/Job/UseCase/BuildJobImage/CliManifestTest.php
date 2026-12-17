@@ -160,6 +160,24 @@ final class CliManifestTest extends TestCase
         CliManifest::executablesFrom($this->manifest);
     }
 
+    public function testALockThatRecordsAnotherPackageUnderTheNameIsRefused(): void
+    {
+        $this->givenTheManifest('{"dependencies": {"tool": "1.2.3"}}');
+        $this->givenTheLock(['packages' => ['node_modules/tool' => ['name' => 'other-tool', 'version' => '1.2.3', 'bin' => ['codex' => 'cli.js']]]]);
+
+        $this->expectExceptionObject(JobImageNotBuilt::unusableCliManifest($this->lock(), 'it locks another package than tool under its name'));
+
+        CliManifest::executablesFrom($this->manifest);
+    }
+
+    public function testATargetInsideThePackageAndAMatchingNameAreAccepted(): void
+    {
+        $this->givenTheManifest('{"dependencies": {"tool": "1.2.3"}}');
+        $this->givenTheLock(['packages' => ['node_modules/tool' => ['name' => 'tool', 'version' => '1.2.3', 'bin' => ['codex' => './bin/../cli.js', 'tool' => 'bin/tool']]]]);
+
+        self::assertSame(['codex', 'tool'], CliManifest::executablesFrom($this->manifest));
+    }
+
     /**
      * @return iterable<string, array{array<mixed>}>
      */
@@ -174,6 +192,12 @@ final class CliManifestTest extends TestCase
         yield 'executable without a target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => null]]]]];
         yield 'executable with an empty target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '']]]]];
         yield 'executable whose target is not a path' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => ['cli.js']]]]]];
+        yield 'executable whose target is the package folder' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '.']]]]];
+        yield 'executable whose target is the root' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '/']]]]];
+        yield 'executable whose target climbs back to the package folder' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => 'bin/..']]]]];
+        yield 'executable whose target leaves the package' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '../other/cli.js']]]]];
+        yield 'executable whose target is an absolute path' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '/usr/bin/env']]]]];
+        yield 'executable whose target is a folder' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => 'bin/']]]]];
         yield 'one good executable and one without a target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['tool' => 'cli.js', 'codex' => null]]]]];
     }
 

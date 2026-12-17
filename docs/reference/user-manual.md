@@ -1671,7 +1671,7 @@ When one cannot run (not on `PATH` or not executable, a failing exit code, ended
 
 ```
 [ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH, or not executable); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.
-intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), so nothing is started; the project, tier and CLI are named above
+intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started; the project, tier and CLI are named above
 ```
 
 The image ships `claude` but not `codex`. Since the judge, sizing and the escalation review each use one of the three tiers, a project that maps any tier to `codex` needs `codex` in Intakt's container.

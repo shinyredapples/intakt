@@ -26,7 +26,7 @@ It ends the start on a dotenv file that cannot be parsed, an `APP_CACHE_DIR` or 
 
 Right after the last warmup (after the second one in the demo, so before `intakt:demo:create`, the provider notes and the ready mark), it runs `intakt:ai:check-startup-clis --no-interaction` in the foreground: for every project and tier with a call in Intakt's own process on `claude_code` or `codex`, it runs that CLI's `--version` ([Capability tiers](capability-tiers.md)). For a tier only review jobs call, it checks the CLI against the review image's CLI manifest instead.
 
-A CLI that cannot run, or one the review image lacks, prints the project, the tier key and the CLI, then `intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), so nothing is started; the project, tier and CLI are named above`, and ends the start.
+A CLI that cannot run, or one the review image lacks, prints the project, the tier key and the CLI, then `intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started; the project, tier and CLI are named above`, and ends the start.
 
 A judge or sizing call without its CLI is a setup error, which would otherwise fail every reviewed head. The image ships `claude` but not `codex`.
 

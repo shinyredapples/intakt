@@ -53,6 +53,11 @@ final readonly class CliManifest
                 throw JobImageNotBuilt::unusableCliManifest($lock, sprintf('it does not lock %s at %s', $package, $version));
             }
 
+            // Because an npm alias records the package it really installed under name, and its commands are not those of the package the manifest pins.
+            if (is_array($entry) && array_key_exists('name', $entry) && $entry['name'] !== $package) {
+                throw JobImageNotBuilt::unusableCliManifest($lock, sprintf('it locks another package than %s under its name', $package));
+            }
+
             $executables = [...$executables, ...self::executablesOf($lock, $package, $entry)];
         }
 
@@ -135,8 +140,33 @@ final readonly class CliManifest
     {
         $bin = is_array($locked) ? $locked['bin'] ?? null : null;
         $entries = is_array($bin) ? $bin : [];
-        $valid = array_filter($entries, static fn (mixed $target, int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name) && is_string($target) && '' !== $target, ARRAY_FILTER_USE_BOTH);
+        $valid = array_filter($entries, static fn (mixed $target, int|string $name): bool => is_string($name) && 1 === preg_match(self::EXECUTABLE, $name) && self::namesAFile($target), ARRAY_FILTER_USE_BOTH);
 
         return [] !== $entries && $valid === $entries ? array_map(strval(...), array_keys($valid)) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
+    }
+
+    // A relative path that ends in a file inside the package, because npm links no command for a target such as ".", "/" or "bin/..".
+    private static function namesAFile(mixed $target): bool
+    {
+        if (!is_string($target) || '' === $target || str_starts_with($target, '/')) {
+            return false;
+        }
+
+        $parts = explode('/', $target);
+        $depth = 0;
+
+        foreach ($parts as $part) {
+            $depth += match ($part) {
+                '', '.' => 0,
+                '..' => -1,
+                default => 1,
+            };
+
+            if ($depth < 0) {
+                return false;
+            }
+        }
+
+        return $depth > 0 && !in_array(end($parts), ['', '.', '..'], true);
     }
 }

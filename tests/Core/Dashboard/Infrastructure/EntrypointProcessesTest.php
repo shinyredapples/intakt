@@ -344,7 +344,7 @@ final class EntrypointProcessesTest extends TestCase
         $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
 
         self::assertFileDoesNotExist($this->directory.'/clis/codex');
-        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is in the review image.', (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getOutput()));
+        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is in the review image's build manifest.', (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getOutput()));
         self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
     }
 
@@ -359,7 +359,7 @@ final class EntrypointProcessesTest extends TestCase
         $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
         self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
         self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs.', $errors);
-        self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), so nothing is started; the project, tier and CLI are named above', $errors);
+        self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started; the project, tier and CLI are named above', $errors);
         self::assertFileDoesNotExist($this->directory.'/recovery');
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
     }

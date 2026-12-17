@@ -69,7 +69,7 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->entrypoint->wait();
 
         self::assertSame(1, $this->entrypoint->getExitCode());
-        self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), so nothing is started', $this->entrypoint->getErrorOutput());
+        self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started', $this->entrypoint->getErrorOutput());
         self::assertFileDoesNotExist($this->directory.'/var/sample-ready');
         self::assertStringNotContainsString('intakt:demo:create', $this->calls());
         self::assertStringNotContainsString('messenger:consume', $this->calls());
