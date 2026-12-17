@@ -60,6 +60,8 @@ use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
+use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
@@ -472,7 +474,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame(['#41', '#42'], $this->cardNumbersIn($page, 'In review'));
     }
 
-    // Published by another writer after the board's snapshot began, as a red head can commit between the shared read and the placement: the snapshot still answers the approval the banners' moment held, a read after it the newer status, so only a placement inside the snapshot keeps the card where the banners show it (decision 2 of #5085).
+    // Approved after the shared read, because only a read in its transaction reaches its savepoint and sees With builder (decision 2 of #5085).
     public function testTheCardsArePlacedInsideTheSnapshotOfTheSharedRead(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
@@ -481,11 +483,27 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertInstanceOf(ManagerRegistry::class, $registry);
         $connection = $registry->getConnection();
         self::assertInstanceOf(Connection::class, $connection);
-        $this->publishedStatusRead = static fn (): ReviewStatus => $connection->isTransactionActive() ? ReviewStatus::Approved : ReviewStatus::WithBuilder;
+        $native = $connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $native);
+        $this->ledger->beforeTheNextReadOfKinds(static function (DashboardLedger $ledger) use ($native): void {
+            $native->exec('SAVEPOINT board_snapshot');
+            $ledger->failHead('alpha', '7', 1);
+        });
+        $this->publishedStatusRead = static function () use ($native): ReviewStatus {
+            try {
+                $native->exec('ROLLBACK TO board_snapshot');
+
+                return ReviewStatus::WithBuilder;
+            } catch (PDOException) {
+                return ReviewStatus::Approved;
+            }
+        };
 
         $page = $this->browser->request('GET', '/');
 
-        self::assertSame(['#42'], $this->cardNumbersIn($page, 'Done'));
+        self::assertSame('Pull request 7 of alpha failed', $page->filter('.banner .banner-toggle span')->text());
+        self::assertSame(['#42'], $this->cardNumbersIn($page, 'In review'));
+        self::assertSame([], $this->cardNumbersIn($page, 'Done'));
     }
 
     public function testAReviewWhoseLatestRoundIsJudgedIsACardInDone(): void

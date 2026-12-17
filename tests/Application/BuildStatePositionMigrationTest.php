@@ -6,19 +6,35 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use DoctrineMigrations\Version20261214120000;
 use DoctrineMigrations\Version20261215170000;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 use Intakt\Core\Ledger\Domain\ProjectionPosition;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Tester\ApplicationTester;
 
 // Covers nothing because the migrations bundle loads migrations by path, so their classes do not exist when PHPUnit reads the attributes.
 #[Group('persistence')]
 #[CoversNothing]
-final class BuildStatePositionMigrationTest extends TestCase
+final class BuildStatePositionMigrationTest extends KernelTestCase
 {
+    // From a release before ledger_projection, whose table a dry run only queues, so the seed must be queued too.
+    public function testADryRunPlansCreatingThePositionsAndSeedingTheBuildStateTogether(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        $application = new Application(self::bootKernel());
+        $application->setAutoExit(false);
+        $console = new ApplicationTester($application);
+
+        $console->run(['command' => 'doctrine:migrations:execute', 'versions' => [Version20261214120000::class, Version20261215170000::class], '--up' => true, '--dry-run' => true, '--no-interaction' => true]);
+
+        $console->assertCommandIsSuccessful($console->getDisplay());
+    }
+
     public function testTheUpgradeGivesTheBuildStateAPositionNothingAppliedYet(): void
     {
         $connection = $this->positionsOnSqlite();

@@ -71,6 +71,10 @@ $kernel->boot();
 $container = $kernel->getContainer();
 $connection = $container->get('doctrine')->getConnection();
 assert($connection instanceof Connection);
+// SQLite only, because the opt-in modes roll back in an outer transaction, which the board refuses elsewhere (#5085).
+if ([] !== array_filter((array) ($_SERVER['argv'] ?? []), static fn (mixed $mode): bool => is_string($mode) && str_starts_with($mode, '--')) && !$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+    throw new RuntimeException('The opt-in modes run on SQLite only.');
+}
 $seed = new LedgerSeed($connection, str_repeat("+ a line of the change under review\n", intdiv(DIFF_BYTES, 36)));
 
 if (0 === $seed->number('SELECT COUNT(*) FROM ledger_event')) {
@@ -187,10 +191,7 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     try {
         $seed->headHistory();
         measureHeadBanners($controller, $ledger->readInOrder());
-        $request = Request::create('http://localhost:'.$port.'/?board');
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $response = $kernel->handle($request);
-        $kernel->terminate($request, $response);
+        $response = boardResponse($kernel, 'http://localhost:'.$port.'/?board');
         $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
         printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
     } finally {
@@ -200,7 +201,6 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
 
 // Opt-in and after the measurement: the same active and ended build tasks over a light and a heavy history of older finished runs, then the board render and its build read alone, as a baseline part 2 of #4834 repeats. Each workload is rolled back and the default fixture compared with its state before, because the review-card measurements keep their comparison with a fixture that seeds no build steps.
 if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
-    onSqliteOnly($connection, '--measure-build-steps');
     $before = defaultFixture($seed, $pages, $ledger);
     printf("default fixture: %s\n", $before);
 
@@ -232,7 +232,6 @@ if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
 
 // Opt-in and after the measurement: the same light and heavy build workloads, stored straight into the ledger as rows from before the kept state, so the state's first read applies them; then every task and its active flag compared with the board's build input. Each workload is rolled back with the state it wrote, and the default fixture and the empty state compared with before, so the review-card measurements keep their baseline.
 if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
-    onSqliteOnly($connection, '--verify-build-state');
     $before = defaultFixture($seed, $pages, $ledger).', '.keptBuildState($seed);
     printf("default fixture: %s\n", $before);
 
@@ -271,12 +270,19 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
     }
 }
 
-// The build modes roll each workload back in an outer transaction, which the board's read refuses on MySQL, MariaDB and PostgreSQL (it cannot set the level of a transaction it did not open), and they expect an append to apply its step at once, which only SQLite does; so they run on the local SQLite fixture alone (#5085).
-function onSqliteOnly(Connection $connection, string $mode): void
+// Refused unless the board answers, so no mode prints the figures of an error page.
+function boardResponse(Kernel $kernel, string $address): Response
 {
-    if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
-        throw new RuntimeException(sprintf('%s runs on SQLite only.', $mode));
+    $request = Request::create($address);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $response = $kernel->handle($request);
+    $kernel->terminate($request, $response);
+
+    if (!$response->isSuccessful()) {
+        throw new RuntimeException(sprintf('The board at %s answered %d.', $address, $response->getStatusCode()));
     }
+
+    return $response;
 }
 
 // The first read timed apart, because it applies every stored step, while the later reads find the state caught up and read it alone.
@@ -350,6 +356,10 @@ function boardRender(Kernel $kernel, string $address): string
         $elapsed = (hrtime(true) - $started) / 1e6;
         $kernel->terminate($request, $response);
 
+        if (!$response->isSuccessful()) {
+            throw new RuntimeException(sprintf('The board at %s answered %d.', $address, $response->getStatusCode()));
+        }
+
         if (0 < $run) {
             $times[] = $elapsed;
             $statuses[] = $response->getStatusCode();
@@ -413,10 +423,7 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
         // Cleared, because SQLite gives these rows the positions of the head banner rows rolled back above, and the entity manager would hand those back instead.
         $container->get('doctrine')->getManager()->clear();
         measureMainBanners($controller, $ledger->readInOrder());
-        $request = Request::create('http://localhost:'.$port.'/?board');
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $response = $kernel->handle($request);
-        $kernel->terminate($request, $response);
+        $response = boardResponse($kernel, 'http://localhost:'.$port.'/?board');
         $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
         printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
     } finally {
@@ -473,10 +480,7 @@ function measureHeadBanners(ShowBoardController $controller, RecordedEvents $eve
 // Only the cards and links not marked off the page, because those are what the project filter shows for the linked project.
 function shownDoneColumn(Kernel $kernel, string $address): array
 {
-    $request = Request::create($address);
-    $request->setSession(new Session(new MockArraySessionStorage()));
-    $response = $kernel->handle($request);
-    $kernel->terminate($request, $response);
+    $response = boardResponse($kernel, $address);
     $column = new Crawler((string) $response->getContent())->filter('#col-done');
     $cards = $column->filter('.col-cards > article:not([data-off-page])')->each(static fn (Crawler $card): string => $card->attr('data-project').' '.$card->filter('.title')->text());
     $links = $column->filter('.col-cards > a.more-link:not([data-off-page])')->each(static fn (Crawler $link): array => [$link->text(), (string) $link->attr('href')]);
