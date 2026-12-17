@@ -292,14 +292,16 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return ['object', $value::class === $followedClass ? Route::class : $value::class, array_map(static fn (mixed $item): array => $valueOf($item, $seen, $references), $properties)];
             };
-            $loaded = [$listingOf($routes), [], array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())];
+            // Because compiling a route may write its locale into its path, the served collection is listed once, and its listing is the answer's own unless the boot loaded a collection of its own.
+            $listing = $listingOf($routes);
+            $loaded = [$listing, [], array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())];
             foreach ($routes->all() as $name => $route) {
                 $values = $valuesOf($route, $routes->getPriority((string) $name));
                 $values[2] = array_replace($values[2], $controllerOf($route));
                 $loaded[1][(string) $name] = $valueOf($values, new SplObjectStorage(), new ArrayObject());
             }
             $digest = hash('sha256', serialize($loaded));
-            file_put_contents(%2$s, json_encode(['loaded' => [$digest], 'routes' => json_encode($listingOf($booted ?? $routes), JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys(array_filter($lost, static fn (bool $anywhere): bool => !$anywhere))), 'lostAnywhere' => array_map(strval(...), array_keys(array_filter($lost))), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
+            file_put_contents(%2$s, json_encode(['loaded' => [$digest], 'routes' => json_encode(null === $booted ? $listing : $listingOf($booted), JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys(array_filter($lost, static fn (bool $anywhere): bool => !$anywhere))), 'lostAnywhere' => array_map(strval(...), array_keys(array_filter($lost))), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
         });
 
         PHP;
