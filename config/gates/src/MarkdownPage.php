@@ -83,13 +83,12 @@ final readonly class MarkdownPage
      */
     public function countedPieces(): array
     {
-        $pieces = array_map(static fn (MarkdownParagraph $paragraph): array => [$paragraph->text, $paragraph->words], $this->paragraphs());
+        $others = array_keys(array_filter($this->kinds, static fn (MarkdownLineKind $kind): bool => !$kind->isText()));
 
-        foreach (array_keys(array_filter($this->kinds, static fn (MarkdownLineKind $kind): bool => !$kind->isText())) as $index) {
-            $pieces[] = [trim($this->textOf($index)), $this->wordsOfLine($index)];
-        }
-
-        return $pieces;
+        return [
+            ...array_map(static fn (MarkdownParagraph $paragraph): array => [$paragraph->text, $paragraph->words], $this->paragraphs()),
+            ...array_map(fn (int $index): array => [trim($this->textOf($index)), $this->wordsOfLine($index)], $others),
+        ];
     }
 
     public function words(): int

@@ -36,34 +36,6 @@ final readonly class TreeFiles
         return $this->listing($workspace, [$commit, '--', $path])[$path] ?? null;
     }
 
-    /**
-     * @param list<string> $arguments
-     *
-     * @return array<string, array{mode: string, object: string, size: ?int}>
-     *
-     * @throws ScopeFailure
-     */
-    private function listing(Workspace $workspace, array $arguments): array
-    {
-        $listing = $workspace->git(['ls-tree', '-l', '-z', ...$arguments]);
-
-        if (!$listing->succeeded()) {
-            throw new ScopeFailure($listing->firstErrorLine());
-        }
-
-        $entries = [];
-
-        foreach (array_filter(explode("\0", $listing->output), static fn (string $line): bool => '' !== $line) as $line) {
-            if (1 !== preg_match(self::ENTRY, $line, $parts)) {
-                throw new ScopeFailure('git ls-tree printed an entry it does not document: '.$line);
-            }
-
-            $entries[$parts[4]] = ['mode' => $parts[1], 'object' => $parts[2], 'size' => ctype_digit($parts[3]) ? (int) $parts[3] : null];
-        }
-
-        return $entries;
-    }
-
     // Because git prints the shown blobs back to back, the sizes the listing gave cut them apart, and output of another length fails instead of being misread.
     /**
      * @param array<string, array{mode: string, object: string, size: ?int}> $entries
@@ -107,5 +79,33 @@ final readonly class TreeFiles
         }
 
         return $contents;
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array<string, array{mode: string, object: string, size: ?int}>
+     *
+     * @throws ScopeFailure
+     */
+    private function listing(Workspace $workspace, array $arguments): array
+    {
+        $listing = $workspace->git(['ls-tree', '-l', '-z', ...$arguments]);
+
+        if (!$listing->succeeded()) {
+            throw new ScopeFailure($listing->firstErrorLine());
+        }
+
+        $entries = [];
+
+        foreach (array_filter(explode("\0", $listing->output), static fn (string $line): bool => '' !== $line) as $line) {
+            if (1 !== preg_match(self::ENTRY, $line, $parts)) {
+                throw new ScopeFailure('git ls-tree printed an entry it does not document: '.$line);
+            }
+
+            $entries[$parts[4]] = ['mode' => $parts[1], 'object' => $parts[2], 'size' => ctype_digit($parts[3]) ? (int) $parts[3] : null];
+        }
+
+        return $entries;
     }
 }
