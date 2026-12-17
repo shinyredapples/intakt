@@ -19,6 +19,8 @@ final class ReviewProbePartFileTest extends TestCase
 
     private string $folder = '';
 
+    private int $calls = 0;
+
     // The link stands in for a removal that failed after the first request was handed over, because the test cannot make unlink fail while link succeeds.
     public function testARequestAfterOneWhosePartFileCouldNotBeRemovedLeavesThatEarlierRequestAsItWas(): void
     {
@@ -33,9 +35,9 @@ final class ReviewProbePartFileTest extends TestCase
         $tool->setInput($input);
         $tool->start();
 
-        $this->call($tool, $input, 1, 'CartProbe.php', '<?php echo 1;');
+        $this->call($tool, $input, ['name' => 'CartProbe.php', 'content' => '<?php echo 1;']);
         link($this->folder.'/output/probe-1.json', $this->folder.'/output/probe-'.$tool->getPid().'-1.part');
-        $this->call($tool, $input, 2, 'TaxProbe.php', '<?php echo 2;');
+        $this->call($tool, $input, ['name' => 'TaxProbe.php', 'content' => '<?php echo 2;']);
         $input->close();
         $tool->wait();
 
@@ -56,9 +58,13 @@ final class ReviewProbePartFileTest extends TestCase
     }
 
     // Answers the request only once it is there and waits for the tool to pass the answer on, so the next call starts after this one ended.
-    private function call(Process $tool, InputStream $input, int $id, string $name, string $content): void
+    /**
+     * @param array{name: string, content: string} $probe
+     */
+    private function call(Process $tool, InputStream $input, array $probe): void
     {
-        $input->write(json_encode(['jsonrpc' => '2.0', 'id' => $id, 'method' => 'tools/call', 'params' => ['name' => 'run_probe', 'arguments' => ['name' => $name, 'content' => $content]]], JSON_THROW_ON_ERROR)."\n");
+        $id = ++$this->calls;
+        $input->write(json_encode(['jsonrpc' => '2.0', 'id' => $id, 'method' => 'tools/call', 'params' => ['name' => 'run_probe', 'arguments' => $probe]], JSON_THROW_ON_ERROR)."\n");
 
         while (substr_count($tool->getOutput(), "\n") < $id && $tool->isRunning()) {
             if (file_exists($this->folder.'/output/probe-'.$id.'.json') && !file_exists($this->folder.'/answers/answer-'.$id.'.json')) {
@@ -70,11 +76,8 @@ final class ReviewProbePartFileTest extends TestCase
         }
     }
 
-    /**
-     * @return array<mixed>
-     */
-    private function request(int $number): array
+    private function request(int $number): mixed
     {
-        return (array) json_decode((string) file_get_contents($this->folder.'/output/probe-'.$number.'.json'), true, flags: JSON_THROW_ON_ERROR);
+        return json_decode((string) file_get_contents($this->folder.'/output/probe-'.$number.'.json'), true, flags: JSON_THROW_ON_ERROR);
     }
 }
