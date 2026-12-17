@@ -24,8 +24,8 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
-    // Because these gate tests match workflow step text or a fake docker's arguments and never run or read the script itself.
-    private const array EXECUTABLES_ONLY_NAMED = ['bin/journey-alarm', 'bin/journey-record', 'bin/pages'];
+    // Because the gate tests name these only in workflow step text, a fake docker's arguments or a fake written into a sandbox, and never run or read the script itself.
+    private const array EXECUTABLES_ONLY_NAMED = ['bin/install-check', 'bin/journey-alarm', 'bin/journey-record', 'bin/pages'];
 
     /**
      * @return iterable<string, array{string}>
