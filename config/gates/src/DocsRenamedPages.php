@@ -37,7 +37,7 @@ final readonly class DocsRenamedPages
         foreach ($candidates as $page => $olds) {
             // A page the target branch already holds took the deleted page in (a merge, not a rename), so it carries no ceiling of it.
             if (!array_key_exists($page, $found)) {
-                $shown[$page] = $this->claimsPageCeiling($page) ? array_values(array_filter($olds, fn (string $old): bool => $this->showsTheMove($pages[$page] ?? null, $found[$old] ?? null))) : $olds;
+                $shown[$page] = array_values(array_filter($olds, fn (string $old): bool => $this->holdsTheKeys($page, $found[$old] ?? null) && (!$this->claimsPageCeiling($page) || $this->showsTheMove($pages[$page] ?? null, $found[$old] ?? null))));
             }
         }
 
@@ -68,7 +68,7 @@ final readonly class DocsRenamedPages
         return $candidates;
     }
 
-    // Because a page the target branch holds is no rename, every new page is read too, besides the deleted pages it may take a page ceiling of.
+    // Because a page the target branch holds is no rename and a stale entry of a page it lacks moves nothing, every new page is read too, besides each deleted page it may take entries of.
     /**
      * @param array<string, list<string>> $candidates
      *
@@ -76,15 +76,7 @@ final readonly class DocsRenamedPages
      */
     private function toRead(array $candidates): array
     {
-        $toRead = array_keys($candidates);
-
-        foreach ($candidates as $page => $olds) {
-            if ($this->claimsPageCeiling($page)) {
-                array_push($toRead, ...$olds);
-            }
-        }
-
-        $toRead = array_values(array_unique($toRead));
+        $toRead = array_values(array_unique([...array_keys($candidates), ...array_merge(...array_values($candidates))]));
         sort($toRead);
 
         return $toRead;
@@ -112,6 +104,18 @@ final readonly class DocsRenamedPages
         $before = $this->base->pageCeiling($old);
 
         return null === $ceiling || (null !== $before && $ceiling <= $before);
+    }
+
+    // Because a paragraph key moves only with its paragraph, the old page read from the target branch must hold every key the new file lists; an old page that is missing or unreadable holds none.
+    private function holdsTheKeys(string $page, ?MarkdownPage $old): bool
+    {
+        if (!$old instanceof MarkdownPage) {
+            return false;
+        }
+
+        $keys = array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->key(), $old->paragraphs());
+
+        return [] === array_diff(array_map(strval(...), array_keys($this->head->paragraphs[$page] ?? [])), $keys);
     }
 
     // Paragraph keys prove only their own paragraphs, so a page ceiling moves only when the text shows the move, whatever keys the file also lists.

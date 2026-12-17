@@ -54,17 +54,22 @@ final readonly class DocsListFiles
         // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's files are read.
         $split = array_filter($entries, static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY), ARRAY_FILTER_USE_KEY);
 
-        return [] === $split ? $this->legacyAtBase($workspace, $mergeBase) : $this->tree->contents($workspace, $split);
+        return [] === $split ? $this->legacyAtBase($workspace, $mergeBase, $folder) : $this->tree->contents($workspace, $split);
     }
 
     // A target branch that has not split the list yet still holds the shared file, so a change is compared with it until the split lands there.
     /**
      * @return array<string, string>
      */
-    private function legacyAtBase(Workspace $workspace, string $mergeBase): array
+    private function legacyAtBase(Workspace $workspace, string $mergeBase, string $folder): array
     {
-        // Because a recursive listing never names an empty folder, the shared file's path is listed on its own: a folder there, empty or not, is no list file.
-        $entry = $this->tree->entryAt($workspace, $mergeBase, DocsLegacyBaseFile::PATH);
+        // Because a recursive listing never names an empty folder, both paths are listed on their own: an empty list folder lacks its cleanup file, and a folder at the shared file's path, empty or not, is no list file.
+        $entries = $this->tree->entriesAt($workspace, $mergeBase, [$folder, DocsLegacyBaseFile::PATH]);
+        $entry = $entries[DocsLegacyBaseFile::PATH] ?? null;
+
+        if (isset($entries[$folder])) {
+            return [DocsRatchetList::CLEANUP_PATH => ''];
+        }
 
         if (null === $entry) {
             return [];

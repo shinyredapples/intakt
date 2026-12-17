@@ -25,15 +25,17 @@ final readonly class TreeFiles
         return $this->listing($workspace, ['-r', $commit, '--', ...$pathspecs]);
     }
 
-    // Because a recursive listing never names a folder, an empty one included, one path is also listed without recursion, a folder there under its own path.
+    // Because a recursive listing never names a folder, an empty one included, some paths are also listed without recursion, a folder there under its own path.
     /**
-     * @return ?array{mode: string, object: string, size: ?int}
+     * @param list<string> $paths
+     *
+     * @return array<string, array{mode: string, object: string, size: ?int}>
      *
      * @throws ScopeFailure
      */
-    public function entryAt(Workspace $workspace, string $commit, string $path): ?array
+    public function entriesAt(Workspace $workspace, string $commit, array $paths): array
     {
-        return $this->listing($workspace, [$commit, '--', $path])[$path] ?? null;
+        return $this->listing($workspace, [$commit, '--', ...$paths]);
     }
 
     // Because git prints the shown blobs back to back, the sizes the listing gave cut them apart, and output of another length fails instead of being misread.
@@ -94,6 +96,11 @@ final readonly class TreeFiles
 
         if (!$listing->succeeded()) {
             throw new ScopeFailure($listing->firstErrorLine());
+        }
+
+        // Because a cut-off last entry could name another path, such as a shorter one, output that does not end its last entry fails.
+        if ('' !== $listing->output && !str_ends_with($listing->output, "\0")) {
+            throw new ScopeFailure('git ls-tree printed an entry without its end: '.substr($listing->output, (int) strrpos("\0".$listing->output, "\0")));
         }
 
         $entries = [];

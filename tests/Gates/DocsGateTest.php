@@ -453,6 +453,33 @@ final class DocsGateTest extends SandboxTestCase
         self::assertContains('ratchet/docs/docs/architecture/renamed.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it', $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
+    public function testANewPageCannotTakeTheParagraphCeilingsOfAPageTheTargetBranchListsButLacks(): void
+    {
+        $listed = $this->words(90, 'listed');
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n\nA short readme.\n");
+        $this->writeList($sandbox, $this->listedParagraph());
+        $sandbox->commitAll('chore: start with a stale entry');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write('docs/architecture/new.md', "# New\n\n".$listed."\n");
+        $this->writeList($sandbox, ['docs/architecture/new.md' => [$this->key($listed) => 90]]);
+        $sandbox->commitAll('docs: add a page');
+
+        self::assertSame(['ratchet/docs/docs/architecture/new.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testARenamedGuideThatKeepsItsTextButRaisesItsPageCountIsRefusedAsGrowth(): void
+    {
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
+        $sandbox->git('mv', 'docs/guide/old.md', 'docs/guide/moved.md');
+        $sandbox->write('docs/guide/moved.md', $this->guide('old', 20)."Three more words.\n");
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1584]);
+        $sandbox->commitAll('docs: move the guide and add a line');
+
+        self::assertSame(['ratchet/docs/docs/guide/moved.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
     public function testAnUnrelatedNewGuideCannotTakeTheSamePageCeilingOfADeletedGuide(): void
     {
         $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
@@ -687,18 +714,19 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
-    public function testAnEmptyFolderInPlaceOfTheLegacyListOnTheTargetBranchFailsAsMalformed(): void
+    #[DataProvider('emptyFoldersOnTheTargetBranch')]
+    public function testAnEmptyFolderInPlaceOfAListOnTheTargetBranchFailsAsMalformed(string $name, string $location): void
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
-        $setup = $sandbox->runScript(<<<'SH'
+        $setup = $sandbox->runScript(str_replace('NAME', $name, <<<'SH'
             set -eu
             empty=$(git mktree </dev/null)
-            ratchet=$(printf '040000 tree %s\tdocs.json\n' "$empty" | git mktree)
+            ratchet=$(printf '040000 tree %s\tNAME\n' "$empty" | git mktree)
             root=$(printf '040000 tree %s\tratchet\n' "$ratchet" | git mktree)
-            commit=$(git -c user.name=Gate -c user.email=gate@example.test commit-tree "$root" -m 'chore: start with an empty legacy folder')
+            commit=$(git -c user.name=Gate -c user.email=gate@example.test commit-tree "$root" -m 'chore: start with an empty folder')
             git update-ref refs/heads/main "$commit"
-            SH);
+            SH));
         self::assertTrue($setup->succeeded(), $setup->output);
         $sandbox->git('switch', '--quiet', '--create', 'change', 'main');
         $paragraph = $this->words(81, 'fresh');
@@ -707,7 +735,15 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox->write('ratchet/docs/README.md.json', '{"paragraphs": {"'.$this->key($paragraph).'": 81}}');
         $sandbox->commitAll('docs: list a new exception');
 
-        self::assertSame(['ratchet/docs.json on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+        self::assertSame([$location.' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function emptyFoldersOnTheTargetBranch(): array
+    {
+        return ['the shared file' => ['docs.json', 'ratchet/docs.json'], 'the list folder' => ['docs', 'ratchet/docs/']];
     }
 
     public function testAnInvalidFormerSharedListFileIsNeverRead(): void
