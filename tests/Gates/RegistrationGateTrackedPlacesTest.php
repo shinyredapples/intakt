@@ -156,6 +156,17 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         self::assertContains(sprintf(self::LOST_ANYWHERE, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testAnotherClassDeclaringTheNameOfARouteALoaderMovedToAnUnrelatedNameHidesNoConfigRouteOverIt(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        file_put_contents($sandbox->root.'/src/ShowProbeController.php', "\nfinal class Second\n{\n    #[Route('/second', name: 'probe_show_probe')]\n    public function __invoke(): void\n    {\n    }\n}\n", FILE_APPEND);
+        $second = str_replace('ShowProbeController', 'Second', self::CONTROLLER);
+        $sandbox->write('config/routes/moved.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$route = \$routes->get('probe_show_probe');\n\$routes->remove('probe_show_probe');\n\$routes->add('show', \$route);\n\$routes->add('show', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\$routes->addCollection(\$loader->import('".str_replace('\\', '\\\\', $second)."', 'attribute'));\n\nreturn \$routes;\n");
+
+        self::assertContains(sprintf(self::LOST_ANYWHERE, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testAConfigRouteOverACloneALoaderMadeUnderAnUnrelatedNameBesideTheIntactOriginalFailsTheGateAsLost(): void
     {
         $sandbox = $this->routeSandbox();
@@ -265,6 +276,46 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         $sandbox->write('config/routes/bytes.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? \"\\xFF\" : \"\\xFE\"]));\n\nreturn \$routes;\n");
 
         self::assertContains(self::DIFFERS, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because compiling a route removes a locale requirement its defaults repeat after it compiled the host with it, a route whose host requirement alone differs differs only before compiling.
+    public function testARouteWhoseHostRequirementAloneDiffersBetweenTheLoadsDiffers(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/host.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['_locale' => 'en', '_canonical_route' => 'show'], \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? ['_locale' => 'en'] : [], host: '{_locale}.example.test'));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testReferencesThatDifferOnlyInWhichValueTheirFirstOccurrenceHoldsDifferBetweenTheLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/references.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n[\$a, \$b] = [1, 2];\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? [&\$a, 2, &\$a] : [1, &\$b, &\$b]]));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because two answers without a digest would compare equal, a route file that empties the digest list of the hook's answer after the hook wrote it fails the gate closed.
+    public function testAnAnswerWithoutExactlyOneDigestOfTheLoadedRoutesFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/emptied.php', <<<'PHP'
+            <?php
+            register_shutdown_function(static function (): void {
+                $answer = dirname((string) ini_get('auto_prepend_file')).'/declared.json';
+                $read = is_file($answer) ? json_decode((string) file_get_contents($answer), true) : null;
+                if (is_array($read) && array_key_exists('loaded', $read)) {
+                    $read['loaded'] = [];
+                    file_put_contents($answer, json_encode($read));
+                }
+            });
+
+            return new \Symfony\Component\Routing\RouteCollection();
+            PHP);
+
+        self::assertSame([self::UNREADABLE.'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route, of attribute loads the gate did not watch or of exactly one digest of the loaded routes'], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     private function sandboxCopyingAnImportUnderAPrefix(): Sandbox

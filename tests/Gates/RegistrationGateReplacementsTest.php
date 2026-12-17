@@ -128,6 +128,16 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([self::REPLACEMENT], $result->findings);
     }
 
+    // Because Symfony refuses an alias that resolves in a circle, the gate on main failed on this config when it looked up the boot's names, and the gate keeps that lookup.
+    public function testReloadedAliasesInACircleAtTheNamesOfRoutesOnlyTheBootsFirstLoadRegistersFailTheGate(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /replaced\nprobe_show_probe_raw:\n    path: /replaced/raw\n");
+        $sandbox->write('config/routes/circle.php', "<?php\n\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$routes->addAlias('p_probe_show_probe', 'p_probe_show_probe_raw');\n\$routes->addAlias('p_probe_show_probe_raw', 'p_probe_show_probe');\n\nreturn \$routes;\n");
+
+        self::assertSame([self::UNREADABLE.'debug:router exited with 255'], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     #[DataProvider('firstLoadReplacementsThatChangeAValue')]
     public function testAConfigRouteOnlyTheBootsFirstLoadRegistersThatChangesAValueOfTheAttributeRouteFailsTheGate(string $change): void
     {

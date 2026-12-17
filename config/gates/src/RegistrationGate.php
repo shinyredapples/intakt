@@ -92,7 +92,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                                 $copy->followAs($load, $this->exposed);
                                 $routes->add((string) $name, $copy, $routes->getPriority((string) $name) ?? 0);
                             }
-                            $this->loads[] = ['routes' => $routes->all(), 'resources' => $routes->getResources()];
+                            $this->loads[] = ['routes' => $routes->all(), 'resources' => $routes->getResources(), 'class' => new ReflectionClass($class)->getName()];
                             // Because an import prefixes the names of every route and alias its collection holds when it applies a name prefix, also after config displaced a route of it, an alias per route that points at no route travels with the collection and ends under the name the route's place has in the final collection; a route's own name and defaults would not, since a displaced route leaves the collection and config may set any default.
                             // Because config may tell a collection that holds dangling aliases from one that holds none, only the following load adds them; the plain one keeps the check by recorded name alone, and the gate refuses routes that differ between the two.
                             foreach (null === $this->followed ? [] : array_keys($routes->all()) as $position => $name) {
@@ -165,10 +165,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $recorded = new SplObjectStorage();
             $loadedNames = [];
             $recordedAt = [];
-            foreach (null === $loads ? [] : array_column($loads->getArrayCopy(), 'routes') as $load => $loadedRoutes) {
+            // Because another class may declare a route under the same name, a recorded route counts by its name and the class whose load recorded it.
+            foreach (null === $loads ? [] : $loads->getArrayCopy() as $load => ['routes' => $loadedRoutes, 'class' => $declaring]) {
                 foreach (array_keys($loadedRoutes) as $position => $name) {
                     $loadedNames[$load.'.'.$position] = (string) $name;
-                    $recorded[$loadedRoutes[$name]] = (string) $name;
+                    $recorded[$loadedRoutes[$name]] = [(string) $name, $declaring];
                     $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
                 }
             }
@@ -194,6 +195,10 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $firstLoad = null === $booted ? [] : $booted->all();
+            // Because Symfony refuses an alias that resolves in a circle, every name the boot's first load held is looked up in the reload, as on main, so config whose aliases cannot resolve fails the gate closed.
+            foreach (array_keys($firstLoad) as $name) {
+                $routes->get((string) $name);
+            }
             $valuesOf = static function (Route $route, ?int $priority): array {
                 [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
                 ksort($defaults);
@@ -227,8 +232,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because a loader that copies the routes of a collection into another one leaves the aliases behind, a recorded route without a place, or one of a load a route of which was cloned, could end under any prefix of its loaded name besides its places, so a configured route whose name ends with that name is lost and the gate fails closed.
             $candidates = array_map(strval(...), array_keys($served + $firstLoad));
             $lost = [];
-            // Because a loader may move a route away from the name its place ends under, rename the place's alias, or put another route at it, a place counts as tracked only where one of its names serves a recorded route loaded under the place's own name, the one it recorded or one a second import of the class loaded, or a replacement the gate already names.
-            $untracked = !$follow ? [] : array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => isset($replaced[$name]) || (isset($served[$name]) && $recorded->offsetExists($served[$name]) && $recorded[$served[$name]] === $loadedNames[$key])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
+            // Because a loader may move a route away from the name its place ends under, rename the place's alias, or put another route at it, a place counts as tracked only where one of its names serves a recorded route the place's own class loaded under the place's own name, the one it recorded or one a second import of that class loaded, or a replacement the gate already names.
+            $untracked = !$follow ? [] : array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => isset($replaced[$name]) || (isset($served[$name]) && $recorded->offsetExists($served[$name]) && $recorded[$served[$name]] === [$loadedNames[$key], $recorded[$recordedAt[$key]][1]])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
             // Because a loader may also move a route to a name that keeps nothing of its loaded name before config displaces it there, or copy it to such a name and keep the original, an untracked place whose route the collection serves under no name, or one of a load a route of which was cloned, leaves every configured route lost anywhere.
             $servedRoutes = new SplObjectStorage();
             foreach ($served as $route) {
@@ -256,7 +261,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $listingOf = static fn (RouteCollection $collection): array => array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $controllerOf($route), 'pathRegex' => $route->compile()->getRegex()], $collection->all());
             // Because config may tell the following load's routes from plain ones, the gate compares what each load registered, with priorities and aliases, and refuses routes that differ.
             // Because config may change any value of a route, such as its methods, schemes, condition or a default, or point an alias elsewhere, every value of each route and the target of each alias count, and serialize() keeps every scalar exactly, also a string JSON cannot hold.
-            // Because running an object's code would let it answer anything, an object counts by its class and its properties as PHP stores them, read without calling a method of it, each value tagged by its type so no array reads like an object; the hook's own Route subclass counts as Route without its two properties. An object of an internal class or a subclass of one, other than an enum case or a stdClass, keeps state no property shows, so it gets a value drawn for this load and the gate fails closed. The controller counts as the listing shows it, since the unnamed list judges every other one. Because an array may hold itself by reference, a reference met before counts by the order it was first met in, which both loads share, so every value is read once and in full.
+            // Because running an object's code would let it answer anything, an object counts by its class and its properties as PHP stores them, read without calling a method of it, each value tagged by its type so no array reads like an object; the hook's own Route subclass counts as Route without its two properties. An object of an internal class or a subclass of one, other than an enum case or a stdClass, keeps state no property shows, so it gets a value drawn for this load and the gate fails closed. The controller counts as the listing shows it, since the unnamed list judges every other one. Because an array may hold itself by reference, a reference counts by the order it was first met in, which both loads share, at its first occurrence too, so every value is read once and in full.
             $followedClass = isset($followed) ? $followed::class : null;
             $valueOf = static function (mixed $value, SplObjectStorage $seen, ArrayObject $references) use (&$valueOf, $followedClass): array {
                 if (is_array($value)) {
@@ -269,6 +274,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                         }
                         if (null !== $reference) {
                             $references[$reference] = count($references);
+                            $items[$key] = ['referenced', $references[$reference], $valueOf($value[$key], $seen, $references)];
+                            continue;
                         }
                         $items[$key] = $valueOf($value[$key], $seen, $references);
                     }
@@ -292,15 +299,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return ['object', $value::class === $followedClass ? Route::class : $value::class, array_map(static fn (mixed $item): array => $valueOf($item, $seen, $references), $properties)];
             };
-            // Because compiling a route may write its locale into its path, the served collection is listed once, and its listing is the answer's own unless the boot loaded a collection of its own.
-            $listing = $listingOf($routes);
-            $loaded = [$listing, [], array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())];
+            // Because compiling a route compiles its host with requirements it may then remove, and may write its locale into its path, each route's values are read before the served collection is listed once, and its listing is the answer's own unless the boot loaded a collection of its own.
+            $values = [];
             foreach ($routes->all() as $name => $route) {
-                $values = $valuesOf($route, $routes->getPriority((string) $name));
-                $values[2] = array_replace($values[2], $controllerOf($route));
-                $loaded[1][(string) $name] = $valueOf($values, new SplObjectStorage(), new ArrayObject());
+                $own = $valuesOf($route, $routes->getPriority((string) $name));
+                $own[2] = array_replace($own[2], $controllerOf($route));
+                $values[(string) $name] = $valueOf($own, new SplObjectStorage(), new ArrayObject());
             }
-            $digest = hash('sha256', serialize($loaded));
+            $listing = $listingOf($routes);
+            $digest = hash('sha256', serialize([$listing, $values, array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())]));
             file_put_contents(%2$s, json_encode(['loaded' => [$digest], 'routes' => json_encode(null === $booted ? $listing : $listingOf($booted), JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys(array_filter($lost, static fn (bool $anywhere): bool => !$anywhere))), 'lostAnywhere' => array_map(strval(...), array_keys(array_filter($lost))), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
         });
 
@@ -568,9 +575,20 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $lost = $this->stringsIn($answer->lost ?? null);
         $lostAnywhere = $this->stringsIn($answer->lostAnywhere ?? null);
         $unobserved = $this->stringsIn($answer->unobserved ?? null);
-        $loaded = $this->stringsIn($answer->loaded ?? null);
+        $loaded = $this->digestIn($answer->loaded ?? null);
 
-        return in_array(null, [$classes, $unnamed, $replaced, $lost, $lostAnywhere, $unobserved, $loaded], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route, of attribute loads the gate did not watch or of the digest of the loaded routes' : ['loaded' => $loaded, 'routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'lost' => $lost, 'lostAnywhere' => $lostAnywhere, 'unobserved' => $unobserved];
+        return in_array(null, [$classes, $unnamed, $replaced, $lost, $lostAnywhere, $unobserved, $loaded], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route, of attribute loads the gate did not watch or of exactly one digest of the loaded routes' : ['loaded' => $loaded, 'routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'lost' => $lost, 'lostAnywhere' => $lostAnywhere, 'unobserved' => $unobserved];
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function digestIn(mixed $answered): ?array
+    {
+        // Because two answers without a digest would compare equal, an answer counts only with exactly one SHA-256 digest.
+        $digests = $this->stringsIn($answered);
+
+        return null !== $digests && 1 === count($digests) && 1 === preg_match('/\A[0-9a-f]{64}\z/', $digests[0]) ? $digests : null;
     }
 
     /**

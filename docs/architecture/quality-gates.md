@@ -491,11 +491,11 @@ That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks
 
 Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
 
-Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority) and each alias with its target, the hook's own aliases removed. The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
+Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority) and each alias with its target, the hook's own aliases removed. The values are read before the routes are compiled for the listing, since compiling compiles the host with a `_locale` requirement and may then remove that requirement. The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
 
 An object among a route's values counts by its class and the properties PHP stores for it, read without calling a method of it; each value is tagged by its type, so no array reads like an object. An object of an internal class or a subclass of one (except an enum case or a `stdClass`) keeps state no property shows, so it gets a value drawn for that load and the gate fails closed.
 
-The controller counts as the listing shows it. An array may hold itself by reference, so a reference met before (`ReflectionReference`) counts by the order it was first met in; every value is read in full, at any depth.
+The controller counts as the listing shows it. An array may hold itself by reference, so a reference (`ReflectionReference`) counts by the order it was first met in, its first occurrence tagged with that number too; every value is read in full, at any depth.
 
 When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
 
@@ -523,7 +523,7 @@ Route "x" replaces an attribute route of the same name: a route registered in co
 
 A loader that copies the routes of a collection into another one leaves the aliases behind, also when it keeps the collection itself beside the copy. A loader may also move a route away from the name its alias ends under, re-key the routes and copy the aliases unchanged, or rename the aliases themselves, since config can read them.
 
-So in the following load a place counts as tracked only when one of its alias names serves a recorded route loaded under the place's own name (the one it recorded, or one a second import of the class loaded) or a replacement the gate already names. An untracked place, and every place of a load one of whose routes was cloned, could end under any prefix of its loaded name.
+So in the following load a place counts as tracked only when one of its alias names serves a recorded route that the place's own class loaded under the place's own name (the one it recorded, or one a second import of that class loaded; a route another class declares under that name does not count) or a replacement the gate already names. An untracked place, and every place of a load one of whose routes was cloned, could end under any prefix of its loaded name.
 
 The hook then answers as `lost` each configured route whose name ends with that loaded name (a clone counts as configured, so the copies themselves are answered too). When the collection serves the untracked place's recorded route under no name at all, a loader may have moved it anywhere before config displaced it, so every configured route is `lost` anywhere.
 
@@ -611,7 +611,8 @@ These fail the gate:
 - a service list without a `kernel` class, since the routes are listed in a run that boots that class;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
-- a run that answers the imported classes without a valid route listing, a digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere` or an `unobserved` list.
+- a run whose reload holds aliases that resolve in a circle at a name the boot's first load held, since Symfony refuses such an alias when the hook looks up each of those names, as the gate on main did (named by the exit code);
+- a run that answers the imported classes without a valid route listing, exactly one SHA-256 digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere` or an `unobserved` list.
 
 Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
 
@@ -640,7 +641,8 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected as a replacement by recorded name: a route whose place config renamed onto a second attribute route, also by renaming only that route's marked alias onto a second attribute route's name;
 - rejected as a replacement and as differing between the loads: a route a PHP route file adds only when the loaded route is exactly a `Route`; rejected as differing: a route it adds only when it is not;
 - rejected as differing: a route whose methods alone differ between the loads, one whose only difference is a string JSON cannot hold, objects of one class with different state, an array shaped like an object beside the object, and an `ArrayObject` (an internal class); rejected as differing: two routes that differ only 65 levels deep; passing: a route that holds an object whose methods would throw, the same in both loads (none of them runs);
-- rejected as lost anywhere: a route over a clone a PHP route file made under an unrelated name beside the intact original;
+- rejected as lost anywhere: a route over a clone a PHP route file made under an unrelated name beside the intact original, and a route over the only copy of a route moved to an unrelated name while a second class declares the route's loaded name;
+- rejected as differing: a route whose `_locale` host requirement alone differs, and references that differ only in which value their first occurrence holds; failing: an answer whose digest list a route file emptied, and reloaded aliases in a circle at the names of routes only the boot's first load registers;
 - rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource, and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
