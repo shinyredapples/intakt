@@ -50,7 +50,7 @@ final readonly class ReviewProbes
 
     private const string TIMED_OUT = 'The probe %s was stopped: %s A stopped probe is no evidence.';
 
-        // ProbeRun's own install (600 seconds) and run (240) limits, because a canary given less may have been cut by the job's.
+    // ProbeRun's own install (600 seconds) and run (240) limits, because a canary given less may have been cut by the job's.
     private const int CANARY_OWN_SECONDS = 840;
 
     private const int KEPT_BUDGET_SECONDS = 86400;

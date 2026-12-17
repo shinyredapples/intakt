@@ -901,6 +901,18 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/clones'), ['.', '..'])));
     }
 
+    public function testATechnicalWritersJobGetsNoProbeToolWithEitherCli(): void
+    {
+        $this->docsJobVerdictOf($this->approving());
+        $claude = $this->seen;
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
+
+        foreach ([$claude, $this->seen] as $seen) {
+            self::assertStringNotContainsString('run_probe', $seen['prompt']);
+            self::assertStringNotContainsString(ProbeFolder::MOUNTED_AT, $seen['command']);
+        }
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-reviewer-in-job-'.bin2hex(random_bytes(6));
@@ -919,18 +931,6 @@ final class ReviewerInJobTest extends TestCase
             $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
         }
         new Filesystem()->remove($this->folder);
-    }
-
-    public function testATechnicalWritersJobGetsNoProbeToolWithEitherCli(): void
-    {
-        $this->docsJobVerdictOf($this->approving());
-        $claude = $this->seen;
-        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
-
-        foreach ([$claude, $this->seen] as $seen) {
-            self::assertStringNotContainsString('run_probe', $seen['prompt']);
-            self::assertStringNotContainsString(ProbeFolder::MOUNTED_AT, $seen['command']);
-        }
     }
 
     private function oversizedRequest(): ReviewRequest
