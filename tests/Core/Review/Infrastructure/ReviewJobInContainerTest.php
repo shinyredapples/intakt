@@ -24,8 +24,10 @@ use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use Intakt\Core\Job\Infrastructure\OrphanedJobs;
 use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\ProbeFolder;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
@@ -48,6 +50,9 @@ use Symfony\Component\Messenger\MessageBus;
 #[UsesClass(ClaudeCodeJobEvents::class)]
 #[UsesClass(ReportedUsage::class)]
 #[UsesClass(ReviewJobImages::class)]
+#[UsesClass(ReviewProbes::class)]
+#[UsesClass(ProbeFolder::class)]
+#[UsesClass(Fence::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(JobSpec::class)]
