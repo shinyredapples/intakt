@@ -64,7 +64,7 @@ final readonly class UnneededDocsEntries
     {
         $empty = [] === $list->paragraphs[$path] && null === $list->pageCeiling($path);
 
-        return $empty && DocsRatchetLayout::Split === $list->layout && $page instanceof MarkdownPage ? 'no entries left; delete the file' : '';
+        return $empty && $page instanceof MarkdownPage ? 'no entries left; delete the file' : '';
     }
 
     /**
