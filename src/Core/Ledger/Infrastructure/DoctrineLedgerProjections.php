@@ -60,7 +60,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         }
     }
 
-    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It builds the state again only at position 0, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its count cannot tell a late row from rows its snapshot misses; the state is marked behind and left for catchUp() in a transaction of its own. A state never applied is safe to build, because a writer that keeps it would have left a position. A state left behind is never built here, not even at position 0, because a removal marks it so, and this transaction's snapshot may still hold the rows the removal deleted (InnoDB's repeatable read).
+    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. Only SQLite applies rows here, because its write lock waits for every reader, so the transaction that holds it reads every commit, a removal's too; it builds the state again only at position 0, because a state never applied is safe to build: a writer that keeps it would have left a position. Another engine only checks under the lock and marks the state behind, because its snapshot may predate another writer's commit (InnoDB's repeatable read): its count cannot tell a late row from rows its snapshot misses, and it may still hold rows a removal deleted after a reader had already built the state again and cleared the mark, so rows read through it would bring them back. The next catchUp() applies them in a transaction that reads after the lock. A state left behind is never built here, not even at position 0, because a removal marks it so.
     public function catchUpWith(LedgerProjection $projection, int $stored): void
     {
         $applied = $this->lockedAppliedOf($projection);
@@ -72,6 +72,10 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         if (ProjectionPosition::BEHIND === $applied[1] || (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored))) {
             $this->markBehind($projection);
 
+            return;
+        }
+
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
             return;
         }
 
@@ -235,7 +239,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return [(int) $position, new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt)];
     }
 
-    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the write lock for every later request on the connection, as in BuildSlots. A failing rollback is not reported, so the caller gets the refused commit.
+    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the write lock for every later request on the connection, as in BuildSlots. It runs after any failed catch-up without an outer transaction, because a refused commit cannot be told from another failure. A failing rollback is not reported, so the caller gets the refused commit.
     private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
     {
         if (0 !== $outer) {
@@ -248,7 +252,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
                 $native->rollBack();
             }
 
-            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after a refused commit only.
+            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after every failed catch-up without an outer transaction.
             if ($native instanceof SQLite3) {
                 $native->exec('ROLLBACK');
             }

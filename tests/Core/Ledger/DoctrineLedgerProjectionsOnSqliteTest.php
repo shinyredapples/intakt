@@ -10,14 +10,17 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
 use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
+use Intakt\Core\Ledger\UseCase\RemoveReplayedEvents\RemoveReplayedEventsHandler;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PDO;
@@ -33,6 +36,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
+#[UsesClass(RemoveReplayedEvents::class)]
+#[UsesClass(RemoveReplayedEventsHandler::class)]
 final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
 {
     // Converted on insert, because the ledger stores its id as a UUID and its time in UTC.
@@ -109,8 +114,10 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertFalse($this->projections->isCaughtUp($this->projection));
     }
 
-    public function testAnAppendAboveTheAppliedOnesAppliesItsRowWithoutForgettingTheState(): void
+    // SQLite applies it in the append, because the transaction that holds its write lock reads every commit; another engine leaves it to the next catch-up, because the append's snapshot may predate another writer's commit. Both end with every row applied and the state never forgotten.
+    public function testAnAppendAboveTheAppliedOnesAppliesItsRowOnSqliteAndLeavesItToTheNextCatchUpElsewhere(): void
     {
+        $sqlite = $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
         $this->storeWithoutTheListener(1, 'first');
         $this->projections->catchUp($this->projection);
         $this->storeWithoutTheListener(2, 'second');
@@ -118,10 +125,12 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $this->connection->transactional(function (): void {
             $this->projections->catchUpWith($this->projection, 2);
         });
+        $both = [[1, '"first"'], [2, '"second"']];
+        self::assertSame($sqlite ? [$both, 2] : [[[1, '"first"']], 1], [$this->projection->applied, $this->appliedPosition()]);
 
-        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
-        self::assertSame(1, $this->projection->forgotten);
-        self::assertSame(2, $this->appliedPosition());
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([$both, 1, 2], [$this->projection->applied, $this->projection->forgotten, $this->appliedPosition()]);
     }
 
     // SQLite builds it in the append, because its write lock admits one writer; another engine leaves it to the next catch-up, which adds the position outside any transaction. Both end with every row applied.
@@ -219,8 +228,8 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         }
 
         $rows = $sqlite ? [[1, '"first"'], [3, '"third"']] : [[1, '"first"'], [2, '"second"'], [3, '"third"']];
-        // Only the rows all engines agree on, because on a statement snapshot (PostgreSQL's read committed) the append already sees the second row and applies the third.
-        self::assertSame([$sqlite, 1, array_slice($rows, 0, 2)], [$refused, $this->projection->forgotten, array_slice($this->projection->applied, 0, 2)]);
+        // Only SQLite applies in the append; another engine leaves both rows to the next catch-up.
+        self::assertSame([$sqlite, 1, $sqlite ? $rows : [[1, '"first"']]], [$refused, $this->projection->forgotten, $this->projection->applied]);
         // Or marked behind, because on a transaction snapshot (InnoDB's repeatable read) the append's count misses the other writer's row.
         self::assertContains($this->appliedRows(), [$this->rowsUpToTheAppliedPosition(), ProjectionPosition::BEHIND]);
 
@@ -431,6 +440,44 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame([[1, '"first"']], $this->projection->applied);
     }
 
+    // Forced order on two connections: this append's transaction reads first, then the other connection removes the demo row and catches up, which builds the state again without it and clears the mark, and only then does this append store its row. On InnoDB's repeatable read this transaction's snapshot still holds the removed row, so an append that applied rows read through it would bring the row back into a state its position then calls caught up. SQLite's write lock waits for every reader, so there the removal's commit is refused and the race cannot happen; PostgreSQL's read committed reads each statement after the removal.
+    public function testAnAppendWhoseSnapshotPredatesARemovalNeverBringsTheRemovedRowsBack(): void
+    {
+        $platform = $this->connection->getDatabasePlatform();
+        if ($platform instanceof SQLitePlatform) {
+            // Set here, because the mode stays in the shared file: in the write-ahead mode another test leaves, the removal's commit succeeds and this append's stale snapshot is refused instead.
+            self::assertSame('delete', $this->connection->fetchOne('PRAGMA journal_mode=DELETE'));
+        }
+        $other = DriverManager::getConnection($this->connection->getParams());
+        if ($platform instanceof SQLitePlatform) {
+            $other->executeStatement('PRAGMA busy_timeout = 0');
+        }
+        $demo = $this->rowOf(LedgerEventKind::ReviewStarted, 1, 'demo');
+        $this->connection->insert('ledger_event', $demo, self::ROW_TYPES);
+        $this->projections->catchUp($this->projection);
+        $removed = false;
+
+        try {
+            if ($platform instanceof AbstractMySQLPlatform) {
+                $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            }
+            $this->connection->beginTransaction();
+            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event');
+            $removed = $this->removedOn($other, $demo['id']);
+            $this->storeWithoutTheListener(2, 'live');
+            $this->projections->catchUpWith($this->projection, 2);
+            $this->connection->commit();
+        } finally {
+            $other->close();
+        }
+
+        self::assertSame(!$platform instanceof SQLitePlatform, $removed);
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame($removed ? [[2, '"live"']] : [[1, '"demo"'], [2, '"live"']], $this->projection->applied);
+        self::assertTrue($this->projections->isCaughtUp($this->projection));
+    }
+
     // Forced order on two connections: the other one holds a reader's lock, so SQLite refuses the catch-up's COMMIT as busy at once and keeps its transaction open, while DBAL already counts it as ended; left open, the write lock would refuse every later writer on the install.
     public function testACatchUpWhoseCommitIsRefusedLeavesNoTransactionOpen(): void
     {
@@ -520,6 +567,24 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
 
             return true;
         }
+    }
+
+    // Removed and caught up on the other connection, with the same recorded state as this one, as the kept table serves every connection; false when SQLite refuses the removal's commit while this connection reads.
+    private function removedOn(Connection $connection, mixed $event): bool
+    {
+        self::assertInstanceOf(Uuid::class, $event);
+
+        try {
+            new RemoveReplayedEventsHandler($connection)(new RemoveReplayedEvents([$event]));
+        } catch (Exception) {
+            // Any refusal, because DBAL's transactional() reports the busy commit as the failure of its own rollback (NoActiveTransaction); closed, because SQLite still holds the refused transaction's lock.
+            $connection->close();
+
+            return false;
+        }
+        new DoctrineLedgerProjections($connection)->catchUp($this->projection);
+
+        return true;
     }
 
     // Through its own statement outside a transaction, because that is how catchUp() adds a position, so a lock the append holds shows as a refusal here.

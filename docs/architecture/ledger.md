@@ -66,7 +66,7 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   `catchUp()` adds the row at position 0 before it opens its transaction, in a statement of its own (in a savepoint on SQLite inside an open transaction) that ignores the unique index's refusal when another writer added it first.
 
-  Inside an append, SQLite adds a missing row under its write lock, which admits one writer, while another engine first reads whether the row is there without a lock and, when its snapshot shows none, leaves the state and the row to the next `catchUp()`, so the append neither waits nor fails on it. With the row there, it applies every row of the kind above the stored position and stores the last one and the new count.
+  Inside an append, SQLite adds a missing row under its write lock, which admits one writer, while another engine first reads whether the row is there without a lock and, when its snapshot shows none, leaves the state and the row to the next `catchUp()`, so the append neither waits nor fails on it. With the row there, it locks it; on SQLite it then applies every row of the kind above the stored position and stores the last one and the new count, while another engine only checks the row and applies nothing (below).
 
   An append that finds no row takes no lock a later catch-up waits for, so a reader could apply a newer row before the append's own row commits below it, with no mark. The migration `Version20261215170000` therefore adds the board's build state (`Dashboard\Infrastructure\CurrentBuildState`) at position 0 before any build step is stored, so every append of a build step finds its row and takes its lock (#5085).
 
@@ -74,7 +74,7 @@ The ledger is Intakt's append-only event log, one table `ledger_event` (an auto-
 
   At position 0, when the stored row lies below the applied position, or when the ledger holds a different number of rows of the kind up to the applied position than were applied, it calls `forget()` and applies every row again. A different number means that a row's transaction committed after a later numbered one's on an engine that numbers rows before they commit (also by a writer without the listener), or that rows were removed.
 
-  Only a transaction whose reads see every commit before the lock does that: one `catchUp()` opens itself, any transaction on SQLite, and any at position 0. `catchUpWith()` and a `catchUp()` inside an open transaction on another engine leave the state and position as they are instead, because their snapshot may predate another writer's commit (MySQL's repeatable read), so its count cannot tell a late row from a missed one.
+  Only a transaction whose reads see every commit before the lock applies rows: one `catchUp()` opens itself, and any transaction on SQLite, whose write lock waits for every reader. `catchUpWith()` and a `catchUp()` inside an open transaction on another engine apply nothing and leave the state and position as they are, because their snapshot may predate another writer's commit (MySQL's repeatable read): its count cannot tell a late row from a missed one, and it may still hold rows a removal deleted after a reader had built the state again and cleared the mark, so rows read through it would bring them back (test `testAnAppendWhoseSnapshotPredatesARemovalNeverBringsTheRemovedRowsBack`). The next `catchUp()` applies them.
 
   They set `applied_rows` to `BEHIND` under the lock they hold, so the mark commits with the append that found the late row (#5085).
 

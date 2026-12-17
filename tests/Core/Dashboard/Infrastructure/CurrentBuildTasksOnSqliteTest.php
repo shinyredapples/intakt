@@ -238,8 +238,9 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
         self::assertEquals([[$this->newestPosition(), 1]], $before['position']);
         self::assertEquals([['in_flight' => 1, 'shown_last' => $this->newestPosition()]], array_map(static fn (array $task): array => ['in_flight' => $task['in_flight'], 'shown_last' => $task['shown_last']], $before['tasks']));
-        self::assertEquals([[$this->newestPosition() + 1, 2]], $inside['position']);
-        self::assertEquals(0, $inside['tasks'][0]['in_flight']);
+        // Only SQLite applies the step in the append; another engine leaves it to the next catch-up.
+        $applied = $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? [[[$this->newestPosition() + 1, 2]], 0] : [$before['position'], 1];
+        self::assertEquals($applied, [$inside['position'], $inside['tasks'][0]['in_flight']]);
         self::assertEquals($before, $after);
         self::assertEquals([new BuildTask('widgets', '1', true)], $this->current());
     }

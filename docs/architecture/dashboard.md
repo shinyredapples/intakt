@@ -267,13 +267,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
 
-  The same build input is also kept as each step is stored (#5084, part 1 of #5054), and the board page reads it from there (#5085, part 2), so old build history does not grow its build read.
+  The same build input is also kept from the stored steps, by each append on SQLite and by the next catch-up on the other engines (#5084, part 1 of #5054), and the board page reads it from there (#5085, part 2), so old build history does not grow its build read.
 
   `Infrastructure/CurrentBuildState` is a ledger projection of `build_step_ended` ([Projections](ledger.md)): it reads each row with `LedgerBuildSteps::taskRowOf()` and `stepOf()` and keeps one `Domain/CurrentBuildTask` row per task (table `dashboard_build_task`, keyed by a digest of the length-prefixed project and task).
 
   The board reads the shown tasks through the index `dashboard_build_task_shown` (`in_flight`, `shown_first`, `shown_last`, `task_key`, migration `Version20261216210000`) and finds each one's names by its key. Each row's `runs` grows with the task's history and stands before the shown fields, so a scan of the table would read all of it (test `CurrentBuildTasksOnSqliteTest::testAWarmReadOfTheKeptTasksDoesNotGrowWithTheirRuns`).
 
-  Migration `Version20261215170000` adds the position before any build step is stored, so every append applies its own step; steps stored before the upgrade are applied by the first catch-up, because the upgrade leaves an existing state behind. On SQLite, the trigger of `Version20261216100000` also marks the state behind when a row is stored below its applied position ([Projections](ledger.md)).
+  Migration `Version20261215170000` adds the position before any build step is stored, so every append locks it: on SQLite the append applies its own step, while on another engine it only checks and marks the state behind when it finds a late step, and the next catch-up applies the step; an append that finds the state `BEHIND` leaves it to the next catch-up on every engine. Steps stored before the upgrade are applied by the first catch-up, because the upgrade leaves an existing state behind. On SQLite, the trigger of `Version20261216100000` also marks the state behind when a row is stored below its applied position ([Projections](ledger.md)).
 
   The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id.
 
