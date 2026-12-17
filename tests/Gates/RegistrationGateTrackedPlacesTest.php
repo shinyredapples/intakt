@@ -249,6 +249,15 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testDefaultsThatDifferOnlyInTheirIntegerKeysDifferBetweenTheLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/keys.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', [\\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? 1 : 2 => 'value']));\n\nreturn \$routes;\n");
+
+        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testARouteWhoseOnlyDifferenceIsAStringJsonCannotHoldDiffersBetweenTheLoads(): void
     {
         $sandbox = $this->routeSandbox();

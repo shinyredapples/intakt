@@ -287,7 +287,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $loaded = [$listingOf($routes), [], array_map(static fn (Alias $alias): string => $alias->getId(), $routes->getAliases())];
             foreach ($routes->all() as $name => $route) {
                 $values = $valuesOf($route, $routes->getPriority((string) $name));
-                $values[2] = [...$values[2], ...$controllerOf($route)];
+                $values[2] = array_replace($values[2], $controllerOf($route));
                 $loaded[1][(string) $name] = $valueOf($values, new SplObjectStorage(), new ArrayObject());
             }
             $digest = hash('sha256', serialize($loaded));

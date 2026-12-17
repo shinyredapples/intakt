@@ -525,7 +525,7 @@ A route lost anywhere, which no rename clears:
 Route "x" may replace an attribute route whose final name the gate cannot tell, because a loader moved or copied that route out of the place the gate follows it by, so a config route under any name may stand in for it. Import the class with the "attribute" type and keep its routes where the import puts them, or remove the route from config.
 ```
 
-A loader that adds the very route objects of an import, uncopied, to a second collection under other names is out of scope: no hook sees that add, and the check by recorded name never covered those names either (issue #5082, Decisions).
+A known boundary, kept on purpose: when a loader adds the very route objects of an import, uncopied, to a second collection under other names, and config then replaces those entries, the gate passes. No hook runs when a route object is added to a collection, so the gate cannot see that add, and the check by recorded name never covered those names either. Refusing every config route whose name ends with an attribute route's name would be a guess by name: it would refuse a legitimate separate route such as `legacy_probe_show_probe` and still miss any other renaming (issue #5239, closed by the owner's decision of 2026-12-17).
 
 A route of the collection boot loaded is a replacement too when it stands under an attribute route's final name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
