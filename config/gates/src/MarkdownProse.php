@@ -8,10 +8,6 @@ final readonly class MarkdownProse
 {
     private const array BLOCK_STARTS = [MarkdownLineKinds::HEADING, MarkdownLineKinds::LIST_ITEM, MarkdownLineKinds::THEMATIC_BREAK];
 
-    // Because CommonMark runs an HTML block opened by "<!--" at the start of a line or list item to the line holding "-->", no blank line inside ends it.
-    private const string COMMENT_BLOCK = '/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?<!--/';
-    private const string COMMENT_CLOSING = '-->';
-
     public function __construct(
         private MarkdownCodeBlocks $codeBlocks,
         private MarkdownQuotes $quotes,
@@ -43,20 +39,20 @@ final readonly class MarkdownProse
         $runs = [];
         $depth = null;
         $position = $this->codeBlocks->start();
-        $inComment = false;
+        $comment = MarkdownCommentBlock::Outside;
 
         foreach ($lines as $index => $line) {
-            $verbatim = null !== $depth && ($inComment || null !== $position->fence);
+            $verbatim = null !== $depth && (MarkdownCommentBlock::Open === $comment || null !== $position->fence);
             [$lineDepth, $content] = $verbatim ? $this->quotes->unquoted($line, $depth) : $this->quotes->unquoted($line);
 
             if ($lineDepth !== $depth) {
                 $runs[] = [];
                 $depth = $lineDepth;
                 $position = $this->codeBlocks->start();
-                $inComment = false;
+                $comment = MarkdownCommentBlock::Outside;
             }
 
-            [$position, $inComment] = $this->codeAndCommentAfter($content, $position, $inComment);
+            [$position, $comment] = $this->codeAndCommentAfter($content, $position, $comment);
             $runs[array_key_last($runs)][$index + 1] = $content;
         }
 
@@ -72,11 +68,12 @@ final readonly class MarkdownProse
     {
         $paragraphs = [[]];
         $previous = '';
-        $inComment = false;
+        $comment = MarkdownCommentBlock::Outside;
         $afterComment = false;
 
         foreach ($this->outsideCode($run) as $number => $line) {
-            $startsAComment = !$inComment && 1 === preg_match(self::COMMENT_BLOCK, $line);
+            $inComment = MarkdownCommentBlock::Open === $comment;
+            $startsAComment = !$inComment && MarkdownCommentBlock::startsAt($line);
 
             // Because a code span never reaches past its block, a blank line, a new block, a comment block or the line after a heading or a comment block ends the text it may span.
             if (!$inComment && ($startsAComment || $afterComment || $this->startsABlock($line) || 1 === preg_match(MarkdownLineKinds::HEADING, $previous))) {
@@ -86,7 +83,7 @@ final readonly class MarkdownProse
             $paragraphs[array_key_last($paragraphs)][$number] = $line;
             $previous = $line;
             $afterComment = $inComment || $startsAComment;
-            $inComment = $this->commentOpenAfter($line, $inComment);
+            $comment = $comment->after($line);
         }
 
         return array_values(array_filter(array_map($this->withoutBlankLines(...), $paragraphs)));
@@ -101,12 +98,12 @@ final readonly class MarkdownProse
     private function outsideCode(array $run): array
     {
         $position = $this->codeBlocks->start();
-        $inComment = false;
+        $comment = MarkdownCommentBlock::Outside;
 
         foreach ($run as $number => $line) {
-            $wasInComment = $inComment;
-            [$position, $inComment] = $this->codeAndCommentAfter($line, $position, $inComment);
-            $run[$number] = !$wasInComment && MarkdownLineKind::Code === $position->kind ? '' : $line;
+            $inComment = MarkdownCommentBlock::Open === $comment;
+            [$position, $comment] = $this->codeAndCommentAfter($line, $position, $comment);
+            $run[$number] = !$inComment && MarkdownLineKind::Code === $position->kind ? '' : $line;
         }
 
         return $run;
@@ -114,32 +111,22 @@ final readonly class MarkdownProse
 
     // Because a fence marker inside a comment block is HTML and a comment opening inside code is code, every pass reads both through this one step.
     /**
-     * @return array{MarkdownFencePosition, bool}
+     * @return array{MarkdownFencePosition, MarkdownCommentBlock}
      */
-    private function codeAndCommentAfter(string $line, MarkdownFencePosition $position, bool $inComment): array
+    private function codeAndCommentAfter(string $line, MarkdownFencePosition $position, MarkdownCommentBlock $comment): array
     {
-        if ($inComment) {
-            return [$position, $this->commentOpenAfter($line, true)];
+        if (MarkdownCommentBlock::Open === $comment) {
+            return [$position, $comment->after($line)];
         }
 
         $position = $this->codeBlocks->after($line, $position);
 
-        return [$position, MarkdownLineKind::Code !== $position->kind && $this->commentOpenAfter($line, false)];
-    }
-
-    private function commentOpenAfter(string $line, bool $inComment): bool
-    {
-        return $inComment ? !str_contains($line, self::COMMENT_CLOSING) : $this->opensACommentBlock($line);
+        return [$position, MarkdownLineKind::Code === $position->kind ? $comment : $comment->after($line)];
     }
 
     private function startsABlock(string $line): bool
     {
         return '' === trim($line) || array_any(self::BLOCK_STARTS, static fn (string $pattern): bool => 1 === preg_match($pattern, $line));
-    }
-
-    private function opensACommentBlock(string $line): bool
-    {
-        return 1 === preg_match(self::COMMENT_BLOCK, $line, $opening) && !str_contains(substr($line, strlen($opening[0])), self::COMMENT_CLOSING);
     }
 
     /**
