@@ -6,6 +6,7 @@ namespace Intakt\Tests\Application;
 
 use Closure;
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -18,6 +19,7 @@ use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;
 use Intakt\Core\Server\Infrastructure\ProcessSettings;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\ReplayMarkBus;
 use NoDiscard;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -155,6 +157,7 @@ final class WorkerModeTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
         $container->set(Ledger::class, $ledger);
+        $container->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
         $container->set('command.bus', new StartedRoundBus());
         // Answered without the database, the marks and the stored round status alike, because the review page reads the ledger in memory and another test may be emptying the database.
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
@@ -259,6 +262,7 @@ final class WorkerModeTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
         $container->set(Ledger::class, $ledger);
+        $container->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
         $container->set('command.bus', new StartedRoundBus());
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
         $browser = $this->browserOn($kernel);

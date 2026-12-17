@@ -6,6 +6,7 @@ namespace Intakt\Core\Ledger\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -13,11 +14,15 @@ use Intakt\Core\Ledger\Contract\LedgerProjection;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Domain\ProjectionPosition;
+use PDO;
+use PDOException;
+use SQLite3;
+use SQLite3Exception;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
 
-// Through the connection, because the rows are applied inside the flush that stores a ledger row, where the entity manager takes no new queries or work.
+// Through the connection, because an append checks the state, and on SQLite applies its row, inside the flush that stores the ledger row, where the entity manager takes no new queries or work.
 #[AsAlias(LedgerProjections::class)]
 final readonly class DoctrineLedgerProjections implements LedgerProjections
 {
@@ -29,45 +34,71 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
 
     public function catchUp(LedgerProjection $projection): void
     {
-        if ($this->storedOf($projection) === $this->appliedOf($projection)) {
+        if ($this->isCaughtUp($projection)) {
             return;
         }
 
         if (!$this->readsEveryCommitOnceLocked()) {
-            $this->catchUpWith($projection, $this->storedOf($projection)[0]);
+            $this->catchUpWith($projection, $this->newestOf($projection));
 
             return;
         }
 
-        $this->addPosition($projection);
-        $this->connection->transactional(function () use ($projection): void {
-            $applied = $this->lockedPositionOf($projection);
-            if (null !== $applied) {
-                $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->storedOf($projection)[0]) ? $this->forgotten($projection) : $applied);
-            }
-        });
+        $outer = $this->connection->getTransactionNestingLevel();
+        try {
+            $this->addPosition($projection);
+            $this->connection->transactional(function () use ($projection): void {
+                $applied = $this->lockedPositionOf($projection);
+                if (null !== $applied) {
+                    $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->newestOf($projection)) ? $this->forgotten($projection) : $applied);
+                }
+            });
+        } catch (Exception $refused) {
+            $this->rollBackWhatTheRefusedCommitLeftOpen($outer);
+
+            throw $refused;
+        }
     }
 
-    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It builds the state again only at position 0, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its count cannot tell a late row from rows its snapshot misses; the state and its position are left for catchUp() in a transaction of its own. A state never applied is safe to build, because a writer that keeps it would have left a position.
+    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. Only SQLite applies rows here, because its write lock waits for every reader, so the transaction that holds it reads every commit, a removal's too; it builds the state again only at position 0, because a state never applied is safe to build: a writer that keeps it would have left a position. Another engine only checks under the lock and marks the state behind, because its snapshot may predate another writer's commit (InnoDB's repeatable read): its count cannot tell a late row from rows its snapshot misses, and it may still hold rows a removal deleted after a reader had already built the state again and cleared the mark, so rows read through it would bring them back. The next catchUp() applies them in a transaction that reads after the lock. A state left behind is never built here, not even at position 0, because a removal marks it so.
     public function catchUpWith(LedgerProjection $projection, int $stored): void
     {
         $applied = $this->lockedAppliedOf($projection);
 
-        if (null === $applied || (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored))) {
+        if (null === $applied) {
+            return;
+        }
+
+        if (ProjectionPosition::BEHIND === $applied[1] || (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored))) {
+            $this->markBehind($projection);
+
+            return;
+        }
+
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
             return;
         }
 
         $this->applyAfter($projection, 0 === $applied[0] ? $this->forgotten($projection) : $applied);
     }
 
-    /**
-     * @return array{int, int}
-     */
-    private function storedOf(LedgerProjection $projection): array
+    // The applied position against the newest row of its kind, one step down the ledger's index on kind and position, so a reader asking on every request never counts the kind's history. A row committed late below the applied position does not move the newest one, so the append that finds it marks the state behind instead (markBehind()), and on SQLite a row stored there without the listener is marked by the trigger of migration Version20261216100000.
+    public function isCaughtUp(LedgerProjection $projection): bool
     {
-        $stored = $this->connection->fetchNumeric('SELECT MAX(position), COUNT(*) FROM ledger_event WHERE kind = ?', [$projection->kind()->value]);
+        [$position, $rows] = $this->appliedOf($projection);
 
-        return [$this->numberOf($stored[0] ?? null), $this->numberOf($stored[1] ?? null)];
+        return ProjectionPosition::BEHIND !== $rows && $this->newestOf($projection) === $position;
+    }
+
+    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
+    private function readsEveryCommitOnceLocked(): bool
+    {
+        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
+    }
+
+    private function newestOf(LedgerProjection $projection): int
+    {
+        return $this->numberOf($this->connection->fetchOne('SELECT position FROM ledger_event WHERE kind = ? ORDER BY position DESC LIMIT 1', [$projection->kind()->value]));
     }
 
     /**
@@ -80,13 +111,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
     }
 
-    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
-    private function readsEveryCommitOnceLocked(): bool
-    {
-        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
-    }
-
-    // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read. Only SQLite adds a missing position inside the append, because its write lock admits one writer; on another engine two locking reads of a missing row take gap locks that let neither insert it (InnoDB's repeatable read), so a missing position is not locked there, and the state is left for catchUp(), which adds the position outside any transaction.
+    // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read. Only SQLite adds a missing position inside the append, because its write lock admits one writer; on another engine two locking reads of a missing row take gap locks that let neither insert it (InnoDB's repeatable read), so a missing position is not locked there, and the state is left for catchUp(), which adds the position outside any transaction. That append then holds no lock a catch-up waits for, so its row could commit below a position a reader applied meanwhile with no mark; a migration adds the board's build state before any step is stored, so its appends never take this path.
     /**
      * @return ?array{int, int}
      */
@@ -154,6 +179,12 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return $this->numberOf($this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [$projection->kind()->value, $position]));
     }
 
+    // Under the lock lockedAppliedOf() took, so it commits with the append that found the late row, and the next catchUp() outside a transaction builds the state again because no count equals it.
+    private function markBehind(LedgerProjection $projection): void
+    {
+        $this->connection->update(ProjectionPosition::TABLE, ['applied_rows' => ProjectionPosition::BEHIND], ['name' => $projection::class]);
+    }
+
     /**
      * @return array{int, int}
      */
@@ -206,6 +237,28 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $subject = $row['subject'];
 
         return [(int) $position, new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt)];
+    }
+
+    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the write lock for every later request on the connection, as in BuildSlots. It runs after any failed catch-up without an outer transaction, because a refused commit cannot be told from another failure. A failing rollback is not reported, so the caller gets the refused commit.
+    private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
+    {
+        if (0 !== $outer) {
+            return;
+        }
+
+        $native = $this->connection->getNativeConnection();
+        try {
+            if ($native instanceof PDO && $native->inTransaction()) {
+                $native->rollBack();
+            }
+
+            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after every failed catch-up without an outer transaction.
+            if ($native instanceof SQLite3) {
+                $native->exec('ROLLBACK');
+            }
+        } catch (PDOException|SQLite3Exception) {
+            return;
+        }
     }
 
     private function numberOf(mixed $value): int

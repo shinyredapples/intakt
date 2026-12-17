@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -320,7 +322,9 @@ final class ComponentStylesTest extends WebTestCase
     private function servedComponentSheet(): string
     {
         $browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
-        self::getContainer()->set(Ledger::class, new DashboardLedger());
+        $ledger = new DashboardLedger();
+        self::getContainer()->set(Ledger::class, $ledger);
+        self::getContainer()->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
         $page = $browser->request('GET', '/reviews');
         self::assertResponseIsSuccessful();
 
@@ -365,7 +369,9 @@ final class ComponentStylesTest extends WebTestCase
         }
 
         // Set again, because the browser's last request rebooted the kernel and dropped the ledger the base layout reads.
-        self::getContainer()->set(Ledger::class, new DashboardLedger());
+        $ledger = new DashboardLedger();
+        self::getContainer()->set(Ledger::class, $ledger);
+        self::getContainer()->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
 
         $twig = self::getContainer()->get(Environment::class);
         self::assertInstanceOf(Environment::class, $twig);
