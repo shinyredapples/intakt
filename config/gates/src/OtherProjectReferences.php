@@ -12,8 +12,8 @@ final readonly class OtherProjectReferences
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
     private const string OPT_IN = '/\A<!--\s*upstream-link:\s*(?!-->)\S/';
 
-    // Because the rest of an address, a query string too, is consumed unreported, it ends at every character that may close a Markdown link, so an adjacent address is still scanned.
-    private const string ADDRESS_REST = '[^\s<>()\[\]]*';
+    // Because the rest of an address, a query string too, is consumed unreported, it keeps its parentheses and brackets but ends at one that closes a Markdown link, so an adjacent address is still scanned.
+    private const string ADDRESS_REST = '(?(DEFINE)(?<rest>(?>[^\s<>()\[\]]++|\((?&rest)\)?|\[(?&rest)\]?)*))';
 
     /**
      * @return list<array{int, string}>
@@ -64,8 +64,8 @@ final readonly class OtherProjectReferences
     {
         $pattern = '~(?<![\w./@-])(?<shortOwner>'.self::OWNER.')/(?<shortRepository>'.self::REPOSITORY.')(?<shortId>#\d+|@[0-9a-f]{7,40})\b'
             .'|(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/(?<urlOwner>'.self::OWNER.')/(?<urlRepository>'.self::REPOSITORY.')/'
-            .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))'.self::ADDRESS_REST
-            .'|(?<![\w.-])(?:https?://|www\.)'.self::ADDRESS_REST.'~i';
+            .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))(?&rest)'
+            .'|(?<![\w.-])(?:https?://|www\.)(?&rest)'.self::ADDRESS_REST.'~i';
         preg_match_all($pattern, $line, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
 
         return array_values(array_filter(array_map($this->reported(...), $matches), static fn (?string $reference): bool => null !== $reference));

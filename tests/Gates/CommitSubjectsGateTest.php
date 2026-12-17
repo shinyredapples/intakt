@@ -75,6 +75,14 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         );
     }
 
+    public function testBalancedParenthesesInTheQueryOfAnotherProjectsAddressAreNotReported(): void
+    {
+        self::assertSame(
+            [[1, 'github.com/symfony/ai/pull/12']],
+            new OtherProjectReferences()->in('fix: see https://github.com/symfony/ai/pull/12?token=(private/repo@deadbeef)'),
+        );
+    }
+
     public function testAReferenceAfterAnAddressIsStillFound(): void
     {
         self::assertSame(
@@ -204,6 +212,9 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'a comment block in a list item across a blank line' => ["fix: round half up\n\n- <!--\n\n  symfony/ai#12\n  -->"];
         yield 'a quote marker inside a fence' => ["fix: round half up\n\n~~~\n> symfony/ai#12\n~~~"];
         yield 'a reference in the query of another address' => ['fix: see https://example.com/?next=other/repo#34'];
+        yield 'a reference in parentheses in the query of another address' => ['fix: see https://example.com/?token=(private/repo@deadbeef)'];
+        yield 'a quote marker inside a comment block' => ["fix: round half up\n\n<!--\n> symfony/ai#12\n-->"];
+        yield 'a deeper quote marker inside a quoted comment block' => ["fix: round half up\n\n> <!--\n> > symfony/ai#12\n> -->"];
     }
 
     #[DataProvider('stillLinkedOtherProjectReferences')]
@@ -235,6 +246,8 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after an inline comment opening a blank line ends' => ["fix: round half up\n\nSee <!--\n\nsymfony/ai#12 -->"];
         yield 'in the next list item after an unmatched backtick' => ["fix: round half up\n\n- see `this\n- symfony/ai#12 and `that"];
         yield 'on the line after a heading with an unmatched backtick' => ["fix: round half up\n\n## see `this\nsymfony/ai#12 and `that"];
+        yield 'after a comment block that follows an unmatched backtick' => ["fix: round half up\n\nSee `example\n<!-- note -->\nsymfony/ai#12 and `more"];
+        yield 'before a comment block that precedes an unmatched backtick' => ["fix: round half up\n\nSee `example symfony/ai#12\n<!-- note -->\nand `more"];
     }
 
     public function testAGithubPullRequestAddressRightAfterAnotherLinkFails(): void
