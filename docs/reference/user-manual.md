@@ -1441,9 +1441,15 @@ The `docs` gate keeps the documentation readable. A paragraph in `README.md` or 
 
 Paragraphs and pages that were already too long are listed under `ratchet/docs/`, a list apart from the PHPStan ratchet lists above: one JSON file per listed page, at the page's path plus `.json`, and `ratchet/docs/cleanup.json`, which names the cleanup issue, such as `{"cleanup": "#4053"}`.
 
-The list may only shrink: a new entry, a new file, a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid. While the list is not yet split, the single file `ratchet/docs.json` is read the same way.
+The list may only shrink: a new entry, a new file (other than the moved file of a renamed page, below), a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid.
 
-Once `ratchet/docs/` holds a file, `ratchet/docs.json` is no longer read, and a change that deletes `ratchet/docs/` after the target branch split the list fails.
+The former single file `ratchet/docs.json` is no longer read in your tree. It is read only from a target branch that has not split the list yet, so the change that splits it must keep the same entries.
+
+When you rename a listed page, move its file with it, for example `git mv ratchet/docs/docs/guide/old.md.json ratchet/docs/docs/guide/new.md.json`. The moved file passes when the old page (under `docs/` or the `README.md`) is gone, the new page is not on the target branch, each of its keys is in the old file and its paragraph is on the old page there, and none of its counts is higher than there.
+
+A file that lists a page count passes only when at least half of the words the new page counts (paragraphs, headings and table rows; a piece repeated on the page counts as often as the old page held it) were on the old page, the old page had a page limit and the count is no higher than the old page's words, so a new page cannot take a deleted page's count.
+
+A page renamed onto the name of another listed page that moves on in the same change is not recognized: rename them in two changes.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 
