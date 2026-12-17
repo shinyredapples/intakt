@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
-use Intakt\Core\Dashboard\UseCase\ShowError\ShowErrorController;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
+use Intakt\Core\Dashboard\UseCase\ShowError\ShowErrorController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Tests\Support\BehindLedgerProjections;
 use PHPUnit\Framework\Attributes\CoversClass;
