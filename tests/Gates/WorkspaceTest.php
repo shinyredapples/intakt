@@ -24,16 +24,16 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
-    // Because these gate tests name an exempt script only as workflow step text, a fake docker's arguments, a fake written into a sandbox or the exemption's own end-to-end test, and never run or read the script itself.
+    // Because these gate inputs name an exempt script only as workflow step text the gate tests read or fake, a fake docker's arguments, a fake written into a sandbox or the exemption's own end-to-end test, and never run or read the script itself.
     private const array PLACES_NAMING_AN_EXEMPT_EXECUTABLE = [
-        'bin/install-check' => ['tests/Gates/InstallCheckWorkflowTest.php'],
+        'bin/install-check' => ['.github/workflows/install-check.yml', 'tests/Gates/InstallCheckWorkflowTest.php'],
         'bin/install-check-demo' => [],
         'bin/journey' => [],
-        'bin/journey-alarm' => ['tests/Gates/InstallCheckWorkflowTest.php'],
+        'bin/journey-alarm' => ['.github/workflows/install-check.yml', '.github/workflows/journeys.yml', 'tests/Gates/InstallCheckWorkflowTest.php'],
         'bin/journey-check' => [],
-        'bin/journey-record' => ['tests/Gates/HighlightsWorkflowTest.php'],
-        'bin/pages' => ['tests/Gates/HighlightsWorkflowTest.php', 'tests/Gates/TestsGateTest.php'],
-        'bin/ui-check' => [],
+        'bin/journey-record' => ['.github/workflows/highlights.yml', 'tests/Gates/HighlightsWorkflowTest.php'],
+        'bin/pages' => ['.github/workflows/highlights.yml', 'tests/Gates/HighlightsWorkflowTest.php', 'tests/Gates/TestsGateTest.php'],
+        'bin/ui-check' => ['tests/Gates/TestsGateTest.php'],
     ];
     // Because these two files hold the exemption list and its pins, they name every exempt script.
     private const array FILES_HOLDING_THE_LIST = ['config/gates/src/Workspace.php', 'tests/Gates/WorkspaceTest.php'];
@@ -71,30 +71,54 @@ final class WorkspaceTest extends SandboxTestCase
         }
     }
 
-    public function testEveryExemptExecutableExistsAndHasItsPlacesPinned(): void
+    public function testEveryExemptExecutableHasItsPlacesPinned(): void
     {
         self::assertSame(array_keys(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE), Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
-
-        foreach (Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE as $path) {
-            self::assertFileExists(dirname(__DIR__, 2).'/'.$path);
-        }
     }
 
-    // Because a gate test that starts to run or read an exempt script would otherwise be skipped on a change that breaks it.
+    // Because a gate input that starts to run or read an exempt script would otherwise be skipped on a change that breaks it.
     #[DataProvider('exemptExecutables')]
     public function testAnExemptExecutableIsNamedOnlyAtItsPinnedPlaces(string $path): void
     {
         $home = dirname(__DIR__, 2);
-        $naming = [];
-        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->sortByName() as $file) {
-            $relative = substr($file->getPathname(), strlen($home) + 1);
+        $directories = [];
+        $files = [];
+        foreach ([...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS] as $input) {
+            if (is_dir($home.'/'.$input)) {
+                $directories[] = $home.'/'.$input;
+            } elseif (is_file($home.'/'.$input)) {
+                $files[] = $input;
+            }
+        }
 
-            if (!in_array($relative, self::FILES_HOLDING_THE_LIST, true) && 1 === preg_match('~'.preg_quote($path, '~').'(?![\w-])~', $file->getContents())) {
+        foreach (new Finder()->files()->in($directories)->ignoreDotFiles(false)->ignoreVCS(true) as $file) {
+            $files[] = substr($file->getPathname(), strlen($home) + 1);
+        }
+
+        $naming = [];
+        foreach (array_unique($files) as $relative) {
+            $skipped = in_array($relative, self::FILES_HOLDING_THE_LIST, true) || in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true);
+
+            if (!$skipped && 1 === preg_match('~'.preg_quote($path, '~').'(?![\w-])~', (string) file_get_contents($home.'/'.$relative))) {
                 $naming[] = $relative;
             }
         }
 
-        self::assertSame(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE[$path] ?? [], $naming, $path.' is named by a gate test outside its pinned places: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the place if it only names the script');
+        sort($naming);
+        self::assertSame(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE[$path] ?? [], $naming, $path.' is named by a gate input outside its pinned places: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the place if it only names the script');
+    }
+
+    public function testDeletingAnExemptExecutableRunsTheGateTests(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('bin/ui-check', "#!/bin/sh\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->git('rm', '--quiet', 'bin/ui-check');
+        $sandbox->commitAll('chore: delete bin/ui-check');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     #[DataProvider('exemptExecutables')]

@@ -109,6 +109,18 @@ final class TestsGateTest extends SandboxTestCase
         self::assertStringContainsString('the gates pass ran', $run->findingsOf('tests'));
     }
 
+    public function testDeletingAnExemptExecutableRunsTheGatesPass(): void
+    {
+        $sandbox = $this->branchOffABaseWithAFailingGateTest(['bin/ui-check' => "#!/bin/sh\n"]);
+        $sandbox->git('rm', '--quiet', 'bin/ui-check');
+        $sandbox->commitAll('chore: delete the ui check script');
+
+        $run = $sandbox->check('--only=tests', '--base=main');
+
+        self::assertTrue($run->failed('tests'), $run->output());
+        self::assertStringContainsString('the gates pass ran', $run->findingsOf('tests'));
+    }
+
     public function testAChangeToTheGateTestsRunsTheGatesPass(): void
     {
         $sandbox = $this->branchOffABaseWithAFailingGateTest();
@@ -139,10 +151,16 @@ final class TestsGateTest extends SandboxTestCase
         self::assertStringContainsString('git', $run->findingsOf('tests'));
     }
 
-    private function branchOffABaseWithAFailingGateTest(): Sandbox
+    /**
+     * @param array<string, string> $baseFiles
+     */
+    private function branchOffABaseWithAFailingGateTest(array $baseFiles = []): Sandbox
     {
         $sandbox = $this->sandboxWith('tests-clean');
         $sandbox->write('tests/Gates/GateTest.php', self::FAILING_GATE_TEST);
+        foreach ($baseFiles as $path => $contents) {
+            $sandbox->write($path, $contents);
+        }
         $sandbox->startRepository();
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
