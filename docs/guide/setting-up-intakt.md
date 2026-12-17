@@ -37,7 +37,7 @@ When Intakt runs its jobs in Docker containers, it also checks that Docker can s
 
 Intakt stops right at start, and its log names a project, a tier and `claude` or `codex`? The judge, sizing and the escalation review run inside Intakt, so a tier on `claude_code` or `codex` needs that tool in Intakt's container, and every start checks it. The image ships `claude`, not `codex`: install the missing tool there, or map the tier to another provider.
 
-If the log says the tool is not in the review image, the tier is used only by reviewers in review jobs, and the tool is missing from the review image's tool list instead. `php bin/console intakt:ai:check-startup-clis` checks again without a restart ([details](../reference/user-manual.md#capability-tiers-per-project)).
+If the log says the tool is not in the build manifest of the review image, the tier is used only by reviewers in review jobs, and the tool is missing from the review image's tool list instead. `php bin/console intakt:ai:check-startup-clis` checks again without a restart ([details](../reference/user-manual.md#capability-tiers-per-project)).
 
 ## Adding Intakt to a project you already have
 

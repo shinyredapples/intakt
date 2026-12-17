@@ -197,6 +197,9 @@ final class CliManifestTest extends TestCase
         yield 'executable whose target climbs back to the package folder' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => 'bin/..']]]]];
         yield 'executable whose target leaves the package' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '../other/cli.js']]]]];
         yield 'executable whose target is an absolute path' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => '/usr/bin/env']]]]];
+        yield 'executable whose target climbs back with a backslash' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => 'bin\\..']]]]];
+        yield 'executable whose target holds a backslash' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => 'a\\b']]]]];
+        yield 'executable whose target holds a NUL byte' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => "cli.js\0"]]]]];
         yield 'executable whose target is a folder' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['codex' => 'bin/']]]]];
         yield 'one good executable and one without a target' => [['packages' => ['node_modules/tool' => ['version' => '1.2.3', 'bin' => ['tool' => 'cli.js', 'codex' => null]]]]];
     }

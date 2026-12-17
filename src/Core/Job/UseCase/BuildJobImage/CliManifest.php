@@ -41,6 +41,7 @@ final readonly class CliManifest
     public static function executablesFrom(string $manifest): array
     {
         $packages = self::pinnedPackages($manifest);
+        // Trusted as npm wrote it: a hand-edited lock that locks the pinned version but records other commands passes, and only the image build shows what npm installs.
         $lock = dirname($manifest).'/package-lock.json';
         $locked = self::lockedPackages($lock, self::read($lock));
         $executables = [];
@@ -145,10 +146,10 @@ final readonly class CliManifest
         return [] !== $entries && $valid === $entries ? array_map(strval(...), array_keys($valid)) : throw JobImageNotBuilt::unusableCliManifest($lock, 'it records no executable of '.$package);
     }
 
-    // A relative path that ends in a file inside the package, because npm links no command for a target such as ".", "/" or "bin/..".
+    // A relative path that ends in a file inside the package, because npm links no command for a target such as ".", "/", "bin/.." or "bin\\..", and no path holds a NUL byte.
     private static function namesAFile(mixed $target): bool
     {
-        if (!is_string($target) || '' === $target || str_starts_with($target, '/')) {
+        if (!is_string($target) || '' === $target || str_starts_with($target, '/') || str_contains($target, '\\') || str_contains($target, "\0")) {
             return false;
         }
 

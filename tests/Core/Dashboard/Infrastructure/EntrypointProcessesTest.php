@@ -358,8 +358,9 @@ final class EntrypointProcessesTest extends TestCase
 
         $errors = (string) preg_replace('/\s*\n\s*/', ' ', $this->entrypoint->getErrorOutput());
         self::assertSame(1, $this->entrypoint->getExitCode(), $errors);
-        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs.', $errors);
+        self::assertStringContainsString('Project "alpha", tier "standard": the codex CLI is not in the build manifest of the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs.', $errors);
         self::assertStringContainsString('names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started; the project, tier and CLI are named above', $errors);
+        self::assertFileDoesNotExist($this->directory.'/codex-calls');
         self::assertFileDoesNotExist($this->directory.'/recovery');
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
     }

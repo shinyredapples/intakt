@@ -1685,7 +1685,7 @@ The image ships `claude` but not `codex`. Since the judge, sizing and the escala
 A tier whose only calls run in a review job is checked against the review image instead, not against Intakt's container: its CLI must be one of the commands the packages in `docker/job/cli/package.json` install into every review image (today `claude` and `codex`, as `docker/job/cli/package-lock.json` records them). When it is not, nothing starts either:
 
 ```
-[ERROR] Project "alpha", tier "standard": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs. Add a package that provides codex to the review image's CLIs (docker/job/cli/package.json), or map the tier to another provider.
+[ERROR] Project "alpha", tier "standard": the codex CLI is not in the build manifest of the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs. Add a package that provides codex to the review image's CLIs (docker/job/cli/package.json) and regenerate its package-lock.json, or map the tier to another provider.
 ```
 
 A manifest or lock that cannot be read stops boot too, but then whether the CLI is there is unknown: the message says so, names the file and the reason, and asks you to repair `docker/job/cli/package.json` and its `package-lock.json` instead of adding a package. `php bin/console intakt:ai:check-startup-clis` runs the same checks by hand.

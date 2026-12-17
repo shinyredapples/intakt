@@ -257,7 +257,7 @@ final readonly class CheckStartupClisCommand
     {
         $template = match (true) {
             CliCallLocation::InProcess === $need['location'] => 'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.',
-            self::NOT_PROVIDED === $reason => 'Project "%s", tier "%s": the %s CLI is not in the review image (%s); its callers in review jobs: %s. Add a package that provides %s to the review image\'s CLIs (docker/job/cli/package.json), or map the tier to another provider.',
+            self::NOT_PROVIDED === $reason => 'Project "%s", tier "%s": the %s CLI is not in the build manifest of the review image (%s); its callers in review jobs: %s. Add a package that provides %s to the review image\'s CLIs (docker/job/cli/package.json) and regenerate its package-lock.json, or map the tier to another provider.',
             default => 'Project "%s", tier "%s": whether the review image has the %s CLI is unknown (%s); its callers in review jobs: %s. Repair docker/job/cli/package.json and its package-lock.json so the review image\'s CLIs can be read, then check %s again.',
         };
 

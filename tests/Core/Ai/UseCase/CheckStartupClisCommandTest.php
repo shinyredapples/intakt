@@ -163,7 +163,7 @@ final class CheckStartupClisCommandTest extends TestCase
         $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob), new CliCallSite('reviewer security', CliCallLocation::ReviewJob)], $this->reviewImageWith('claude'));
 
         self::assertSame(1, $tester->getStatusCode());
-        self::assertStringContainsString('Project "alpha", tier "light": the codex CLI is not in the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs, reviewer security.', $this->flat($tester->getErrorOutput()));
+        self::assertStringContainsString('Project "alpha", tier "light": the codex CLI is not in the build manifest of the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs, reviewer security.', $this->flat($tester->getErrorOutput()));
     }
 
     public function testAReviewImageWhoseCliListIsUnknownFailsWithTheReason(): void
