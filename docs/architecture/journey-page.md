@@ -44,7 +44,7 @@ The command computes everything before it writes, then writes each SVG and last 
 
 Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` gets `?v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Only a quoted value that is exactly `assets/<file>` changes; a bare value, a leading `./`, a query or a fragment stays as written. The `rel` value may be quoted or bare (`rel=stylesheet`).
 
-Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone. Every other tag is skipped whole with its quoted values, so a tag written inside an attribute value stays as written. An unclosed `<script>` tag makes the tags after it count as its body, so they are left alone.
+Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone. Every other tag is skipped whole with its quoted values, so a tag written inside an attribute value stays as written. A text element's opening tag is read with its quoted values before its closing tag is looked for, so `<textarea data-example="</textarea>">` does not end the text. An unclosed `<script>` or text element makes the rest of the page count as its body, so the tags after it are left alone.
 
 If a replacement fails, `bin/pages` exits with the PCRE error before writing the site. GitHub Pages sends `cache-control: max-age=600`, so without the version a browser could style a new page with its cached old stylesheet.
 

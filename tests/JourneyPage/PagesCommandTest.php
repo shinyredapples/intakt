@@ -208,6 +208,29 @@ final class PagesCommandTest extends TestCase
         );
     }
 
+    public function testAClosingTagInsideAQuotedValueOfATextElementDoesNotEndItsText(): void
+    {
+        $page = "<!doctype html>\n<textarea data-example=\"</textarea>\"><script src=\"assets/theme.js\"></script></textarea>\n"
+            ."<title data-x='</title>'><link rel=\"stylesheet\" href=\"assets/site.css\"></title>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', $page."<script src=\"assets/theme.js\"></script>\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame($page.'<script src="assets/theme.js?v='.$this->version('assets/theme.js')."\"></script>\n", $this->site('index.html'));
+    }
+
+    public function testTheRestOfThePageAfterAnUnclosedTextElementIsPublishedByteForByte(): void
+    {
+        $rest = "<textarea>\n<script src=\"assets/theme.js\"></script>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
+        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n".$rest);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame("<!doctype html>\n".$rest, $this->site('index.html'));
+    }
+
     public function testTheRestOfThePageAfterAnUnclosedScriptIsPublishedByteForByte(): void
     {
         $body = "const example = '<link rel=\"stylesheet\" href=\"assets/site.css\">';\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
