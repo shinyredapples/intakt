@@ -33,7 +33,7 @@ final readonly class ReviewProbes
 
     private const string UNAVAILABLE = 'Probes are unavailable in this review: %s '.self::NOTHING_RAN;
 
-    private const string NO_TARGET = 'Intakt recorded no repository for this round to run them in.';
+    private const string NO_TARGET = 'Intakt recorded no repository for this round, or does not trust its author at this head.';
 
     private const string CANARY_FAILED = 'Intakt\'s canary probe failed at this head, so the probe path is broken.';
 

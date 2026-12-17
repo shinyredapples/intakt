@@ -42,11 +42,13 @@ final readonly class ProbeRun
     private const int INSTALL_SECONDS = 600;
 
     // The lines bin/instance and bin/probe print last, so harness diagnostics are never a run's evidence.
-    private const string KILLED = '/^the command ran longer than \d+ seconds and was killed$/D';
+    private const string KILLED = '/the command ran longer than \d+ seconds and was killed$/D';
 
     private const int KILLED_EXIT = 124;
 
     private const string NOT_READY = 'the instance did not become ready: ';
+
+    private const string NOT_STARTED = 'cannot start the offline instance';
 
     // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
     private const int PROBE_SECONDS = 240;
@@ -254,7 +256,7 @@ final readonly class ProbeRun
         return $this->harnessEndOf($this->tailOf($tail), $exitCode, $seconds);
     }
 
-    // A run only when bin/probe's last line ends with the exit its process really ended with and the line before is no harness stop, because bin/instance's kill and a boot that never got ready both exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
+    // A run only when bin/probe's last line ends with the exit its process really ended with and the line before is no harness stop, because the harness's own stops exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
     private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
     {
         $lines = explode("\n", rtrim($output, "\n"));
@@ -263,7 +265,7 @@ final readonly class ProbeRun
         return match (true) {
             !str_ends_with(end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             self::KILLED_EXIT === $exitCode && 1 === preg_match(self::KILLED, $before) => ProbeOutcome::timedOut('bin/instance killed it at its own time limit.', $seconds),
-            str_starts_with($before, self::NOT_READY) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            0 !== $exitCode && (str_contains($before, self::NOT_READY) || str_ends_with($before, self::NOT_STARTED)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             default => ProbeOutcome::ran($exitCode, $output, $seconds),
         };
     }

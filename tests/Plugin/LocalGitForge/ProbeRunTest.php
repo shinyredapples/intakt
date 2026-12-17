@@ -98,10 +98,15 @@ final class ProbeRunTest extends TestCase
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]
     #[TestWith(["the instance did not become ready: no status reported\nFailed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
     #[TestWith(["Failed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
+    #[TestWith(["...the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["loading...the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["cannot start the offline instance\n", 1, ProbeState::PathBroken])]
+    #[TestWith(['..F', 1, ProbeState::Ran])]
     public function testOnlyAProbeTheHarnessRanToItsEndIsARun(string $printed, int $exit, ProbeState $state): void
     {
         self::assertStringContainsString("'the command ran longer than '", (string) file_get_contents(__DIR__.'/../../../bin/instance'));
         self::assertStringContainsString("'the instance did not become ready: '", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        self::assertStringContainsString('"cannot start the offline instance\n"', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
         $outcome = $this->probeAt($head, sprintf("<?php\nusleep(100000);\nfwrite(STDERR, %s);\nexit(%d);\n", var_export($printed, true), $exit));

@@ -16,6 +16,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -58,14 +59,27 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
 
     public function testAJobReviewOfARoundReadFromARepositoryRunsItsProbesAtTheRoundsHeadWithItsBaseAsTheHarness(): void
     {
-        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $asked = [];
+        $authors = self::createStub(AuthorTrust::class);
+        $authors->method('isAuthorTrusted')->willReturnCallback(static function (ChangeId $change, CommitId $head) use (&$asked): bool {
+            $asked[] = [$change, $head];
+
+            return true;
+        });
+        $fixture = new RoundFixture(
+            self::getContainer(),
+            engine: new ContainerEngine('docker'),
+            authors: $authors,
+        );
         $source = new ChangeSource('/repos/alpha', 'main');
         $fixture->startFromSource($source);
         $vendor = new VerdictPerRole();
 
         $fixture->deliver($fixture->bus->messages[0], $vendor);
 
-        $commits = $fixture->reviewer($fixture->bus->messages[0]->reviewerId)->round()->identity()->commits;
+        $round = $fixture->reviewer($fixture->bus->messages[0]->reviewerId)->round();
+        $commits = $round->identity()->commits;
+        self::assertEquals([[new ChangeId($round->change()), $commits->head]], $asked);
         $target = $vendor->jobs[0]?->probes->target;
         self::assertInstanceOf(ProbeTarget::class, $target);
         self::assertEquals($source, $target->at->source);
