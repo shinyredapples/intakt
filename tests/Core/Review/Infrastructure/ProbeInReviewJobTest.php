@@ -78,7 +78,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
 
-// A probe's whole way from a reviewer in a job to its finding: the real job script and probe tool under a scripted Codex, the runner's looks made by a loop because there is no Docker daemon here, and a stand-in sandbox, because a real probe needs a container engine.
+// A probe's whole way from a reviewer in a job to its finding, with a loop for the runner's looks and a stand-in sandbox, because there is no container engine here.
 #[CoversClass(ReviewerInJob::class)]
 #[CoversClass(ProbeRequests::class)]
 #[CoversClass(ReviewProbes::class)]
