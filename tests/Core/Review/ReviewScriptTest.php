@@ -875,7 +875,7 @@ final class ReviewScriptTest extends TestCase
         self::assertSame($this->disabledCodexFeatures(), $this->valuesOf('--disable', $this->recordedLines('arguments')));
     }
 
-    // Each call is a way a steered model could hand Intakt something other than one probe.
+    // One call each, because each is a way a steered model could hand Intakt something other than one probe.
     public function testTheProbeToolRefusesEveryCallThatIsNotOneProbeWithinItsLimitAndHandsNothingOver(): void
     {
         $this->givenACodexThatCalls([

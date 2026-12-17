@@ -192,7 +192,7 @@ final class ProbeInReviewJobTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-        // Scripted, because no test reaches a vendor; the evidence claims an output Intakt never recorded.
+    // Scripted, because no test reaches a vendor; the evidence claims an output Intakt never recorded.
     private function givenACodexThatRunsAProbeAndCitesIt(string $claimed): void
     {
         $calls = json_encode([['run_probe', ['name' => 'CartProbe.php', 'content' => self::PROBE]]], JSON_THROW_ON_ERROR);
@@ -228,7 +228,7 @@ final class ProbeInReviewJobTest extends TestCase
         return new ReviewerInJob(RemembersNothing::prompt(), new JobPrompt(new ResponseFormatFactory()), new HeadClones(new Filesystem(), $this->folder.'/clones'), $job, $logins, new VerdictParser(), Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(), StoredSerializerFactory::create());
     }
 
-    // Looks every 50 milliseconds, as ContainerJobRunner looks every 30 seconds and a request is only seen at a look; the clone is read-only, as the job's mount makes it.
+    // Every 50 milliseconds, because ContainerJobRunner looks every 30 seconds and a request is only seen at a look; read-only, because the job's mount makes the clone so.
     private function ranWithLooks(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
     {
         $this->clone = $spec->inputs[0]->hostPath;

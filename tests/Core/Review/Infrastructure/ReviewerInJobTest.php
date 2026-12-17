@@ -211,19 +211,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringContainsString('{"probe": "<the run>", "output": ""}', $this->seen['prompt']);
     }
 
-    public function testATechnicalWritersJobGetsNoProbeToolWithEitherCli(): void
-    {
-        $this->docsJobVerdictOf($this->approving());
-        $claude = $this->seen;
-        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
-
-        foreach ([$claude, $this->seen] as $seen) {
-            self::assertStringNotContainsString('run_probe', $seen['prompt']);
-            self::assertStringNotContainsString(ProbeFolder::MOUNTED_AT, $seen['command']);
-        }
-    }
-
-    // The reviewer writes the probe and holds the job's login.
+    // Redacted, because the reviewer writes the probe and holds the job's login.
     public function testTheJobsLoginInARecordedProbeIsRedactedFromTheEvidence(): void
     {
         $probes = new JobProbes();
@@ -931,6 +919,18 @@ final class ReviewerInJobTest extends TestCase
             $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
         }
         new Filesystem()->remove($this->folder);
+    }
+
+    public function testATechnicalWritersJobGetsNoProbeToolWithEitherCli(): void
+    {
+        $this->docsJobVerdictOf($this->approving());
+        $claude = $this->seen;
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
+
+        foreach ([$claude, $this->seen] as $seen) {
+            self::assertStringNotContainsString('run_probe', $seen['prompt']);
+            self::assertStringNotContainsString(ProbeFolder::MOUNTED_AT, $seen['command']);
+        }
     }
 
     private function oversizedRequest(): ReviewRequest

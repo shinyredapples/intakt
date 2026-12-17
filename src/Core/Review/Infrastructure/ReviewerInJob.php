@@ -69,7 +69,7 @@ final readonly class ReviewerInJob implements JobReviewer
         try {
             $wholeDiff = $this->wholeDiffFor($request, $model);
             $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
-                        // None in the docs lane, because it may run no probe (docs/design/05-architecture/14-threat-model.md).
+            // None in the docs lane, because it may run no probe (docs/design/05-architecture/14-threat-model.md).
             $probes = ReviewLane::Docs === $request->conversation->lane ? null : $job->probes;
             $prompt = $this->promptFor($request, $model, $diffFile);
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $probes);

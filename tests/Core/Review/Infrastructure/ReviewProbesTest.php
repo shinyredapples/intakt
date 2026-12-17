@@ -117,7 +117,7 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
-    // The canary's install rounds up to both its seconds, with one still left after it; the second probe stands for a retry job.
+    // Not kept, because the install rounds up to both its seconds though one is left after it; the second probe stands for a retry job.
     public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
     {
         $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 2 seconds the probe was given, so the probe did not run.');
@@ -188,7 +188,7 @@ final class ReviewProbesTest extends TestCase
         self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
     }
 
-    // Seconds left are asked before the canary, for it and after it.
+    // Asked before the canary, for it and after it, so the canary's spending counts.
     public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
     {
         $this->givenTheCanaryPasses();
@@ -227,7 +227,7 @@ final class ReviewProbesTest extends TestCase
         self::assertSame(9, $probes->budget()->runs);
     }
 
-    // Its output is Intakt's own message, also when the boot used the time before the probe started.
+    // Not citable, because its output is Intakt's own message, also when the boot used the time.
     public function testATimedOutProbeIsChargedButCannotBeCited(): void
     {
         $this->givenTheCanaryPasses();
@@ -242,7 +242,7 @@ final class ReviewProbesTest extends TestCase
         self::assertSame(9, $probes->budget()->runs);
     }
 
-    // A restarted worker builds the review's probes again.
+    // Kept, because a restarted worker builds the review's probes again.
     public function testABudgetSpentInOneDeliveryOfAReviewStaysSpentInTheNext(): void
     {
         $budgets = new ArrayAdapter();
