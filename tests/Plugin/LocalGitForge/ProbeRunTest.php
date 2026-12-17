@@ -9,7 +9,9 @@ use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeBudget;
+use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeRan;
@@ -58,7 +60,9 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(LocalGitForge::class)]
 #[UsesClass(LocalRepository::class)]
 #[UsesClass(NameStatusParser::class)]
+#[UsesClass(JobProbes::class)]
 #[UsesClass(ProbeBudget::class)]
+#[UsesClass(ProbeCanary::class)]
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(ProbeRan::class)]
@@ -79,6 +83,30 @@ final class ProbeRunTest extends TestCase
     echo "exit code: {$code}\n";
     exit($code);
     PHP_WRAP;
+
+    // Reports ready and runs the command as bin/instance does, because the test is of bin/probe; the data address answers the canary, because the sandbox has no server.
+    private const string READY_INSTANCE = <<<'PHP_WRAP'
+    <?php
+    file_put_contents('php://fd/3', "{\"status\":\"ready\"}\n");
+    putenv('INTAKT_INSTANCE_URL=data:,');
+    passthru(implode(' ', array_map(escapeshellarg(...), array_slice($argv, 2))), $code);
+    exit($code);
+    PHP_WRAP;
+
+    // The real bin/probe with stand-ins for the namespace tools, because the sandbox already cut the network and a nested namespace is refused under CI's profile.
+    private const string REAL_PROBE = <<<'PHP_WRAP'
+    <?php
+    @mkdir(__DIR__.'/tools');
+    file_put_contents(__DIR__.'/tools/unshare', "#!/bin/sh\nwhile [ \"\$1\" != sh ]; do shift; done\nexec \"\$@\"\n");
+    file_put_contents(__DIR__.'/tools/ip', "#!/bin/sh\n");
+    chmod(__DIR__.'/tools/unshare', 0o755);
+    chmod(__DIR__.'/tools/ip', 0o755);
+    putenv('PATH='.__DIR__.'/tools:'.getenv('PATH'));
+    passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__DIR__.'/real-probe').' '.escapeshellarg($argv[1]), $code);
+    exit($code);
+    PHP_WRAP;
+
+    private const string TEST_RUNNER = "<?php echo '--version' === \$argv[1] ? 'checked by running' : 'F'; exit(1);";
 
     private TemporaryRepository $repository;
     private CommitId $main;
@@ -130,6 +158,38 @@ final class ProbeRunTest extends TestCase
         $outcome = $this->probeAt($head, sprintf('<?php echo str_repeat(%s, %d);', var_export($printed, true), $length));
 
         self::assertSame([ProbeState::Ran, $evidence], [$outcome->state, new ProbeRan(new ProbeFile('CartProbe.php', '<?php'), $outcome)->showsTheHead()]);
+    }
+
+    // Through the project's own bin/probe, with a stand-in for the instance it boots, because only bin/probe can tell a runner that never started from a failing test; it only looks at the files, so no project code runs outside bin/instance.
+    /**
+     * @param array<string, string> $files
+     */
+    #[TestWith([['tests/bootstrap.php' => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER], false])]
+    #[TestWith([['vendor/bin/phpunit' => self::TEST_RUNNER, 'vendor/phpunit/phpunit/phpunit' => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER, 'vendor/phpunit/phpunit/phpunit' => '<?php'], true])]
+    public function testATestWhoseRunnerCannotStartAfterAPassingCanaryIsChargedButShowsNothing(array $files, bool $ran): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('bin/instance', self::READY_INSTANCE);
+        $this->main = new CommitId($this->repository->commitFile('bin/probe', self::REAL_PROBE));
+        $this->repository->checkoutNewBranch('runner');
+        $head = $this->repository->commitFile('bin/real-probe', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        foreach ($files as $path => $content) {
+            $head = $this->repository->commitFile($path, $content);
+        }
+        $probes = new JobProbes();
+        $probe = new ProbeFile('CartTest.php', '<?php');
+
+        $canary = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, ProbeCanary::file(), ProbeBudget::forOneReview()));
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, $probe, ProbeBudget::forOneReview()));
+        $run = $probes->keepRun(new ProbeRan($probe, $outcome));
+
+        self::assertNull(ProbeCanary::failureOf($canary));
+        self::assertSame([$ran ? ProbeState::Ran : ProbeState::PathBroken, $ran], [$outcome->state, $probes->shownBy($run) instanceof ProbeRan], $outcome->output);
+        self::assertGreaterThan(0.0, $outcome->seconds);
+        self::assertStringNotContainsString('checked by running', $outcome->output);
+        self::assertSame(9, $probes->budget()->runs);
     }
 
     // Whole for a canary, because it has no job to end before; a caller's limit loses what the export took.

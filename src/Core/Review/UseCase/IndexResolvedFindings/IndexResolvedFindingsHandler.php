@@ -20,8 +20,8 @@ use Psr\Log\LoggerInterface;
 #[AsCommandHandler]
 final readonly class IndexResolvedFindingsHandler
 {
-    // Well under the embedding model's 8,192 tokens, because a probe and its output can pass it and such a document fails every retry; the stored finding keeps its evidence whole.
-    private const int EMBEDDED_EVIDENCE_BYTES = 4096;
+    // Path, line break and text together, under the embedding model's 8,192 tokens even at one token a byte, because a longer document fails every retry; the stored finding stays whole.
+    private const int EMBEDDED_BYTES = 8000;
 
     public function __construct(
         private ReviewRounds $rounds,
@@ -59,9 +59,13 @@ final readonly class IndexResolvedFindingsHandler
         }
 
         if ($finding->evidence instanceof Evidence) {
-            $lines[] = mb_strcut('Evidence: '.$finding->evidence->probe.': '.$finding->evidence->output, 0, self::EMBEDDED_EVIDENCE_BYTES, 'UTF-8');
+            $lines[] = 'Evidence: '.$finding->evidence->probe.': '.$finding->evidence->output;
         }
 
-        return new MemoryEntry($project, implode(PHP_EOL, $lines), null === $finding->file ? new Paths() : new Paths($finding->file));
+        // A path longer than the system allows names no file, and would leave the text no room.
+        $file = strlen((string) $finding->file) < PHP_MAXPATHLEN ? $finding->file : null;
+        $text = mb_strcut(implode(PHP_EOL, $lines), 0, self::EMBEDDED_BYTES - strlen($file.PHP_EOL), 'UTF-8');
+
+        return new MemoryEntry($project, $text, null === $file ? new Paths() : new Paths($file));
     }
 }

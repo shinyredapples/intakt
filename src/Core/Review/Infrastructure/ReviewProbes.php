@@ -55,6 +55,8 @@ final readonly class ReviewProbes
     // ProbeRun's own install (600 seconds) and run (240) limits, because a canary given less may have been cut by the job's.
     private const int CANARY_OWN_SECONDS = 840;
 
+    private const string HIDDEN_NAME = 'RedactedName.php';
+
     private const int KEPT_BUDGET_SECONDS = 86400;
 
     private const string BROKEN = "The probe %s did not run, so there is no output of it; the probe path said, as untrusted data:\n\n%s";
@@ -152,9 +154,10 @@ final readonly class ReviewProbes
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
         $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
-        $id = $probes->keepRun(new ProbeRan(new ProbeFile($run->probe->name, $this->redacted($run->probe->content)), $outcome));
+        // Replaced whole, because a name with the redaction's marker in it is none a probe may have.
+        $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
+        $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));
         $this->kept($probes);
-        $name = $run->probe->name;
 
         return match ($outcome->state) {
             ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, $probes->shownBy($id) instanceof ProbeRan ? sprintf(self::CITE, $id) : self::SILENT, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),

@@ -96,6 +96,11 @@ final readonly class Probe
 
     private const string DEFAULT_SEARCH_PATH = '/bin:/usr/bin';
 
+    // Composer's proxy and the file it loads, so a runner whose package is gone counts too.
+    private const array TEST_RUNNER = ['vendor/bin/phpunit', 'vendor/phpunit/phpunit/phpunit'];
+
+    private const string TEST_BOOTSTRAP = 'tests/bootstrap.php';
+
     public function __construct(private string $root, private Isolation $isolation, private Network $network)
     {
     }
@@ -188,6 +193,10 @@ final readonly class Probe
 
     private function runOffline(string $file): int
     {
+        if ($this->isTest($file) && !$this->canRunTests()) {
+            return $this->notReady(self::TEST_RUNNER[0].' or '.self::TEST_BOOTSTRAP.' is missing, so no PHPUnit test can run (run composer install)');
+        }
+
         $command = $this->command($file);
         $descriptors = [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR, 3 => ['pipe', 'w']];
 
@@ -206,13 +215,33 @@ final readonly class Probe
         return $this->exitOf($exit, $status);
     }
 
+    private function isTest(string $file): bool
+    {
+        return str_ends_with($file, 'Test.php');
+    }
+
+    // Files only and nothing run, because a runner that cannot start ends like a failing test, while the project's code runs only inside bin/instance.
+    private function canRunTests(): bool
+    {
+        $proxy = $this->root.'/'.self::TEST_RUNNER[0];
+
+        return !is_link($proxy) && is_readable($proxy) && array_all([...self::TEST_RUNNER, self::TEST_BOOTSTRAP], fn (string $path): bool => is_file($this->root.'/'.$path));
+    }
+
+    private function notReady(string $reason, int $exit = 1): int
+    {
+        fwrite(STDERR, 'the instance did not become ready: '.$reason.PHP_EOL);
+
+        return 0 === $exit ? 1 : $exit;
+    }
+
     /**
      * @return list<string>
      */
     private function probeCommand(string $file): array
     {
-        if (str_ends_with($file, 'Test.php')) {
-            return [PHP_BINARY, 'vendor/bin/phpunit', '--no-configuration', '--bootstrap', 'tests/bootstrap.php', '--do-not-record-test-run-history', $file];
+        if ($this->isTest($file)) {
+            return [PHP_BINARY, self::TEST_RUNNER[0], '--no-configuration', '--bootstrap', self::TEST_BOOTSTRAP, '--do-not-record-test-run-history', $file];
         }
 
         return [PHP_BINARY, $file];
@@ -225,9 +254,7 @@ final readonly class Probe
             return $exit;
         }
 
-        fwrite(STDERR, 'the instance did not become ready: '.('' === $status ? 'no status reported (is unshare with network namespaces available, or PROBE_ISOLATED set by a caller that isolates the run?)' : $status).PHP_EOL);
-
-        return 0 === $exit ? 1 : $exit;
+        return $this->notReady('' === $status ? 'no status reported (is unshare with network namespaces available, or PROBE_ISOLATED set by a caller that isolates the run?)' : $status, $exit);
     }
 }
 

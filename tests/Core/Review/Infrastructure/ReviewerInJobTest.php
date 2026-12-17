@@ -209,6 +209,7 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertStringContainsString('run_probe takes a PHP probe you wrote', $this->seen['prompt']);
         self::assertStringContainsString('{"probe": "<the run>", "output": ""}', $this->seen['prompt']);
+        self::assertStringContainsString('a probe that ran to its end and printed something names its run, such as run-1; any other run is no evidence.', $this->seen['prompt']);
     }
 
     // Redacted, because the reviewer writes the probe and holds the job's login.
