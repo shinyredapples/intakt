@@ -254,14 +254,14 @@ final readonly class ProbeRun
         return $this->harnessEndOf($this->tailOf($tail), $exitCode, $seconds);
     }
 
-    // A run only when bin/probe's last line names the exit its process really ended with and the line before is no harness stop, because bin/instance's kill and a boot that never got ready both exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
+    // A run only when bin/probe's last line ends with the exit its process really ended with and the line before is no harness stop, because bin/instance's kill and a boot that never got ready both exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
     private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
     {
         $lines = explode("\n", rtrim($output, "\n"));
         $before = $lines[count($lines) - 2] ?? '';
 
         return match (true) {
-            sprintf('exit code: %d', $exitCode) !== end($lines) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            !str_ends_with((string) end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             self::KILLED_EXIT === $exitCode && 1 === preg_match(self::KILLED, $before) => ProbeOutcome::timedOut('bin/instance killed it at its own time limit.', $seconds),
             str_starts_with($before, self::NOT_READY) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             default => ProbeOutcome::ran($exitCode, $output, $seconds),
