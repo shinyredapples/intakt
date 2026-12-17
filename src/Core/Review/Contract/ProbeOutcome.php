@@ -44,9 +44,10 @@ final readonly class ProbeOutcome
         return new self(ProbeState::OutOfBudget, null, $reason, 0.0);
     }
 
-    public static function pathBroken(string $reason): self
+    // Charged only the seconds of a probe bin/probe ran but did not end, never the path's own failure.
+    public static function pathBroken(string $reason, float $seconds = 0.0): self
     {
-        return new self(ProbeState::PathBroken, null, $reason, 0.0);
+        return new self(ProbeState::PathBroken, null, $reason, $seconds);
     }
 
     public static function mainLockFailed(string $reason): self

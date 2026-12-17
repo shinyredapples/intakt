@@ -75,7 +75,7 @@ final class ProbesInReviewOutputTest extends TestCase
     {
         $report = $this->report();
 
-        self::assertContains('probes: available, the canary probe passed at the head, so reviewers in review jobs can run probes', $report->asLines($this->review(), ProbeAvailability::Available));
+        self::assertContains('probes: available, the canary probe passed at the head, though no reviewer runs probes yet', $report->asLines($this->review(), ProbeAvailability::Available));
         self::assertSame('available', $this->documentOf($report->asJson($this->review(), ProbeAvailability::Available))['probes']);
     }
 

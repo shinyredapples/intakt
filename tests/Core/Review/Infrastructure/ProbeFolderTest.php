@@ -67,7 +67,7 @@ final class ProbeFolderTest extends TestCase
 
         self::assertSame([], $none->inputs());
         self::assertSame(['/input/login'], $none->lastArguments(['/input/login']));
-        self::assertNull($none->watcher(new ReviewProbes(new MessageBus()), new MockClock('2026-12-12 10:00:00')->now(), new MockClock()));
+        self::assertNull($none->watcher(new ReviewProbes(new MessageBus()), new MockClock('2026-12-12 10:00:00')->now(), new MockClock(), static fn (string $text): string => $text));
         self::assertSame([], $none->paths());
     }
 

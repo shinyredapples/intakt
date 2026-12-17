@@ -739,7 +739,7 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of a Codex login a review job reads, the copy of the diff reader a Codex review job given a diff file runs, and the probe folder of a review job given probes (the probe tool and the answers to its probe requests)
+- `var/prompts`: a review's or a build's prompt, the copy of a Codex login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads

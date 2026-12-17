@@ -20,6 +20,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // Decided per review from the install's setting, so an install without a container engine keeps reviewing in its own process, without probes.
@@ -37,8 +38,8 @@ final readonly class JobReviews
     ) {
     }
 
-    // Probes of their own for each reviewer's review, so one reviewer's runs never spend another's budget.
-    public function of(ReviewRound $round, string $role): ?JobReview
+    // Probes of their own for each reviewer's review, kept by its id, because two reviewers of a panel can share a role.
+    public function of(ReviewRound $round, string $role, Uuid $reviewer): ?JobReview
     {
         if (!$this->engine->isConfigured()) {
             return null;
@@ -46,7 +47,7 @@ final readonly class JobReviews
 
         $commits = $round->identity()->commits;
 
-        return new JobReview($commits->head, $role, $this->jobs, JobReview::LONGEST_SECONDS, new JobProbes($this->targetOf($round, $commits), $round->id()->toRfc4122().' '.$role));
+        return new JobReview($commits->head, $role, $this->jobs, JobReview::LONGEST_SECONDS, new JobProbes($this->targetOf($round, $commits), $reviewer->toRfc4122()));
     }
 
     // At the round's head with its base as the harness; none without a recorded repository, or unless the author is trusted at this head, because a probe runs the head's code as a boot does (BootGate).

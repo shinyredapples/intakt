@@ -92,6 +92,33 @@ final class ProbeRunTest extends TestCase
         self::assertSame("the cart keeps its discount\nexit code: 3\n", $outcome->output);
     }
 
+    // The real harness lines count only right before bin/probe's last line, with the kill's exit; elsewhere they are the probe's text. Charged either way.
+    #[TestWith(["the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]
+    #[TestWith(["the instance did not become ready: no status reported\nFailed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
+    #[TestWith(["Failed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
+    public function testOnlyAProbeTheHarnessRanToItsEndIsARun(string $printed, int $exit, ProbeState $state): void
+    {
+        self::assertStringContainsString("'the command ran longer than '", (string) file_get_contents(__DIR__.'/../../../bin/instance'));
+        self::assertStringContainsString("'the instance did not become ready: '", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, sprintf("<?php\nusleep(100000);\nfwrite(STDERR, %s);\nexit(%d);\n", var_export($printed, true), $exit));
+
+        self::assertSame($state, $outcome->state);
+        self::assertGreaterThanOrEqual(0.1, $outcome->seconds);
+    }
+
+    // A canary has no caller's limit, so it keeps Composer's whole 600 seconds whatever the export took.
+    #[TestWith([null, 600])]
+    #[TestWith([900, 600])]
+    #[TestWith([100, 95])]
+    public function testTheInstallLosesOnlyWhatACallersLimitLostBeforeIt(?int $within, int $install): void
+    {
+        self::assertSame($install, ProbeRun::installSecondsOf($within, 5));
+    }
+
     public function testTheProbeRunsWithMainsBinProbeRatherThanTheHeadsOwn(): void
     {
         $head = $this->repository->commitFile('bin/probe', "<?php\necho \"the head's own probe path\\n\";\n");

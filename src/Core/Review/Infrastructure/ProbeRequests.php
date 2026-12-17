@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputFile;
@@ -45,6 +46,8 @@ final class ProbeRequests implements JobWatcher
         private readonly DateTimeImmutable $deadline,
         private readonly ClockInterface $clock,
         private readonly Filesystem $filesystem = new Filesystem(),
+        /** @var ?Closure(string): string */
+        private readonly ?Closure $withoutLogin = null,
     ) {
     }
 
@@ -108,7 +111,7 @@ final class ProbeRequests implements JobWatcher
             return sprintf(self::REFUSED, $unreadable->getMessage());
         }
 
-        return $probe instanceof ProbeFile ? $this->probes->answer($this->review, $probe, $this->secondsLeft(...)) : sprintf(self::REFUSED, $probe);
+        return $probe instanceof ProbeFile ? $this->probes->answer($this->review, $probe, $this->secondsLeft(...), $this->withoutLogin) : sprintf(self::REFUSED, $probe);
     }
 
     // A refusal is text and not an exception, because the request is the job's untrusted text, where a bad one is expected.

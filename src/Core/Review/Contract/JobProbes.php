@@ -23,7 +23,7 @@ final class JobProbes
     public function __construct(
         // Null when the round recorded no repository to run probes in, so every probe is refused as unavailable.
         public readonly ?ProbeTarget $target = null,
-        // The round and role the budget is kept under between deliveries; null keeps it here alone.
+        // The reviewer whose budget is kept between deliveries; null keeps it here alone.
         public readonly ?string $review = null,
     ) {
         $this->budget = ProbeBudget::forOneReview();

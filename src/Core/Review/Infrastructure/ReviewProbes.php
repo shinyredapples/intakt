@@ -71,9 +71,10 @@ final readonly class ReviewProbes
 
     // The budget before the canary, so a spent review pays none; the canary and the probe get the seconds left, asked after each, less the reserve.
     /**
-     * @param Closure(): int $secondsLeft
+     * @param Closure(): int            $secondsLeft
+     * @param Closure(string): string $withoutLogin the job's own login, which the general redaction does not know
      */
-    public function answer(JobProbes $probes, ProbeFile $probe, Closure $secondsLeft): string
+    public function answer(JobProbes $probes, ProbeFile $probe, Closure $secondsLeft, ?Closure $withoutLogin = null): string
     {
         $forProbes = static fn (): int => $secondsLeft() - self::RESERVE_SECONDS;
         $target = $probes->target;
@@ -92,7 +93,7 @@ final readonly class ReviewProbes
             return self::NO_TIME;
         }
 
-        return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
+        return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, $withoutLogin ?? static fn (string $text): string => $text, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
     }
 
     private function resumed(JobProbes $probes): void
@@ -128,18 +129,22 @@ final readonly class ReviewProbes
     }
 
     /**
-     * @param Closure(int): RunProbe $run
+     * @param Closure(string): string $withoutLogin
+     * @param Closure(int): RunProbe  $run
      */
-    private function ranWithin(JobProbes $probes, Closure $run, int $secondsLeft): string
+    private function ranWithin(JobProbes $probes, Closure $withoutLogin, Closure $run, int $secondsLeft): string
     {
-        return $secondsLeft > 0 ? $this->ran($probes, $run($secondsLeft)) : self::NO_TIME;
+        return $secondsLeft > 0 ? $this->ran($probes, $run($secondsLeft), fn (string $text): string => $this->redacted($withoutLogin($text))) : self::NO_TIME;
     }
 
-    private function ran(JobProbes $probes, RunProbe $run): string
+    // Redacted before it is kept or answered, with this job's login too, so no credential reaches the reviewer or the evidence, also after a retry job logs in anew.
+    /**
+     * @param Closure(string): string $redacted
+     */
+    private function ran(JobProbes $probes, RunProbe $run, Closure $redacted): string
     {
-        // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
-        $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
-        $id = $probes->keepRun(new ProbeRan(new ProbeFile($run->probe->name, $this->redacted($run->probe->content)), $outcome));
+        $outcome = $this->outcomeOf($run)->redactedBy($redacted);
+        $id = $probes->keepRun(new ProbeRan(new ProbeFile($run->probe->name, $redacted($run->probe->content)), $outcome));
         $this->kept($probes);
         $name = $run->probe->name;
 

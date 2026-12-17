@@ -79,8 +79,11 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         $denied->method('isAuthorTrusted')->willReturn(false);
         $unanswered = self::createStub(AuthorTrust::class);
         $unanswered->method('isAuthorTrusted')->willThrowException(new RuntimeException('the forge is down'));
+        // GitHub's, as production wires it, which vouches for no local branch (intakt:review, intakt:demo, start_review).
+        $github = self::getContainer()->get('intakt.test.author_trust');
+        self::assertInstanceOf(AuthorTrust::class, $github);
 
-        foreach ([$denied, $unanswered] as $authors) {
+        foreach ([$denied, $unanswered, $github] as $authors) {
             $fixture = new RoundFixture(
                 self::getContainer(),
                 engine: new ContainerEngine('docker'),
@@ -113,6 +116,19 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
 
         self::assertCount(2, $vendor->jobs);
         self::assertNotSame($vendor->jobs[0]?->probes, $vendor->jobs[1]?->probes);
+    }
+
+    // By the reviewer's id, never its role, because a rule may add a second reviewer of a role the panel has.
+    public function testEachReviewerKeepsItsBudgetUnderItsOwnId(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $fixture->start(2);
+        $vendor = new VerdictPerRole();
+
+        $fixture->deliver($fixture->bus->messages[0], $vendor);
+        $fixture->deliver($fixture->bus->messages[1], $vendor);
+
+        self::assertSame([$fixture->bus->messages[0]->reviewerId, $fixture->bus->messages[1]->reviewerId], [$vendor->jobs[0]?->probes->review, $vendor->jobs[1]?->probes->review]);
     }
 
     public function testARetryOfAJobReviewWithLessTimeSpendsWhatIsLeftOfTheSameBudget(): void

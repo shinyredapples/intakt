@@ -139,6 +139,8 @@ final class ProbeInReviewJobTest extends TestCase
     /** @var list<RunProbe> */
     private array $ran = [];
 
+    private string $printed = "total: 4\n";
+
     public function testAFindingAReviewerInAJobProvedWithAProbeCarriesThatProbeAndTheOutputIntaktRecorded(): void
     {
         $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
@@ -165,6 +167,20 @@ final class ProbeInReviewJobTest extends TestCase
         self::assertSame([], $this->ran);
         self::assertStringStartsWith('The review\'s probe budget is spent (0 runs', $this->toolAnswer());
         self::assertNull($verdict->findings[0]->evidence);
+    }
+
+    // An opaque token of the job's own login, which the general redaction does not know; kept without it, because a retry job may log in anew.
+    public function testAProbeOutputHoldingTheJobsLoginIsKeptAndAnsweredWithoutIt(): void
+    {
+        $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
+        $this->printed = "token: PLANT-codex-access\n";
+        $probes = new JobProbes($this->target());
+
+        $this->reviewInAJob($probes);
+        $kept = $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text)->output;
+
+        self::assertStringContainsString('token: ', (string) $kept);
+        self::assertStringNotContainsString('PLANT-codex-access', $kept.$this->toolAnswer());
     }
 
     #[Override]
@@ -270,7 +286,7 @@ final class ProbeInReviewJobTest extends TestCase
     {
         $this->ran[] = $run;
 
-        return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, "total: 4\n", 1.0);
+        return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, $this->printed, 1.0);
     }
 
     private function toolAnswer(): string
