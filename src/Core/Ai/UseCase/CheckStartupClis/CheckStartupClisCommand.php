@@ -244,7 +244,7 @@ final readonly class CheckStartupClisCommand
      */
     private function found(array $need): string
     {
-        $where = CliCallLocation::ReviewJob === $need['location'] ? 'is in the review image\'s build manifest' : 'runs in Intakt\'s container';
+        $where = CliCallLocation::ReviewJob === $need['location'] ? 'is in the build manifest of the review image' : 'runs in Intakt\'s container';
 
         return sprintf('Project "%s", tier "%s": the %s CLI %s.', $need['project'], $need['tier']->value, $need['cli'], $where);
     }

@@ -153,7 +153,7 @@ final class CheckStartupClisCommandTest extends TestCase
 
         self::assertSame(0, $tester->getStatusCode());
         self::assertSame('', $tester->getErrorOutput());
-        self::assertStringContainsString('Project "alpha", tier "light": the codex CLI is in the review image's build manifest.', $tester->getDisplay());
+        self::assertStringContainsString('Project "alpha", tier "light": the codex CLI is in the build manifest of the review image.', $tester->getDisplay());
     }
 
     public function testATierUsedOnlyInReviewJobsWhoseCliTheReviewImageLacksFailsAndNamesTheProjectTierAndCli(): void
