@@ -77,10 +77,40 @@ final class RegistrationGateFinalNamesTest extends RegistrationGateTestCase
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->prefix(['en' => '/en', 'de' => '/de']);");
 
-        // Because no #[Route] declares the localized names, main already refuses them as unverified; the final-name check adds no replacement for them.
+        // Because no #[Route] declares the localized names, the check by recorded name refuses them as unverified, which names the route in place of a replacement the final-name check may add.
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
         self::assertSame([sprintf(self::UNVERIFIED, 'probe_show_probe.en'), sprintf(self::UNVERIFIED, 'probe_show_probe.de'), sprintf(self::UNVERIFIED, 'probe_show_probe_raw.en'), sprintf(self::UNVERIFIED, 'probe_show_probe_raw.de')], $findings);
+    }
+
+    // Because Symfony clones each route under a localized prefix, the final-name check counts the clones as configured routes at the place's localized names; a vendor controller, which no #[Route] check refuses first, shows that the gate then refuses them as replacements and fails closed.
+    public function testTheRoutesOfAVendorClassImportedUnderALocalizedPrefixFailTheGateClosedAsReplacements(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('src/VendorProbeController.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Vendor\Probe;
+
+            use Symfony\Component\HttpFoundation\Response;
+            use Symfony\Component\Routing\Attribute\Route;
+
+            final class VendorProbeController
+            {
+                #[Route('/vendor', name: 'vendor_probe')]
+                public function __invoke(): Response
+                {
+                    return new Response('vendor');
+                }
+            }
+
+            PHP);
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "require_once __DIR__.'/ShowProbeController.php';", "require_once __DIR__.'/ShowProbeController.php';\nrequire_once __DIR__.'/VendorProbeController.php';");
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes->import(__DIR__.'/VendorProbeController.php', 'attribute')->prefix(['en' => '/en', 'de' => '/de']);");
+
+        self::assertSame([self::replacementOf('vendor_probe.en'), self::replacementOf('vendor_probe.de')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     #[DataProvider('replacementsUnderAnImportThatSetsTheCanonicalRoute')]

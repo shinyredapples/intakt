@@ -128,7 +128,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([self::REPLACEMENT], $result->findings);
     }
 
-    // Because Symfony refuses an alias that resolves in a circle, the gate on main failed on this config when it looked up the boot's names, and the gate keeps that lookup.
+    // Because Symfony refuses an alias that resolves in a circle, the check by recorded name fails on this config when it looks up the boot's names.
     public function testReloadedAliasesInACircleAtTheNamesOfRoutesOnlyTheBootsFirstLoadRegistersFailTheGate(): void
     {
         $sandbox = $this->sandboxLoadingRoutesInBoot('probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
