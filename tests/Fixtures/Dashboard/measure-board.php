@@ -209,6 +209,8 @@ if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
 
         try {
             $seed->buildHistory($oldRuns);
+            // Cleared, because SQLite gives these rows the positions of the workload rolled back before, and the entity manager would hand those back instead.
+            $container->get('doctrine')->getManager()->clear();
             printf("build history: %d older runs per task, events %d, build steps %d, stored rounds %d\n", $oldRuns, $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"), $seed->number('SELECT COUNT(*) FROM review_round'));
             printf("  cold catch-up of the kept build state: %s\n", coldCatchUp($buildTasks));
             printf("  board render: %s\n", boardRender($kernel, 'http://localhost:'.$port.'/?board'));
@@ -239,6 +241,8 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 
         try {
             $seed->buildHistory($oldRuns);
+            // Cleared, because SQLite gives these rows the positions of the workload rolled back before, and the entity manager would hand those back instead.
+            $container->get('doctrine')->getManager()->clear();
             printf("build history: %d older runs per task, build steps %d\n", $oldRuns, $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"));
             $current = new CurrentBuildTasks($connection, new DoctrineLedgerProjections($connection), new CurrentBuildState($connection), $ledger);
             printf("  backfilled: %s\n", buildState($pages, $ledger->readInOrder(), $current));
