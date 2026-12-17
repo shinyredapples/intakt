@@ -167,6 +167,36 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
     }
 
+    // 60 seconds are kept back for the reviewer to answer, so a job with no more than that left starts nothing.
+    public function testAJobWithoutTimeLeftRefusesTheProbe(): void
+    {
+        $answer = $this->probes()->answer($this->review(), $this->probe(), $this->seconds(60));
+
+        self::assertSame([], $this->dispatched);
+        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
+    }
+
+    public function testAJobWithOneSecondLeftStillRunsTheProbe(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(61));
+
+        self::assertCount(2, $this->dispatched);
+    }
+
+    public function testAProbeAndItsInstallGetNoMoreSecondsThanTheJobHasLeftLessTheReserve(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(102));
+
+        self::assertEquals(new ProbeBudget(10, 42), $this->dispatched[1]->budget);
+        self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
+    }
+
     // Asked before the canary, for it and after it, so the canary's spending counts.
     public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
     {
@@ -179,6 +209,19 @@ final class ReviewProbesTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
         self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
+    }
+
+    public function testAProbeAfterTheCanaryGetsOnlyTheSecondsLeftAfterIt(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+        $left = [960, 960, 67];
+
+        $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+
+        self::assertSame([900, 7], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
     }
 
     public function testAProbeQueryThatThrowsIsABrokenPathThatShowsNothingAboutTheHead(): void
