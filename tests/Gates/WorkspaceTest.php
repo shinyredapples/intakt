@@ -24,19 +24,8 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
-    // Because these gate inputs name an exempt script only as workflow step text the gate tests read or fake, a fake docker's arguments, a fake written into a sandbox or the exemption's own end-to-end test, and never run or read the script itself.
-    private const array PLACES_NAMING_AN_EXEMPT_EXECUTABLE = [
-        'bin/install-check' => ['.github/workflows/install-check.yml', 'tests/Gates/InstallCheckWorkflowTest.php'],
-        'bin/install-check-demo' => [],
-        'bin/journey' => [],
-        'bin/journey-alarm' => ['.github/workflows/install-check.yml', '.github/workflows/journeys.yml', 'tests/Gates/InstallCheckWorkflowTest.php'],
-        'bin/journey-check' => [],
-        'bin/journey-record' => ['.github/workflows/highlights.yml', 'tests/Gates/HighlightsWorkflowTest.php'],
-        'bin/pages' => ['.github/workflows/highlights.yml', 'tests/Gates/HighlightsWorkflowTest.php', 'tests/Gates/TestsGateTest.php'],
-        'bin/ui-check' => ['tests/Gates/TestsGateTest.php'],
-    ];
-    // Because these two files hold the exemption list and its pins, they name every exempt script.
-    private const array FILES_HOLDING_THE_LIST = ['config/gates/src/Workspace.php', 'tests/Gates/WorkspaceTest.php'];
+    // Because every place a gate input names an exempt script is pinned by its line in this data file, which only this test reads, a new reference (a real read included) fails the pin test.
+    private const string PINS = __DIR__.'/exempt-executable-pins.json';
 
     /**
      * @return iterable<string, array{string}>
@@ -71,11 +60,6 @@ final class WorkspaceTest extends SandboxTestCase
         }
     }
 
-    public function testEveryExemptExecutableHasItsPlacesPinned(): void
-    {
-        self::assertSame(array_keys(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE), Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
-    }
-
     // Because a gate input that starts to run or read an exempt script would otherwise be skipped on a change that breaks it.
     #[DataProvider('exemptExecutables')]
     public function testAnExemptExecutableIsNamedOnlyAtItsPinnedPlaces(string $path): void
@@ -95,28 +79,49 @@ final class WorkspaceTest extends SandboxTestCase
             $files[] = substr($file->getPathname(), strlen($home) + 1);
         }
 
-        $naming = [];
+        $pattern = '~'.preg_quote($path, '~').'(?![\w-])~';
+        $found = [];
         foreach (array_unique($files) as $relative) {
-            $skipped = in_array($relative, self::FILES_HOLDING_THE_LIST, true) || in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true);
+            if (self::PINS === $home.'/'.$relative || in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true)) {
+                continue;
+            }
 
-            if (!$skipped && 1 === preg_match('~'.preg_quote($path, '~').'(?![\w-])~', (string) file_get_contents($home.'/'.$relative))) {
-                $naming[] = $relative;
+            foreach (file($home.'/'.$relative, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+                if (1 === preg_match($pattern, $line)) {
+                    $found[] = $relative.': '.trim($line);
+                }
             }
         }
 
-        sort($naming);
-        self::assertSame(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE[$path] ?? [], $naming, $path.' is named by a gate input outside its pinned places: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the place if it only names the script');
+        $pinned = [];
+        foreach (self::pins() as $pin) {
+            if ($path === $pin['path']) {
+                $pinned[] = $pin['file'].': '.$pin['line'];
+            }
+        }
+
+        sort($found);
+        sort($pinned);
+        self::assertSame($pinned, $found, $path.' is named by a gate input outside its pinned lines: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the line in tests/Gates/exempt-executable-pins.json if it only names the script');
     }
 
-    public function testDeletingAnExemptExecutableRunsTheGateTests(): void
+    public function testEveryPinNamesAnExemptExecutable(): void
+    {
+        foreach (self::pins() as $pin) {
+            self::assertContains($pin['path'], Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
+        }
+    }
+
+    #[DataProvider('exemptExecutables')]
+    public function testDeletingAnExemptExecutableRunsTheGateTests(string $path): void
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
-        $sandbox->write('bin/ui-check', "#!/bin/sh\n");
+        $sandbox->write($path, "#!/bin/sh\n");
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->git('rm', '--quiet', 'bin/ui-check');
-        $sandbox->commitAll('chore: delete bin/ui-check');
+        $sandbox->git('rm', '--quiet', $path);
+        $sandbox->commitAll('chore: delete an exempt script');
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
@@ -192,6 +197,17 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('src/Core/Report/Domain/Report.php', "<?php\n");
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, null)->changesGateTests());
+    }
+
+    /**
+     * @return list<array{path: string, file: string, line: string}>
+     */
+    private static function pins(): array
+    {
+        /** @var list<array{path: string, file: string, line: string}> $pins */
+        $pins = json_decode((string) file_get_contents(self::PINS), true, flags: JSON_THROW_ON_ERROR);
+
+        return $pins;
     }
 
     private function branchOffABase(): Sandbox
