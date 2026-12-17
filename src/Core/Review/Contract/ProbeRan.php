@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Closure;
+
 // One probe Intakt ran for a reviewer and what it gave, so a finding's evidence is taken from what the app recorded, never from the reviewer's own text.
 final readonly class ProbeRan
 {
@@ -13,14 +15,17 @@ final readonly class ProbeRan
     ) {
     }
 
-    // Only a probe that ran, to its end or to its limit, because a broken path or a failed install shows the tools and not the head.
+    // Only a probe that ran to its end, because a broken path or a failed install shows the tools, and a timeout cannot tell a stalled boot from the probe.
     public function showsTheHead(): bool
     {
-        return in_array($this->outcome->state, [ProbeState::Ran, ProbeState::TimedOut], true);
+        return ProbeState::Ran === $this->outcome->state;
     }
 
-    public function asEvidence(): Evidence
+    /**
+     * @param Closure(string): string $redacted
+     */
+    public function asEvidence(Closure $redacted): Evidence
     {
-        return new Evidence($this->probe->content, $this->outcome->output);
+        return new Evidence($redacted($this->probe->content), $redacted($this->outcome->output));
     }
 }

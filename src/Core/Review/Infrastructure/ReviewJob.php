@@ -118,7 +118,7 @@ final readonly class ReviewJob
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
-            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes, $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
+            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->withoutLogin(...)), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
         } finally {
             $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes->paths()]);
         }

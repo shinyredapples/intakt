@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -46,7 +47,7 @@ final readonly class AssembleReworkInput
     public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkInput
     {
         $rework = $this->reworkOf($request, $change, $failedChecks);
-        $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, $change->head->hash);
+        $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, new PullRequestHead($change->id, $change->head));
 
         $this->record($request, $change, $rework);
 

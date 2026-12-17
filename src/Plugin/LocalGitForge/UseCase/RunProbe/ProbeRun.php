@@ -41,6 +41,13 @@ final readonly class ProbeRun
 
     private const int INSTALL_SECONDS = 600;
 
+    // The lines bin/instance and bin/probe print last, so harness diagnostics are never a run's evidence.
+    private const string KILLED = '/^the command ran longer than \d+ seconds and was killed$/D';
+
+    private const int KILLED_EXIT = 124;
+
+    private const string NOT_READY = 'the instance did not become ready: ';
+
     // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
     private const int PROBE_SECONDS = 240;
 
@@ -76,13 +83,26 @@ final readonly class ProbeRun
                 function (string $snapshot) use ($hidden, $harness, $run, $lockFailure, $started): ProbeOutcome {
                     $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
-                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, min(self::INSTALL_SECONDS, $run->withinSeconds ?? self::INSTALL_SECONDS)) ?? $this->placedAndRunIn($sandbox, $harness, $this->afterTheInstall($run, $started));
+                    // In whole seconds, so a last second still installs.
+                    $install = self::installSecondsOf($run->withinSeconds, intdiv(hrtime(true) - $started, 1_000_000_000));
+
+                    if ($install <= 0) {
+                        return ProbeOutcome::pathBroken(sprintf('The harness read and the export took all of the %d seconds.', $run->withinSeconds));
+                    }
+
+                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, $install) ?? $this->placedAndRunIn($sandbox, $harness, $this->afterTheInstall($run, $started));
                 },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
             return ProbeOutcome::pathBroken($crash->getMessage());
         }
+    }
+
+    // All of Composer's own limit without a caller's limit, because a canary has no job to end before.
+    public static function installSecondsOf(?int $within, int $spent): int
+    {
+        return null === $within ? self::INSTALL_SECONDS : min(self::INSTALL_SECONDS, $within - $spent);
     }
 
     // The content of each harness file, or the reason it cannot be placed.
@@ -173,7 +193,7 @@ final readonly class ProbeRun
         };
     }
 
-    // The budget cut to what the caller's own limit leaves after the install, so the install and the run together end within it; the budget was checked to allow a run before, so only this cut can leave it no seconds.
+    // The budget cut to what the caller's limit leaves after the install, so both end within it; only this cut can leave it no seconds.
     private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
     {
         if (null === $run->withinSeconds) {
@@ -231,7 +251,21 @@ final readonly class ProbeRun
             return ProbeOutcome::pathBroken('The probe sandbox could not start: '.$errors->output());
         }
 
-        return ProbeOutcome::ran($exitCode, $this->tailOf($tail), $seconds);
+        return $this->harnessEndOf($this->tailOf($tail), $exitCode, $seconds);
+    }
+
+    // A run only when bin/probe's last line ends with the exit its process really ended with and the line before is no harness stop, because bin/instance's kill and a boot that never got ready both exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
+    private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
+    {
+        $lines = explode("\n", rtrim($output, "\n"));
+        $before = $lines[count($lines) - 2] ?? '';
+
+        return match (true) {
+            !str_ends_with(end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            self::KILLED_EXIT === $exitCode && 1 === preg_match(self::KILLED, $before) => ProbeOutcome::timedOut('bin/instance killed it at its own time limit.', $seconds),
+            str_starts_with($before, self::NOT_READY) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            default => ProbeOutcome::ran($exitCode, $output, $seconds),
+        };
     }
 
     // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.

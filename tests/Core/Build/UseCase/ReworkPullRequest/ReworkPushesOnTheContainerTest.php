@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -16,6 +18,8 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\LocalOpenChanges;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
@@ -37,6 +41,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(BuildTask::class)]
 #[UsesClass(LocalOpenChanges::class)]
 #[UsesClass(ScriptedJobRunner::class)]
+#[UsesClass(PullRequestHead::class)]
 final class ReworkPushesOnTheContainerTest extends KernelTestCase
 {
     private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
@@ -76,6 +81,24 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push'], array_map(static fn (PayloadFields $fields): ?string => $fields->text('step'), $rows));
         self::assertSame(['feat/10', $this->onTheRemote('rev-parse', 'feat/10'), null], [$rows[6]->text('branch'), $rows[6]->text('head'), $rows[6]->text('next')]);
         self::assertCount(1, [...$this->ledger()->readOfKind(LedgerEventKind::BranchPushed)]);
+    }
+
+    public function testAReworkQuestionNamesThePullRequestAndHeadUntilALaterReworkBuilds(): void
+    {
+        $files = new Filesystem();
+        $files->rename($this->folder.'/output/'.RunBuildJob::BUNDLE, $this->folder.'/'.RunBuildJob::BUNDLE);
+        $files->dumpFile($this->folder.'/output/'.RunBuildJob::QUESTION, '{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}');
+
+        $asked = $this->rework('first-clone');
+        $parked = $this->parkedQuestions()->of('acme', 42)?->pullRequestHead;
+        $files->remove($this->folder.'/output/'.RunBuildJob::QUESTION);
+        $files->rename($this->folder.'/'.RunBuildJob::BUNDLE, $this->folder.'/output/'.RunBuildJob::BUNDLE);
+        $built = $this->rework('second-clone');
+
+        self::assertStringEndsWith("build_job asked: the task is parked until its question is answered\n", $asked->getDisplay());
+        self::assertEquals(new PullRequestHead(new ChangeId(self::CHANGE), new CommitId($this->sentBack)), $parked);
+        self::assertSame(Command::SUCCESS, $built->getStatusCode(), $built->getDisplay());
+        self::assertNull($this->parkedQuestions()->of('acme', 42));
     }
 
     public static function tearDownAfterClass(): void
@@ -173,13 +196,21 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
-    private function rework(): CommandTester
+    private function rework(string $clone = 'clone'): CommandTester
     {
         $kernel = self::$kernel ?? self::bootKernel();
         $tester = new CommandTester(new Application($kernel)->find('intakt:build:rework'));
-        $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/clone', '--image' => 'intakt-job-acme:1']);
+        $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/'.$clone, '--image' => 'intakt-job-acme:1']);
 
         return $tester;
+    }
+
+    private function parkedQuestions(): ParkedQuestions
+    {
+        $questions = self::getContainer()->get(ParkedQuestions::class);
+        self::assertInstanceOf(ParkedQuestions::class, $questions);
+
+        return $questions;
     }
 
     private function onTheRemote(string ...$arguments): string

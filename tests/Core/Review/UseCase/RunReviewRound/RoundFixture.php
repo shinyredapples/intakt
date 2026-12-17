@@ -104,6 +104,7 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -116,6 +117,7 @@ use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
 use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\ScriptedConnectivity;
@@ -176,6 +178,7 @@ final readonly class RoundFixture
         public ScriptedConnectivity $connectivity = new ScriptedConnectivity(),
         // The flippable network unless a test hands in the probed status over the same connectivity, so a start then waits for the same check the resume poll asks.
         private ?OutageStatus $startGate = null,
+        private AuthorTrust $authors = new TrustedAuthors(),
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');
         $this->entities = $entities;
@@ -346,7 +349,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads()), new HeadCheckOfRound($this->checkResults()));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.

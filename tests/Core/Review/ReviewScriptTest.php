@@ -875,7 +875,7 @@ final class ReviewScriptTest extends TestCase
         self::assertSame($this->disabledCodexFeatures(), $this->valuesOf('--disable', $this->recordedLines('arguments')));
     }
 
-    // Each call is one, because each is a way a steered model could try to hand Intakt something else than one probe: a path as its name, a missing or extra field, a probe over the limit, another tool.
+    // One call each, because each is a way a steered model could hand Intakt something other than one probe.
     public function testTheProbeToolRefusesEveryCallThatIsNotOneProbeWithinItsLimitAndHandsNothingOver(): void
     {
         $this->givenACodexThatCalls([
@@ -1762,7 +1762,7 @@ final class ReviewScriptTest extends TestCase
         return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, self::MODEL_OF[$provider], ...$before, $folder], []);
     }
 
-    // Answered only once the request is there, as Intakt does, because the tool skips a number whose answer already exists; renamed into place, so the tool never reads half of it.
+    // Answered once the request is there, as Intakt does; renamed into place, so the tool never reads half of it.
     private function whenTheCodexReviewRunsAndIntaktAnswersTheFirstProbe(string $folder, string $answer): Process
     {
         $intakt = new Process(['/bin/sh', '-c', 'until [ -f "$1" ]; do sleep 0.05; done; printf %s "$3" > "$2.part" && mv "$2.part" "$2"', 'intakt', $this->output.'/probe-1.json', $folder.'/answer-1.json', $answer], timeout: 20);

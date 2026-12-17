@@ -8,7 +8,7 @@
 # Claude Code reads that file with its Read tool; Codex, whose file tools are off, gets the diff reader (docker/job/read-review-diff.mjs, the eighth argument, codex only)
 # as an MCP server, run with the image's node, whose one tool returns that file alone.
 # With a probe folder (the ninth argument; the login, diff file name and diff reader slots may then be empty), either CLI also gets the probe tool
-# (run-review-probe.mjs in that folder, also run with the image's node) as an MCP server: its one tool writes the probe into INTAKT_JOB_OUTPUT and waits for Intakt's answer in the folder.
+# (run-review-probe.mjs there, run with the image's node) as an MCP server that writes the probe into INTAKT_JOB_OUTPUT and waits for the answer.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
@@ -352,14 +352,14 @@ run_codex_cli() {
         --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use \
         --disable in_app_browser --disable computer_use --disable multi_agent --disable image_generation \
         --disable view_image --disable hooks --model "$model" --config 'web_search="disabled"'
-    # The reader and the probe tool are the CLI's only MCP servers, because its user config, which could name others, is ignored; required, so a server that cannot start fails the run.
+    # The reader and the probe tool are the only MCP servers, as the user config is ignored; required, so one that cannot start fails the run.
     if [ -n "$diff_file" ]; then
         set -- "$@" --config "mcp_servers.intakt_diff.command=$reader_command" --config "mcp_servers.intakt_diff.args=[$reader_arguments]" \
             --config 'mcp_servers.intakt_diff.enabled_tools=["read_diff"]' --config 'mcp_servers.intakt_diff.required=true'
         # The CLI cuts a tool's result in the model's context to its model's default budget, far below the ceiling a cut diff is over, yet logs it whole up to 1 MiB; at four bytes a token, as the CLI counts, this budget covers every result the log keeps whole, so a logged whole read is one the model got.
         set -- "$@" --config 'tool_output_token_limit=262144'
     fi
-    # A probe waits for its install and its run in Intakt's sandbox, far past the CLI's own limit for a tool call, so the job's longest time limit is its limit instead.
+    # A probe waits for its install and run far past the CLI's tool-call limit, so the job's longest limit is its limit.
     if [ -n "$probes" ]; then
         set -- "$@" --config "mcp_servers.intakt_probe.command=$probe_command" --config "mcp_servers.intakt_probe.args=[$probe_arguments]" \
             --config 'mcp_servers.intakt_probe.enabled_tools=["run_probe"]' --config 'mcp_servers.intakt_probe.required=true' \

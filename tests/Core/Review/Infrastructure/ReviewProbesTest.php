@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Closure;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Evidence;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
@@ -44,6 +46,7 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(RunProbe::class)]
+#[UsesClass(Redaction::class)]
 final class ReviewProbesTest extends TestCase
 {
     private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
@@ -68,7 +71,7 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString('The probe CartProbe.php ran and exited with 1.', $answer);
         self::assertStringContainsString(new Fence()->wrap(UntrustedSource::ToolResult, "total: 3\n")->rendered(), $answer);
         self::assertStringContainsString('This run is run-1. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "run-1", "output": ""}', $answer);
-        self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('run-1')?->asEvidence());
+        self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
     }
 
     public function testEachRunIsChargedToTheOneBudgetOfTheReviewAndTheCanaryRunsOnce(): void
@@ -114,14 +117,14 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
-    // Three readings for the first probe, because the seconds left are asked before the canary, for it and after it; the second probe stands for a retry job with a fresh limit.
+    // Not kept, because the install rounds up to both its seconds though one is left after it; the second probe stands for a retry job.
     public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
     {
-        $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 3 seconds the probe was given, so the probe did not run.');
+        $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 2 seconds the probe was given, so the probe did not run.');
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
         $probes = $this->review();
-        $left = [63, 63, 60];
+        $left = [62, 62, 61];
 
         $starved = $this->probes()->answer($probes, $this->probe(), static function () use (&$left): int {
             return (int) array_shift($left);
@@ -185,7 +188,7 @@ final class ReviewProbesTest extends TestCase
         self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
     }
 
-    // The seconds left are asked once before the canary, once for it and once after it, so a canary that spent the job's last seconds starts no probe.
+    // Asked before the canary, for it and after it, so the canary's spending counts.
     public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
     {
         $this->givenTheCanaryPasses();
@@ -224,7 +227,8 @@ final class ReviewProbesTest extends TestCase
         self::assertSame(9, $probes->budget()->runs);
     }
 
-    public function testATimedOutProbeIsChargedAndMayBeCited(): void
+    // Not citable, because its output is Intakt's own message, also when the boot used the time.
+    public function testATimedOutProbeIsChargedButCannotBeCited(): void
     {
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 42 seconds.', 42.0);
@@ -232,8 +236,38 @@ final class ReviewProbesTest extends TestCase
 
         $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
-        self::assertStringStartsWith('The probe CartProbe.php was stopped: the probe ran past its 42 seconds.', $answer);
-        self::assertNotNull($probes->shownBy('run-1'));
+        self::assertStringStartsWith('The probe CartProbe.php was stopped: the probe ran past its 42 seconds. A stopped probe is no evidence.', $answer);
+        self::assertStringNotContainsString('run-1', $answer);
+        self::assertNull($probes->shownBy('run-1'));
+        self::assertSame(9, $probes->budget()->runs);
+    }
+
+    // Kept, because a restarted worker builds the review's probes again.
+    public function testABudgetSpentInOneDeliveryOfAReviewStaysSpentInTheNext(): void
+    {
+        $budgets = new ArrayAdapter();
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 300.0);
+        $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
+
+        $answer = $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
+
+        self::assertSame('The review\'s probe budget is spent (9 runs and 0 seconds left). No probe ran, and there is no output.', $answer);
+        self::assertCount(2, $this->dispatched);
+    }
+
+    public function testACredentialInTheProbeOrItsOutputIsRedactedInTheAnswerAndTheKeptRun(): void
+    {
+        $token = 'ghp_'.str_repeat('B', 36);
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, $token."\n", 1.0);
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, new ProbeFile('Leak.php', "<?php echo '".$token."';"), $this->seconds(900));
+        $evidence = $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text);
+
+        self::assertStringNotContainsString($token, $answer.$evidence?->probe.$evidence?->output);
+        self::assertStringContainsString(Redaction::MARKER, (string) $evidence?->output);
     }
 
     public function testARunTheReviewNeverMadeShowsNothing(): void
@@ -249,9 +283,9 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0);
     }
 
-    private function probes(): ReviewProbes
+    private function probes(ArrayAdapter $budgets = new ArrayAdapter()): ReviewProbes
     {
-        return new ReviewProbes(new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [$this->answered(...)]]))]));
+        return new ReviewProbes(new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [$this->answered(...)]]))]), budgets: $budgets);
     }
 
     private function answered(RunProbe $run): ProbeOutcome

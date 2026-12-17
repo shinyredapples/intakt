@@ -865,9 +865,15 @@ A project whose rounds are a recording played back is flagged as a replay (issue
 
 ## A round marked stale
 
-`Review/Contract/MarkVerdictsStale(roundId)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI): it sets the round's `verdicts_stale` column (migration `Version20261113110000`) under the round's row lock, because a reviewer's worker may store a verdict on the same row, and dispatches `PublishVerdict` again after every mark, also one already made, so an approval already on the forge is replaced. An unknown round is `RoundNotFound`.
+`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) only when the round was not stale yet, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
 
-`ReviewRound::standingAt()` then answers `stale` on `head` whatever identity it is asked about, so `VerdictsOfRoundHandler` counts none of the round's verdicts. `VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).` and no comment; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+So a round marked before that migration keeps the failed check its null cause reads as.
+
+It then dispatches `PublishVerdict` again after every mark, also one already made, so an approval already on the forge is replaced. An unknown round is `RoundNotFound`.
+
+`ReviewRound::standingAt()` then answers `stale` on `head` whatever identity it is asked about, so `VerdictsOfRoundHandler` counts none of the round's verdicts.
+
+`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, or for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
 
 `PublishVerdictHandler` serializes the publications of one project and change through `ChangePublications`, a lock keyed by both (hashed from a JSON list, so no name can end where another begins) and held from the read of the round's state through the forge write; it is tried without waiting, and a busy change throws `PublicationBusy`, a `RecoverableMessageHandlingException` that Messenger always brings back, so a later publication reads the round only after the holder's write.
 
@@ -904,6 +910,8 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
 
 `RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+
+**An empty diff.** `LocalChangeReview::startAt()` reads the change at the pinned head. When `ChangeAddress::pullRequestNumber()` names a pull request and the trimmed patch is empty, it throws the reportable `Forge\Contract\ForgeReadFailed` before `panelFor()` and `keepSnapshotOf()`, so no snapshot or round is stored. The watcher records `head_failed` and backs the head off. A binary or mode-only change is not empty; a local branch keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding`.
 
 Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
 

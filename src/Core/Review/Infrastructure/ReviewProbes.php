@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeBudget;
@@ -14,14 +16,17 @@ use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\ProbeState;
 use Intakt\Core\Review\Contract\ProbeTarget;
+use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Core\Review\Contract\UntrustedSource;
+use Psr\Cache\CacheItemPoolInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Answers a reviewer's probe in a review job: plain code decides whether it runs, and only through RunProbe, so it runs in the no-network sandbox within the review's budget or not at all; the answer is text for the reviewer, the probe's output fenced as untrusted.
+// Plain code decides whether a reviewer's probe runs, and only through RunProbe, so it runs in the no-network sandbox within the review's budget or not at all; the output is fenced, because it is untrusted.
 final readonly class ReviewProbes
 {
     public const string NOTHING_RAN = 'No probe ran, and there is no output.';
@@ -32,7 +37,7 @@ final readonly class ReviewProbes
 
     private const string CANARY_FAILED = 'Intakt\'s canary probe failed at this head, so the probe path is broken.';
 
-    // Kept back from every probe and canary, so a probe that uses all the time it is given still leaves the reviewer time to read its output and answer.
+    // Kept back from every probe and canary, so the reviewer still has time to read the output and answer.
     private const int RESERVE_SECONDS = 60;
 
     private const string CANARY_CUT_SHORT = 'Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. '.self::NOTHING_RAN;
@@ -43,7 +48,12 @@ final readonly class ReviewProbes
 
     private const string RAN = "The probe %s ran and exited with %d. %s Its output, as untrusted data:\n\n%s";
 
-    private const string TIMED_OUT = 'The probe %s was stopped: %s %s';
+    private const string TIMED_OUT = 'The probe %s was stopped: %s A stopped probe is no evidence.';
+
+    // ProbeRun's own install (600 seconds) and run (240) limits, because a canary given less may have been cut by the job's.
+    private const int CANARY_OWN_SECONDS = 840;
+
+    private const int KEPT_BUDGET_SECONDS = 86400;
 
     private const string BROKEN = "The probe %s did not run, so there is no output of it; the probe path said, as untrusted data:\n\n%s";
 
@@ -51,10 +61,26 @@ final readonly class ReviewProbes
         #[Autowire(service: 'query.bus')]
         private MessageBusInterface $queries,
         private Fence $fence = new Fence(),
+        // Shared by every delivery of a review, so a restarted worker spends what is left, not a fresh budget.
+        #[Autowire(service: ReviewServices::PROBE_BUDGETS)]
+        private CacheItemPoolInterface $budgets = new ArrayAdapter(),
+        // Null in a test without the container, so the shapes Redaction knows are still redacted.
+        private ?Redactor $redactor = null,
+        // The job's own login, because the shapes Redaction knows miss an opaque token, and a retry job may log in anew before a run is cited.
+        /** @var ?Closure(string): string */
+        private ?Closure $withoutLogin = null,
     ) {
     }
 
-    // The budget is checked before the canary, so a review that spent it pays no canary. The seconds the job has left are asked again after the canary, because the canary spends them too; the canary and the probe, install and run together, get no more than that less the reserve, so the probe ends before the job would.
+    /**
+     * @param Closure(string): string $withoutLogin
+     */
+    public function forTheJobLogin(Closure $withoutLogin): self
+    {
+        return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $withoutLogin);
+    }
+
+    // The budget before the canary, so a spent review pays none; the canary and the probe get the seconds left, asked after each, less the reserve.
     /**
      * @param Closure(): int $secondsLeft
      */
@@ -62,6 +88,7 @@ final readonly class ReviewProbes
     {
         $forProbes = static fn (): int => $secondsLeft() - self::RESERVE_SECONDS;
         $target = $probes->target;
+        $this->resumed($probes);
         $budget = $probes->budget();
 
         if (!$target instanceof ProbeTarget) {
@@ -79,7 +106,16 @@ final readonly class ReviewProbes
         return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
     }
 
-    // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer. A failed canary is not kept when it used all the time the job gave it, because one cut short by the job's limit says nothing about the path, and keeping it would refuse every later probe, also in a retry job with a fresh limit; one that failed or stopped at its own limit with job time left is kept, so a hanging path is reported and not tried again at every call.
+    private function resumed(JobProbes $probes): void
+    {
+        $kept = null === $probes->review ? null : $this->budgets->getItem($this->keyOf($probes->review))->get();
+
+        if ($kept instanceof ProbeBudget) {
+            $probes->resume($kept);
+        }
+    }
+
+    // Once per review, uncharged, because it checks the path, not the head. A failure is kept unless the job's limit may have cut it, so a broken path is not tried again at every call, while one cut short does not refuse a retry job with a fresh limit.
     /**
      * @param Closure(): int $secondsLeft
      */
@@ -88,9 +124,11 @@ final readonly class ReviewProbes
         $canary = $probes->canary();
 
         if (!$canary instanceof ProbeOutcome) {
-            $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $secondsLeft()));
+            $given = $secondsLeft();
+            $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $given));
 
-            if (null !== ProbeCanary::failureOf($canary) && $secondsLeft() <= 0) {
+            // Not kept, because the job's limit may have cut it in either step, also with seconds left after it.
+            if (null !== ProbeCanary::failureOf($canary) && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
                 return self::CANARY_CUT_SHORT;
             }
 
@@ -110,15 +148,36 @@ final readonly class ReviewProbes
 
     private function ran(JobProbes $probes, RunProbe $run): string
     {
-        $outcome = $this->outcomeOf($run);
-        $id = $probes->keepRun(new ProbeRan($run->probe, $outcome));
+        // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
+        $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
+        $id = $probes->keepRun(new ProbeRan(new ProbeFile($run->probe->name, $this->redacted($run->probe->content)), $outcome));
+        $this->kept($probes);
         $name = $run->probe->name;
 
         return match ($outcome->state) {
             ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, sprintf(self::CITE, $id), $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
-            ProbeState::TimedOut => sprintf(self::TIMED_OUT, $name, $outcome->output, sprintf(self::CITE, $id)),
+            ProbeState::TimedOut => sprintf(self::TIMED_OUT, $name, $outcome->output),
             default => sprintf(self::BROKEN, $name, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
         };
+    }
+
+    private function redacted(string $text): string
+    {
+        $text = $this->withoutLogin instanceof Closure ? ($this->withoutLogin)($text) : $text;
+
+        return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
+    }
+
+    private function kept(JobProbes $probes): void
+    {
+        if (null !== $probes->review) {
+            $this->budgets->save($this->budgets->getItem($this->keyOf($probes->review))->set($probes->budget())->expiresAfter(self::KEPT_BUDGET_SECONDS));
+        }
+    }
+
+    private function keyOf(string $review): string
+    {
+        return 'probe-budget-'.hash('xxh128', $review);
     }
 
     private function outcomeOf(RunProbe $run): ProbeOutcome

@@ -78,7 +78,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
 
-// The whole way of a probe from a reviewer in a job to its finding: the real job script and probe tool under a scripted Codex, the runner's looks made by a loop because the build sandbox has no Docker daemon, and the sandbox's query answered by a stand-in, because a real probe needs a container engine.
+// A probe's whole way from a reviewer in a job to its finding, with a loop for the runner's looks and a stand-in sandbox, because there is no container engine here.
 #[CoversClass(ReviewerInJob::class)]
 #[CoversClass(ProbeRequests::class)]
 #[CoversClass(ReviewProbes::class)]
@@ -139,6 +139,8 @@ final class ProbeInReviewJobTest extends TestCase
     /** @var list<RunProbe> */
     private array $ran = [];
 
+    private string $printed = "total: 4\n";
+
     public function testAFindingAReviewerInAJobProvedWithAProbeCarriesThatProbeAndTheOutputIntaktRecorded(): void
     {
         $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
@@ -167,6 +169,20 @@ final class ProbeInReviewJobTest extends TestCase
         self::assertNull($verdict->findings[0]->evidence);
     }
 
+    // An opaque token of the job's own login, which the general redaction does not know; kept without it, because a retry job may log in anew.
+    public function testAProbeOutputHoldingTheJobsLoginIsKeptAndAnsweredWithoutIt(): void
+    {
+        $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
+        $this->printed = "token: PLANT-codex-access\n";
+        $probes = new JobProbes($this->target());
+
+        $this->reviewInAJob($probes);
+        $kept = $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text)->output;
+
+        self::assertStringContainsString('token: ', (string) $kept);
+        self::assertStringNotContainsString('PLANT-codex-access', $kept.$this->toolAnswer());
+    }
+
     #[Override]
     protected function setUp(): void
     {
@@ -192,7 +208,7 @@ final class ProbeInReviewJobTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // The model's tool call and its last message, because no test reaches a vendor; the message names the probe in its evidence and claims an output Intakt never recorded.
+    // Scripted, because no test reaches a vendor; the evidence claims an output Intakt never recorded.
     private function givenACodexThatRunsAProbeAndCitesIt(string $claimed): void
     {
         $calls = json_encode([['run_probe', ['name' => 'CartProbe.php', 'content' => self::PROBE]]], JSON_THROW_ON_ERROR);
@@ -228,7 +244,7 @@ final class ProbeInReviewJobTest extends TestCase
         return new ReviewerInJob(RemembersNothing::prompt(), new JobPrompt(new ResponseFormatFactory()), new HeadClones(new Filesystem(), $this->folder.'/clones'), $job, $logins, new VerdictParser(), Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(), StoredSerializerFactory::create());
     }
 
-    // Looks every 50 milliseconds while the script runs, because ContainerJobRunner looks so (every 30 seconds) and a probe request is only seen at a look; the clone is read-only, as the job's mount makes it.
+    // Every 50 milliseconds, because ContainerJobRunner looks every 30 seconds and a request is only seen at a look; read-only, because the job's mount makes the clone so.
     private function ranWithLooks(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
     {
         $this->clone = $spec->inputs[0]->hostPath;
@@ -265,12 +281,12 @@ final class ProbeInReviewJobTest extends TestCase
         return new JobOutput(...$files);
     }
 
-    // The stand-in for the no-network sandbox, because a real probe needs a container engine: the canary passes, and the reviewer's probe prints what the head's code would.
+    // The no-network sandbox's stand-in: the canary passes, and the reviewer's probe prints what the head's code would.
     private function sandboxed(RunProbe $run): ProbeOutcome
     {
         $this->ran[] = $run;
 
-        return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, "total: 4\n", 1.0);
+        return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, $this->printed, 1.0);
     }
 
     private function toolAnswer(): string

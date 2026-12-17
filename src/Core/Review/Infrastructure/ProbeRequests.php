@@ -16,7 +16,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// The job's probe tool reaches the app only through the job's own output, which the runner already reads while the job runs, and gets its answer through a read-only folder of this job alone, so the job needs no network, socket or port for it. Every request is the job's text, so it is checked as untrusted; one look answers its requests one after the other, so two calls never spend the same budget. Built by ProbeFolder for one job and never a service, so what it keeps ends with the job.
+// The probe tool reaches the app only through the job's output, which the runner reads while the job runs, and gets answers through a read-only folder, so the job needs no network, socket or port. Untrusted requests are answered one after the other, so two calls never spend the same budget. Built per job.
 #[Exclude]
 final class ProbeRequests implements JobWatcher
 {
@@ -48,7 +48,7 @@ final class ProbeRequests implements JobWatcher
     ) {
     }
 
-    // Never winds the job down, because the look only serves the probe tool and the job's time limit ends it. A request is handed to the probes once; an answer that could not be written is kept and written at a later look, so a failed write never runs or charges the probe again.
+    // Never winds the job down; its time limit ends it. A request is handed over once, and an answer that could not be written is written at a later look, so a failed write never runs or charges the probe again.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         foreach ($this->requestsIn($soFar) as $number => $request) {
@@ -140,7 +140,7 @@ final class ProbeRequests implements JobWatcher
         try {
             $this->filesystem->dumpFile($answer, json_encode(['text' => $text], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
         } catch (IOException|JsonException) {
-            // Kept for the next look, because a throw here would end the job's run and lose its answer; while no write succeeds, the tool waits until the job's time limit.
+            // Kept for the next look, because a throw would end the job's run and lose its answer.
             return false;
         }
 

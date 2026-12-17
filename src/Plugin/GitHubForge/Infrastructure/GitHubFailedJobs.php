@@ -6,18 +6,17 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
-use Override;
 
 // Through the same REST reads as the CI start nudges, because both read one pull request of the project's own repository and check every answer the same way.
-final readonly class GitHubFailedJobs implements FailedJobs
+final readonly class GitHubFailedJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped'];
     private const string CANCELLED = 'cancelled';
@@ -31,11 +30,21 @@ final readonly class GitHubFailedJobs implements FailedJobs
     ) {
     }
 
-    #[Override]
     public function countOf(string $project, ChangeId $change, CiState $ci): int
     {
+        return count($this->failedJobsOfChange($this->repositories->addressOf($project), $change, $ci));
+    }
+
+    // Shared with the excerpt check, so the job whose log may go back is one this count counted.
+    /**
+     * @return list<array{run: array<mixed>, job: array<mixed>}>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function failedJobsOfChange(RepositoryAddress $repository, ChangeId $change, CiState $ci): array
+    {
         $head = $ci->head;
-        $repository = $this->repositories->addressOf($project);
         $runs = $this->listing->runsOfChange($repository, $change, $head);
         $deciding = $this->decidingRunOfEachOrigin($repository, $head, $runs);
         // Before the settled filter, because a newer shared run would hide a replacement of the cancel.
@@ -49,7 +58,14 @@ final readonly class GitHubFailedJobs implements FailedJobs
             $this->checkLaneReadTheOrigin($repository, $ci, $run);
         }
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
+        $failedJobs = [];
+        foreach ($failedRuns as $run) {
+            foreach ($this->failedJobsOf($repository, $run, $ci->decidingState()) as $job) {
+                $failedJobs[] = ['run' => $run, 'job' => $job];
+            }
+        }
+
+        return $failedJobs;
     }
 
     /**
@@ -135,19 +151,21 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
     /**
      * @param array<mixed> $run
+     *
+     * @return list<array<mixed>>
      */
-    private function failedJobsOf(RepositoryAddress $repository, array $run, ?CiRunState $headState): int
+    private function failedJobsOf(RepositoryAddress $repository, array $run, ?CiRunState $headState): array
     {
         $id = $this->positive($run, 'id');
         $jobs = $this->listing->jobsOf($repository, $id);
         // Empty means a rerun began, unless the run was cancelled before any job started.
         if ([] === $jobs) {
-            return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+            return self::CANCELLED === $this->text($run, 'conclusion') ? [] : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
         $this->checkJobsOfTheAttempt($id, $this->positive($run, 'run_attempt'), $jobs);
         $passed = DecidingWorkflowRun::countsCancelledJobs($this->stateOf($run), $headState) ? self::PASSED : [...self::PASSED, self::CANCELLED];
 
-        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
+        return array_values(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
     }
 
     /**
