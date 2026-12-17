@@ -14,6 +14,7 @@ use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Finder\Finder;
 
 #[CoversClass(Workspace::class)]
 #[UsesClass(Scope::class)]
@@ -23,6 +24,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
+    // Because these gate tests match workflow step text or a fake docker's arguments and never run or read the script itself.
+    private const array EXECUTABLES_ONLY_NAMED = ['bin/journey-alarm', 'bin/journey-record', 'bin/pages'];
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -40,8 +44,48 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'the CI image' => ['.github/ci/Dockerfile'];
         yield 'a workflow' => ['.github/workflows/ci.yml'];
         yield 'the showcase script' => ['docs/showcase/figures.sh'];
-        yield 'another executable' => ['bin/probe'];
+        yield 'an executable the gate tests analyze' => ['bin/probe'];
         yield 'the forge copy of the hardened git call' => ['src/Core/Git/Contract/HardenedGit.php'];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function executablesTheGateTestsUse(): iterable
+    {
+        $home = dirname(__DIR__, 2);
+        $code = '';
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->exclude('Fixtures')->name('*.php')->sortByName() as $file) {
+            $code .= $file->getContents();
+        }
+
+        foreach (new Finder()->files()->in($home.'/bin')->depth(0)->sortByName() as $executable) {
+            $path = 'bin/'.$executable->getFilename();
+
+            if (!in_array($path, self::EXECUTABLES_ONLY_NAMED, true) && 1 === preg_match('~'.preg_quote($path, '~').'(?![\w-])~', $code)) {
+                yield $path => [$path];
+            }
+        }
+    }
+
+    // Because a narrowed list that misses an executable a gate test runs or reads would skip the gates pass on a change that breaks that test.
+    #[DataProvider('executablesTheGateTestsUse')]
+    public function testAChangeToAnExecutableTheGateTestsUseRunsTheGateTests(string $path): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write($path, "changed\n");
+        $sandbox->commitAll('chore: change '.$path);
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests(), $path.' is used by a gate test but missing from Workspace::GATE_TEST_INPUTS');
+    }
+
+    public function testAChangeOnlyToAnExecutableTheGateTestsLeaveAloneLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write('bin/pages', "changed\n");
+        $sandbox->commitAll('chore: change bin/pages');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     public function testAChangeOnlyToTheApplicationLeavesTheGateTestsOut(): void

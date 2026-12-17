@@ -8,8 +8,8 @@ final readonly class Workspace
 {
     private const array DEFAULT_BASES = ['origin/main', 'main'];
     private const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
-    // Because the gate tests also read these: the CI image and workflows, the showcase script, the executables and the forge's copy of the hardened git call.
-    private const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/', 'src/Core/Git/'];
+    // Because the gate tests also read these: the CI image and workflows, the showcase script, the executables they run or analyze and the forge's copy of the hardened git call. WorkspaceTest fails when a gate test names another file under bin/.
+    private const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/check-result', 'bin/console', 'bin/highlights', 'bin/instance', 'bin/probe', 'src/Core/Git/'];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
     private const string IMPORTED_SERVICES = '/services.yaml';

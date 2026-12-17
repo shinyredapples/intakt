@@ -73,6 +73,30 @@ final class TestsGateTest extends SandboxTestCase
         self::assertStringContainsString('gates pass skipped', $run->noteOf('tests'));
     }
 
+    public function testAChangeOnlyToAnExecutableTheGateTestsLeaveAloneSkipsTheGatesPass(): void
+    {
+        $sandbox = $this->branchOffABaseWithAFailingGateTest();
+        $sandbox->write('bin/pages', "#!/bin/sh\n");
+        $sandbox->commitAll('fix: change the pages script');
+
+        $run = $sandbox->check('--only=tests', '--base=main');
+
+        self::assertTrue($run->passed('tests'), $run->output());
+        self::assertStringContainsString('gates pass skipped', $run->noteOf('tests'));
+    }
+
+    public function testAChangeToAnExecutableTheGateTestsUseRunsTheGatesPass(): void
+    {
+        $sandbox = $this->branchOffABaseWithAFailingGateTest();
+        $sandbox->write('bin/highlights', "#!/bin/sh\n");
+        $sandbox->commitAll('fix: change the highlights script');
+
+        $run = $sandbox->check('--only=tests', '--base=main');
+
+        self::assertTrue($run->failed('tests'), $run->output());
+        self::assertStringContainsString('the gates pass ran', $run->findingsOf('tests'));
+    }
+
     public function testAChangeToTheGateTestsRunsTheGatesPass(): void
     {
         $sandbox = $this->branchOffABaseWithAFailingGateTest();
