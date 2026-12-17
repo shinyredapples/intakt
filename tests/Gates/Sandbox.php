@@ -160,7 +160,9 @@ final readonly class Sandbox
     {
         $this->git('init', '--quiet', '--initial-branch=main', '--template=');
         // Because a repository git makes from its templates holds info/, which a test may write into, the empty template's repository gets it too.
-        is_dir($this->root.'/.git/info') || mkdir($this->root.'/.git/info');
+        if (!is_dir($this->root.'/.git/info')) {
+            mkdir($this->root.'/.git/info');
+        }
     }
 
     public function promiseMissingObjectsFrom(string $command): void
