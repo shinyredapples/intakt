@@ -56,13 +56,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The card link is `Infrastructure/ProjectPaths::of()` (Twig `project_path()`): for a name without a `.` or `..` segment it generates the plain address, asks the router what it matches (with the path still escaped, as a request delivers it, because the matcher decodes it once itself), and keeps it only when it survives the browser's removal of dot segments and leads to `dashboard_show_project` with the same name.
 
-  A name with a `.` or `..` segment (`team/../alpha`) goes straight to the escaped address, its slashes written as `%2F`: the URL generator refuses the plain address of such a name and logs an error, so it is never asked for it.
-
-  For `new` or a name ending in `/overview`, `of()` links the overview address, whose greedy name takes everything before the last `/overview`. The escaped form is tried for both addresses, with the escaped name in the name's place, so `team/../alpha/overview` links `/projects/team%2F..%2Falpha%2Foverview/overview`. So no list of reserved names is kept.
+  For `new` or a name ending in `/overview`, `of()` links the overview address, whose greedy name takes everything before the last `/overview`. An escaped form, with the whole name percent-encoded in the name's place, is tried after the generated one for both addresses. So no list of reserved names is kept.
 
   A name holding a literal percent escape keeps it: the generator escapes its `%` as `%25`, so `alpha%41beta` links `/projects/alpha%2541beta` and `alpha%2Fbeta` links `/projects/alpha%252Fbeta`, which the router decodes once back to the name, never to `alpha/beta`'s page (#4213).
 
-  A name that is only a dot segment (`.` or `..`) has no address a browser keeps, escaped or not, so `of()` returns `null` and its card has no "Open project page" link rather than one to another page. Tests: `ShowProjectPercentEscapeTest`, `ShowProjectDotSegmentTest`.
+  A name with a `.` or `..` segment (`team/../alpha`, `alpha/..`, `..`) has no address: the URL generator refuses its plain address, and since Symfony 8.2.2 the matcher refuses every path whose decoded form holds such a segment, the escaped `/projects/team%2F..%2Falpha` included (404). So `of()` returns `null` without asking the router, and its card has no "Open project page" link rather than one to another page. Tests: `ShowProjectPercentEscapeTest`, `ShowProjectDotSegmentTest`.
 
   The controller renders `project.html.twig` from `ProjectCards::of()`, which picks the one card out of the same read `now()` makes, so its figures are those of the list; an unknown name is a `NotFoundHttpException` (404).
 
