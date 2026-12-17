@@ -62,6 +62,18 @@ final class ReviewProbeToolTest extends TestCase
         self::assertSame(['name' => 'CartProbe.php', 'content' => '<?php echo 1;'], json_decode((string) file_get_contents($this->output.'/probe-2.json'), true, flags: JSON_THROW_ON_ERROR));
     }
 
+    // The link stands in for a removal that failed after the first request was handed over, because the test cannot make unlink fail while link succeeds.
+    public function testARequestAfterOneWhosePartFileCouldNotBeRemovedLeavesThatEarlierRequestAsItWas(): void
+    {
+        $answer = $this->answerTo([self::CALL, str_replace(['"id":1', 'CartProbe', 'echo 1'], ['"id":2', 'TaxProbe', 'echo 2'], self::CALL)], betweenCalls: function (int $pid): void {
+            link($this->output.'/probe-1.json', $this->output.'/probe-'.$pid.'-1.part');
+        });
+
+        self::assertSame([['type' => 'text', 'text' => 'the answer to this probe']], $answer[2]['result']['content'] ?? null);
+        self::assertSame(['name' => 'CartProbe.php', 'content' => '<?php echo 1;'], json_decode((string) file_get_contents($this->output.'/probe-1.json'), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame(['name' => 'TaxProbe.php', 'content' => '<?php echo 2;'], json_decode((string) file_get_contents($this->output.'/probe-2.json'), true, flags: JSON_THROW_ON_ERROR));
+    }
+
     // Every request stays in the job's output, which the runner refuses as a whole past its file and byte limits, so the tool stops handing over requests after its 30th and writes nothing more.
     public function testAJobThatMadeItsThirtyRequestsIsRefusedWithoutAnotherRequestFile(): void
     {
@@ -100,14 +112,15 @@ final class ReviewProbeToolTest extends TestCase
         new Filesystem()->remove(dirname($this->answers));
     }
 
-    // $beforeCalls runs before the first line, because a test may need the tool's process id to place a file it would write.
+    // $beforeCalls runs before the first line and $betweenCalls after each answer but the last, because a test may need the tool's process id to place a file it would write. Each line waits for the answer to the one before, so $betweenCalls sees a finished call.
     /**
      * @param list<string>               $lines
      * @param (callable(int): void)|null $beforeCalls
+     * @param (callable(int): void)|null $betweenCalls
      *
      * @return array<int, array{id: int, result?: array<string, mixed>, error?: mixed}>
      */
-    private function answerTo(array $lines, ?callable $beforeCalls = null): array
+    private function answerTo(array $lines, ?callable $beforeCalls = null, ?callable $betweenCalls = null): array
     {
         $node = new ExecutableFinder()->find('node');
 
@@ -124,14 +137,18 @@ final class ReviewProbeToolTest extends TestCase
             $beforeCalls((int) $tool->getPid());
         }
 
-        foreach ($lines as $line) {
-            $input->write($line."\n");
-        }
+        foreach ($lines as $index => $line) {
+            if (0 < $index && null !== $betweenCalls) {
+                $betweenCalls((int) $tool->getPid());
+            }
 
-        while (count($this->answersIn($tool->getOutput())) < count($lines) && $tool->isRunning()) {
-            $this->answerEveryNewRequest();
-            $tool->checkTimeout();
-            usleep(50_000);
+            $input->write($line."\n");
+
+            while (count($this->answersIn($tool->getOutput())) <= $index && $tool->isRunning()) {
+                $this->answerEveryNewRequest();
+                $tool->checkTimeout();
+                usleep(50_000);
+            }
         }
 
         $input->close();
