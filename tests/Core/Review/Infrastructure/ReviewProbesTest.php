@@ -271,6 +271,20 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString(Redaction::MARKER, (string) $evidence?->output);
     }
 
+    public function testACredentialInAProbesNameIsNeitherKeptNorShown(): void
+    {
+        $token = 'ghp_'.str_repeat('B', 36);
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, new ProbeFile($token.'.php', '<?php'), $this->seconds(900));
+
+        self::assertStringStartsWith('The probe RedactedName.php ran and exited with 0. This run is run-1.', $answer);
+        self::assertStringNotContainsString($token, $answer);
+        self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
+    }
+
     #[TestWith(["exit code: 0\n"])]
     #[TestWith([" \n\texit code: 1\n"])]
     public function testASilentProbeIsChargedButShowsNothing(string $output): void
