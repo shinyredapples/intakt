@@ -491,9 +491,15 @@ That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks
 
 Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
 
-Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed. The values and both listings (the reload's and the boot's) are read before any route is compiled, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path, and the boot's collection may share its route objects with the reload. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too. The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
+Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
 
-An object among a route's values counts by its class and the properties PHP stores for it, read without calling a method of it; each value is tagged by its type, so no array reads like an object. An object of an internal class or a subclass of one (except an enum case or a `stdClass`) keeps state no property shows, so it gets a value drawn for that load and the gate fails closed. So does a resource, which `serialize()` writes as the number zero. A float counts by its eight bytes, since `serialize()` rounds it to `serialize_precision`, which a route file may lower.
+The values and both listings (the reload's and the boot's) are read before any route is compiled, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path, and the boot's collection may share its route objects with the reload. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too.
+
+The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
+
+An object among a route's values counts by its class and the properties PHP stores for it, read without calling a method of it; each value is tagged by its type, so no array reads like an object. An object of an internal class or a subclass of one (except an enum case or a `stdClass`) keeps state no property shows, so it gets a value drawn for that load and the gate fails closed.
+
+So does a resource, which `serialize()` writes as the number zero. A float counts by its eight bytes, since `serialize()` rounds it to `serialize_precision`, which a route file may lower.
 
 The controller counts as the listing shows it. An array may hold itself by reference, so a reference (`ReflectionReference`) counts by the order it was first met in, its first occurrence tagged with that number too; every value is read in full, at any depth.
 
