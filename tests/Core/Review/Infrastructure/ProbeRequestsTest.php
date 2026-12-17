@@ -70,8 +70,8 @@ final class ProbeRequestsTest extends TestCase
 
         self::assertFalse($windsDown);
         self::assertSame([ProbeCanary::NAME, 'First.php', 'Second.php'], $this->ran);
-        self::assertStringStartsWith('The probe First.php ran and exited with 0.', $this->answer(1));
-        self::assertStringStartsWith('The probe Second.php ran and exited with 0.', $this->answer(2));
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-2.', $this->answer(2));
     }
 
     public function testARequestThatWasAnsweredIsNeverRunAgain(): void
@@ -185,7 +185,7 @@ final class ProbeRequestsTest extends TestCase
         $watcher->shouldWindDown($output);
 
         self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
-        self::assertStringStartsWith('The probe First.php ran and exited with 0. This run is run-1.', $this->answer(1));
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
     }
 
     // The canary takes the job's last seconds, so no probe starts that the job would not outlive.

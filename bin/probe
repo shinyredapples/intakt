@@ -101,6 +101,8 @@ final readonly class Probe
 
     private const string TEST_BOOTSTRAP = 'tests/bootstrap.php';
 
+    private const string NO_TEST = 'PHPUnit ran no test';
+
     public function __construct(private string $root, private Isolation $isolation, private Network $network)
     {
     }
@@ -141,9 +143,9 @@ final readonly class Probe
     /**
      * @return list<string>
      */
-    public function command(string $file): array
+    public function command(string $file, string $log = '/dev/null'): array
     {
-        $instance = [PHP_BINARY, $this->root.'/bin/instance', '--', ...$this->probeCommand($file)];
+        $instance = [PHP_BINARY, $this->root.'/bin/instance', '--', ...$this->probeCommand($file, $log)];
 
         if (Isolation::ByCaller === $this->isolation) {
             return $instance;
@@ -197,7 +199,9 @@ final readonly class Probe
             return $this->notReady(self::TEST_RUNNER[0].' or '.self::TEST_BOOTSTRAP.' is missing, so no PHPUnit test can run (run composer install)');
         }
 
-        $command = $this->command($file);
+        // In the temp folder, because the probe sandbox gives each run one of its own.
+        $log = $this->isTest($file) ? (string) tempnam(sys_get_temp_dir(), 'probe-junit-') : '/dev/null';
+        $command = $this->command($file, $log);
         $descriptors = [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR, 3 => ['pipe', 'w']];
 
         $process = proc_open($command, $descriptors, $pipes, $this->root);
@@ -211,8 +215,9 @@ final readonly class Probe
         $status = trim((string) stream_get_contents($pipes[3]));
         fclose($pipes[3]);
         $exit = proc_close($process);
+        $tests = $this->isTest($file) ? $this->testsIn($log) : null;
 
-        return $this->exitOf($exit, $status);
+        return null === $tests || !$this->isReady($status) ? $this->exitOf($exit, $status) : $this->testEnd($tests, $exit);
     }
 
     private function isTest(string $file): bool
@@ -238,23 +243,51 @@ final readonly class Probe
     /**
      * @return list<string>
      */
-    private function probeCommand(string $file): array
+    private function probeCommand(string $file, string $log): array
     {
         if ($this->isTest($file)) {
-            return [PHP_BINARY, self::TEST_RUNNER[0], '--no-configuration', '--bootstrap', self::TEST_BOOTSTRAP, '--do-not-record-test-run-history', $file];
+            return [PHP_BINARY, self::TEST_RUNNER[0], '--no-configuration', '--bootstrap', self::TEST_BOOTSTRAP, '--do-not-record-test-run-history', '--log-junit', $log, $file];
         }
 
         return [PHP_BINARY, $file];
     }
 
+    // From PHPUnit's JUnit log, which it writes only after it ran the tests; removed, because it lies outside the export.
+    private function testsIn(string $log): int
+    {
+        $tests = 1 === preg_match('#<testsuite\b[^>]*\btests="(\d+)"#', (string) @file_get_contents($log), $match) ? (int) $match[1] : 0;
+        @unlink($log);
+
+        return $tests;
+    }
+
+    // Exact lines rather than decoded JSON, because anything else from the instance must count as not ready.
+    private function isReady(string $status): bool
+    {
+        return in_array($status, ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'], true);
+    }
+
     private function exitOf(int $exit, string $status): int
     {
-        // Exact lines rather than decoded JSON, because anything else from the instance must count as not ready.
-        if (in_array($status, ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'], true)) {
+        if ($this->isReady($status)) {
             return $exit;
         }
 
         return $this->notReady('' === $status ? 'no status reported (is unshare with network namespaces available, or PROBE_ISOLATED set by a caller that isolates the run?)' : $status, $exit);
+    }
+
+    // No test is a stop, because a bootstrap that throws, or a file without a test, ends like a failing test.
+    private function testEnd(int $tests, int $exit): int
+    {
+        if (0 === $tests) {
+            fwrite(STDERR, self::NO_TEST.' (its bootstrap failed, or the file holds no test)'.PHP_EOL);
+
+            return 0 === $exit ? 1 : $exit;
+        }
+
+        fwrite(STDOUT, 'tests run: '.$tests.PHP_EOL);
+
+        return $exit;
     }
 }
 

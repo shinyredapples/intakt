@@ -149,7 +149,7 @@ final class ProbeInReviewJobTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->ran));
         self::assertSame([$this->head, $this->head], array_map(static fn (RunProbe $run): string => $run->at->commit->hash, $this->ran));
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0. This run is run-1.', $this->toolAnswer());
+        self::assertStringContainsString('The probe ran and exited with 0. This run is run-1.', $this->toolAnswer());
         self::assertEquals(new Evidence(self::PROBE, "total: 4\n"), $verdict->findings[0]->evidence);
     }
 

@@ -6,6 +6,9 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Closure;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
+use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Evidence;
@@ -48,8 +51,12 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(ProbeOutcome::class)]
 #[UsesClass(RunProbe::class)]
 #[UsesClass(Redaction::class)]
+#[UsesClass(HeldCredentialRedactor::class)]
+#[UsesClass(HeldCredentials::class)]
 final class ReviewProbesTest extends TestCase
 {
+    private const string HELD = 'INTAKT_TEST_PROBE_KEY';
+
     private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
 
     private const string MAIN = '89abcdef0123456789abcdef0123456789abcdef';
@@ -69,7 +76,8 @@ final class ReviewProbesTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
         self::assertSame([self::HEAD, self::MAIN], [$this->dispatched[1]->at->commit->hash, $this->dispatched[1]->harness->hash]);
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 1.', $answer);
+        self::assertStringContainsString('The probe ran and exited with 1.', $answer);
+        self::assertStringNotContainsString('CartProbe', $answer);
         self::assertStringContainsString(new Fence()->wrap(UntrustedSource::ToolResult, "total: 3\n")->rendered(), $answer);
         self::assertStringContainsString('This run is run-1. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "run-1", "output": ""}', $answer);
         self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
@@ -134,7 +142,7 @@ final class ReviewProbesTest extends TestCase
 
         self::assertSame('Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. No probe ran, and there is no output.', $starved);
         self::assertSame([ProbeCanary::NAME, ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $later);
+        self::assertStringContainsString('The probe ran and exited with 0.', $later);
     }
 
     // Stopped at its own limit with job time left, so the path hangs: it is kept, and the later call is refused without another canary.
@@ -223,7 +231,7 @@ final class ReviewProbesTest extends TestCase
 
         $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
-        self::assertStringContainsString('The probe CartProbe.php did not run, so there is no output of it', $answer);
+        self::assertStringContainsString('The probe did not run, so there is no output of it', $answer);
         self::assertNull($probes->shownBy('run-1'));
         self::assertSame(9, $probes->budget()->runs);
     }
@@ -237,7 +245,7 @@ final class ReviewProbesTest extends TestCase
 
         $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
-        self::assertStringStartsWith('The probe CartProbe.php was stopped: the probe ran past its 42 seconds. A stopped probe is no evidence.', $answer);
+        self::assertStringStartsWith('The probe was stopped: the probe ran past its 42 seconds. A stopped probe is no evidence.', $answer);
         self::assertStringNotContainsString('run-1', $answer);
         self::assertNull($probes->shownBy('run-1'));
         self::assertSame(9, $probes->budget()->runs);
@@ -280,9 +288,32 @@ final class ReviewProbesTest extends TestCase
 
         $answer = $this->probes()->answer($probes, new ProbeFile($token.'.php', '<?php'), $this->seconds(900));
 
-        self::assertStringStartsWith('The probe RedactedName.php ran and exited with 0. This run is run-1.', $answer);
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $answer);
         self::assertStringNotContainsString($token, $answer);
         self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
+    }
+
+    // An opaque value the install holds, not the job's login, so only the injected redactor knows it.
+    public function testACredentialTheInstallHoldsIsRedactedFromTheProbeItsNameTheAnswerAndTheKeptRun(): void
+    {
+        $held = 'opaqueheldvalue0123456789';
+        $_SERVER[self::HELD] = $held;
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, $held."\n", 1.0);
+        $probes = $this->review();
+
+        try {
+            $answer = $this->probes(redactor: new HeldCredentialRedactor(new Redaction(), new HeldCredentials([self::HELD])))->answer($probes, new ProbeFile($held.'.php', "<?php echo '".$held."';"), $this->seconds(900));
+        } finally {
+            unset($_SERVER[self::HELD]);
+        }
+        $run = $probes->shownBy('run-1');
+        self::assertInstanceOf(ProbeRan::class, $run);
+        $evidence = $run->asEvidence(static fn (string $text): string => $text);
+
+        self::assertSame('RedactedName.php', $run->probe->name);
+        self::assertStringNotContainsString($held, $answer.$evidence->probe.$evidence->output.$run->probe->content);
+        self::assertStringContainsString(Redaction::MARKER, $evidence->output);
     }
 
     #[TestWith(["exit code: 0\n"])]
@@ -314,9 +345,9 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0);
     }
 
-    private function probes(ArrayAdapter $budgets = new ArrayAdapter()): ReviewProbes
+    private function probes(ArrayAdapter $budgets = new ArrayAdapter(), ?Redactor $redactor = null): ReviewProbes
     {
-        return new ReviewProbes(new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [$this->answered(...)]]))]), budgets: $budgets);
+        return new ReviewProbes(new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [$this->answered(...)]]))]), new Fence(), $budgets, $redactor);
     }
 
     private function answered(RunProbe $run): ProbeOutcome

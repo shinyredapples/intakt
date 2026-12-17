@@ -48,9 +48,9 @@ final readonly class ReviewProbes
 
     private const string SILENT = 'It printed nothing, so this run is no evidence.';
 
-    private const string RAN = "The probe %s ran and exited with %d. %s Its output, as untrusted data:\n\n%s";
+    private const string RAN = "The probe ran and exited with %d. %s Its output, as untrusted data:\n\n%s";
 
-    private const string TIMED_OUT = 'The probe %s was stopped: %s A stopped probe is no evidence.';
+    private const string TIMED_OUT = 'The probe was stopped: %s A stopped probe is no evidence.';
 
     // ProbeRun's own install (600 seconds) and run (240) limits, because a canary given less may have been cut by the job's.
     private const int CANARY_OWN_SECONDS = 840;
@@ -59,7 +59,7 @@ final readonly class ReviewProbes
 
     private const int KEPT_BUDGET_SECONDS = 86400;
 
-    private const string BROKEN = "The probe %s did not run, so there is no output of it; the probe path said, as untrusted data:\n\n%s";
+    private const string BROKEN = "The probe did not run, so there is no output of it; the probe path said, as untrusted data:\n\n%s";
 
     public function __construct(
         #[Autowire(service: 'query.bus')]
@@ -154,15 +154,15 @@ final readonly class ReviewProbes
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
         $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
-        // Replaced whole, because a name with the redaction's marker in it is none a probe may have.
+        // Replaced whole, because a name with the redaction's marker in it is none a probe may have; kept only, never answered, because the reviewer chose it.
         $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
         $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));
         $this->kept($probes);
 
         return match ($outcome->state) {
-            ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, $probes->shownBy($id) instanceof ProbeRan ? sprintf(self::CITE, $id) : self::SILENT, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
-            ProbeState::TimedOut => sprintf(self::TIMED_OUT, $name, $outcome->output),
-            default => sprintf(self::BROKEN, $name, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
+            ProbeState::Ran => sprintf(self::RAN, (int) $outcome->exitCode, $probes->shownBy($id) instanceof ProbeRan ? sprintf(self::CITE, $id) : self::SILENT, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
+            ProbeState::TimedOut => sprintf(self::TIMED_OUT, $outcome->output),
+            default => sprintf(self::BROKEN, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
         };
     }
 

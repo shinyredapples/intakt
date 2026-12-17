@@ -25,6 +25,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
@@ -726,6 +727,11 @@ final class ReviewJobTest extends TestCase
             $job = $this->reviews(new JobResult($end, OutputFiles::of([])));
             $calls[] = static fn (): ReviewJobAnswer => $job->run($request);
         }
+        // Thrown inside the runner, so its trace holds the probe watcher and the login redaction it keeps.
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static fn (JobSpec $spec): never => throw JobRefused::alreadyRunning($spec->id));
+        $probing = $this->useCase($runner);
+        $calls[] = static fn (): ReviewJobAnswer => $probing->run(new ReviewJobRequest('demo', $request->checkout, self::HEAD, 'correctness', $model, 'PLANT-prompt', probes: new JobProbes()));
 
         foreach ($calls as $number => $call) {
             $shown = $this->shownByAFailureOf($call);

@@ -106,7 +106,17 @@ final class ProbeRunTest extends TestCase
     exit($code);
     PHP_WRAP;
 
-    private const string TEST_RUNNER = "<?php echo '--version' === \$argv[1] ? 'checked by running' : 'F'; exit(1);";
+    // It loads the bootstrap first and writes its JUnit log only after the tests ran, because PHPUnit does so.
+    private const string TEST_RUNNER = <<<'PHP_WRAP'
+    <?php
+    echo in_array('--version', $argv, true) ? 'checked by running' : '';
+    require $argv[array_search('--bootstrap', $argv, true) + 1];
+    file_put_contents($argv[array_search('--log-junit', $argv, true) + 1], '<testsuites><testsuite name="" tests="1">');
+    echo "F\n";
+    exit(1);
+    PHP_WRAP;
+
+    private const string PACKAGE = 'vendor/phpunit/phpunit/phpunit';
 
     private TemporaryRepository $repository;
     private CommitId $main;
@@ -131,6 +141,7 @@ final class ProbeRunTest extends TestCase
     #[TestWith(["...the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
     #[TestWith(["loading...the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
     #[TestWith(["cannot start the offline instance\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["PHPUnit ran no test (its bootstrap failed, or the file holds no test)\n", 1, ProbeState::PathBroken])]
     #[TestWith(['..F', 1, ProbeState::Ran])]
     #[TestWith(["the command ran longer than 60 seconds and was killed\na child's line in the cleanup\n", 124, ProbeState::TimedOut])]
     #[TestWith(["it exits with the kill's code itself\n", 124, ProbeState::TimedOut])]
@@ -139,6 +150,7 @@ final class ProbeRunTest extends TestCase
         self::assertStringContainsString("'the command ran longer than '", (string) file_get_contents(__DIR__.'/../../../bin/instance'));
         self::assertStringContainsString("'the instance did not become ready: '", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
         self::assertStringContainsString('"cannot start the offline instance\n"', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        self::assertStringContainsString("'PHPUnit ran no test'", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
         $outcome = $this->probeAt($head, sprintf("<?php\nusleep(100000);\nfwrite(STDERR, %s);\nexit(%d);\n", var_export($printed, true), $exit));
@@ -164,11 +176,13 @@ final class ProbeRunTest extends TestCase
     /**
      * @param array<string, string> $files
      */
-    #[TestWith([['tests/bootstrap.php' => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', self::PACKAGE => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', self::PACKAGE => self::TEST_RUNNER], false, true])]
     #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER], false])]
-    #[TestWith([['vendor/bin/phpunit' => self::TEST_RUNNER, 'vendor/phpunit/phpunit/phpunit' => '<?php'], false])]
-    #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER, 'vendor/phpunit/phpunit/phpunit' => '<?php'], true])]
-    public function testATestWhoseRunnerCannotStartAfterAPassingCanaryIsChargedButShowsNothing(array $files, bool $ran): void
+    #[TestWith([['vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php throw new RuntimeException("no database");', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], true])]
+    public function testATestWhoseRunnerCannotStartAfterAPassingCanaryIsChargedButShowsNothing(array $files, bool $ran, bool $linkedProxy = false): void
     {
         $this->repository->checkout('main');
         $this->repository->commitFile('bin/instance', self::READY_INSTANCE);
@@ -177,6 +191,11 @@ final class ProbeRunTest extends TestCase
         $head = $this->repository->commitFile('bin/real-probe', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
         foreach ($files as $path => $content) {
             $head = $this->repository->commitFile($path, $content);
+        }
+        if ($linkedProxy) {
+            mkdir($this->repository->path.'/vendor/bin');
+            symlink('../phpunit/phpunit/phpunit', $this->repository->path.'/vendor/bin/phpunit');
+            $head = $this->repository->commitFile('src/Feature.php', '<?php');
         }
         $probes = new JobProbes();
         $probe = new ProbeFile('CartTest.php', '<?php');

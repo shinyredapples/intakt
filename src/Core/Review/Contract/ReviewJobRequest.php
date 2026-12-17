@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Closure;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -51,6 +52,15 @@ final readonly class ReviewJobRequest
 
         // A failed match would leave the rest unredacted, so nothing of the text goes on.
         return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;
+    }
+
+    // Bound to a copy without the prompt, because a trace that holds the callback shows the object it is bound to.
+    /**
+     * @return Closure(string): string
+     */
+    public function loginRedaction(): Closure
+    {
+        return new self($this->project, $this->checkout, $this->head, $this->reviewer, $this->model, '', $this->login)->withoutLogin(...);
     }
 
     // A Codex login is a whole auth.json, and a CLI that leaks it quotes one token of it, never the file; every value under its tokens is held, so a new token kind Codex adds is held too.
