@@ -143,18 +143,22 @@ final class ReviewProbeToolTest extends TestCase
             }
 
             $input->write($line."\n");
-
-            while (count($this->answersIn($tool->getOutput())) <= $index && $tool->isRunning()) {
-                $this->answerEveryNewRequest();
-                $tool->checkTimeout();
-                usleep(50_000);
-            }
+            $this->awaitAnswers($tool, $index + 1);
         }
 
         $input->close();
         $tool->wait();
 
         return $this->answersIn($tool->getOutput());
+    }
+
+    private function awaitAnswers(Process $tool, int $count): void
+    {
+        while (count($this->answersIn($tool->getOutput())) < $count && $tool->isRunning()) {
+            $this->answerEveryNewRequest();
+            $tool->checkTimeout();
+            usleep(50_000);
+        }
     }
 
     /**
