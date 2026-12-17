@@ -24,8 +24,19 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
-    // Because the gate tests name these only in workflow step text, a fake docker's arguments or a fake written into a sandbox, and never run or read the script itself.
-    private const array EXECUTABLES_ONLY_NAMED = ['bin/install-check', 'bin/journey-alarm', 'bin/journey-record', 'bin/pages'];
+    // Because these gate tests name an exempt script only as workflow step text, a fake docker's arguments, a fake written into a sandbox or the exemption's own end-to-end test, and never run or read the script itself.
+    private const array PLACES_NAMING_AN_EXEMPT_EXECUTABLE = [
+        'bin/install-check' => ['tests/Gates/InstallCheckWorkflowTest.php'],
+        'bin/install-check-demo' => [],
+        'bin/journey' => [],
+        'bin/journey-alarm' => ['tests/Gates/InstallCheckWorkflowTest.php'],
+        'bin/journey-check' => [],
+        'bin/journey-record' => ['tests/Gates/HighlightsWorkflowTest.php'],
+        'bin/pages' => ['tests/Gates/HighlightsWorkflowTest.php', 'tests/Gates/TestsGateTest.php'],
+        'bin/ui-check' => [],
+    ];
+    // Because these two files hold the exemption list and its pins, they name every exempt script.
+    private const array FILES_HOLDING_THE_LIST = ['config/gates/src/Workspace.php', 'tests/Gates/WorkspaceTest.php'];
 
     /**
      * @return iterable<string, array{string}>
@@ -45,47 +56,65 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'a workflow' => ['.github/workflows/ci.yml'];
         yield 'the showcase script' => ['docs/showcase/figures.sh'];
         yield 'an executable the gate tests analyze' => ['bin/probe'];
+        yield 'an executable the gate tests run' => ['bin/console'];
+        yield 'a new executable' => ['bin/tool'];
         yield 'the forge copy of the hardened git call' => ['src/Core/Git/Contract/HardenedGit.php'];
     }
 
     /**
      * @return iterable<string, array{string}>
      */
-    public static function executablesTheGateTestsUse(): iterable
+    public static function exemptExecutables(): iterable
     {
-        $home = dirname(__DIR__, 2);
-        $code = '';
-        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->exclude('Fixtures')->name('*.php')->sortByName() as $file) {
-            $code .= $file->getContents();
-        }
-
-        foreach (new Finder()->files()->in($home.'/bin')->depth(0)->sortByName() as $executable) {
-            $path = 'bin/'.$executable->getFilename();
-
-            if (!in_array($path, self::EXECUTABLES_ONLY_NAMED, true) && 1 === preg_match('~'.preg_quote($path, '~').'(?![\w-])~', $code)) {
-                yield $path => [$path];
-            }
+        foreach (Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE as $path) {
+            yield $path => [$path];
         }
     }
 
-    // Because a narrowed list that misses an executable a gate test runs or reads would skip the gates pass on a change that breaks that test.
-    #[DataProvider('executablesTheGateTestsUse')]
-    public function testAChangeToAnExecutableTheGateTestsUseRunsTheGateTests(string $path): void
+    public function testEveryExemptExecutableExistsAndHasItsPlacesPinned(): void
+    {
+        self::assertSame(array_keys(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE), Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
+
+        foreach (Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE as $path) {
+            self::assertFileExists(dirname(__DIR__, 2).'/'.$path);
+        }
+    }
+
+    // Because a gate test that starts to run or read an exempt script would otherwise be skipped on a change that breaks it.
+    #[DataProvider('exemptExecutables')]
+    public function testAnExemptExecutableIsNamedOnlyAtItsPinnedPlaces(string $path): void
+    {
+        $home = dirname(__DIR__, 2);
+        $naming = [];
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->sortByName() as $file) {
+            $relative = substr($file->getPathname(), strlen($home) + 1);
+
+            if (!in_array($relative, self::FILES_HOLDING_THE_LIST, true) && 1 === preg_match('~'.preg_quote($path, '~').'(?![\w-])~', $file->getContents())) {
+                $naming[] = $relative;
+            }
+        }
+
+        self::assertSame(self::PLACES_NAMING_AN_EXEMPT_EXECUTABLE[$path] ?? [], $naming, $path.' is named by a gate test outside its pinned places: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the place if it only names the script');
+    }
+
+    #[DataProvider('exemptExecutables')]
+    public function testAChangeOnlyToAnExemptExecutableLeavesTheGateTestsOut(string $path): void
     {
         $sandbox = $this->branchOffABase();
         $sandbox->write($path, "changed\n");
-        $sandbox->commitAll('chore: change '.$path);
-
-        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests(), $path.' is used by a gate test but missing from Workspace::GATE_TEST_INPUTS');
-    }
-
-    public function testAChangeOnlyToAnExecutableTheGateTestsLeaveAloneLeavesTheGateTestsOut(): void
-    {
-        $sandbox = $this->branchOffABase();
-        $sandbox->write('bin/pages', "changed\n");
-        $sandbox->commitAll('chore: change bin/pages');
+        $sandbox->commitAll('chore: change an exempt script');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    public function testAChangeToAnExemptExecutableAndAnotherExecutableRunsTheGateTests(): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write(Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE[0], "changed\n");
+        $sandbox->write('bin/tool', "#!/bin/sh\n");
+        $sandbox->commitAll('chore: change an exempt script and add a tool');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     public function testAChangeOnlyToTheApplicationLeavesTheGateTestsOut(): void

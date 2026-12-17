@@ -8,8 +8,10 @@ final readonly class Workspace
 {
     private const array DEFAULT_BASES = ['origin/main', 'main'];
     private const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
-    // Because the gate tests also read these: the CI image and workflows, the showcase script, the executables they run or analyze and the forge's copy of the hardened git call. WorkspaceTest fails when a gate test names another file under bin/.
-    private const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/check-result', 'bin/console', 'bin/highlights', 'bin/instance', 'bin/probe', 'src/Core/Git/'];
+    // Because the gate tests also read these: the CI image and workflows, the showcase script, the executables they run or analyze and the forge's copy of the hardened git call.
+    private const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/', 'src/Core/Git/'];
+    // Because no gate test runs or reads these scripts (WorkspaceTest pins each place a gate test names one), a change to them alone skips the gates pass; any other file under bin/, a new one included, still runs it.
+    public const array EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE = ['bin/install-check', 'bin/install-check-demo', 'bin/journey', 'bin/journey-alarm', 'bin/journey-check', 'bin/journey-record', 'bin/pages', 'bin/ui-check'];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
     private const string IMPORTED_SERVICES = '/services.yaml';
@@ -116,7 +118,7 @@ final readonly class Workspace
             return true;
         }
 
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]);
+        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS], self::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
     }
 
     public function baseTip(): ?string
@@ -223,10 +225,15 @@ final readonly class Workspace
 
     /**
      * @param list<string> $prefixes
+     * @param list<string> $exempt
      */
-    private function changesAnyOf(string $mergeBase, array $prefixes): bool
+    private function changesAnyOf(string $mergeBase, array $prefixes, array $exempt = []): bool
     {
         foreach ($this->scope->changedPaths($mergeBase) as $path) {
+            if (in_array($path, $exempt, true)) {
+                continue;
+            }
+
             foreach ($prefixes as $prefix) {
                 if (str_starts_with($path, $prefix)) {
                     return true;

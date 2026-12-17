@@ -97,6 +97,18 @@ final class TestsGateTest extends SandboxTestCase
         self::assertStringContainsString('the gates pass ran', $run->findingsOf('tests'));
     }
 
+    public function testANewExecutableRunsTheGatesPass(): void
+    {
+        $sandbox = $this->branchOffABaseWithAFailingGateTest();
+        $sandbox->write('bin/tool', "#!/bin/sh\n");
+        $sandbox->commitAll('feat: add a tool');
+
+        $run = $sandbox->check('--only=tests', '--base=main');
+
+        self::assertTrue($run->failed('tests'), $run->output());
+        self::assertStringContainsString('the gates pass ran', $run->findingsOf('tests'));
+    }
+
     public function testAChangeToTheGateTestsRunsTheGatesPass(): void
     {
         $sandbox = $this->branchOffABaseWithAFailingGateTest();
