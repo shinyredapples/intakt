@@ -7,11 +7,11 @@ namespace Intakt\Gates;
 // Because CommonMark runs an HTML block opened by "<!--" at the start of a line or list item to the line holding "-->", no blank line, quote marker or fence marker inside ends it, and every pass reads that state here.
 enum MarkdownCommentBlock: string
 {
-    private const string OPENING = '/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?<!--/';
-    private const string CLOSING = '-->';
-
     case Outside = 'outside';
     case Open = 'open';
+
+    private const string OPENING = '/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?<!--/';
+    private const string CLOSING = '-->';
 
     public static function startsAt(string $line): bool
     {
