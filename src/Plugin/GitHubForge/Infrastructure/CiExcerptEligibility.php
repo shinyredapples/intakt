@@ -23,18 +23,29 @@ final readonly class CiExcerptEligibility
     ) {
     }
 
+    // Before the log is downloaded, because a refusal known from the revisions alone must cost no log request; the pinned merge of main and the head stands in for the merge the log will name.
+    public function allowsALogOfRun(string $repository, CommitId $head, CommitId $base): bool
+    {
+        try {
+            $head = $this->commits->exact($repository, $head);
+            $main = new CommitId($this->workflows->mainOf($repository));
+            $base = $this->commits->exact($repository, $base);
+
+            return $this->history->statesHeldStillSince($repository, $main, $base)
+                && $this->staysInTheEnvelope($this->workflows->ofPinned($repository, $main->hash, $head->hash));
+        } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
+            return false;
+        }
+    }
+
     // The run's own head, base and the merge commit it checked out, not branch names, so the scan is tied to the revisions the log came from.
     public function allowsAnExcerptOfRun(string $repository, CiRunRevisions $run): bool
     {
         try {
-            $head = $this->commits->exact($repository, new CommitId($run->head));
-            $main = new CommitId($this->workflows->mainOf($repository));
-            $base = $this->commits->exact($repository, new CommitId($run->base));
             $this->commits->exact($repository, new CommitId($run->merge));
 
             // The run's merge as well, because main may have taken the head since in a merge that kept main's workflows, so the merge with main can differ from what ran.
-            return $this->history->statesHeldStillSince($repository, $main, $base)
-                && $this->staysInTheEnvelope($this->workflows->ofPinned($repository, $main->hash, $head->hash))
+            return $this->allowsALogOfRun($repository, new CommitId($run->head), new CommitId($run->base))
                 && $this->staysInTheEnvelope($this->workflows->ofRunMerge($repository, $run));
         } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return false;

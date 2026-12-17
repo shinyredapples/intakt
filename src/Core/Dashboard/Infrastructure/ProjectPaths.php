@@ -10,7 +10,7 @@ use Symfony\Component\Routing\RouterInterface;
 use Twig\Attribute\AsTwigFunction;
 use Uri\WhatWg\Url;
 
-// A project's name is free text, so /projects/<name> can be the address of a fixed page (new) or of another project's overview (a name ending in /overview). The router itself says whether the plain address leads back to this project, so no list of reserved names is kept beside the routes. A name no address reaches gets null, because a link to another project is worse than none: a name that is a dot segment by itself (. or ..) is removed by a browser in every path form, escaped or not.
+// A project's name is free text, so /projects/<name> can be the address of a fixed page (new) or of another project's overview (a name ending in /overview). The router itself says whether the plain address leads back to this project, so no list of reserved names is kept beside the routes. A name no address reaches gets null, because a link to another project is worse than none: Symfony's matcher refuses every path whose decoded form holds a dot segment (. or ..), so a name with one has no address.
 final readonly class ProjectPaths
 {
     // Stands where the name goes in a generated address: the overview route has text after it, so the name's place is found, not assumed to be the end.
@@ -37,18 +37,16 @@ final readonly class ProjectPaths
         return null;
     }
 
-    // Not the plain address of a name with a dot segment, because the generator refuses it and logs an error.
+    // None for a name with a dot segment, because the generator refuses it and logs an error, and the matcher refuses its escaped form too.
     /**
      * @return list<string>
      */
     private function candidatesOf(string $route, string $name): array
     {
-        $escaped = $this->withSlashesEscaped($route, $name);
-
-        return 1 === preg_match(self::DOT_SEGMENT, $name) ? [$escaped] : [$this->router->generate($route, ['name' => $name]), $escaped];
+        return 1 === preg_match(self::DOT_SEGMENT, $name) ? [] : [$this->router->generate($route, ['name' => $name]), $this->withSlashesEscaped($route, $name)];
     }
 
-    // A browser removes dot segments (also as %2E) before it sends the request, so a name like team/../alpha needs its slashes escaped to stay one segment.
+    // Tried after the generated address, with the whole name percent-encoded in its place, because the router alone says which of the two leads back to the project.
     private function withSlashesEscaped(string $route, string $name): string
     {
         $around = $this->router->generate($route, ['name' => self::NAME_PLACE]);

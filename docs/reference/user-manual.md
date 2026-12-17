@@ -4,7 +4,7 @@ The complete reference, kept as it was; the user guide starts at [docs/user/READ
 
 For owners who run Intakt. Each feature gets a page here, written in the same change as the feature: what it does, how to set it up, and what to do when it goes wrong.
 
-Intakt runs on PHP 8.5.12 or later and Symfony 8.2: an install holds Symfony 8.2.0.
+Intakt runs on PHP 8.5.12 or later and Symfony 8.2: an install holds Symfony 8.2.0 or a later 8.2 patch release.
 
 The [README](../../README.md) opens with a picture of the whole team: the octopus conducts, then the Tech lead, Developer, Code reviewer, Judge, Security engineer, Designer, AI engineer, Maintainer and Technical writer, in that order. It follows your light or dark color scheme and is decoration only.
 
@@ -287,6 +287,8 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   The button says "Copy" again two seconds after it showed its answer, a new press while it shows one starts the two seconds again, and so does the answer to that press when it arrives, and going Back to the page shows "Copy" too.
 - `/projects` shows one card for each project the watcher or the model tiers configure and each project that started a review: its name (linked to its reviews, the full name in a tooltip), Running, Quiet or Failing with the redacted cause of a pull request the watcher still retries, the model each tier resolves to (or why it does not), the cost and tokens its reviews used, how many reviews are running and judged, how many pull-request heads keep failing and are still retried (Failing; a head can fail before any review of it starts), the changes in review now, its last three decided changes and, in the amber count, how many of its reviews wait on you. A pull request handed over to the Maintainer waits on the Maintainer, so it neither counts there nor makes the card Failing. The amber count links the board's Waiting on you column. Each card's **Open project page** link opens `/projects/<name>` (or `/projects/<name>/overview` when that address is already another page, such as `/projects/new` for a project named `new`), the page of that project (a project named `.` or `..` has no such link, because a browser drops those names from every address): a breadcrumb "Projects / <name>" back to the list, the full name as its title, its state, how many reviews are running and judged and how many heads keep failing, its cost and tokens, the model of each tier, the changes in review now and the ones decided last, and a link to all its reviews. It is updated live with the cards and shows everything without the hub; a name no project has answers "Page not found". The `/overview` ending keeps a project named `new` apart from Add a project. Nothing can be changed from it. The cards are replaced by a live update when a reviewer starts, when a review round changes, and after a watch tick that recorded a pull request's state (a failure, a hand-over, a queued round, a closed pull request); without the hub the page still shows everything when it loads, and a reload shows later changes. It has no weekly share, pause, boot state or task list yet. When there is none, it says "No project has started a review yet." with a **Set up Intakt** button. Once it lists a project, a **Set up Intakt** button at its top opens the setup wizard, and the primary **Add a project** button beside it opens `/projects/new`.
+
+  Neither has a name with any other `.` or `..` path segment, such as `team/./alpha` or `team/../alpha`, because the router refuses a path that holds one; `...`, `alpha/.hidden` and `a..b/c` keep the link.
 - `/projects/health` is Health, the second sub-tab of Projects (both sub-tabs show the number of broken pieces beside **Health**; on Projects it is the count of the last reading, kept by the scheduler's push, and no count shows before the first one). It only reads, and lists one row per piece of Intakt's own machinery, broken pieces first: Worker threads, Server metrics and Hub from the server's admin API (all three broken, with the reason, when `FRANKENPHP_ADMIN_URL` is refused), Forge (the GitHub App check the board uses, at most once a minute; idle without an App or while another load checks it), and `Account login: <name>` for each Codex account. A login is broken when its `var/codex/logins/<name>/auth.json` is missing or unreadable, or while the account waits out the cooldown after the vendor refused it (once the cooldown ends, Intakt calls it again and a new refusal marks it broken again); otherwise it is idle, because the page makes no model call: `bin/console intakt:codex:probe <name>` proves it with one. A broken row gives its cause, since when it was first seen failing (UTC) and what to do, with any credential replaced by `[redacted]`; a broken server or forge row links **See it on the board** to the board's server figures (`/?board=1#infrastructure`, so a phone opens the board, not Waiting on you). The page updates by itself at most once a minute, after the scheduler's consumer handles a message, and works the same without live updates. The boot gate, the sandbox, package installs and the build and memory limits are not on it yet.
 - `/projects/new` is Add a project: five steps, one per page, chosen by `?step=` (1 Repository, 2 Install the App, 3 Check, 4 Share and label, 5 Start; anything else opens step 1), with the same numbered markers, Back and Continue as the setup wizard, a breadcrumb back to Projects and **Cancel** on step 1. Step 1 checks a posted repository address exactly as the wizard's step 1 does. Step 2's **Install the App on GitHub** button is disabled; the installation comes from `GITHUB_APP_INSTALLATION_ID`. Step 3 lists each project whose main failed to boot, with the redacted reason (the board's boot banner reads the same lines), or "No failed boot of main recorded", and **Run again** reloads it. Step 4 checks a posted weekly share, set with a slider from 0 to 100 that starts at 20 and shows its percent beside it ("Enter the weekly share in percent.", "The weekly share is a whole number from 0 to 100."; after a refused share the slider is back at 20), and issue label, prefilled with `intakt` ("Enter the issue label.", "A GitHub label is one line of text, without tabs or line breaks.", "A GitHub label has at most 50 characters."). Step 5's **Start** is disabled. Nothing is kept: a project, its repository and its `watch.eligibility_label` are still set in the project file.
 - `/trends` shows figures about the reviews of every project as tiles and three charts, and under them what is running or waiting to start now, see [The Trends page](#the-trends-page).
@@ -711,7 +713,7 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 
   The image sets PHP's own `memory_limit` to 512M, above the ceiling, so a worker past the ceiling finishes its message before it ends. Keep the ceiling below that limit if you raise it; the smoke test fails when it is not.
 - Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
-- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy; in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
+- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy. It asks under `localhost:<DASHBOARD_PORT>`, or the host and port of `MERCURE_PUBLIC_URL` ([Behind a reverse proxy](#behind-a-reverse-proxy)); in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
 ### Behind a reverse proxy
 
@@ -719,6 +721,8 @@ To open the dashboard from other machines on your own network under a name such 
 
 - `DASHBOARD_HOSTS=intakt.lan`: the addresses the dashboard answers besides `localhost`, comma-separated, each as you type it in the browser (`intakt.lan:8080` when the proxy listens on port 8080; `intakt.lan:80` works as well as `intakt.lan`). Empty by default.
 - `MERCURE_PUBLIC_URL=http://intakt.lan/.well-known/mercure`: where the browser gets live updates. Leave `MERCURE_URL` and `MERCURE_JWT_ISSUER` as they are.
+
+The container's health check then asks for the board under the host and port of `MERCURE_PUBLIC_URL` (`intakt.lan`), so it gets the page your visitors get, and the container turns unhealthy when that name is missing from `DASHBOARD_HOSTS`.
 
 The proxy must forward every path to the container's port with the `Host` header it received, unchanged, and pass `/.well-known/mercure` through as a stream, without buffering or compressing it. A proxy that rewrites `Host` to `localhost:7781` gets pages without live updates. Plain http works: the live-updates cookie has no `Secure` flag on an `http` address.
 
@@ -814,7 +818,7 @@ Without a container engine (`INTAKT_CONTAINER_ENGINE` empty) jobs need no mounts
 
 The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
 
-The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it.
+The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it. When `MERCURE_PUBLIC_URL` names a host, it names that host and port instead, as a reverse proxy does; for `localhost`, `127.0.0.1` or `[::1]` it keeps the name with `DASHBOARD_PORT`, the only port the dashboard answers it on.
 
 Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example).
 
@@ -1629,7 +1633,7 @@ After four failures in a row the ledger records `head_handed_over` once (the Mai
 
 The latest failure of each head is shown as a card at the top of `/reviews`. Such a failure holds every account (a [failure back-off](#cooldowns-pauses-and-outage-notices)) only when no single pull request causes it: GitHub refuses Intakt's credentials, the disk is full, a second pull request fails with the same error within an hour, or the hand-over itself cannot be recorded. One pull request that keeps failing never starts it.
 
-A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed or was cancelled starts nothing either, and is recorded once per cause as `head_red` (cause `ci_cancelled` when cancelled; a change between failed and cancelled is a new line).
+A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed or was cancelled starts nothing either, and is recorded once per cause as `head_red` (cause `ci_cancelled` when cancelled; a change between failed and cancelled is a new line). A cancelled head of a `reviewer-for-loop` project, or of a pull request handed to Intakt, also gets a `failure` status `intakt/review` saying so ([A cancelled head](#a-cancelled-head)).
 
 It is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts once the review lane lets it in, at the next read or a later one.
 
@@ -1702,7 +1706,7 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
-- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on or when Intakt withdrew its review (see below), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
 
   Intakt reviews each head once, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Push a new commit to the pull request, an empty one does (`git commit --allow-empty`), to have it reviewed again.
 
@@ -1747,9 +1751,11 @@ A pull request that was merged or closed gets no verdict. Intakt reads the pull 
 
 If the first read finds the pull request merged or closed, the round does not start: nothing is stored, the head is not counted as failed, and the log says at info level `The pull request <address> of <project> is merged, so its review at <head> stops before its diff is read.` (or `closed-unmerged`).
 
-If the pull request was open at the start but is merged or closed by the time the verdict is ready, Intakt writes no comment, no `intakt/review` status and no open P2 section, records no publication and logs `The pull request <address> is merged, so the verdict on <head> is not published.` The same goes for an `error` status and for a withdrawal.
+If the pull request was open at the start but is merged or closed by the time the verdict is ready, Intakt writes no comment, no `intakt/review` status and no open P2 section, records no publication and logs `The pull request <address> is merged, so the verdict on <head> is not published.` The same goes for an `error` status, for a withdrawal and for the status of a cancelled head.
 
 When GitHub cannot be read at that moment, the publication fails and is tried again later, as with any other refused write.
+
+An open pull request whose diff is empty (for example an empty commit) is a fault of the review input, not a finding against the change. `LocalChangeReview::startAt()` refuses it before a panel is chosen: the start fails with `The review input is empty: the diff of <address> at <head> has no changes to review.`, the watcher records that cause in `head_failed`, with no round or forge write. A binary or mode-only change is not empty.
 
 The status and the comment always tell the same verdict, as the loop reads it. The loop counts an open P1 or P2 as changes, so an approval whose act list still holds a P1 (for example from the reviewer who was outvoted) is published as changes, with `failure` and `"verdict":"changes"`.
 
@@ -1767,7 +1773,11 @@ Another author's head, a head from a fork (also a deleted fork, whoever opened i
 
 The watcher keeps reading the CI of a head the review lane admitted by age (pending for 30 minutes) after its round starts. When it reads red CI there, it marks that round stale, which withdraws its approvals.
 
-When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again: that head's status becomes `failure` with the description "Intakt withdrew its review: this head failed a check after its round started (boot or CI)." and no comment (a round stored as a replay keeps its replay `error` instead). This replaces an approval already published, also when the mark lands while it is being posted.
+When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again.
+
+That head's status becomes `failure` with the description "Intakt withdrew its review: this head failed a check after its round started (boot or CI).", or "Intakt withdrew its review: the CI run was cancelled and no newer run replaced it." when its CI run was cancelled, and no comment (a round stored as a replay keeps its replay `error` instead).
+
+This replaces an approval already published, also when the mark lands while it is being posted.
 
 When the withdrawal cannot be recorded at once, the watcher keeps it owed and tries it again on the pull request's next check, also when the head boots by then, and starts no new round for that head before it succeeded.
 
@@ -1776,6 +1786,22 @@ Meanwhile the head backs off as a failing head does, and the cause on its `head_
 Intakt publishes the verdicts of one pull request one at a time (a publication that finds another one under way is tried again within a minute), so the last status on a commit is always the one of its latest round, withdrawn when that round was marked stale.
 
 A publication of a round is dropped when a later round of the same pull request that reviewed the same commit is already judged, because the later round's status is the one that commit stands at. A later round of another commit does not stop it: when a pull request moves from head A to head B and back to A, and A then fails to boot, A's old approval is still withdrawn.
+
+#### A cancelled head
+
+A head whose CI run was cancelled and no newer run of the same workflow, event and pull request replaced it gets no review (see [Capability tiers per project](#capability-tiers-per-project)). So that the loop does not wait for a verdict that never comes, the watcher publishes the commit status `intakt/review` on that exact head itself.
+
+It is `failure` with the description "The CI run was cancelled and no newer run replaced it.", the reason its `head_red` line carries too, and no comment, label or review.
+
+It does so in a `reviewer-for-loop` project and for a pull request [handed to Intakt](#pull-requests-handed-to-intakt), as for a verdict, until GitHub takes it, and then posts it no more for that cancellation. If the same head's CI later fails and is then cancelled again, the new cancellation gets the status once more.
+
+The status is sent right after the `head_red` line is written, before Intakt checks the head against older reviews, so a head whose repository cannot be read yet still gets it.
+
+When GitHub refuses the status, the head's `head_red` line is already written, so the head is red in the ledger meanwhile, and its review lane place is still freed in the same tick.
+
+The refusal goes to the log as a warning and does not count as a watcher failure: the head gets no `head_failed` card, does not back off and is not handed over for it, and it does not count toward the install-wide back-off. The next watcher tick reads the head again (once a minute) and sends the status again, until GitHub takes it.
+
+A head that a push moved on before Intakt read the pull request again waits for the next listing and gets no status. A head Intakt already started a review of, whose CI is rerun and then cancelled, gets its review withdrawn instead, with the cancelled description (see above).
 
 ### The status label of a pull request
 
@@ -3156,6 +3182,8 @@ Then it runs the steps of `intakt:build:task` on the pull request's branch: task
 When the branch moved or was deleted after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
+
+A question a rework parks is stored with the pull request and the sent-back head the decision accepted, never a head read later. As for any task, a later run of the issue whose build job passes removes it, and a newer run's question replaces it: on the same head it keeps that pull request and head, on another head it names that head, and from a first build it names none.
 
 The push never forces: a branch that moved since the clone is refused and keeps its head, and a branch deleted meanwhile is refused and not recreated. Each step is a `build_step_ended` event; the passed `push` event holds the branch and the new head.
 

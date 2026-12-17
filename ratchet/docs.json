@@ -152,7 +152,6 @@
       "0906de84d9ada164": 258,
       "5197a04a9d7b3ee6": 162,
       "710eee2e5ac5f4ef": 181,
-      "a470092f51fd21d2": 228,
       "b02365574027ca2c": 495,
       "ca0c1942a3fd1939": 180,
       "fc3dc9967550e7ec": 323
@@ -1845,7 +1844,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1607,
-    "docs/user/08-when-something-goes-wrong.md": 2646,
+    "docs/user/08-when-something-goes-wrong.md": 2644,
     "docs/user/README.md": 2453
   }
 }
