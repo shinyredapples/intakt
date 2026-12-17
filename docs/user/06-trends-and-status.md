@@ -101,7 +101,7 @@ Open **Projects** in the menu: every project you configured or that has had a re
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
-   The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
+   The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed from here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link, as browsers drop such segments from addresses; its card still links to its reviews.
 
 The cards and the project page update by themselves as reviews and pull requests change. If the live connection is down, reload.
 
