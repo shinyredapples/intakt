@@ -60,6 +60,18 @@ final class RegistrationGateFinalNamesTest extends RegistrationGateTestCase
         self::assertSame([self::replacementOf('p_probe_show_probe'), self::replacementOf('p_probe_show_probe_raw')], $findings);
     }
 
+    public function testControllerlessRoutesThatReplaceBothRoutesInsideAnEnclosingLocalizedPrefixFailTheGateBesideABareImport(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->prefix(['en' => '/en']);\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /replaced\nprobe_show_probe_raw:\n    path: /replaced/raw\n");
+
+        // Because a localized prefix renames each route to its name, a dot and the locale while the gate's aliases keep their names, the bare import's routes at those names hide nothing.
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([self::replacementOf('probe_show_probe.en'), self::replacementOf('probe_show_probe_raw.en')], $findings);
+    }
+
     #[DataProvider('replacementsUnderAnImportThatSetsTheCanonicalRoute')]
     public function testAnImportDefaultForTheCanonicalRouteHidesNoReplacement(string $import, string $replacement, string $name): void
     {
