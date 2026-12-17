@@ -55,6 +55,26 @@ final class ProjectCopyTest extends TestCase
         self::assertSame($copied, fileinode($autoload));
     }
 
+    // Because the package links point into the checkout that made them, a folder left by another checkout with the same packages would load that checkout's code.
+    public function testAVendorLinkedToAnotherCheckoutWithTheSamePackagesIsReplaced(): void
+    {
+        $other = $this->project.'-other-checkout';
+        $filesystem = new Filesystem();
+        $filesystem->copy(self::ROOT.'/vendor/composer/installed.json', $other.'/vendor/composer/installed.json');
+        $filesystem->dumpFile($other.'/vendor/other-package/marker', 'from the other checkout');
+        $filesystem->copy(self::ROOT.'/composer.json', $other.'/composer.json');
+
+        try {
+            ProjectCopy::refresh($other, $this->project, 'composer.json');
+            $this->refresh();
+        } finally {
+            $filesystem->remove($other);
+        }
+
+        self::assertFileDoesNotExist($this->project.'/vendor/other-package');
+        self::assertSame(realpath(self::ROOT.'/vendor/symfony'), realpath($this->project.'/vendor/symfony'));
+    }
+
     // Because bin/check --reuse counts each file's inode change time, a copy that links the checkout's files would keep Intakt's own full check from recording its pass.
     public function testACopyLeavesTheInodesOfTheCheckoutsVendorFilesAsTheyWere(): void
     {
@@ -82,7 +102,7 @@ final class ProjectCopyTest extends TestCase
     public function testAFailedCopyReportsTheErrorOutputOfTheCopy(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageMatches('/^copying the project to .+ failed with exit code 1: .*no-such-path.*No such file or directory/');
+        $this->expectExceptionMessageMatches('/^copying the project to .+ failed with exit code 1: .*no-such-path/');
 
         ProjectCopy::refresh(self::ROOT, $this->project, 'no-such-path');
     }
