@@ -83,6 +83,7 @@ final class ShowServerErrorTest extends WebTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willReturn(new RecordedEvents([]));
         $ledger->method('readOfKinds')->willReturn(new RecordedEvents([]));
+        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
         $this->serve($ledger);
         $twig = self::createStub(Environment::class);
         $twig->method('render')->willThrowException(new RuntimeException('the templates are gone'));
@@ -129,6 +130,7 @@ final class ShowServerErrorTest extends WebTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willReturnCallback($read);
         $ledger->method('readOfKinds')->willReturnCallback($read);
+        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
         $this->serve($ledger);
     }
 
