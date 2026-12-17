@@ -54,7 +54,11 @@ If a match or replacement fails (a PCRE limit, for example on a huge attribute v
 
 It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources.
 
-It also refuses a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, before running anything, and, before writing anything, a `<folder>` that is empty or holds a `.` or `..` part, a destination path that is or passes through a symlink (the folder and every folder above it, from the first part as given, and each part below it, dangling links too), because a link could lead the write to a source, and a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes.
+It also refuses, before running anything, a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, and a `<folder>` that is empty or holds a `.` or `..` part, which could hide a symlink until `mkdir()` normalizes the path.
+
+Before writing anything, it refuses a destination path that is or passes through a symlink, dangling links too: the folder and every folder above it, from the first part as given, and each part below it, because a link could lead the write to a source.
+
+It also refuses a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes.
 
 It writes each file to a temporary file in the same folder and renames it into place, so a hard link at a destination (to a source, to the recorded `issue-states.json` or to another file of the site) is replaced, never written through.
 
