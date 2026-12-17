@@ -543,7 +543,9 @@ A known boundary, kept on purpose: when a loader adds the very route objects of 
 
 Refusing every config route whose name ends with an attribute route's name would be a guess by name: it would refuse a legitimate separate route such as `legacy_probe_show_probe` and still miss any other renaming (issue #5239, closed by the owner's decision of 2026-12-17).
 
-A second boundary of the same kind: config that tells a gate run from the served application can register a replacement only outside the gate. The two loads catch config that tells the following load's `Route` subclass apart when the routes it ends with differ. When they end the same, for example a clone made only when the route is exactly a `Route` and then replaced by a route config registers in both loads, the plain load leaves no trace of the clone, since PHP tells a copy only to the copy's own class. The gate on main had the same reach: config can read the wrapped loaders from its loader's resolver in every run (decision 13 of issue #5082).
+A second boundary of the same kind: config that tells a gate run from the served application can register a replacement only outside the gate. The two loads catch config that tells the following load's `Route` subclass apart when the routes it ends with differ.
+
+When they end the same, for example a clone made only when the route is exactly a `Route` and then replaced by a route config registers in both loads, the plain load leaves no trace of the clone, since PHP tells a copy only to the copy's own class. The gate on main had the same reach: config can read the wrapped loaders from its loader's resolver in every run (decision 13 of issue #5082).
 
 A route of the collection boot loaded is a replacement too when it stands under an attribute route's final name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
@@ -596,7 +598,7 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route under a name a wrapped load recorded or under an attribute route's final name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above).
+A config route under a recorded name or an attribute route's final name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above).
 
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
