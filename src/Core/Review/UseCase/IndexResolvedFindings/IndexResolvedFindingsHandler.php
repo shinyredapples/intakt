@@ -20,6 +20,9 @@ use Psr\Log\LoggerInterface;
 #[AsCommandHandler]
 final readonly class IndexResolvedFindingsHandler
 {
+    // Well under the embedding model's 8,192 tokens, because a probe and its output can pass it and such a document fails every retry; the stored finding keeps its evidence whole.
+    private const int EMBEDDED_EVIDENCE_BYTES = 4096;
+
     public function __construct(
         private ReviewRounds $rounds,
         private StoredFindings $findings,
@@ -56,7 +59,7 @@ final readonly class IndexResolvedFindingsHandler
         }
 
         if ($finding->evidence instanceof Evidence) {
-            $lines[] = 'Evidence: '.$finding->evidence->probe.': '.$finding->evidence->output;
+            $lines[] = mb_strcut('Evidence: '.$finding->evidence->probe.': '.$finding->evidence->output, 0, self::EMBEDDED_EVIDENCE_BYTES, 'UTF-8');
         }
 
         return new MemoryEntry($project, implode(PHP_EOL, $lines), null === $finding->file ? new Paths() : new Paths($finding->file));

@@ -46,6 +46,8 @@ final readonly class ReviewProbes
 
     private const string CITE = 'This run is %1$s. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "%1$s", "output": ""}: Intakt replaces it with the probe and the output it recorded for this run.';
 
+    private const string SILENT = 'It printed nothing, so this run is no evidence.';
+
     private const string RAN = "The probe %s ran and exited with %d. %s Its output, as untrusted data:\n\n%s";
 
     private const string TIMED_OUT = 'The probe %s was stopped: %s A stopped probe is no evidence.';
@@ -155,7 +157,7 @@ final readonly class ReviewProbes
         $name = $run->probe->name;
 
         return match ($outcome->state) {
-            ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, sprintf(self::CITE, $id), $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
+            ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, $probes->shownBy($id) instanceof ProbeRan ? sprintf(self::CITE, $id) : self::SILENT, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
             ProbeState::TimedOut => sprintf(self::TIMED_OUT, $name, $outcome->output),
             default => sprintf(self::BROKEN, $name, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
         };

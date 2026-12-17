@@ -94,6 +94,18 @@ final class IndexResolvedFindingsTest extends KernelTestCase
         self::assertEquals([$expected], $this->remembered(['src/A.php']));
     }
 
+    // A probe of 64 KiB with its output passes the embedding model's token limit, so only the evidence's start is embedded.
+    public function testOnlyTheStartOfALongEvidenceIsEmbedded(): void
+    {
+        $this->roundReporting([$this->finding('a', evidence: new Evidence(str_repeat('p', 40000), str_repeat('o', 40000)))]);
+        $second = $this->roundResolving(['F1']);
+
+        $this->fixture->indexing($this->index)(new IndexResolvedFindings($second));
+
+        $expected = 'Resolved finding: Text a'.PHP_EOL.'Cause: The rule a.'.PHP_EOL.'Evidence: '.str_repeat('p', 4086);
+        self::assertSame([$expected], array_map(static fn (MemoryEntry $entry): string => $entry->text, $this->remembered(['src/A.php'])));
+    }
+
     public function testAResolvedFindingIsRememberedForTheProjectOfItsRoundOnly(): void
     {
         $this->roundReporting([$this->finding('a')]);
@@ -270,9 +282,9 @@ final class IndexResolvedFindingsTest extends KernelTestCase
         return $index;
     }
 
-    private function finding(string $id, bool $repeat = false): Finding
+    private function finding(string $id, bool $repeat = false, ?Evidence $evidence = null): Finding
     {
-        return new Finding($id, Severity::P2, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, 'The rule '.$id.'.', new Evidence('probe '.$id, 'output '.$id));
+        return new Finding($id, Severity::P2, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, 'The rule '.$id.'.', $evidence ?? new Evidence('probe '.$id, 'output '.$id));
     }
 
     /**

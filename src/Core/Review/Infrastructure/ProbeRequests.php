@@ -122,6 +122,7 @@ final class ProbeRequests implements JobWatcher
         return match (true) {
             !is_array($fields) || 2 !== count($fields) || !is_string($fields['name'] ?? null) || !is_string($fields['content'] ?? null) => 'it must be a JSON object of a name and a content, both text.',
             strlen($fields['content']) > self::LONGEST_CONTENT_BYTES => sprintf('the content is over %d bytes.', self::LONGEST_CONTENT_BYTES),
+            '' === trim($fields['content']) => 'the content is blank.',
             !ProbeFile::accepts($fields['name']) => sprintf('"%s" is no probe name bin/probe accepts.', $fields['name']),
             default => new ProbeFile($fields['name'], $fields['content']),
         };

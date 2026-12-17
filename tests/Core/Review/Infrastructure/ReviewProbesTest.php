@@ -279,10 +279,12 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::ran((int) substr(rtrim($output), -1), $output, 2.0);
         $probes = $this->review();
 
-        $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
         self::assertNull($probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
         self::assertSame(9, $probes->budget()->runs);
+        self::assertStringContainsString('It printed nothing, so this run is no evidence.', $answer);
+        self::assertStringNotContainsString('run-1', $answer);
     }
 
     public function testARunTheReviewNeverMadeShowsNothing(): void

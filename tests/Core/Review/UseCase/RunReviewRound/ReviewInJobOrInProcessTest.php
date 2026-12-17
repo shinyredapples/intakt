@@ -108,7 +108,9 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
 
             $fixture->deliver($fixture->bus->messages[0], $vendor);
 
-            self::assertNull($vendor->jobs[0]?->probes->target);
+            $job = $vendor->jobs[0] ?? null;
+            self::assertInstanceOf(JobReview::class, $job);
+            self::assertNull($job->probes->target);
         }
     }
 
