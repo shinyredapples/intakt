@@ -77,6 +77,20 @@ final readonly class MarkdownPage
         return $this->withParagraph($paragraphs, $lines, $start);
     }
 
+    // Because the page count also takes headings and table rows, each paragraph and each other line is a piece with its words, together the page's count.
+    /**
+     * @return list<array{string, int}>
+     */
+    public function countedPieces(): array
+    {
+        $others = array_keys(array_filter($this->kinds, static fn (MarkdownLineKind $kind): bool => !$kind->isText()));
+
+        return [
+            ...array_map(static fn (MarkdownParagraph $paragraph): array => [$paragraph->text, $paragraph->words], $this->paragraphs()),
+            ...array_map(fn (int $index): array => [trim($this->textOf($index)), $this->wordsOfLine($index)], $others),
+        ];
+    }
+
     public function words(): int
     {
         $words = 0;
