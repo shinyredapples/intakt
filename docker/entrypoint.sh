@@ -153,7 +153,7 @@ print_provider_notes_once() {
 # After the last warmup, because the container it reads holds the current projects, and before the ready mark and any worker, because a judge or sizing call whose CLI cannot run is a setup error that would otherwise turn every reviewed head into an error status.
 check_startup_clis() {
     if ! php bin/console intakt:ai:check-startup-clis --no-interaction; then
-        echo "intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above" >&2
+        echo "intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started; the project, tier and CLI are named above" >&2
         exit 1
     fi
 }
