@@ -261,6 +261,34 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
+    public function testAnEventThatIsAJsonListAfterIntaktsMarkFailsTheRead(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP), []]];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an event that is not an object with its kind.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
+    public function testAnEventWithoutItsKindAfterIntaktsMarkFailsTheRead(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP), ['label' => ['name' => 'blocker']]]];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an event that is not an object with its kind.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
+    public function testAnEventOfAnotherKindAfterIntaktsMarkLeavesTheMarkInForce(): void
+    {
+        $this->listed = [$this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'referenced']]];
+
+        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+    }
+
     public function testAnUnreadableEventHistoryFailsTheRead(): void
     {
         $this->listed = [$this->marked(4871)];

@@ -68,7 +68,22 @@ final readonly class GitHubBlockerLabelings
             throw new ForgeReadFailed('GitHub answered an event listing that is not a list.');
         }
 
-        return array_map(static fn (mixed $event): array => is_array($event) ? $event : throw new ForgeReadFailed('GitHub listed an event that is not an object.'), $events);
+        return array_map($this->readableEvent(...), $events);
+    }
+
+    // A string `event` key is only possible in a decoded JSON object, so it tells an object from a list. An entry without it fails the read, because skipping it could leave an earlier mark of Intakt's in force in a history that is unreadable.
+    /**
+     * @return array<mixed>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function readableEvent(mixed $event): array
+    {
+        if (!is_array($event) || !is_string($event['event'] ?? null)) {
+            throw new ForgeReadFailed('GitHub listed an event that is not an object with its kind.');
+        }
+
+        return $event;
     }
 
     // The labeling that put the mark on last, or null once it is taken off, because a removal ends the provenance of every earlier mark. A labeling event without a readable label fails the read, because skipping it could leave an earlier mark of Intakt's in force for a label someone else applied.
