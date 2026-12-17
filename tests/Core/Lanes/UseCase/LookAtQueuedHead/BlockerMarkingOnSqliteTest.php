@@ -790,7 +790,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private function openBlockers(string $query): MockResponse
     {
         parse_str($query, $asked);
-        if (['state' => 'open', 'labels' => 'blocker', 'per_page' => '100', 'page' => '1'] !== $asked) {
+        if (['state' => 'open', 'labels' => 'blocker', 'per_page' => '100'] !== $asked) {
             throw new LogicException('Open blockers asked as '.$query);
         }
         if (null === $this->openMarked) {

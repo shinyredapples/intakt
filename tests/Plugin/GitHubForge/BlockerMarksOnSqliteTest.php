@@ -70,10 +70,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     /** @var array<int, list<array<string, mixed>>|null> */
     private array $events = [];
 
-    /** @var array<int, list<array<string, mixed>>> */
-    private array $laterPages = [];
-
-    private int $lastPage = 1;
+    private bool $nextPage = false;
 
     /** @var list<string> */
     private array $reads = [];
@@ -180,7 +177,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->markedIssue(4870), $this->marked(4871)];
 
         self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
-        self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page=1'], $this->reads);
+        self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100'], $this->reads);
     }
 
     public function testAPullRequestsOwnMarkIsNoOpenBlockerBesidesIt(): void
@@ -299,46 +296,30 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
-    public function testAPageThatShowsACountedBlockerAnswersWithoutTheNextPage(): void
-    {
-        $this->listed = [$this->marked(4871), ...array_map($this->markedIssue(...), range(5001, 5099))];
-        $this->lastPage = 2;
-
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
-        self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page=1'], $this->reads);
-    }
-
-    public function testAPageWithoutACountedBlockerReadsTheNextPage(): void
-    {
-        $this->listed = [$this->marked(4872), ...array_map($this->markedIssue(...), range(5001, 5099))];
-        $this->laterPages = [2 => [$this->marked(4871)]];
-        $this->lastPage = 2;
-
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
-        self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page=1', 'GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page=2'], $this->reads);
-    }
-
-    public function testALastPageWithoutACountedBlockerIsNoOpenBlocker(): void
+    public function testAListingThatNamesANextPageFailsTheRead(): void
     {
         $this->listed = array_map($this->markedIssue(...), range(5001, 5100));
-        $this->laterPages = [2 => [$this->marked(4872)]];
-        $this->lastPage = 2;
-
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
-    }
-
-    public function testAListingLongerThanThePagesReadFailsTheRead(): void
-    {
-        $this->listed = array_map($this->markedIssue(...), range(5001, 5100));
-        $this->lastPage = 11;
+        $this->nextPage = true;
 
         try {
-            $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than 10 pages, more than this forge reads.'));
+            $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
 
             (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
         } finally {
-            self::assertCount(10, $this->reads);
+            self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100'], $this->reads);
         }
+    }
+
+    // Decision 5 of #5167: a full page is a read failure even when it shows a counted blocker, because a failing read never holds a head.
+    public function testAFullPageThatShowsACountedBlockerAndNamesANextPageFailsTheRead(): void
+    {
+        $this->listed = [$this->marked(4871), ...array_map($this->markedIssue(...), range(5001, 5099))];
+        $this->events = [4871 => [$this->labeled(self::APP)]];
+        $this->nextPage = true;
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAFullPageThatNamesNoNextPageIsReadWhole(): void
@@ -370,8 +351,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     {
         $this->listed = [];
         $this->events = [];
-        $this->laterPages = [];
-        $this->lastPage = 1;
+        $this->nextPage = false;
         $this->reads = [];
         $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
         $this->savedServer = [];
@@ -463,12 +443,9 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         }
 
         $this->reads[] = sprintf('%s %s?%s', $method, $address->getPath(), $address->getQuery());
-        parse_str((string) $address->getQuery(), $asked);
-        $page = is_string($asked['page'] ?? null) ? (int) $asked['page'] : 1;
-        $listed = 1 === $page ? $this->listed : $this->laterPages[$page] ?? [];
-        $next = '<https://api.github.com/repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page='.($page + 1).'>; rel="next"';
+        $next = '<https://api.github.com/repos/acme/widget/issues?state=open&labels=blocker&per_page=100&page=2>; rel="next"';
 
-        return new MockResponse(null === $listed ? '{"message":"not a list"}' : json_encode($listed, JSON_THROW_ON_ERROR), $page < $this->lastPage ? ['response_headers' => ['Link' => $next]] : []);
+        return new MockResponse(null === $this->listed ? '{"message":"not a list"}' : json_encode($this->listed, JSON_THROW_ON_ERROR), $this->nextPage ? ['response_headers' => ['Link' => $next]] : []);
     }
 
     private function eventListing(string $url): ?MockResponse

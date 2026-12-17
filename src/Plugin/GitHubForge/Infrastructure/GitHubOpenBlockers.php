@@ -9,11 +9,10 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use JsonException;
 use stdClass;
 
-// GitHub's issue listing filtered by the label, read a page at a time, because a project has a handful of blockers at a time and the caller stops at the first page that already answers.
+// One page of GitHub's issue listing filtered by the label, because a project has a handful of blockers at a time and the whole listing would cost a page per hundred issues on every red look.
 final readonly class GitHubOpenBlockers
 {
     public const string LABEL = 'blocker';
-    public const int MAX_PAGES = 10;
     private const int PAGE_SIZE = 100;
 
     public function __construct(
@@ -21,16 +20,22 @@ final readonly class GitHubOpenBlockers
     ) {
     }
 
-    // Checked on the answer too, because GitHub's filter is not trusted; only the `Link` header says whether a next page follows.
+    // Checked on the answer too, because the filter is GitHub's to apply and its answer is not trusted to have applied it.
     /**
+     * @return list<int>
+     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    public function pageIn(RepositoryAddress $repository, int $page): OpenBlockerPage
+    public function pullRequestsIn(RepositoryAddress $repository): array
     {
-        $read = $this->calls->read($repository->path().'/issues', ['state' => 'open', 'labels' => self::LABEL, 'per_page' => self::PAGE_SIZE, 'page' => $page]);
+        $read = $this->calls->read($repository->path().'/issues', ['state' => 'open', 'labels' => self::LABEL, 'per_page' => self::PAGE_SIZE]);
+        // A next page may hold a blocker, and one missed there would let its heads go back; only the `Link` header says whether there is one. A full page fails even when it shows a blocker, because a failing read never holds a head (issue #5167, decision 5).
+        if ($read->hasNextPage) {
+            throw new ForgeReadFailed(sprintf('GitHub lists more open items marked %s than one page of %d, more than this forge reads.', self::LABEL, self::PAGE_SIZE));
+        }
 
-        return new OpenBlockerPage(array_values(array_map($this->numberOf(...), array_filter($this->entriesOf($read->body), $this->isOpenMarkedPullRequest(...)))), $read->hasNextPage);
+        return array_values(array_map($this->numberOf(...), array_filter($this->entriesOf($read->body), $this->isOpenMarkedPullRequest(...))));
     }
 
     /**
