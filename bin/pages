@@ -6,6 +6,8 @@ declare(strict_types=1);
 use Intakt\Tests\JourneyPage\HighlightStatuses;
 use Intakt\Tests\JourneyPage\IssueStates;
 use Intakt\Tests\JourneyPage\MermaidTimeline;
+use Intakt\Tests\JourneyPage\PageLinks;
+use Intakt\Tests\JourneyPage\PageLinksFailed;
 use Symfony\Component\Process\Process;
 
 const USAGE = "usage: bin/pages <folder> [--recorded=<folder with the recorded API answers>]\n";
@@ -112,15 +114,11 @@ if ($target === $pagesSource || str_starts_with($target, $pagesSource.'/') || (n
     exit(1);
 }
 
-foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$recorded])]] as $command) {
-    $run = new Process([PHP_BINARY, $root.'/'.$command[0], ...array_slice($command, 1)]);
-    $run->setTimeout(timeout: null);
-    $run->run(static fn (string $type, string $output): int|false => fwrite(Process::ERR === $type ? STDERR : STDOUT, $output));
-
-    if (!$run->isSuccessful()) {
-        exit(1);
-    }
-}
+// A symlink anywhere on a destination path, the folder and every folder above it included, dangling or not, could lead the write to a source, so it is refused before anything is written.
+$refuse = static function (string $path, string $why): never {
+    fwrite(STDERR, $path.' '.$why."\n");
+    exit(1);
+};
 
 $readSource = static function (string $file): string {
     $content = @file_get_contents($file);
@@ -132,18 +130,6 @@ $readSource = static function (string $file): string {
 
     return $content;
 };
-
-// Without a readable recording no state is known, so the rows keep their written status and the page states no rule.
-$states = null === $recorded ? [] : new IssueStates()->openByNumber(substr($recorded, strlen('--recorded=')));
-$highlightsText = $readSource($root.'/docs/highlights.md');
-$journey = $readSource($root.'/docs/journey.md');
-$highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStatuses()->settled($highlightsText, $states), 2);
-// Pages serves the journey page at /journey/, so its drawings lie beside it, and its Jekyll does not render Mermaid.
-$files = [
-    'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
-    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it).
-    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
-];
 
 // Lists from the literal folder, not by glob, so brackets or stars in the checkout path are not read as a pattern.
 /** @return list<string> */
@@ -161,6 +147,26 @@ $listed = static function (string $folder, string $extension): array {
     return $found;
 };
 
+if (is_file($folder.'/index.md')) {
+    fwrite(STDERR, $folder."/index.md is left from the old layout and the front page replaces it: remove it or build into a fresh folder\n");
+    exit(1);
+}
+
+// The generators write docs/highlights.md, docs/journey.md and the drawings in docs/journey/, so a symlink there, dangling or not, could lead them to write over a page source.
+$generated = [$root.'/docs/highlights.md', $root.'/docs/journey.md', $root.'/docs/journey'];
+
+foreach (is_dir($root.'/docs/journey') && !is_link($root.'/docs/journey') ? new FilesystemIterator($root.'/docs/journey', FilesystemIterator::SKIP_DOTS) : [] as $entry) {
+    if ('svg' === $entry->getExtension()) {
+        $generated[] = $entry->getPathname();
+    }
+}
+
+foreach ($generated as $output) {
+    if (is_link($output)) {
+        $refuse($output, 'is a symlink, which could lead bin/highlights or bin/journey to write over another file: make it a plain file or folder');
+    }
+}
+
 // The front page, the other pages beside it and their assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
 $pages = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
 $sources = $pages;
@@ -172,143 +178,101 @@ if (is_dir($root.'/docs/pages/assets')) {
     }
 }
 
+$site = [];
+
 foreach ($sources as $file) {
-    $files[substr($file, strlen($root.'/docs/pages/'))] = $readSource($file);
+    $site[substr($file, strlen($root.'/docs/pages/'))] = $readSource($file);
 }
 
-// Pages lets a browser keep a stylesheet or script for ten minutes, so a page names each one by its content's hash: an old copy would style a new page.
-$attribute = '/(?<=[\s"\'])(?<name>[^\s=\/>"\']+)(?<equals>\s*=\s*)(?:(?<quote>["\'])(?<value>.*?)\k<quote>|(?<bare>[^\s"\'=<>`]+))/is';
-// A PCRE failure stops the build before anything is written: a page published with a plain link could be styled by a cached old file.
-$failed = static function (string $page): never {
-    fwrite(STDERR, 'cannot version the links of '.$page.': '.preg_last_error_msg()."\n");
-    exit(1);
-};
-$intact = static fn (?string $result, string $page): string => $result ?? $failed($page);
-$isStylesheet = static function (string $attributes, string $page) use ($attribute, $failed): bool {
-    if (false === preg_match_all($attribute, $attributes, $found, PREG_SET_ORDER)) {
-        $failed($page);
-    }
-
-    foreach ($found as $one) {
-        $value = '' !== $one['quote'] ? $one['value'] : ($one['bare'] ?? '');
-        $words = 'rel' === strtolower($one['name']) ? preg_split('/\s+/', strtolower($value)) : [];
-
-        if (false === $words) {
-            $failed($page);
-        }
-
-        if (in_array('stylesheet', $words, true)) {
-            return true;
-        }
-    }
-
-    return false;
-};
-// Only a quoted value that is exactly assets/<copied file> changes: a query, a fragment or a bare value is not ours to rewrite.
-$versionLink = static function (string $link) use ($files): string {
-    return isset($files[$link]) && str_starts_with($link, 'assets/') && !str_contains($link, '?') && !str_contains($link, '#')
-        ? $link.'?v='.substr(hash('sha256', $files[$link]), 0, 8)
-        : $link;
-};
-$versionAttribute = static function (string $attributes, string $name, string $page) use ($attribute, $versionLink, $intact): string {
-    return $intact(preg_replace_callback(
-        $attribute,
-        static fn (array $one): string => strtolower($one['name']) === $name && '' !== $one['quote'] ? $one['name'].$one['equals'].$one['quote'].$versionLink($one['value']).$one['quote'] : $one[0],
-        $attributes,
-    ), $page);
-};
-// A tag's quoted values are read whole, so a > or a tag written inside one ends nothing. Every quantifier is possessive and text is taken in runs, so a long page costs no PCRE stack.
-$values = '(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+';
-// In HTML, comments, elements whose content is text (opening tag, then up to its closing tag or the page's end; a self-closing one such as SVG's <title/> is a plain tag) and every other tag are skipped whole, so only real link and script tags are rewritten. <svg> and <math> open foreign content.
-$html = '/\G(?:<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])'.$values.'(?<!\/)>(?:.*?<\/\k<text>\s*+>|.*+)|<link(?<lattr>(?=[\s\/>])'.$values.')>|<script(?<sattr>(?=[\s\/>])'.$values.')>(?<body>.*?<\/script\s*+>|.*+)|<(?<foreign>svg|math)(?=[\s\/>])(?<fattr>'.$values.')>|<\/?[a-z][^\s\/>"\']*+'.$values.'>|[^<]++|<)/is';
-// In SVG and MathML, a CDATA section holds text up to ]]>, its elements are not HTML's, so nothing is rewritten, and the foreign content ends with the closing tag of its outermost <svg> or <math>.
-$foreign = '/\G(?:<!--.*?-->|<!\[CDATA\[.*?(?:\]\]>|\z)|<(?<foreign>svg|math)(?=[\s\/>])(?<fattr>'.$values.')>|<\/(?<close>svg|math)(?=[\s\/>])'.$values.'>|<\/?[a-z][^\s\/>"\']*+'.$values.'>|[^<]++|<)/is';
-$versioned = static function (string $content, string $page) use ($html, $foreign, $isStylesheet, $versionAttribute, $failed): string {
-    $published = '';
-    $depth = 0;
-    $at = 0;
-
-    while ($at < strlen($content)) {
-        if (1 !== preg_match(0 === $depth ? $html : $foreign, $content, $match, PREG_UNMATCHED_AS_NULL, $at)) {
-            $failed($page);
-        }
-
-        $at += strlen((string) $match[0]);
-
-        if (null !== $match['foreign'] && !str_ends_with((string) $match['fattr'], '/')) {
-            ++$depth;
-        } elseif (null !== ($match['close'] ?? null)) {
-            --$depth;
-        }
-
-        $published .= match (true) {
-            null !== ($match['sattr'] ?? null) => substr((string) $match[0], 0, 7).$versionAttribute($match['sattr'], 'src', $page).'>'.$match['body'],
-            null !== ($match['lattr'] ?? null) && '' !== $match['lattr'] && $isStylesheet($match['lattr'], $page) => substr((string) $match[0], 0, 5).$versionAttribute($match['lattr'], 'href', $page).'>',
-            default => $match[0],
-        };
-    }
-
-    return $published;
-};
+$links = new PageLinks($site);
 
 foreach ($pages as $page) {
     $path = substr($page, strlen($root.'/docs/pages/'));
-    $files[$path] = $versioned($files[$path], $path);
+
+    try {
+        $site[$path] = $links->versioned($site[$path]);
+    } catch (PageLinksFailed $failure) {
+        // Stops the build before anything is written: a page published with a plain link could be styled by a cached old file.
+        fwrite(STDERR, 'cannot version the links of '.$path.': '.$failure->getMessage()."\n");
+        exit(1);
+    }
 }
+
+$recordedStates = null === $recorded ? [] : [substr($recorded, strlen('--recorded=')).'/'.IssueStates::FILE];
+// Checked from the first part as given: from / for an absolute folder, else from the working directory.
+$top = str_starts_with($folder, '/') ? '' : null;
+$folderPaths = [];
+
+foreach ($parts as $part) {
+    $top = null === $top ? $part : $top.'/'.$part;
+    $folderPaths[] = $top;
+}
+
+$top ??= '';
+/**
+ * @param list<string> $paths the site paths to be written
+ * @param list<string> $read  the sources
+ */
+$guard = static function (array $paths, array $read) use ($folderPaths, $top, $folder, $target, $identity, $within, $refuse): void {
+    $prefixes = $folderPaths;
+
+    foreach ($paths as $path) {
+        $at = $top;
+
+        foreach (explode('/', $path) as $part) {
+            $at .= '/'.$part;
+            $prefixes[] = $at;
+        }
+    }
+
+    foreach (array_unique($prefixes) as $at) {
+        if (is_link($at)) {
+            $refuse($at, 'is a symlink, which could lead the write to a source of the site: build into a folder without symlinks');
+        }
+    }
+
+    // A source that is a symlink, or that resolves into the site, would read what the build writes, so the next build would publish it.
+    $targetIdentity = $identity($target);
+
+    foreach ($read as $source) {
+        $real = realpath($source);
+
+        if (is_link($source) || (false !== $real && ($real === $target || str_starts_with($real, $target.'/') || (null !== $targetIdentity && in_array($targetIdentity, $within($real), true))))) {
+            $refuse($source, 'is a symlink or lies inside '.$folder.', so the build would read what it writes: keep the sources out of the site');
+        }
+    }
+};
+// Checked before the generators run as well as after, so a refused folder costs no generator run and leaves docs/ as it was.
+$guard(['highlights/index.md', 'journey/index.md', ...array_keys($site), ...array_map(static fn (string $drawing): string => 'journey/'.basename($drawing), $listed($root.'/docs/journey', 'svg'))], [$root.'/docs/highlights.md', $root.'/docs/journey.md', ...$sources, ...$listed($root.'/docs/journey', 'svg'), ...$recordedStates]);
+
+foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$recorded])]] as $command) {
+    $run = new Process([PHP_BINARY, $root.'/'.$command[0], ...array_slice($command, 1)]);
+    $run->setTimeout(timeout: null);
+    $run->run(static fn (string $type, string $output): int|false => fwrite(Process::ERR === $type ? STDERR : STDOUT, $output));
+
+    if (!$run->isSuccessful()) {
+        exit(1);
+    }
+}
+
+// Without a readable recording no state is known, so the rows keep their written status and the page states no rule.
+$states = null === $recorded ? [] : new IssueStates()->openByNumber(substr($recorded, strlen('--recorded=')));
+$highlightsText = $readSource($root.'/docs/highlights.md');
+$journey = $readSource($root.'/docs/journey.md');
+$highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStatuses()->settled($highlightsText, $states), 2);
+// Pages serves the journey page at /journey/, so its drawings lie beside it, and its Jekyll does not render Mermaid.
+$files = [
+    'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
+    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it).
+    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
+    ...$site,
+];
 
 foreach ($listed($root.'/docs/journey', 'svg') as $drawing) {
     $files['journey/'.basename($drawing)] = $readSource($drawing);
 }
 
-if (is_file($folder.'/index.md')) {
-    fwrite(STDERR, $folder."/index.md is left from the old layout and the front page replaces it: remove it or build into a fresh folder\n");
-    exit(1);
-}
-
-// A symlink anywhere on a destination path, the folder and every folder above it included, dangling or not, could lead the write to a source, so it is refused before anything is written.
-$refuse = static function (string $path, string $why): never {
-    fwrite(STDERR, $path.' '.$why."\n");
-    exit(1);
-};
-// Checked from the first part as given: from / for an absolute folder, else from the working directory.
-$top = str_starts_with($folder, '/') ? '' : null;
-$prefixes = [];
-
-foreach ($parts as $part) {
-    $top = null === $top ? $part : $top.'/'.$part;
-    $prefixes[] = $top;
-}
-
-$top ??= '';
-
-foreach (array_keys($files) as $path) {
-    $at = $top;
-
-    foreach (explode('/', $path) as $part) {
-        $at .= '/'.$part;
-        $prefixes[] = $at;
-    }
-}
-
-foreach (array_unique($prefixes) as $at) {
-    if (is_link($at)) {
-        $refuse($at, 'is a symlink, which could lead the write to a source of the site: build into a folder without symlinks');
-    }
-}
-
-// A source that is a symlink, or that resolves into the site, would read what the build writes, so the next build would publish it.
-$recordedStates = null === $recorded ? [] : [substr($recorded, strlen('--recorded=')).'/'.IssueStates::FILE];
-$read = [$root.'/docs/highlights.md', $root.'/docs/journey.md', ...$sources, ...$listed($root.'/docs/journey', 'svg'), ...$recordedStates];
-
-$targetIdentity = $identity($target);
-
-foreach ($read as $source) {
-    $real = realpath($source);
-
-    if (is_link($source) || (false !== $real && ($real === $target || str_starts_with($real, $target.'/') || (null !== $targetIdentity && in_array($targetIdentity, $within($real), true))))) {
-        $refuse($source, 'is a symlink or lies inside '.$folder.', so the build would read what it writes: keep the sources out of the site');
-    }
-}
+$guard(array_keys($files), [$root.'/docs/highlights.md', $root.'/docs/journey.md', ...$sources, ...$listed($root.'/docs/journey', 'svg'), ...$recordedStates]);
 
 $changed = array_filter($files, static fn (string $content, string $path): bool => !is_file($folder.'/'.$path) || file_get_contents($folder.'/'.$path) !== $content, ARRAY_FILTER_USE_BOTH);
 

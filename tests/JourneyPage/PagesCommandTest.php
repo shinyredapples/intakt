@@ -34,30 +34,45 @@ final class PagesCommandTest extends TestCase
         self::assertTrue(is_executable(self::BIN.'/pages'));
     }
 
-    public function testItWritesTheHighlightsPageAndTheJourneyPageFromTheRecordedAnswersAndTheUsageFile(): void
+    // One build serves all these checks, because each build launches PHP three times and they only read its result.
+    public function testABuildOfTheFixturePublishesEveryPageDrawingAndAssetWithVersionedLinksAndASecondChangesNothing(): void
     {
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertStringContainsString('| Clock | done |', $this->site('highlights/index.md'));
         self::assertMatchesRegularExpression('/\| Pull requests merged \| 3 counted \(to \d{4}-\d{2}-\d{2}\) \|/', $this->site('journey/index.md'));
-    }
-
-    public function testEveryChartAndTheTimelineIsAnImageOfTheJourneyPageAndLiesBesideIt(): void
-    {
-        $this->runPages();
+        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $this->site('highlights/index.md'), 'the highlights page links the journey page relatively');
 
         foreach (self::DRAWINGS as $name) {
-            self::assertStringContainsString('('.$name.'.svg)', $this->site('journey/index.md'));
-            self::assertSame($this->expected($name), $this->site('journey/'.$name.'.svg'));
+            self::assertStringContainsString('('.$name.'.svg)', $this->site('journey/index.md'), 'every chart and the timeline is an image of the journey page');
+            self::assertSame($this->expected($name), $this->site('journey/'.$name.'.svg'), 'every drawing lies beside the journey page');
         }
-    }
 
-    public function testTheJourneyPageHoldsNoPathThatOnlyResolvesFromDocs(): void
-    {
-        $this->runPages();
+        self::assertStringNotContainsString('](journey/', $this->site('journey/index.md'), 'the journey page holds no path that only resolves from docs/');
+        self::assertStringNotContainsString('```mermaid', $this->site('journey/index.md'), 'Pages cannot render Mermaid');
+        self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $this->site('journey/index.md'));
 
-        self::assertStringNotContainsString('](journey/', $this->site('journey/index.md'));
+        foreach (self::ASSETS as $path) {
+            self::assertSame(self::FRONT_PAGE[$path], $this->site($path), $path.' is copied unchanged to the site root');
+        }
+
+        foreach (['index.html', 'team.html'] as $page) {
+            self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'"></script>', $this->site($page), $page);
+            self::assertStringContainsString('<link rel="stylesheet" href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site($page), $page);
+            self::assertStringContainsString('<link rel="icon" href="assets/favicon-32.png">', $this->site($page), $page);
+            self::assertSame(self::FRONT_PAGE[$page], (string) file_get_contents($this->root.'/docs/pages/'.$page), 'the source '.$page.' keeps its plain links');
+        }
+
+        $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
+        sort($expected);
+        self::assertSame($expected, $this->siteFiles(), 'the site holds only the pages and their drawings');
+        $first = array_map($this->site(...), $this->siteFiles());
+
+        $second = $this->runPages();
+
+        self::assertSame($first, array_map($this->site(...), $this->siteFiles()));
+        self::assertStringEndsWith("site is current\n", $second->getOutput());
     }
 
     public function testTheRepositorysJourneyPageLinksNothingUnderJourneyButTheDrawingsThePagesSiteHolds(): void
@@ -70,21 +85,6 @@ final class PagesCommandTest extends TestCase
             self::assertMatchesRegularExpression('/^[^\/]+\.svg$/', $target, 'bin/pages copies only docs/journey/*.svg beside the page, so journey/'.$target.' would not resolve on the site');
             self::assertContains(basename($target, '.svg'), self::DRAWINGS, 'the site holds no drawing journey/'.$target);
         }
-    }
-
-    public function testTheTimelineImageTakesThePlaceOfTheMermaidBlockThatPagesCannotRender(): void
-    {
-        $this->runPages();
-
-        self::assertStringNotContainsString('```mermaid', $this->site('journey/index.md'));
-        self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $this->site('journey/index.md'));
-    }
-
-    public function testTheHighlightsPageLinksTheJourneyPageRelatively(): void
-    {
-        $this->runPages();
-
-        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $this->site('highlights/index.md'));
     }
 
     public function testWithoutAnyIssueStateTheHighlightsPageKeepsEveryStatusAsWrittenAndStatesNoRule(): void
@@ -127,29 +127,6 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('| Unnamed | what | in progress | T1 |', $page);
     }
 
-    public function testTheAssetsOfTheFrontPageAreCopiedUnchangedToTheSiteRoot(): void
-    {
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-
-        foreach (self::ASSETS as $path) {
-            self::assertSame(self::FRONT_PAGE[$path], $this->site($path), $path);
-        }
-    }
-
-    public function testThePublishedPagesLinkTheStylesheetAndTheScriptWithTheHashOfThePublishedFile(): void
-    {
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-
-        foreach (['index.html', 'team.html'] as $page) {
-            self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'"></script>', $this->site($page), $page);
-            self::assertStringContainsString('<link rel="stylesheet" href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site($page), $page);
-        }
-    }
-
     public function testChangedAssetContentChangesTheVersionInEveryPublishedPage(): void
     {
         $first = $this->runPages();
@@ -170,173 +147,6 @@ final class PagesCommandTest extends TestCase
             self::assertStringContainsString('assets/theme.js?v='.$this->version('assets/theme.js').'"', $this->site($page), $page);
             self::assertStringContainsString('assets/site.css?v='.$this->version('assets/site.css').'"', $this->site($page), $page);
         }
-    }
-
-    public function testOtherQuotedSpellingsAreVersionedAndEverythingElseIsLeftByteForByte(): void
-    {
-        $left = "<!-- <link rel=\"stylesheet\" href=\"assets/site.css\"> -->\n"
-            ."<link data-rel=\"stylesheet\" href=\"assets/site.css\">\n"
-            ."<script>var a = '<link rel=\"stylesheet\" href=\"assets/site.css\">';</script>\n"
-            ."<textarea><script src=\"assets/theme.js\"></script></textarea>\n"
-            ."<script-widget src=\"assets/theme.js\"></script-widget>\n"
-            ."<script src=\"assets/theme.js?v=old\"></script>\n"
-            ."<link rel=\"stylesheet\" href=\"assets/site.css#top\">\n"
-            ."<link rel=stylesheet href=assets/site.css>\n"
-            ."<script src=assets/theme.js></script>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css'>\n<SCRIPT SRC = \"assets/theme.js\"></SCRIPT>\n".$left);
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        $css = $this->version('assets/site.css');
-        $js = $this->version('assets/theme.js');
-        self::assertSame("<!doctype html>\n<link title=\"a>b\" rel='Stylesheet' href='assets/site.css?v=".$css."'>\n<SCRIPT SRC = \"assets/theme.js?v=".$js."\"></SCRIPT>\n".$left, $this->site('index.html'));
-    }
-
-    public function testATagInsideAQuotedValueOfAnotherElementIsPublishedByteForByte(): void
-    {
-        $attributes = "<!doctype html>\n<div data-example='<script src=\"assets/theme.js\"></script>'></div>\n"
-            ."<p title=\"<link rel='stylesheet' href='assets/site.css'>\">text</p>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $attributes."<link rel=\"stylesheet\" href=\"assets/site.css\">\n<script src=\"assets/theme.js\"></script>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame(
-            $attributes.'<link rel="stylesheet" href="assets/site.css?v='.$this->version('assets/site.css')."\">\n"
-            .'<script src="assets/theme.js?v='.$this->version('assets/theme.js')."\"></script>\n",
-            $this->site('index.html'),
-        );
-    }
-
-    public function testAClosingTagInsideAQuotedValueOfATextElementDoesNotEndItsText(): void
-    {
-        $page = "<!doctype html>\n<textarea data-example=\"</textarea>\"><script src=\"assets/theme.js\"></script></textarea>\n"
-            ."<title data-x='</title>'><link rel=\"stylesheet\" href=\"assets/site.css\"></title>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $page."<script src=\"assets/theme.js\"></script>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame($page.'<script src="assets/theme.js?v='.$this->version('assets/theme.js')."\"></script>\n", $this->site('index.html'));
-    }
-
-    public function testTheRestOfThePageAfterAnUnclosedTextElementIsPublishedByteForByte(): void
-    {
-        $rest = "<textarea>\n<script src=\"assets/theme.js\"></script>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
-        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n".$rest);
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame("<!doctype html>\n".$rest, $this->site('index.html'));
-    }
-
-    public function testTheRestOfThePageAfterAnUnclosedScriptIsPublishedByteForByte(): void
-    {
-        $body = "const example = '<link rel=\"stylesheet\" href=\"assets/site.css\">';\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
-        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<script src=\"assets/theme.js\">\n".$body);
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame("<!doctype html>\n<script src=\"assets/theme.js?v=".$this->version('assets/theme.js')."\">\n".$body, $this->site('index.html'));
-    }
-
-    public function testAnUnquotedStylesheetRelStillVersionsAQuotedHref(): void
-    {
-        file_put_contents($this->root.'/docs/pages/index.html', "<link rel=stylesheet href=\"assets/site.css\">\n<link REL = Stylesheet href='assets/site.css'>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        $css = $this->version('assets/site.css');
-        self::assertSame('<link rel=stylesheet href="assets/site.css?v='.$css."\">\n<link REL = Stylesheet href='assets/site.css?v=".$css."'>\n", $this->site('index.html'));
-    }
-
-    public function testAnEndTagWithAttributesIsSkippedWithItsQuotedValues(): void
-    {
-        $attributes = "<!doctype html>\n<div></div data-example='<script src=\"assets/theme.js\"></script>'>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $attributes."<script src=\"assets/theme.js\"></script>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame($attributes.'<script src="assets/theme.js?v='.$this->version('assets/theme.js')."\"></script>\n", $this->site('index.html'));
-    }
-
-    public function testAnAttributeRightAfterAQuotedValueIsStillRead(): void
-    {
-        file_put_contents($this->root.'/docs/pages/index.html', "<link rel=\"stylesheet\"href=\"assets/site.css\">\n<script type='module'src='assets/theme.js'></script>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame(
-            '<link rel="stylesheet"href="assets/site.css?v='.$this->version('assets/site.css')."\">\n<script type='module'src='assets/theme.js?v=".$this->version('assets/theme.js')."'></script>\n",
-            $this->site('index.html'),
-        );
-    }
-
-    public function testASelfClosingSvgTitleDoesNotHideTheLinksAfterIt(): void
-    {
-        file_put_contents($this->root.'/docs/pages/index.html', "<svg><title/></svg>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame("<svg><title/></svg>\n<link rel=\"stylesheet\" href=\"assets/site.css?v=".$this->version('assets/site.css')."\">\n", $this->site('index.html'));
-    }
-
-    public function testAScriptTagInsideAnSvgCdataSectionIsPublishedByteForByteAndHidesNoLinkAfterIt(): void
-    {
-        $cdata = "<svg><text><![CDATA[<script src=\"assets/theme.js\">]]></text></svg>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $cdata.self::HEAD);
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertStringStartsWith($cdata, $this->site('index.html'));
-        self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'">', $this->site('index.html'));
-        self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
-    }
-
-    public function testAClosingTagInsideACdataSectionOfAnSvgStyleDoesNotEndItsText(): void
-    {
-        $cdata = "<svg><style><![CDATA[/* </style><script src=\"assets/theme.js\"> */]]></style></svg>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $cdata.self::HEAD);
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertStringStartsWith($cdata, $this->site('index.html'));
-        self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'">', $this->site('index.html'));
-        self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
-    }
-
-    public function testACdataSectionOutsideSvgAndMathmlIsNoSectionAndHidesNoLink(): void
-    {
-        $page = "<script>const a=\"<![CDATA[\"</script><link rel=\"stylesheet\" href=\"assets/site.css\"><script>const b=\"]]>\"</script>\n"
-            ."<p><![CDATA[ a</p>\n<script src=\"assets/theme.js\"></script>\n<p>]]></p>\n";
-        file_put_contents($this->root.'/docs/pages/index.html', $page);
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame(str_replace(['assets/site.css', 'assets/theme.js'], ['assets/site.css?v='.$this->version('assets/site.css'), 'assets/theme.js?v='.$this->version('assets/theme.js')], $page), $this->site('index.html'));
-    }
-
-    public function testTenKibibytesOfInlineStyleAndScriptAreReadWithPcresJit(): void
-    {
-        $inline = '<style>'.str_repeat(".a { color: #111; }\n", 520)."</style>\n<script>".str_repeat("var a = '<b>';\n", 700)."</script>\n";
-        self::assertGreaterThan(10_240, strlen($inline));
-        file_put_contents($this->root.'/docs/pages/index.html', $inline.self::HEAD);
-
-        $run = $this->runPages(ini: ['pcre.jit=1']);
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertStringStartsWith($inline, $this->site('index.html'));
-        self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
     }
 
     public function testAPcreFailureWhileReadingAStylesheetRelFailsTheBuildBeforeAnythingIsWritten(): void
@@ -377,14 +187,16 @@ final class PagesCommandTest extends TestCase
     {
         // On a case-insensitive file system docs/Pages names docs/pages and realpath() keeps that spelling; a bind mount gives Linux such a second path.
         mkdir($this->root.'/alias');
-        $probe = new Process(['unshare', '--map-root-user', '--mount', 'mount', '--bind', $mounted, 'alias'], $this->root);
+        // LIBMOUNT_FORCE_MOUNT2, because CI's seccomp profile refuses open_tree and move_mount but allows mount(2), as in ProbeSandbox; a skip still fails CI's tests gate (--fail-on-skipped).
+        $mount2 = ['LIBMOUNT_FORCE_MOUNT2' => 'always'];
+        $probe = new Process(['unshare', '--map-root-user', '--mount', 'mount', '--bind', $mounted, 'alias'], $this->root, $mount2);
         $probe->run();
 
         if (!$probe->isSuccessful()) {
             self::markTestSkipped('no mount namespace here to give the sources a second path: '.trim($probe->getErrorOutput()));
         }
 
-        $run = new Process(['unshare', '--map-root-user', '--mount', 'sh', '-c', 'mount --bind "$1" alias && exec "$0" bin/pages "$2" --recorded="$3"', PHP_BINARY, $mounted, $folder, self::FIXTURES.'/api'], $this->root);
+        $run = new Process(['unshare', '--map-root-user', '--mount', 'sh', '-c', 'mount --bind "$1" alias && exec "$0" bin/pages "$2" --recorded="$3"', PHP_BINARY, $mounted, $folder, self::FIXTURES.'/api'], $this->root, $mount2);
         $run->run();
 
         self::assertSame(1, $run->getExitCode(), $run->getOutput());
@@ -407,11 +219,12 @@ final class PagesCommandTest extends TestCase
     #[DataProvider('rootFolders')]
     public function testTheRootFolderIsRefusedBeforeAnythingIsWritten(string $folder): void
     {
-        $run = $this->runPages(folder: $folder);
+        // A missing recording stops a build whose guard broke before it writes, so the test never writes into the machine's /.
+        $run = $this->runPages($this->root.'/no-recording', $folder);
 
         self::assertSame(1, $run->getExitCode());
         self::assertStringContainsString("'".$folder."' names the root folder, which holds the sources: build into a folder below it", $run->getErrorOutput());
-        self::assertFileDoesNotExist('/highlights/index.md');
+        self::assertFileDoesNotExist($this->root.'/docs/highlights.md');
     }
 
     /**
@@ -580,6 +393,31 @@ final class PagesCommandTest extends TestCase
         self::assertFileDoesNotExist($this->root.'/site/index.html');
     }
 
+    #[DataProvider('generatorOutputs')]
+    public function testAGeneratorOutputThatIsASymlinkIsRefusedBeforeTheGeneratorsRun(string $output, string $target): void
+    {
+        new Filesystem()->remove($this->root.'/'.$output);
+        new Filesystem()->mkdir(dirname($this->root.'/'.$output));
+        self::assertTrue(symlink($target, $this->root.'/'.$output));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString($output.' is a symlink, which could lead bin/highlights or bin/journey to write over another file', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertSame([], $this->siteFiles());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function generatorOutputs(): iterable
+    {
+        yield 'the highlights page' => ['docs/highlights.md', 'pages/index.html'];
+        yield 'the journey page' => ['docs/journey.md', 'pages/index.html'];
+        yield 'a drawing' => ['docs/journey/timeline.svg', '../pages/index.html'];
+    }
+
     public function testASiteFileHardLinkedToASourceIsReplacedAndTheSourceKeepsItsPlainLinks(): void
     {
         mkdir($this->root.'/site');
@@ -628,52 +466,18 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('assets/b.js?v='.$this->version('assets/b.js').'"', $this->site('index.html'));
     }
 
-    public function testTheSourcePagesKeepTheirPlainLinks(): void
+    public function testAnAssetInASubfolderArrivesUnchangedAtItsRelativePathAndAScriptThereIsLinkedWithItsVersion(): void
     {
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame(self::FRONT_PAGE['index.html'], (string) file_get_contents($this->root.'/docs/pages/index.html'));
-        self::assertSame(self::FRONT_PAGE['team.html'], (string) file_get_contents($this->root.'/docs/pages/team.html'));
-    }
-
-    public function testALinkToAnAssetThatIsNeitherStylesheetNorScriptKeepsItsPlainPath(): void
-    {
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertStringContainsString('<link rel="icon" href="assets/favicon-32.png">', $this->site('index.html'));
-    }
-
-    public function testAScriptInAnAssetSubfolderIsLinkedWithItsVersion(): void
-    {
+        new Filesystem()->dumpFile($this->root.'/docs/pages/assets/icons/logo.svg', "<svg/>\n");
         new Filesystem()->dumpFile($this->root.'/docs/pages/assets/js/menu.js', "menu();\n");
         file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<script defer src='assets/js/menu.js'></script>\n");
 
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertStringContainsString("src='assets/js/menu.js?v=".$this->version('assets/js/menu.js')."'", $this->site('index.html'));
-    }
-
-    public function testALinkToAFileOutsideTheAssetsKeepsItsPlainPath(): void
-    {
-        file_put_contents($this->root.'/docs/pages/index.html', "<!doctype html>\n<link rel=\"stylesheet\" href=\"team.html\">\n<script src=\"https://example.com/x.js\"></script>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertSame("<!doctype html>\n<link rel=\"stylesheet\" href=\"team.html\">\n<script src=\"https://example.com/x.js\"></script>\n", $this->site('index.html'));
-    }
-
-    public function testAnAssetInASubfolderArrivesUnchangedAtItsRelativePath(): void
-    {
-        new Filesystem()->dumpFile($this->root.'/docs/pages/assets/icons/logo.svg', "<svg/>\n");
-
-        $run = $this->runPages();
-
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertSame("<svg/>\n", $this->site('assets/icons/logo.svg'));
+        self::assertSame("menu();\n", $this->site('assets/js/menu.js'));
+        self::assertStringContainsString("src='assets/js/menu.js?v=".$this->version('assets/js/menu.js')."'", $this->site('index.html'));
     }
 
     public function testAPageBesideTheFrontPageArrivesUnchangedAtTheSiteRootEvenFromACheckoutPathWithBrackets(): void
@@ -712,26 +516,6 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('the front page replaces it: remove it or build into a fresh folder', $run->getErrorOutput());
         self::assertSame(['index.md'], $this->siteFiles());
         self::assertSame("# old\n", $this->site('index.md'));
-    }
-
-    public function testTheSiteHoldsOnlyThePagesAndTheirDrawings(): void
-    {
-        $this->runPages();
-
-        $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
-        sort($expected);
-        self::assertSame($expected, $this->siteFiles());
-    }
-
-    public function testASecondRunWithTheSameInputsChangesNothing(): void
-    {
-        $this->runPages();
-        $first = array_map($this->site(...), $this->siteFiles());
-
-        $second = $this->runPages();
-
-        self::assertSame($first, array_map($this->site(...), $this->siteFiles()));
-        self::assertStringEndsWith("site is current\n", $second->getOutput());
     }
 
     public function testAFailingJourneyRunExitsWithoutWritingTheSite(): void
@@ -823,6 +607,16 @@ final class PagesCommandTest extends TestCase
         return (string) file_get_contents($this->root.'/site/'.$path);
     }
 
+    private function expected(string $name): string
+    {
+        return (string) file_get_contents(self::FIXTURES.'/expected/'.$name.'.svg');
+    }
+
+    private function version(string $asset): string
+    {
+        return substr(hash('sha256', $this->site($asset)), 0, 8);
+    }
+
     /**
      * @return list<string>
      */
@@ -833,15 +627,5 @@ final class PagesCommandTest extends TestCase
         sort($files);
 
         return $files;
-    }
-
-    private function version(string $asset): string
-    {
-        return substr(hash('sha256', $this->site($asset)), 0, 8);
-    }
-
-    private function expected(string $name): string
-    {
-        return (string) file_get_contents(self::FIXTURES.'/expected/'.$name.'.svg');
     }
 }

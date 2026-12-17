@@ -48,11 +48,11 @@ Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script b
 
 Inline SVG and MathML, from `<svg>` or `<math>` to the closing tag of the outermost one, are foreign content: nothing in them is rewritten, `<style>` and `<script>` in them are plain elements, and a CDATA section runs to `]]>` (or the page's end), so `<svg><style><![CDATA[ </style> ]]></style></svg>` ends nowhere early. Outside foreign content `<![CDATA[` is no section, so it neither hides a link nor crosses a script's end tag.
 
-Every other start or end tag whose name begins with a letter is skipped with its quoted values, so a tag written inside such an attribute value stays as written. A self-closing text element, such as `<title/>` inside an inline SVG, is such a plain tag and holds no text. An attribute may follow a quoted value without a space (`rel="stylesheet"href=...`).
+Every other start or end tag whose name begins with a letter is skipped with its quoted values, so a tag written inside such an attribute value stays as written. Inside an inline SVG a self-closing `<title/>` is such a plain tag. In HTML a slash before the `>` of a text element is ignored, as browsers do, so `<textarea data-path=/docs/>` still opens text. An attribute may follow a quoted value without a space (`rel="stylesheet"href=...`).
 
 A text element's opening tag is read with its quoted values before its closing tag is looked for, so `<textarea data-example="</textarea>">` does not end the text. An unclosed `<script>` or text element makes the rest of the page count as its body, so the tags after it are left alone.
 
-If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before writing the site, so no page is published with a plain link.
+`PageLinks` (in `tests/JourneyPage/`) does this rewriting, and `PageLinksTest` checks its cases in process. If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before running the generators and before writing the site, so no page is published with a plain link.
 
 It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources.
 
@@ -63,6 +63,8 @@ It also refuses, before running anything, a `<folder>` holding `://`, a stream U
 Before writing anything, it refuses a destination path that is or passes through a symlink, dangling links too: the folder and every folder above it, from the first part as given, and each part below it, because a link could lead the write to a source.
 
 It also refuses a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes. When the folder exists, its device and inode are compared with those of each source and every folder above it, so another spelling of the folder is caught as well.
+
+Both checks run before the generators and again after them, so a refused folder leaves `docs/` as it was. Before the generators it also refuses a symlink, dangling or not, at `docs/highlights.md`, `docs/journey.md`, `docs/journey/` or a `*.svg` in it, because `bin/highlights` or `bin/journey` would write through it, onto a page source for example.
 
 It writes each file to a temporary file in the same folder and renames it into place, so a hard link at a destination (to a source, to the recorded `issue-states.json` or to another file of the site) is replaced, never written through.
 
