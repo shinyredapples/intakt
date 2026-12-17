@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+$gate = $argv[1] ?? '';
+
+$reported = static function (string $gate, string $finding): never {
+    echo json_encode(['gate' => $gate, 'ok' => '' === $finding, 'findings' => '' === $finding ? [] : [$finding], 'omitted' => 0], JSON_UNESCAPED_SLASHES), "\n";
+    exit('' === $finding ? 0 : 1);
+};
+
+if ('comments' === $gate) {
+    fwrite(STDERR, "comments diagnostic\n");
+    $reported('comments', '');
+}
+
+if ('secrets' === $gate) {
+    fwrite(STDERR, "secrets diagnostic\n");
+    $reported('secrets', 'src/Report.php:3 broken');
+}
+
+// Because a gate may start a nested bin/check of its own, this one fails with what it saw of the setting, so the test can read it.
+if ('audit' === $gate) {
+    $reported('audit', 'failures only: '.(false === getenv('INTAKT_CHECK_FAILURES_ONLY') ? 'unset' : 'set'));
+}
+
+exit(255);
