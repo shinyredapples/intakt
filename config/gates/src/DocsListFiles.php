@@ -12,7 +12,9 @@ use UnexpectedValueException;
 
 final readonly class DocsListFiles
 {
-    private const array REGULAR_FILE_MODES = ['100644', '100755'];
+    public function __construct(private TreeFiles $tree = new TreeFiles())
+    {
+    }
 
     // Because the list files are keyed by repository path, a tree without a list gives an empty array.
     /**
@@ -22,19 +24,12 @@ final readonly class DocsListFiles
     {
         // Without the trailing slash, since is_link() follows a link named with one.
         $folder = $workspace->root.'/'.rtrim(DocsRatchetList::DIRECTORY, '/');
-        $malformed = $this->malformedFolderAt($folder);
 
-        if (null !== $malformed) {
-            return [$malformed => ''];
+        if ($this->isNoFolder($folder)) {
+            return [DocsRatchetList::CLEANUP_PATH => ''];
         }
 
         $files = $this->underFolder($folder);
-
-        // A split tree is read as split only, so its leftover ratchet/docs.json is never opened and cannot block the gate.
-        if ([] === $files) {
-            return $this->legacyAt($workspace->root.'/'.DocsRatchetList::PATH);
-        }
-
         ksort($files);
 
         return $files;
@@ -49,109 +44,52 @@ final readonly class DocsListFiles
         $folder = rtrim(DocsRatchetList::DIRECTORY, '/');
         $parent = dirname($folder);
         // Without a trailing slash, since Git lists a linked or plain-file folder only under its bare path.
-        $listed = $workspace->git(['ls-tree', '-r', '-z', $mergeBase, '--', $parent, $folder, DocsRatchetList::PATH]);
-
-        if (!$listed->succeeded()) {
-            throw new ScopeFailure($listed->firstErrorLine());
-        }
-
-        // Because a recursive listing never names an empty folder, the legacy path is also listed on its own: a folder there is no list file.
-        $legacy = $workspace->git(['ls-tree', '-z', $mergeBase, '--', DocsRatchetList::PATH]);
-
-        if (!$legacy->succeeded()) {
-            throw new ScopeFailure($legacy->firstErrorLine());
-        }
-
-        $modes = $this->modesOf($listed->output, $folder) + $this->modesOf($legacy->output, $folder);
+        $entries = $this->tree->listed($workspace, $mergeBase, [$parent]);
 
         // Because a recursive listing names a folder only by its files, an entry at a folder's own path is no folder, and like a linked folder in the working tree it is malformed.
-        if (isset($modes[$parent])) {
-            return [DocsRatchetList::PATH => ''];
-        }
-
-        if (isset($modes[$folder])) {
+        if (isset($entries[$parent]) || isset($entries[$folder])) {
             return [DocsRatchetList::CLEANUP_PATH => ''];
         }
 
-        $modes = $this->toRead($modes);
+        // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's files are read.
+        $split = array_filter($entries, static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY), ARRAY_FILTER_USE_KEY);
 
-        // Because a recursive listing names a folder only by its files, files under the legacy path mean a folder there, which is no list file.
-        if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::PATH.'/'))) {
-            return [DocsRatchetList::PATH => ''];
-        }
-
-        $files = [];
-
-        foreach ($modes as $path => $mode) {
-            $files[$path] = $this->contentsAt($workspace, $mergeBase.':'.$path, $mode);
-        }
-
-        return $files;
+        return [] === $split ? $this->legacyAtBase($workspace, $mergeBase, $entries[DocsLegacyBaseFile::PATH] ?? null) : $this->tree->contents($workspace, $split);
     }
 
-    // A linked folder is never followed and a plain file is no folder, so the list either would hold reads as one empty file and is malformed.
-    private function malformedFolderAt(string $folder): ?string
-    {
-        if (is_link(dirname($folder))) {
-            return DocsRatchetList::PATH;
-        }
-
-        if (is_link($folder) || (file_exists($folder) && !is_dir($folder))) {
-            return DocsRatchetList::CLEANUP_PATH;
-        }
-
-        return null;
-    }
-
+    // A target branch that has not split the list yet still holds the shared file, so a change is compared with it until the split lands there.
     /**
-     * @return array<string, string>
-     */
-    private function modesOf(string $listing, string $folder): array
-    {
-        $modes = [];
-
-        foreach (array_filter(explode("\0", $listing), static fn (string $entry): bool => '' !== $entry) as $entry) {
-            [$meta, $path] = explode("\t", $entry, 2) + [1 => ''];
-            $modes[$path] = explode(' ', $meta, 2)[0];
-        }
-
-        // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's paths are kept.
-        return array_filter(
-            $modes,
-            static fn (string $path): bool => in_array($path, [dirname($folder), $folder, DocsRatchetList::PATH], true) || str_starts_with($path, DocsRatchetList::DIRECTORY) || str_starts_with($path, DocsRatchetList::PATH.'/'),
-            ARRAY_FILTER_USE_KEY,
-        );
-    }
-
-    // A split target branch is read as split only, so its leftover ratchet/docs.json is never fetched and cannot block the comparison.
-    /**
-     * @param array<string, string> $modes
+     * @param ?array{mode: string, object: string, size: ?int} $listed
      *
      * @return array<string, string>
      */
-    private function toRead(array $modes): array
+    private function legacyAtBase(Workspace $workspace, string $mergeBase, ?array $listed): array
     {
-        if ([] !== array_filter(array_keys($modes), static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY))) {
-            return array_filter($modes, static fn (string $path): bool => DocsRatchetList::PATH !== $path && !str_starts_with($path, DocsRatchetList::PATH.'/'), ARRAY_FILTER_USE_KEY);
+        $folder = rtrim(DocsRatchetList::DIRECTORY, '/');
+        // Because a recursive listing never names an empty folder, both paths are listed on their own: an empty list folder lacks its cleanup file, and a folder at the shared file's path, empty or not, is no list file.
+        $entries = $this->tree->entriesAt($workspace, $mergeBase, [$folder, DocsLegacyBaseFile::PATH]);
+        $entry = $entries[DocsLegacyBaseFile::PATH] ?? null;
+
+        if (isset($entries[$folder])) {
+            return [DocsRatchetList::CLEANUP_PATH => ''];
         }
 
-        return $modes;
+        // Because both listings read the same commit, a shared file one names and the other lacks or names otherwise is a failed read, not a missing list.
+        if ($listed !== $entry && TreeFiles::FOLDER_MODE !== ($entry['mode'] ?? null)) {
+            throw new ScopeFailure(DocsLegacyBaseFile::PATH.': the two listings of the target branch disagree');
+        }
+
+        if (null === $entry) {
+            return [];
+        }
+
+        return TreeFiles::FOLDER_MODE === $entry['mode'] ? [DocsLegacyBaseFile::PATH => ''] : $this->tree->contents($workspace, [DocsLegacyBaseFile::PATH => $entry]);
     }
 
-    // Because the working tree never follows a link either, an entry that is no regular file reads as empty and so as malformed.
-    private function contentsAt(Workspace $workspace, string $object, string $mode): string
+    // A linked folder is never followed and a plain file is no folder, so the list either would hold reads as one empty file and is malformed.
+    private function isNoFolder(string $folder): bool
     {
-        if (!in_array($mode, self::REGULAR_FILE_MODES, true)) {
-            return '';
-        }
-
-        $shown = $workspace->git(['show', $object]);
-
-        if (!$shown->succeeded()) {
-            throw new ScopeFailure($shown->firstErrorLine());
-        }
-
-        return $shown->output;
+        return is_link(dirname($folder)) || is_link($folder) || (file_exists($folder) && !is_dir($folder));
     }
 
     /**
@@ -177,21 +115,6 @@ final readonly class DocsListFiles
         }
 
         return $files;
-    }
-
-    // A folder or a link in place of the legacy file is no list file, so like on the target branch it is malformed rather than absent.
-    /**
-     * @return array<string, string>
-     */
-    private function legacyAt(string $path): array
-    {
-        $legacy = new SplFileInfo($path);
-
-        if ($legacy->isLink() || $legacy->isDir()) {
-            return [DocsRatchetList::PATH => ''];
-        }
-
-        return $legacy->isFile() ? [DocsRatchetList::PATH => $this->contentsOf($legacy)] : [];
     }
 
     // A link is never followed and a special file such as a FIFO is never opened, so either reads as an empty file and makes the list malformed.
