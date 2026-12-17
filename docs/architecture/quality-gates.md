@@ -607,7 +607,7 @@ These fail the gate:
 - a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
 - a run that answers the imported classes without a valid route listing or an `unnamed`, a `replaced`, a `lost` or an `unobserved` list.
 
-Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
+Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`). Its kernel switches off the FrameworkBundle features the gate never reads (assets, HTTP client, mailer, messenger, serializer, validation and the like), because each gate run compiles the fixture's container afresh and those features made up most of that compile.
 
 `RegistrationGateScratchTest` checks that a run leaves no `intakt-registration-*` kernel cache and no `intakt-route-classes-*` hook folder in the temporary folder, whether it passes, its console fails at once, or a route load fails in the booted console. Both route loads boot in the one kernel cache the gate creates.
 
