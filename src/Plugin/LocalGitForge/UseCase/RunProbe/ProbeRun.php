@@ -261,7 +261,7 @@ final readonly class ProbeRun
         $before = $lines[count($lines) - 2] ?? '';
 
         return match (true) {
-            !str_ends_with((string) end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            !str_ends_with(end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             self::KILLED_EXIT === $exitCode && 1 === preg_match(self::KILLED, $before) => ProbeOutcome::timedOut('bin/instance killed it at its own time limit.', $seconds),
             str_starts_with($before, self::NOT_READY) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             default => ProbeOutcome::ran($exitCode, $output, $seconds),

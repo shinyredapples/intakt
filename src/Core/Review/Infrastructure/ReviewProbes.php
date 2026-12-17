@@ -163,7 +163,7 @@ final readonly class ReviewProbes
 
     private function redacted(string $text): string
     {
-        $text = null === $this->withoutLogin ? $text : ($this->withoutLogin)($text);
+        $text = $this->withoutLogin instanceof Closure ? ($this->withoutLogin)($text) : $text;
 
         return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
     }
