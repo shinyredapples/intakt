@@ -50,6 +50,8 @@ final readonly class ProbeRun
 
     private const string NOT_STARTED = 'cannot start the offline instance';
 
+    private const string NO_TEST = 'PHPUnit ran no test';
+
     // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
     private const int PROBE_SECONDS = 240;
 
@@ -265,7 +267,7 @@ final readonly class ProbeRun
         return match (true) {
             self::KILLED_EXIT === $exitCode => ProbeOutcome::timedOut('bin/instance killed it at its own time limit, or it exited with that code.', $seconds),
             !str_ends_with(end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
-            0 !== $exitCode && (str_contains($before, self::NOT_READY) || str_ends_with($before, self::NOT_STARTED)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            0 !== $exitCode && (str_contains($before, self::NOT_READY) || str_contains($before, self::NO_TEST) || str_ends_with($before, self::NOT_STARTED)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             default => ProbeOutcome::ran($exitCode, $output, $seconds),
         };
     }

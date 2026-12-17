@@ -12,7 +12,7 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
-// The runner refuses the job's whole output past 1000 files or 16 MiB (JobOutputDirectories), and requests stay in it, so the cap is 30: of at most 64 KiB each, even JSON-escaped six-fold, they stay well below both.
+// Requests stay in the job's output, which the runner refuses whole past 1000 files or 16 MiB (JobOutputDirectories); 30 of at most 64 KiB, even JSON-escaped six-fold, stay well below both.
 const LAST_NUMBER = 30;
 
 const INVALID_REQUEST = -32600;

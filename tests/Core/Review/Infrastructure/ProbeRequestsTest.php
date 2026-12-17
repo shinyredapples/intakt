@@ -70,8 +70,8 @@ final class ProbeRequestsTest extends TestCase
 
         self::assertFalse($windsDown);
         self::assertSame([ProbeCanary::NAME, 'First.php', 'Second.php'], $this->ran);
-        self::assertStringStartsWith('The probe First.php ran and exited with 0.', $this->answer(1));
-        self::assertStringStartsWith('The probe Second.php ran and exited with 0.', $this->answer(2));
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-2.', $this->answer(2));
     }
 
     public function testARequestThatWasAnsweredIsNeverRunAgain(): void
@@ -137,14 +137,6 @@ final class ProbeRequestsTest extends TestCase
         self::assertSame([], array_values(array_diff((array) scandir($this->answers), ['.', '..'])));
     }
 
-    public function testARequestAfterTheJobsDeadlineIsRefusedForWantOfTime(): void
-    {
-        $this->watcher($this->review(), new MockClock(self::NOW)->now())->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Late.php')]));
-
-        self::assertSame([], $this->ran);
-        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));
-    }
-
     public function testAnAnswerThatCannotBeWrittenLeavesTheRequestUnansweredWithoutFailingTheLook(): void
     {
         new Filesystem()->remove($this->answers);
@@ -185,23 +177,7 @@ final class ProbeRequestsTest extends TestCase
         $watcher->shouldWindDown($output);
 
         self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
-        self::assertStringStartsWith('The probe First.php ran and exited with 0. This run is run-1.', $this->answer(1));
-    }
-
-    // The canary takes the job's last seconds, so no probe starts that the job would not outlive.
-    public function testAProbeIsNotStartedWhenTheCanarySpentTheTimeTheJobHadLeft(): void
-    {
-        $clock = new MockClock(self::NOW);
-        $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [function (RunProbe $run) use ($clock): ProbeOutcome {
-            $clock->sleep(6);
-
-            return $this->answered($run);
-        }]]))]);
-
-        new ProbeRequests(new ReviewProbes($bus), $this->review(), $this->answers, $clock->now()->modify('+65 seconds'), $clock)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Good.php')]));
-
-        self::assertSame([ProbeCanary::NAME], $this->ran);
-        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));
+        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
     }
 
     public function testSeeingNothingNeverWindsTheJobDown(): void

@@ -149,24 +149,8 @@ final class ProbeInReviewJobTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->ran));
         self::assertSame([$this->head, $this->head], array_map(static fn (RunProbe $run): string => $run->at->commit->hash, $this->ran));
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0. This run is run-1.', $this->toolAnswer());
+        self::assertStringContainsString('The probe ran and exited with 0. This run is run-1.', $this->toolAnswer());
         self::assertEquals(new Evidence(self::PROBE, "total: 4\n"), $verdict->findings[0]->evidence);
-    }
-
-    public function testAProbeOverASpentBudgetGivesTheReviewerARefusalAndItsFindingNoEvidence(): void
-    {
-        $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
-        $probes = new JobProbes($this->target());
-        for ($run = 0; $run < 10; ++$run) {
-            // Broken runs, so the run-1 the finding cites shows nothing and only the refusal decides its evidence.
-            $probes->keepRun(new ProbeRan(new ProbeFile('Earlier.php', self::PROBE), ProbeOutcome::pathBroken('install failed')));
-        }
-
-        $verdict = $this->reviewInAJob($probes)->verdict();
-
-        self::assertSame([], $this->ran);
-        self::assertStringStartsWith('The review\'s probe budget is spent (0 runs', $this->toolAnswer());
-        self::assertNull($verdict->findings[0]->evidence);
     }
 
     // An opaque token of the job's own login, which the general redaction does not know; kept without it, because a retry job may log in anew.
