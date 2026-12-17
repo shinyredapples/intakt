@@ -99,7 +99,7 @@ final readonly class ProbeRun
         }
     }
 
-    // Composer's own limit less what a caller's limit lost before the install; all of it without one.
+    // All of Composer's own limit without a caller's limit, because a canary has no job to end before.
     public static function installSecondsOf(?int $within, int $spent): int
     {
         return null === $within ? self::INSTALL_SECONDS : min(self::INSTALL_SECONDS, $within - $spent);

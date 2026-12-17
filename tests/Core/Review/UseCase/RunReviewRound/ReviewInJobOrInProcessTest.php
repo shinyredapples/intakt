@@ -79,7 +79,7 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         $denied->method('isAuthorTrusted')->willReturn(false);
         $unanswered = self::createStub(AuthorTrust::class);
         $unanswered->method('isAuthorTrusted')->willThrowException(new RuntimeException('the forge is down'));
-        // GitHub's, as production wires it, which vouches for no local branch (intakt:review, intakt:demo, start_review).
+        // GitHub's, as production wires it, because it vouches for no local branch (intakt:review, intakt:demo, start_review).
         $github = self::getContainer()->get('intakt.test.author_trust');
         self::assertInstanceOf(AuthorTrust::class, $github);
 

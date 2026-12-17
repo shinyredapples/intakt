@@ -97,12 +97,9 @@ final readonly class ProbeFolder
     }
 
     // From the job's start, because the watcher gives a probe no more seconds than the job has left.
-    /**
-     * @param Closure(string): string $withoutLogin
-     */
-    public function watcher(ReviewProbes $probes, DateTimeImmutable $deadline, ClockInterface $clock, Closure $withoutLogin): ?JobWatcher
+    public function watcher(ReviewProbes $probes, DateTimeImmutable $deadline, ClockInterface $clock): ?JobWatcher
     {
-        return $this->probes instanceof JobProbes ? new ProbeRequests($probes, $this->probes, $this->answers(), $deadline, $clock, withoutLogin: $withoutLogin) : null;
+        return $this->probes instanceof JobProbes ? new ProbeRequests($probes, $this->probes, $this->answers(), $deadline, $clock) : null;
     }
 
     // The folder before the held file, because the sweep finds a review's folder only through its held file, so a removal cut short in between must leave the file, not the folder.

@@ -66,15 +66,25 @@ final readonly class ReviewProbes
         private CacheItemPoolInterface $budgets = new ArrayAdapter(),
         // Null in a test without the container, so the shapes Redaction knows are still redacted.
         private ?Redactor $redactor = null,
+        // The job's own login, because the shapes Redaction knows miss an opaque token, and a retry job may log in anew before a run is cited.
+        /** @var ?Closure(string): string */
+        private ?Closure $withoutLogin = null,
     ) {
+    }
+
+    /**
+     * @param Closure(string): string $withoutLogin
+     */
+    public function forTheJobLogin(Closure $withoutLogin): self
+    {
+        return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $withoutLogin);
     }
 
     // The budget before the canary, so a spent review pays none; the canary and the probe get the seconds left, asked after each, less the reserve.
     /**
-     * @param Closure(): int            $secondsLeft
-     * @param Closure(string): string $withoutLogin the job's own login, which the general redaction does not know
+     * @param Closure(): int $secondsLeft
      */
-    public function answer(JobProbes $probes, ProbeFile $probe, Closure $secondsLeft, ?Closure $withoutLogin = null): string
+    public function answer(JobProbes $probes, ProbeFile $probe, Closure $secondsLeft): string
     {
         $forProbes = static fn (): int => $secondsLeft() - self::RESERVE_SECONDS;
         $target = $probes->target;
@@ -93,7 +103,7 @@ final readonly class ReviewProbes
             return self::NO_TIME;
         }
 
-        return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, $withoutLogin ?? static fn (string $text): string => $text, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
+        return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
     }
 
     private function resumed(JobProbes $probes): void
@@ -129,22 +139,18 @@ final readonly class ReviewProbes
     }
 
     /**
-     * @param Closure(string): string $withoutLogin
-     * @param Closure(int): RunProbe  $run
+     * @param Closure(int): RunProbe $run
      */
-    private function ranWithin(JobProbes $probes, Closure $withoutLogin, Closure $run, int $secondsLeft): string
+    private function ranWithin(JobProbes $probes, Closure $run, int $secondsLeft): string
     {
-        return $secondsLeft > 0 ? $this->ran($probes, $run($secondsLeft), fn (string $text): string => $this->redacted($withoutLogin($text))) : self::NO_TIME;
+        return $secondsLeft > 0 ? $this->ran($probes, $run($secondsLeft)) : self::NO_TIME;
     }
 
-    // Redacted before it is kept or answered, with this job's login too, so no credential reaches the reviewer or the evidence, also after a retry job logs in anew.
-    /**
-     * @param Closure(string): string $redacted
-     */
-    private function ran(JobProbes $probes, RunProbe $run, Closure $redacted): string
+    private function ran(JobProbes $probes, RunProbe $run): string
     {
-        $outcome = $this->outcomeOf($run)->redactedBy($redacted);
-        $id = $probes->keepRun(new ProbeRan(new ProbeFile($run->probe->name, $redacted($run->probe->content)), $outcome));
+        // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
+        $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
+        $id = $probes->keepRun(new ProbeRan(new ProbeFile($run->probe->name, $this->redacted($run->probe->content)), $outcome));
         $this->kept($probes);
         $name = $run->probe->name;
 
@@ -157,6 +163,8 @@ final readonly class ReviewProbes
 
     private function redacted(string $text): string
     {
+        $text = null === $this->withoutLogin ? $text : ($this->withoutLogin)($text);
+
         return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
     }
 

@@ -92,7 +92,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame("the cart keeps its discount\nexit code: 3\n", $outcome->output);
     }
 
-    // The real harness lines count only right before bin/probe's last line, with the kill's exit; elsewhere they are the probe's text. Charged either way.
+    // The real harness lines count only right before bin/probe's last line and with the kill's exit, because the probe can print them anywhere; charged either way.
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
     #[TestWith(["the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]
@@ -110,7 +110,7 @@ final class ProbeRunTest extends TestCase
         self::assertGreaterThanOrEqual(0.1, $outcome->seconds);
     }
 
-    // A canary has no caller's limit, so it keeps Composer's whole 600 seconds whatever the export took.
+    // Whole for a canary, because it has no job to end before; a caller's limit loses what the export took.
     #[TestWith([null, 600])]
     #[TestWith([900, 600])]
     #[TestWith([100, 95])]
