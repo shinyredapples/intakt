@@ -116,7 +116,7 @@ final readonly class ReviewProbes
             $given = $secondsLeft();
             $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $given));
 
-                // Not kept, because the job's limit may have cut it in either step, also with seconds left after it.
+            // Not kept, because the job's limit may have cut it in either step, also with seconds left after it.
             if (null !== ProbeCanary::failureOf($canary) && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
                 return self::CANARY_CUT_SHORT;
             }
