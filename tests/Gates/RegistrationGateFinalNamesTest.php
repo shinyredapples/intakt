@@ -72,6 +72,17 @@ final class RegistrationGateFinalNamesTest extends RegistrationGateTestCase
         self::assertSame([self::replacementOf('probe_show_probe.en'), self::replacementOf('probe_show_probe_raw.en')], $findings);
     }
 
+    public function testTheRoutesOfAnImportUnderALocalizedPrefixAreNoReplacements(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->prefix(['en' => '/en', 'de' => '/de']);");
+
+        // Because no #[Route] declares the localized names, main already refuses them as unverified; the final-name check adds no replacement for them.
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([sprintf(self::UNVERIFIED, 'probe_show_probe.en'), sprintf(self::UNVERIFIED, 'probe_show_probe.de'), sprintf(self::UNVERIFIED, 'probe_show_probe_raw.en'), sprintf(self::UNVERIFIED, 'probe_show_probe_raw.de')], $findings);
+    }
+
     #[DataProvider('replacementsUnderAnImportThatSetsTheCanonicalRoute')]
     public function testAnImportDefaultForTheCanonicalRouteHidesNoReplacement(string $import, string $replacement, string $name): void
     {
