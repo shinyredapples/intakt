@@ -45,7 +45,15 @@ A call that runs out of accounts inside `AccountFailoverPlatform` (`outOfAccount
 
 `intakt:ai:tiers` also prints a column `CLI calls`: each caller of a tier mapped to a provider with a subscription CLI (`Provider::cliCommand()`: `claude` for `claude_code`, `codex` for `codex`) and whether its call runs in a review job or in Intakt's own process (`Contract\CliCallSites`, implemented by `ConfiguredCliCallSites`; see [Requirements](requirements.md#where-a-tiers-cli-calls-run)).
 
-**CLI check at start.** `php bin/console intakt:ai:check-startup-clis` (`UseCase/CheckStartupClis`), which `docker/entrypoint.sh` runs after the last warmup and before the demo's ready mark, the Docker sweep and any worker, walks every project and tier through `CliCallSites` and, for a tier with an `in process` site, runs `<cli> --version` through Symfony Process (once per CLI, 30-second limit). A tier whose only sites are `review job` or `refused` is not probed, because its CLI runs in the review image.
+**CLI check at start.** `php bin/console intakt:ai:check-startup-clis` (`UseCase/CheckStartupClis`), which `docker/entrypoint.sh` runs after the last warmup and before the demo's ready mark, the Docker sweep and any worker, walks every project and tier through `CliCallSites` and, for a tier with an `in process` site, runs `<cli> --version` through Symfony Process (once per CLI, 30-second limit). A tier whose only sites are `refused` is not checked.
+
+A tier whose sites include `review job` but no `in process` is not probed: its CLI runs in the review image, so the command asks the Job module's `Contract\ReviewImageClis` (`ManifestReviewImageClis`) whether the image has it, and fails naming the project, the tier key, the CLI and the review-job callers when it does not.
+
+That list is the `bin` names `docker/job/cli/package-lock.json` records for each package `docker/job/cli/package.json` names (`CliManifest::executablesFrom()`), the same manifest `JobTools` installs into every review image.
+
+An unreadable or incomplete manifest or lock, including a `bin` name without a file to run (a target such as `.`, `/` or `bin/..` that names no file inside the package) and an entry whose `name` records another package than the manifest pins (an npm alias), fails the check too (`ReviewImageClisUnknown`): the message says the CLI's presence is unknown and the manifest and lock need repair, not that the CLI is absent.
+
+As wired today the judge, sizing and the escalation review give each of the three tiers an `in process` site, so this branch runs only for a tier a later caller map leaves to review jobs.
 
 The probe runs in a fresh empty folder under the temp folder, which is its `HOME` and working directory and is removed afterwards, with every inherited variable removed but `PATH`, so it never gets the signing secrets the entrypoint exports or a provider key.
 
@@ -53,7 +61,7 @@ A CLI that is not executable (shell status 126, `found on PATH but not executabl
 
 The error names the project, the tier key, the CLI, the reason and the in-process callers, and the command exits with 1, which stops the start.
 
-Tests: `tests/Core/Ai/UseCase/CheckStartupClisCommandTest.php` (fixture CLIs on a fixture-only `PATH`) and the real check in `tests/Core/Dashboard/Infrastructure/EntrypointProcessesTest.php`.
+Tests: `tests/Core/Ai/UseCase/CheckStartupClisCommandTest.php` (fixture CLIs on a fixture-only `PATH`, a stub review image), `tests/Core/Job/UseCase/BuildJobImage/ManifestReviewImageClisTest.php` and `CliManifestTest.php` (fixture manifests and locks), and the real check in `tests/Core/Dashboard/Infrastructure/EntrypointProcessesTest.php`.
 
 **Output limit.** `ProjectsConfiguration` gives each tier an integer `max_output` (minimum 1, default `Tier::defaultMaxOutput()`: 16000 strong, 8000 standard, 4000 light), kept at the tier level so its substitutes share it. `ConfiguredTierResolver` puts it into `ResolvedModel::$maxOutput` (null when a mapping carries none, which sends no limit), and `TierPlatform::invoke()` adds it to the Platform options as `PlatformOptions::MAX_OUTPUT_TOKENS`, which the Anthropic and generic bridges map to their own parameter; an option the caller already set wins, and a provider with `Provider::limitsOutput()` false (`claude_code`, `codex`) gets none. A reviewer's retry after a stop at the limit runs on `ResolvedModel::withMaxOutput()` with twice that limit, so it needs no setting of its own (see [Review flow](review-flow.md)). Tests: `TierPlatformTest.php` (the limit of each tier reaches the vendor call of that tier through a recording platform) and `ProjectsConfigurationTest.php`.
 
