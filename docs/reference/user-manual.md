@@ -991,7 +991,7 @@ The files under `assets/` arrive unchanged. In the copied pages, each stylesheet
 
 The pages in `docs/pages/` keep their plain links.
 
-The command refuses to build into `docs/pages` or a folder inside it, also under another spelling such as `docs/Pages` on a case-insensitive file system, into the root folder `/`, into a stream URL such as `file://…`, into an empty folder name or one with a `.` or `..` part, or into a folder where the path of a file it writes is or passes through a symlink, dangling or not: the folder and every folder above it, and every folder and file below it.
+The command refuses to build into `docs/pages` or a folder inside it, also spelled `docs/Pages` on a case-insensitive file system, into `/`, into a stream URL such as `file://…`, into an empty folder name or one with a `.` or `..` part, or into a folder where the path of a file it writes is or passes through a symlink, dangling or not: the folder and every folder above it, and every folder and file below it.
 
 It also refuses to build when a source it reads is a symlink or lies inside the folder, for example `docs/pages/index.html` linked to `site/index.html`.
 

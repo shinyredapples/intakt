@@ -54,7 +54,9 @@ A text element's opening tag is read with its quoted values before its closing t
 
 If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before writing the site, so no page is published with a plain link.
 
-It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources. Besides the canonical paths, it compares the device and inode of `docs/pages` with those of the folder and every existing folder above it, so a second spelling on a case-insensitive file system (`docs/Pages` on macOS APFS) or a bind mount is refused too. A `<folder>` of only slashes, the root folder, is refused before anything runs.
+It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources.
+
+Besides the canonical paths, it compares the device and inode of `docs/pages` with those of the folder and every existing folder above it, so a second spelling on a case-insensitive file system (`docs/Pages` on macOS APFS) or a bind mount is refused too. A `<folder>` of only slashes, the root folder, is refused before anything runs.
 
 It also refuses, before running anything, a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, and a `<folder>` that is empty or holds a `.` or `..` part, which could hide a symlink until `mkdir()` normalizes the path.
 
