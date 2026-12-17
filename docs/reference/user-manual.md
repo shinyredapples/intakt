@@ -989,7 +989,7 @@ It copies every other page beside the front page the same way, such as the team 
 
 The files under `assets/` arrive unchanged. In the copied pages, each stylesheet and script link to one of them, written as a quoted `assets/<file>`, gets a short hash of the file's content, such as `assets/site.css?v=1a2b3c4d`, so after a release a browser loads the new file instead of a copy it cached. A bare value, a leading `./`, a query or a fragment stays as written.
 
-The pages in `docs/pages/` keep their plain links. The command refuses to build into `docs/pages` or a folder inside it, into a stream URL such as `file://…`, or into a folder where the path of a file it writes is or passes through a symlink, dangling or not.
+The pages in `docs/pages/` keep their plain links. The command refuses to build into `docs/pages` or a folder inside it, into a stream URL such as `file://…`, into an empty folder name or one with a `.` or `..` part, or into a folder where the path of a file it writes is or passes through a symlink, dangling or not: the folder and every folder above it, and every folder and file below it. It also refuses to build when a source it reads is a symlink or lies inside the folder, for example `docs/pages/index.html` linked to `site/index.html`.
 
 It writes each file under a new name beside it and renames it into place, so a hard link there, to a source or to another file of the site, is replaced and never written through. If a link cannot be read (a PCRE limit), it exits 1 and writes nothing to the folder; the two commands have already regenerated their files under `docs/`.
 

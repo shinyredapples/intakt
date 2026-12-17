@@ -301,6 +301,19 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
     }
 
+    public function testAClosingTagInsideACdataSectionOfAnSvgStyleDoesNotEndItsText(): void
+    {
+        $cdata = "<svg><style><![CDATA[/* </style><script src=\"assets/theme.js\"> */]]></style></svg>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', $cdata.self::HEAD);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertStringStartsWith($cdata, $this->site('index.html'));
+        self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'">', $this->site('index.html'));
+        self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
+    }
+
     public function testAPcreFailureWhileReadingAStylesheetRelFailsTheBuildBeforeAnythingIsWritten(): void
     {
         file_put_contents($this->root.'/docs/pages/index.html', '<link title="'.str_repeat('a', 1_000_001)."\" rel=\"stylesheet\" href=\"assets/site.css\">\n");
@@ -330,7 +343,7 @@ final class PagesCommandTest extends TestCase
     public static function pageSourceFolders(): iterable
     {
         yield 'the folder itself' => ['docs/pages'];
-        yield 'a path resolving to it' => ['docs/journey/../pages/'];
+        yield 'a path resolving to it' => ['docs//pages/'];
         yield 'a new folder inside it' => ['docs/pages/out'];
     }
 
@@ -383,6 +396,112 @@ final class PagesCommandTest extends TestCase
         self::assertSame(1, $run->getExitCode());
         self::assertStringContainsString('site/assets is a symlink', $run->getErrorOutput());
         self::assertSame(self::FRONT_PAGE['assets/site.css'], file_get_contents($this->root.'/docs/pages/assets/site.css'));
+    }
+
+    #[DataProvider('foldersWithDotParts')]
+    public function testAFolderThatIsEmptyOrHoldsADotPartIsRefusedBeforeAnythingIsWritten(string $folder): void
+    {
+        mkdir($this->root.'/site');
+
+        $run = $this->runPages(folder: $folder);
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString("'".$folder."' is empty or holds a . or .. part: name the folder without them", $run->getErrorOutput());
+        self::assertFileDoesNotExist($this->root.'/index.html');
+        self::assertSame([], $this->siteFiles());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function foldersWithDotParts(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'the working directory' => ['.'];
+        yield 'a dot first' => ['./site'];
+        yield 'a dot last' => ['site/.'];
+        yield 'a missing folder and back' => ['site/highlights/..'];
+        yield 'back and in again' => ['site/../site'];
+    }
+
+    public function testASymlinkedFolderAboveTheSiteIsRefused(): void
+    {
+        mkdir($this->root.'/elsewhere');
+        self::assertTrue(symlink($this->root.'/elsewhere', $this->root.'/alias'));
+
+        $run = $this->runPages(folder: 'alias/site');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('alias is a symlink', $run->getErrorOutput());
+        self::assertDirectoryDoesNotExist($this->root.'/elsewhere/site');
+    }
+
+    public function testASiteFolderThatIsItselfASymlinkIsRefused(): void
+    {
+        mkdir($this->root.'/elsewhere');
+        self::assertTrue(symlink($this->root.'/elsewhere', $this->root.'/site'));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('site is a symlink', $run->getErrorOutput());
+        self::assertSame(['.', '..'], scandir($this->root.'/elsewhere'));
+    }
+
+    public function testASymlinkedSiteFolderNamedZeroIsRefused(): void
+    {
+        mkdir($this->root.'/elsewhere');
+        self::assertTrue(symlink($this->root.'/elsewhere', $this->root.'/0'));
+
+        $run = $this->runPages(folder: '0');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('0 is a symlink', $run->getErrorOutput());
+        self::assertFileDoesNotExist($this->root.'/elsewhere/index.html');
+    }
+
+    public function testASiteFolderNamedZeroIsBuilt(): void
+    {
+        $run = $this->runPages(folder: '0');
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertStringContainsString('assets/site.css?v=', (string) file_get_contents($this->root.'/0/index.html'));
+    }
+
+    public function testAnAbsoluteSiteFolderAsTheDeployWorkflowPassesIsBuilt(): void
+    {
+        $run = $this->runPages(folder: $this->root.'/page');
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertFileExists($this->root.'/page/highlights/index.md');
+        self::assertStringContainsString('assets/site.css?v=', (string) file_get_contents($this->root.'/page/index.html'));
+    }
+
+    public function testAPageSourceSymlinkedToAnOrdinarySiteFileIsRefusedAndTheSiteFileKeepsItsContent(): void
+    {
+        mkdir($this->root.'/site');
+        file_put_contents($this->root.'/site/index.html', self::FRONT_PAGE['index.html']);
+        unlink($this->root.'/docs/pages/index.html');
+        self::assertTrue(symlink('../../site/index.html', $this->root.'/docs/pages/index.html'));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('docs/pages/index.html is a symlink or lies inside site, so the build would read what it writes', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], $this->site('index.html'));
+    }
+
+    public function testASourceFolderResolvingIntoTheSiteIsRefusedBeforeAnythingIsWritten(): void
+    {
+        mkdir($this->root.'/site');
+        rename($this->root.'/docs/pages/assets', $this->root.'/site/assets');
+        self::assertTrue(symlink('../../site/assets', $this->root.'/docs/pages/assets'));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('lies inside site, so the build would read what it writes', $run->getErrorOutput());
+        self::assertFileDoesNotExist($this->root.'/site/index.html');
     }
 
     public function testASiteFileHardLinkedToASourceIsReplacedAndTheSourceKeepsItsPlainLinks(): void
