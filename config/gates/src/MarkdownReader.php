@@ -19,10 +19,16 @@ final readonly class MarkdownReader
      */
     public function pages(string $root, array $paths): array
     {
-        $measured = array_values(array_filter($paths, static fn (string $path): bool => 1 === preg_match(self::MEASURED_PAGE, $path)));
+        $measured = array_values(array_filter($paths, $this->measures(...)));
         sort($measured);
 
         return array_map(fn (string $path): MarkdownPage => $this->page($root, $path), $measured);
+    }
+
+    // Because a renamed page hands on only entries the gate measured, the old page's path is checked here too.
+    public function measures(string $path): bool
+    {
+        return 1 === preg_match(self::MEASURED_PAGE, $path);
     }
 
     // Because a page read from a commit must be measured exactly like one in the working tree, both go through here.

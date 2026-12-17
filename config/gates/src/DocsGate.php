@@ -137,7 +137,7 @@ final readonly class DocsGate implements Gate
         }
 
         try {
-            $renamed = new DocsRenamedPages($base, $list)->pairs($pages, fn (array $paths): array => $this->pagesOnBranch($workspace, $mergeBase, $paths));
+            $renamed = new DocsRenamedPages($base, $list, $this->reader, $this->limits)->pairs($pages, fn (array $paths): array => $this->pagesOnBranch($workspace, $mergeBase, $paths));
         } catch (ScopeFailure $failure) {
             return ['the renamed pages on the target branch: unreadable, so their move cannot be checked ('.$failure->getMessage().'); fetch the target branch again'];
         }

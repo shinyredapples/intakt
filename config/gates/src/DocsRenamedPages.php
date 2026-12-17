@@ -12,6 +12,8 @@ final readonly class DocsRenamedPages
     public function __construct(
         private DocsRatchetList $base,
         private DocsRatchetList $head,
+        private MarkdownReader $reader,
+        private DocsLimits $limits = new DocsLimits(),
     ) {
     }
 
@@ -37,14 +39,14 @@ final readonly class DocsRenamedPages
         foreach ($candidates as $page => $olds) {
             // A page the target branch already holds took the deleted page in (a merge, not a rename), so it carries no ceiling of it.
             if (!array_key_exists($page, $found)) {
-                $shown[$page] = array_values(array_filter($olds, fn (string $old): bool => $this->holdsTheKeys($page, $found[$old] ?? null) && (!$this->claimsPageCeiling($page) || $this->showsTheMove($pages[$page] ?? null, $found[$old] ?? null))));
+                $shown[$page] = array_values(array_filter($olds, fn (string $old): bool => $this->holdsTheKeys($page, $found[$old] ?? null) && (!$this->claimsPageCeiling($page) || $this->showsTheMove($page, $pages[$page] ?? null, $found[$old] ?? null))));
             }
         }
 
         return new DocsRenamePairing($shown)->pairs();
     }
 
-    // Because a page that is still in the tree did not move, only a deleted page whose file is gone can hand its entries on, smallest ceilings first.
+    // Because a page that is still in the tree did not move and a page the gate never measured proved nothing, only a measured page whose file is gone can hand its entries on, smallest ceilings first.
     /**
      * @param array<string, MarkdownPage> $pages
      *
@@ -54,7 +56,7 @@ final readonly class DocsRenamedPages
     {
         $vacated = array_values(array_filter(
             $this->base->listedPages(),
-            fn (string $page): bool => !$this->head->listsPage($page) && !isset($pages[$page]),
+            fn (string $page): bool => $this->reader->measures($page) && !$this->head->listsPage($page) && !isset($pages[$page]),
         ));
         usort($vacated, fn (string $one, string $other): int => $this->ceilingsOf($one) <=> $this->ceilingsOf($other));
         $new = array_values(array_filter($this->head->listedPages(), fn (string $page): bool => !$this->base->listsPage($page)));
@@ -103,7 +105,8 @@ final readonly class DocsRenamedPages
         $ceiling = $this->head->pageCeiling($page);
         $before = $this->base->pageCeiling($old);
 
-        return null === $ceiling || (null !== $before && $ceiling <= $before);
+        // A page ceiling of a page without a page limit is stale, so it hands nothing on.
+        return null === $ceiling || (null !== $before && $this->limits->limitsPage($old) && $ceiling <= $before);
     }
 
     // Because a paragraph key moves only with its paragraph, the old page read from the target branch must hold every key the new file lists; an old page that is missing or unreadable holds none.
@@ -124,10 +127,10 @@ final readonly class DocsRenamedPages
         return null !== $this->head->pageCeiling($page);
     }
 
-    // At least half of the words the new page counts must stand in pieces of the old page, each piece counted at most as often as the old page holds it, so an unrelated page or a replaced table cannot take its count.
-    private function showsTheMove(?MarkdownPage $page, ?MarkdownPage $old): bool
+    // At least half of the words the new page counts must stand in pieces of the old page, each piece counted at most as often as the old page holds it, so an unrelated page or a replaced table cannot take its count; and since a stale ceiling may exceed the old page, the moved ceiling stays within the old page's words.
+    private function showsTheMove(string $path, ?MarkdownPage $page, ?MarkdownPage $old): bool
     {
-        if (!$page instanceof MarkdownPage || !$old instanceof MarkdownPage) {
+        if (!$page instanceof MarkdownPage || !$old instanceof MarkdownPage || $this->head->pageCeiling($path) > $old->words()) {
             return false;
         }
 

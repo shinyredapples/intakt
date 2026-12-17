@@ -54,21 +54,29 @@ final readonly class DocsListFiles
         // Because the parent folder's pathspec also lists the other gates' ratchet files, only this list's files are read.
         $split = array_filter($entries, static fn (string $path): bool => str_starts_with($path, DocsRatchetList::DIRECTORY), ARRAY_FILTER_USE_KEY);
 
-        return [] === $split ? $this->legacyAtBase($workspace, $mergeBase, $folder) : $this->tree->contents($workspace, $split);
+        return [] === $split ? $this->legacyAtBase($workspace, $mergeBase, $entries[DocsLegacyBaseFile::PATH] ?? null) : $this->tree->contents($workspace, $split);
     }
 
     // A target branch that has not split the list yet still holds the shared file, so a change is compared with it until the split lands there.
     /**
+     * @param ?array{mode: string, object: string, size: ?int} $listed
+     *
      * @return array<string, string>
      */
-    private function legacyAtBase(Workspace $workspace, string $mergeBase, string $folder): array
+    private function legacyAtBase(Workspace $workspace, string $mergeBase, ?array $listed): array
     {
+        $folder = rtrim(DocsRatchetList::DIRECTORY, '/');
         // Because a recursive listing never names an empty folder, both paths are listed on their own: an empty list folder lacks its cleanup file, and a folder at the shared file's path, empty or not, is no list file.
         $entries = $this->tree->entriesAt($workspace, $mergeBase, [$folder, DocsLegacyBaseFile::PATH]);
         $entry = $entries[DocsLegacyBaseFile::PATH] ?? null;
 
         if (isset($entries[$folder])) {
             return [DocsRatchetList::CLEANUP_PATH => ''];
+        }
+
+        // Because both listings read the same commit, a shared file one names and the other lacks or names otherwise is a failed read, not a missing list.
+        if ($listed !== $entry && TreeFiles::FOLDER_MODE !== ($entry['mode'] ?? null)) {
+            throw new ScopeFailure(DocsLegacyBaseFile::PATH.': the two listings of the target branch disagree');
         }
 
         if (null === $entry) {

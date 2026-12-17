@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\ExecutableFinder;
 
 #[CoversClass(DocsGate::class)]
 #[CoversClass(DocsRatchetList::class)]
@@ -469,6 +470,63 @@ final class DocsGateTest extends SandboxTestCase
         self::assertSame(['ratchet/docs/docs/architecture/new.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
+    public function testANewPageCannotTakeTheParagraphCeilingsOfAnUnmeasuredPageThatStays(): void
+    {
+        $listed = $this->words(90, 'listed');
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n\nA short readme.\n");
+        $sandbox->write('upstream/example.md', "# Example\n\n".$listed."\n");
+        $this->writeList($sandbox, ['upstream/example.md' => [$this->key($listed) => 90]]);
+        $sandbox->commitAll('chore: start with a stale entry of an unmeasured page');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write('docs/architecture/new.md', "# New\n\n".$listed."\n");
+        $this->writeList($sandbox, ['docs/architecture/new.md' => [$this->key($listed) => 90]]);
+        $sandbox->commitAll('docs: copy the paragraph');
+
+        self::assertSame(['ratchet/docs/docs/architecture/new.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testANewPageCannotTakeTheParagraphCeilingOfAReadableOldPageThatLacksItsKey(): void
+    {
+        $listed = $this->words(90, 'listed');
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "# Shop\n\nA short readme.\n");
+        $sandbox->write('docs/architecture/old.md', "# Old\n\nOther text.\n");
+        $this->writeList($sandbox, ['docs/architecture/old.md' => [$this->key($listed) => 90]]);
+        $sandbox->commitAll('chore: start with a stale entry');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        unlink($sandbox->root.'/docs/architecture/old.md');
+        $sandbox->write('docs/architecture/new.md', "# New\n\n".$listed."\n");
+        $this->writeList($sandbox, ['docs/architecture/new.md' => [$this->key($listed) => 90]]);
+        $sandbox->commitAll('docs: replace the page');
+
+        self::assertSame(['ratchet/docs/docs/architecture/new.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAMovedGuideCannotGrowIntoAStaleCeilingAboveItsOldWords(): void
+    {
+        $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->page(1500)], ceilings: ['docs/guide/old.md' => 1501]);
+        $sandbox->git('mv', 'docs/guide/old.md', 'docs/guide/moved.md');
+        $sandbox->write('docs/guide/moved.md', $this->page(1500)."more\n");
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1501]);
+        $sandbox->commitAll('docs: move the guide and add a word');
+
+        self::assertSame(['ratchet/docs/docs/guide/moved.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAPageWithoutAPageLimitHandsOnNoPageCeiling(): void
+    {
+        $sandbox = $this->changeWithGuidesOnMain(['docs/architecture/old.md' => $this->page(1600)]);
+        unlink($sandbox->root.'/docs/architecture/old.md');
+        $sandbox->write('docs/guide/moved.md', $this->page(1600));
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1600]);
+        $sandbox->commitAll('docs: move the page into the guide');
+
+        self::assertSame(['ratchet/docs/docs/guide/moved.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
     public function testARenamedGuideThatKeepsItsTextButRaisesItsPageCountIsRefusedAsGrowth(): void
     {
         $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
@@ -505,8 +563,9 @@ final class DocsGateTest extends SandboxTestCase
     {
         $sandbox = $this->changeWithGuidesOnMain(['docs/guide/old.md' => $this->guide('old', 20)]);
         unlink($sandbox->root.'/docs/guide/old.md');
-        $sandbox->write('docs/guide/moved.md', $this->guide('old', 10).$this->paragraphs('new', 10));
-        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1581]);
+        // Because `>=` must be told from `>`, the page keeps exactly half of its words: 790 of 1,580.
+        $sandbox->write('docs/guide/moved.md', "# Fresh\n\n".$this->paragraphs('old', 10).$this->paragraphs('new', 9).$this->words(78, 'last')."\n");
+        $this->writeList($sandbox, $this->listedParagraph(), ['docs/guide/moved.md' => 1580]);
         $sandbox->commitAll('docs: move and rewrite the guide');
 
         self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
@@ -665,6 +724,36 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox->commitAll('docs: move the guide');
 
         self::assertSame(['ratchet/docs/docs/guide/moved.md.json is not on the target branch\'s list; the list may only shrink, so bring the page within the limits instead of listing it'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAListedKeyOfOnlyDigitsInTheFormerSharedFileIsRead(): void
+    {
+        $list = new DocsLegacyBaseFile()->listOf('{"cleanup": "#1", "paragraphs": {"docs/a.md": {"1234567890123456": 90}}, "pages": {}}');
+
+        self::assertInstanceOf(DocsRatchetList::class, $list);
+        self::assertSame(90, $list->paragraphCeiling('docs/a.md', '1234567890123456'));
+    }
+
+    // Because only a broken git lists the shared file in one call and not in the other, a stand-in git prints nothing for the listing without recursion.
+    public function testTargetBranchListingsThatDisagreeOnTheSharedFileFail(): void
+    {
+        $sandbox = $this->changeOnALegacyMain();
+        $this->writeList($sandbox, $this->listedParagraph());
+        $sandbox->commitAll('chore: split the list');
+        $tools = $sandbox->root.'-tools';
+        new Filesystem()->dumpFile($tools.'/git', "#!/bin/sh\ncase \" $* \" in *' ls-tree '*) case \" $* \" in *' -r '*) ;; *) exit 0 ;; esac ;; esac\nexec ".(new ExecutableFinder()->find('git') ?? 'git')." \"\$@\"\n");
+        new Filesystem()->chmod($tools.'/git', 0o755);
+        $previous = (string) getenv('PATH');
+        putenv('PATH='.$tools.':'.$previous);
+
+        try {
+            $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
+        } finally {
+            putenv('PATH='.$previous);
+            new Filesystem()->remove($tools);
+        }
+
+        self::assertSame(['ratchet/docs/ on the target branch: unreadable, so the change cannot be compared with it (ratchet/docs.json: the two listings of the target branch disagree); fetch the target branch again'], $findings);
     }
 
     public function testSplittingATargetBranchListThatIsStillTheSharedFileWithTheSameEntriesPasses(): void
@@ -1142,18 +1231,17 @@ final class DocsGateTest extends SandboxTestCase
     /**
      * @param array<string, string>             $guides
      * @param array<string, array<string, int>> $paragraphs
+     * @param array<string, int>                $ceilings
      */
-    private function changeWithGuidesOnMain(array $guides, array $paragraphs = []): Sandbox
+    private function changeWithGuidesOnMain(array $guides, array $paragraphs = [], array $ceilings = []): Sandbox
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
         $sandbox->write('README.md', "# Shop\n\nA short readme.\n");
         $sandbox->write(self::LISTED_PAGE, "# Long\n\n".$this->words(90, 'listed')."\n");
-        $ceilings = [];
-
         foreach ($guides as $path => $text) {
             $sandbox->write($path, $text);
-            $ceilings[$path] = (int) preg_match_all('/\S*[\p{L}\p{N}]\S*/u', $text);
+            $ceilings[$path] ??= (int) preg_match_all('/\S*[\p{L}\p{N}]\S*/u', $text);
         }
 
         $this->writeList($sandbox, [...$this->listedParagraph(), ...$paragraphs], $ceilings);
