@@ -13,4 +13,8 @@ new Dotenv()->bootEnv(__DIR__.'/../.env');
 unset($_SERVER['APP_BUILD_DIR'], $_ENV['APP_BUILD_DIR']);
 putenv('APP_BUILD_DIR');
 
+// Dropped, because a build job's session sets it for the builder's own bin/check, and the gate tests read every line of the bin/check they start.
+unset($_SERVER['INTAKT_CHECK_FAILURES_ONLY'], $_ENV['INTAKT_CHECK_FAILURES_ONLY']);
+putenv('INTAKT_CHECK_FAILURES_ONLY');
+
 SchemaRebuildTime::ofThisRun();
