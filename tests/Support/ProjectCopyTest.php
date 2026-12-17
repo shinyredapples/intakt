@@ -75,6 +75,24 @@ final class ProjectCopyTest extends TestCase
         self::assertSame(realpath(self::ROOT.'/vendor/symfony'), realpath($this->project.'/vendor/symfony'));
     }
 
+    public function testRefreshingFromAnEarlierCopyLeavesThatCopysMarkerAsItWas(): void
+    {
+        $this->refresh();
+        $marker = $this->project.'/vendor/.copied-from';
+        $before = file_get_contents($marker);
+        $next = $this->project.'-next';
+        new Filesystem()->mkdir($next);
+
+        try {
+            ProjectCopy::refresh($this->project, $next, 'composer.json');
+            self::assertFalse(is_link($next.'/vendor/.copied-from'));
+        } finally {
+            new Filesystem()->remove($next);
+        }
+
+        self::assertSame($before, file_get_contents($marker));
+    }
+
     // Because bin/check --reuse counts each file's inode change time, a copy that links the checkout's files would keep Intakt's own full check from recording its pass.
     public function testACopyLeavesTheInodesOfTheCheckoutsVendorFilesAsTheyWere(): void
     {

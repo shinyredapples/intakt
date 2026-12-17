@@ -30,6 +30,8 @@ final class ProjectCopy
                 [ -e "$entry" ] || [ -L "$entry" ] || continue
                 name=${entry##*/}
                 case $name in
+                    # Never linked, because printf below would write through the link into the marker of the copy refreshed from.
+                    .copied-from) ;;
                     composer|bin|autoload.php|autoload_runtime.php) cp -a "$entry" vendor.partial/ ;;
                     *) ln -s "$entry" vendor.partial/"$name" ;;
                 esac
