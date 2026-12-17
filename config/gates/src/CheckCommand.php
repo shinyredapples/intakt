@@ -225,6 +225,7 @@ final readonly class CheckCommand
      */
     private function runGatesWhenToolsExist(Options $options, array $arguments, GateSlots $slots): int
     {
+        $shown = $this->shownGatesTakenFromTheEnvironment();
         $selected = $this->selectedGates($options);
         $names = array_map(static fn (Gate $gate): string => $gate->name(), $selected);
         $missing = new RequiredTools($options->root ?? $this->home)->missingToRunEachInItsOwnProcess($names);
@@ -258,6 +259,7 @@ final readonly class CheckCommand
             $runningTheChangesCode,
             afterEachEnd: $this->printLineOf(...),
             testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked,
+            shown: $shown,
         );
         $scratch = $children->scratchOutsideTheTree();
         $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
@@ -266,6 +268,16 @@ final readonly class CheckCommand
         $fullReport = $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null;
 
         return $reused ? $this->reusedRun($reports, $fullReport) : $this->recordedRun($reports, $fullReport, $passed);
+    }
+
+    // Because the setting changes only what this run prints, it leaves the fingerprint of a pass and reaches no gate child, so a nested bin/check (the gate tests start many) prints every line as before.
+    private function shownGatesTakenFromTheEnvironment(): ShownGates
+    {
+        $shown = ShownGates::chosenIn(getenv());
+        putenv(ShownGates::VARIABLE);
+        unset($_ENV[ShownGates::VARIABLE], $_SERVER[ShownGates::VARIABLE]);
+
+        return $shown;
     }
 
     /**
