@@ -41,12 +41,14 @@ final readonly class ProbeRun
 
     private const int INSTALL_SECONDS = 600;
 
-    // The lines bin/instance and bin/probe print last, so harness diagnostics are never a run's evidence.
-    private const string KILLED = '/^the command ran longer than \d+ seconds and was killed$/D';
-
+    // bin/instance's kill exit, whatever was printed around it, because the killed command's children can still print during its cleanup.
     private const int KILLED_EXIT = 124;
 
+    // The lines bin/probe prints last when it started no probe, so harness diagnostics are never a run's evidence.
+
     private const string NOT_READY = 'the instance did not become ready: ';
+
+    private const string NOT_STARTED = 'cannot start the offline instance';
 
     // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
     private const int PROBE_SECONDS = 240;
@@ -254,24 +256,27 @@ final readonly class ProbeRun
         return $this->harnessEndOf($this->tailOf($tail), $exitCode, $seconds);
     }
 
-    // A run only when bin/probe's last line ends with the exit its process really ended with and the line before is no harness stop, because bin/instance's kill and a boot that never got ready both exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
+    // A run only when it did not end with the kill's exit, bin/probe's last line ends with the exit its process really ended with, and the line before is no harness stop, because the harness's own stops exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
     private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
     {
         $lines = explode("\n", rtrim($output, "\n"));
         $before = $lines[count($lines) - 2] ?? '';
 
         return match (true) {
+            self::KILLED_EXIT === $exitCode => ProbeOutcome::timedOut('bin/instance killed it at its own time limit, or it exited with that code.', $seconds),
             !str_ends_with(end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
-            self::KILLED_EXIT === $exitCode && 1 === preg_match(self::KILLED, $before) => ProbeOutcome::timedOut('bin/instance killed it at its own time limit.', $seconds),
-            str_starts_with($before, self::NOT_READY) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            0 !== $exitCode && (str_contains($before, self::NOT_READY) || str_ends_with($before, self::NOT_STARTED)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
             default => ProbeOutcome::ran($exitCode, $output, $seconds),
         };
     }
 
-    // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.
+    // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all. The cut is marked only before a tail that shows text besides bin/probe's exit line, because the marker would make a blank run look printed and so evidence.
     private function tailOf(string $kept): string
     {
-        return mb_scrub(strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept, 'UTF-8');
+        $tail = strlen($kept) > self::KEPT_OUTPUT_BYTES ? mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept;
+        $shows = '' !== trim((string) preg_replace('/exit code: -?\d+\n?\z/', '', $tail));
+
+        return mb_scrub($tail !== $kept && $shows ? '...'.$tail : $tail, 'UTF-8');
     }
 
     private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome

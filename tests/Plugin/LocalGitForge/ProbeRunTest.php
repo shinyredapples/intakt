@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\ProbeState;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -60,6 +61,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(ProbeBudget::class)]
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
+#[UsesClass(ProbeRan::class)]
 #[UsesClass(RunProbe::class)]
 #[UsesClass(ProbeSandbox::class)]
 #[UsesClass(SandboxErrors::class)]
@@ -98,16 +100,36 @@ final class ProbeRunTest extends TestCase
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]
     #[TestWith(["the instance did not become ready: no status reported\nFailed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
     #[TestWith(["Failed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
+    #[TestWith(["...the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["loading...the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["cannot start the offline instance\n", 1, ProbeState::PathBroken])]
+    #[TestWith(['..F', 1, ProbeState::Ran])]
+    #[TestWith(["the command ran longer than 60 seconds and was killed\na child's line in the cleanup\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["it exits with the kill's code itself\n", 124, ProbeState::TimedOut])]
     public function testOnlyAProbeTheHarnessRanToItsEndIsARun(string $printed, int $exit, ProbeState $state): void
     {
         self::assertStringContainsString("'the command ran longer than '", (string) file_get_contents(__DIR__.'/../../../bin/instance'));
         self::assertStringContainsString("'the instance did not become ready: '", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        self::assertStringContainsString('"cannot start the offline instance\n"', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
 
         $outcome = $this->probeAt($head, sprintf("<?php\nusleep(100000);\nfwrite(STDERR, %s);\nexit(%d);\n", var_export($printed, true), $exit));
 
         self::assertSame($state, $outcome->state);
         self::assertGreaterThanOrEqual(0.1, $outcome->seconds);
+    }
+
+    // The cut's marker only before printed text, because "..." would make a blank run evidence.
+    #[TestWith([8180, ' ', false])]
+    #[TestWith([8180, '.', true])]
+    #[TestWith([3, '.', true])]
+    public function testOnlyPrintedTextMakesALongRunEvidence(int $length, string $printed, bool $evidence): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, sprintf('<?php echo str_repeat(%s, %d);', var_export($printed, true), $length));
+
+        self::assertSame([ProbeState::Ran, $evidence], [$outcome->state, new ProbeRan(new ProbeFile('CartProbe.php', '<?php'), $outcome)->showsTheHead()]);
     }
 
     // Whole for a canary, because it has no job to end before; a caller's limit loses what the export took.

@@ -13,9 +13,12 @@ use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\UseCase\CheckStartupClis\CheckStartupClisCommand;
+use Intakt\Core\Job\Contract\ReviewImageClis;
+use Intakt\Core\Job\Contract\ReviewImageClisUnknown;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
@@ -26,6 +29,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(ProjectNames::class)]
 #[UsesClass(Provider::class)]
 #[UsesClass(ResolvedModel::class)]
+#[UsesClass(ReviewImageClisUnknown::class)]
 #[UsesClass(Tier::class)]
 final class CheckStartupClisCommandTest extends TestCase
 {
@@ -143,12 +147,45 @@ final class CheckStartupClisCommandTest extends TestCase
         self::assertStringContainsString('the codex CLI cannot run in Intakt\'s container ("codex --version" exited with 3); its callers in Intakt\'s own process: sizing.', $this->flat($tester->getErrorOutput()));
     }
 
-    public function testACodexTierUsedOnlyByReviewersInReviewJobsPassesWithoutCodex(): void
+    public function testACodexTierUsedOnlyByReviewersInReviewJobsPassesWithoutCodexWhenTheReviewImageHasIt(): void
     {
-        $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob)]);
+        $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob)], $this->reviewImageWith('codex'));
 
         self::assertSame(0, $tester->getStatusCode());
         self::assertSame('', $tester->getErrorOutput());
+        self::assertStringContainsString('Project "alpha", tier "light": the codex CLI is in the build manifest of the review image.', $tester->getDisplay());
+    }
+
+    public function testATierUsedOnlyInReviewJobsWhoseCliTheReviewImageLacksFailsAndNamesTheProjectTierAndCli(): void
+    {
+        $this->cli('codex', 'echo "codex-cli 0.80.0"');
+
+        $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob), new CliCallSite('reviewer security', CliCallLocation::ReviewJob)], $this->reviewImageWith('claude'));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('Project "alpha", tier "light": the codex CLI is not in the build manifest of the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs, reviewer security.', $this->flat($tester->getErrorOutput()));
+    }
+
+    public function testAReviewImageWhoseCliListIsUnknownFailsWithTheReason(): void
+    {
+        $image = self::createStub(ReviewImageClis::class);
+        $image->method('includes')->willThrowException(ReviewImageClisUnknown::because(new RuntimeException('the lock is gone')));
+
+        $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob)], $image);
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('whether the review image has the codex CLI is unknown (The CLIs of the review image are unknown: the lock is gone); its callers in review jobs: reviewer docs. Repair docker/job/cli/package.json and its package-lock.json', $this->flat($tester->getErrorOutput()));
+    }
+
+    public function testATierWithACallerInIntaktsOwnProcessIsCheckedThereAndNotInTheReviewImage(): void
+    {
+        $this->cli('codex', 'echo "codex-cli 0.80.0"');
+
+        $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob), new CliCallSite('sizing', CliCallLocation::InProcess)], $this->reviewImageWith());
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getErrorOutput());
+        self::assertStringContainsString('the codex CLI runs in Intakt\'s container.', $tester->getDisplay());
+        self::assertStringNotContainsString('review image', $tester->getDisplay());
     }
 
     public function testAReviewerRefusedForItsEngineDoesNotStopTheStart(): void
@@ -179,10 +216,18 @@ final class CheckStartupClisCommandTest extends TestCase
         new Filesystem()->chmod($this->clis.'/'.$name, 0o755);
     }
 
+    private function reviewImageWith(string ...$clis): ReviewImageClis
+    {
+        $image = self::createStub(ReviewImageClis::class);
+        $image->method('includes')->willReturnCallback(static fn (string $cli): bool => in_array($cli, $clis, true));
+
+        return $image;
+    }
+
     /**
      * @param list<CliCallSite> $sites
      */
-    private function execute(Provider $provider, array $sites): CommandTester
+    private function execute(Provider $provider, array $sites, ?ReviewImageClis $image = null): CommandTester
     {
         $resolver = self::createStub(TierResolver::class);
         $resolver->method('projects')->willReturn(new ProjectNames('alpha'));
@@ -190,13 +235,13 @@ final class CheckStartupClisCommandTest extends TestCase
         $callSites = self::createStub(CliCallSites::class);
         $callSites->method('of')->willReturnCallback(static fn (string $project, Tier $tier): array => Tier::Light === $tier ? $sites : []);
 
-        return $this->executeWith($resolver, $callSites);
+        return $this->executeWith($resolver, $callSites, $image);
     }
 
-    private function executeWith(TierResolver $resolver, CliCallSites $callSites): CommandTester
+    private function executeWith(TierResolver $resolver, CliCallSites $callSites, ?ReviewImageClis $image = null): CommandTester
     {
         $application = new Application();
-        $application->addCommand(new CheckStartupClisCommand($resolver, $callSites));
+        $application->addCommand(new CheckStartupClisCommand($resolver, $callSites, $image ?? $this->reviewImageWith()));
         $tester = new CommandTester($application->find('intakt:ai:check-startup-clis'));
         $tester->execute([], ['capture_stderr_separately' => true]);
 

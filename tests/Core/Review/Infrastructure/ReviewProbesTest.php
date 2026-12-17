@@ -23,6 +23,7 @@ use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -155,7 +156,7 @@ final class ReviewProbesTest extends TestCase
         $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));
 
         self::assertSame([], $this->dispatched);
-        self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round to run them in. No probe ran, and there is no output.', $answer);
+        self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
     }
 
     // 60 seconds are kept back for the reviewer to answer, so a job with no more than that left starts nothing.
@@ -268,6 +269,22 @@ final class ReviewProbesTest extends TestCase
 
         self::assertStringNotContainsString($token, $answer.$evidence?->probe.$evidence?->output);
         self::assertStringContainsString(Redaction::MARKER, (string) $evidence?->output);
+    }
+
+    #[TestWith(["exit code: 0\n"])]
+    #[TestWith([" \n\texit code: 1\n"])]
+    public function testASilentProbeIsChargedButShowsNothing(string $output): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran((int) substr(rtrim($output), -1), $output, 2.0);
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertNull($probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
+        self::assertSame(9, $probes->budget()->runs);
+        self::assertStringContainsString('It printed nothing, so this run is no evidence.', $answer);
+        self::assertStringNotContainsString('run-1', $answer);
     }
 
     public function testARunTheReviewNeverMadeShowsNothing(): void

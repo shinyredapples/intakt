@@ -29,6 +29,11 @@ final readonly class ProbeOutcome
         return new self($this->state, $this->exitCode, $redacted($this->output), $this->seconds);
     }
 
+    public function printedByTheProbe(): string
+    {
+        return (string) preg_replace(sprintf('/exit code: %d\n?\z/', (int) $this->exitCode), '', $this->output);
+    }
+
     public static function ran(int $exitCode, string $output, float $seconds): self
     {
         return new self(ProbeState::Ran, $exitCode, $output, $seconds);
