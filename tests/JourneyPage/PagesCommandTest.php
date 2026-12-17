@@ -292,7 +292,8 @@ final class PagesCommandTest extends TestCase
     {
         file_put_contents($this->root.'/docs/pages/index.html', '<link title="'.str_repeat('a', 1_000_001)."\" rel=\"stylesheet\" href=\"assets/site.css\">\n");
 
-        $run = $this->runPages();
+        // The limit is set here, so a PHP configured with a higher one still fails on this input.
+        $run = $this->runPages(ini: ['pcre.backtrack_limit=1000000', 'pcre.jit=0']);
 
         self::assertSame(1, $run->getExitCode());
         self::assertStringContainsString('cannot version the links of index.html: ', $run->getErrorOutput());
@@ -318,6 +319,41 @@ final class PagesCommandTest extends TestCase
         yield 'the folder itself' => ['docs/pages'];
         yield 'a path resolving to it' => ['docs/journey/../pages/'];
         yield 'a new folder inside it' => ['docs/pages/out'];
+    }
+
+    public function testAStreamUrlToThePageSourcesIsRefusedAndLeavesThemUnchanged(): void
+    {
+        $folder = 'file://'.$this->root.'/docs/pages';
+
+        $run = $this->runPages(folder: $folder);
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString($folder.' is a stream URL: build into a plain folder path', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
+    }
+
+    #[DataProvider('sourceLinks')]
+    public function testASiteFileLinkedToASourceIsRefusedAndLeavesTheSourceUnchanged(string $kind): void
+    {
+        mkdir($this->root.'/site');
+        $source = $this->root.'/docs/pages/index.html';
+        self::assertTrue('symlink' === $kind ? symlink($source, $this->root.'/site/index.html') : link($source, $this->root.'/site/index.html'));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('site/index.html is the same file as a source of the site, which it would overwrite', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($source));
+        self::assertSame(['index.html'], $this->siteFiles());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sourceLinks(): iterable
+    {
+        yield 'a symlink' => ['symlink'];
+        yield 'a hard link' => ['hard link'];
     }
 
     public function testTheSourcePagesKeepTheirPlainLinks(): void
@@ -497,9 +533,13 @@ final class PagesCommandTest extends TestCase
         return $api;
     }
 
-    private function runPages(string $recorded = self::FIXTURES.'/api', string $folder = 'site'): Process
+    /**
+     * @param list<string> $ini
+     */
+    private function runPages(string $recorded = self::FIXTURES.'/api', string $folder = 'site', array $ini = []): Process
     {
-        $process = new Process([PHP_BINARY, 'bin/pages', $folder, '--recorded='.$recorded], $this->root);
+        $settings = array_merge(...array_map(static fn (string $setting): array => ['-d', $setting], $ini));
+        $process = new Process([PHP_BINARY, ...$settings, 'bin/pages', $folder, '--recorded='.$recorded], $this->root);
         $process->run();
 
         return $process;

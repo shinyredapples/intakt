@@ -46,6 +46,12 @@ if (null === $folder) {
 
 $root = dirname(__DIR__);
 
+// PHP writes through a stream URL such as file:///…/docs/pages, which realpath() below cannot resolve, so the source guard would miss it.
+if (str_contains($folder, '://')) {
+    fwrite(STDERR, $folder." is a stream URL: build into a plain folder path\n");
+    exit(1);
+}
+
 // The canonical path of a folder that may not exist yet: the nearest existing parent resolved, the missing rest appended.
 $canonical = static function (string $path): string {
     $missing = [];
@@ -92,7 +98,10 @@ foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$re
     }
 }
 
-$readSource = static function (string $file): string {
+// Every file read is a source the build must not write through: a destination file linked to one is refused below.
+$read = [];
+$readSource = static function (string $file) use (&$read): string {
+    $read[] = $file;
     $content = @file_get_contents($file);
 
     if (false === $content) {
@@ -161,8 +170,13 @@ $isStylesheet = static function (string $attributes, string $page) use ($attribu
 
     foreach ($found as $one) {
         $value = '' !== $one['quote'] ? $one['value'] : ($one['bare'] ?? '');
+        $words = 'rel' === strtolower($one['name']) ? preg_split('/\s+/', strtolower($value)) : [];
 
-        if ('rel' === strtolower($one['name']) && in_array('stylesheet', preg_split('/\s+/', strtolower($value)) ?: [], true)) {
+        if (false === $words) {
+            $failed($page);
+        }
+
+        if (in_array('stylesheet', $words, true)) {
             return true;
         }
     }
@@ -214,6 +228,23 @@ foreach ($listed($root.'/docs/journey', 'svg') as $drawing) {
 if (is_file($folder.'/index.md')) {
     fwrite(STDERR, $folder."/index.md is left from the old layout and the front page replaces it: remove it or build into a fresh folder\n");
     exit(1);
+}
+
+// A destination file that is a symlink or hard link to a source would carry the versioned page into the tracked file.
+$identity = static function (string $file): ?string {
+    $stat = @stat($file);
+
+    return false === $stat ? null : $stat['dev'].':'.$stat['ino'];
+};
+$sourceIdentities = array_filter(array_map($identity, $read));
+
+foreach (array_keys($files) as $path) {
+    $destination = $identity($folder.'/'.$path);
+
+    if (null !== $destination && in_array($destination, $sourceIdentities, true)) {
+        fwrite(STDERR, $folder.'/'.$path." is the same file as a source of the site, which it would overwrite: build into a fresh folder\n");
+        exit(1);
+    }
 }
 
 $changed = array_filter($files, static fn (string $content, string $path): bool => !is_file($folder.'/'.$path) || file_get_contents($folder.'/'.$path) !== $content, ARRAY_FILTER_USE_BOTH);

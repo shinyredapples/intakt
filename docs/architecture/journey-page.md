@@ -52,7 +52,7 @@ A text element's opening tag is read with its quoted values before its closing t
 
 If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before writing the site, so no page is published with a plain link.
 
-It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources.
+It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources. It also refuses a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, before running anything, and, before writing anything, a destination file that is the same file (device and inode) as one it read, a symlink or a hard link to a source.
 
 GitHub Pages sends `cache-control: max-age=600`, so without the version a browser could style a new page with its cached old stylesheet.
 
