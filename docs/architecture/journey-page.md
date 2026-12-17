@@ -44,7 +44,7 @@ The command computes everything before it writes, then writes each SVG and last 
 
 Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` gets `?v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Only a quoted value that is exactly `assets/<file>` changes; a bare value, a leading `./`, a query or a fragment stays as written. The `rel` value may be quoted or bare (`rel=stylesheet`).
 
-Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone.
+Comments, CDATA sections (in inline SVG), `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone.
 
 Every other start or end tag whose name begins with a letter is skipped with its quoted values, so a tag written inside such an attribute value stays as written. A self-closing text element, such as `<title/>` inside an inline SVG, is such a plain tag and holds no text. An attribute may follow a quoted value without a space (`rel="stylesheet"href=...`).
 
@@ -52,7 +52,7 @@ A text element's opening tag is read with its quoted values before its closing t
 
 If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before writing the site, so no page is published with a plain link.
 
-It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources. It also refuses a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, before running anything, and, before writing anything, a destination file that is the same file (device and inode) as one it read, a symlink or a hard link to a source.
+It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources. It also refuses a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, before running anything, and, before writing anything, a destination path that is or passes through a symlink (each existing part of the path below `<folder>`, `<folder>` itself included, dangling links too), because a link could lead the write to a source. It writes each file to a temporary file in the same folder and renames it into place, so a hard link at a destination (to a source, to the recorded `issue-states.json` or to another file of the site) is replaced, never written through.
 
 GitHub Pages sends `cache-control: max-age=600`, so without the version a browser could style a new page with its cached old stylesheet.
 

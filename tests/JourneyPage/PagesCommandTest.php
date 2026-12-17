@@ -288,6 +288,19 @@ final class PagesCommandTest extends TestCase
         self::assertSame("<svg><title/></svg>\n<link rel=\"stylesheet\" href=\"assets/site.css?v=".$this->version('assets/site.css')."\">\n", $this->site('index.html'));
     }
 
+    public function testAScriptTagInsideAnSvgCdataSectionIsPublishedByteForByteAndHidesNoLinkAfterIt(): void
+    {
+        $cdata = "<svg><text><![CDATA[<script src=\"assets/theme.js\">]]></text></svg>\n";
+        file_put_contents($this->root.'/docs/pages/index.html', $cdata.self::HEAD);
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertStringStartsWith($cdata, $this->site('index.html'));
+        self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'">', $this->site('index.html'));
+        self::assertStringContainsString('href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site('index.html'));
+    }
+
     public function testAPcreFailureWhileReadingAStylesheetRelFailsTheBuildBeforeAnythingIsWritten(): void
     {
         file_put_contents($this->root.'/docs/pages/index.html', '<link title="'.str_repeat('a', 1_000_001)."\" rel=\"stylesheet\" href=\"assets/site.css\">\n");
@@ -332,28 +345,92 @@ final class PagesCommandTest extends TestCase
         self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
     }
 
-    #[DataProvider('sourceLinks')]
-    public function testASiteFileLinkedToASourceIsRefusedAndLeavesTheSourceUnchanged(string $kind): void
+    public function testASiteFileSymlinkedToASourceIsRefusedAndLeavesTheSourceUnchanged(): void
     {
         mkdir($this->root.'/site');
         $source = $this->root.'/docs/pages/index.html';
-        self::assertTrue('symlink' === $kind ? symlink($source, $this->root.'/site/index.html') : link($source, $this->root.'/site/index.html'));
+        self::assertTrue(symlink($source, $this->root.'/site/index.html'));
 
         $run = $this->runPages();
 
         self::assertSame(1, $run->getExitCode());
-        self::assertStringContainsString('site/index.html is the same file as a source of the site, which it would overwrite', $run->getErrorOutput());
+        self::assertStringContainsString('site/index.html is a symlink, which could lead the write to a source of the site', $run->getErrorOutput());
         self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($source));
         self::assertSame(['index.html'], $this->siteFiles());
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function sourceLinks(): iterable
+    public function testADanglingSymlinkThatTheBuildsOwnFolderWouldResolveIsRefusedBeforeAnythingIsWritten(): void
     {
-        yield 'a symlink' => ['symlink'];
-        yield 'a hard link' => ['hard link'];
+        mkdir($this->root.'/site');
+        // Resolves to the front page source only once site/assets exists, which the build would make before writing.
+        self::assertTrue(symlink('assets/../../docs/pages/index.html', $this->root.'/site/index.html'));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('site/index.html is a symlink', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertDirectoryDoesNotExist($this->root.'/site/assets');
+    }
+
+    public function testASymlinkedSubfolderOfTheSiteIsRefused(): void
+    {
+        mkdir($this->root.'/site');
+        self::assertTrue(symlink($this->root.'/docs/pages/assets', $this->root.'/site/assets'));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('site/assets is a symlink', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['assets/site.css'], file_get_contents($this->root.'/docs/pages/assets/site.css'));
+    }
+
+    public function testASiteFileHardLinkedToASourceIsReplacedAndTheSourceKeepsItsPlainLinks(): void
+    {
+        mkdir($this->root.'/site');
+        $source = $this->root.'/docs/pages/index.html';
+        self::assertTrue(link($source, $this->root.'/site/index.html'));
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($source));
+        self::assertStringContainsString('assets/site.css?v='.$this->version('assets/site.css'), $this->site('index.html'));
+    }
+
+    public function testASiteFileHardLinkedToTheRecordedIssueStatesLeavesTheRecordingUnchanged(): void
+    {
+        $api = $this->root.'/api';
+        new Filesystem()->mirror(self::FIXTURES.'/api', $api);
+        $states = (string) file_get_contents($api.'/'.IssueStates::FILE);
+        mkdir($this->root.'/site/highlights', recursive: true);
+        self::assertTrue(link($api.'/'.IssueStates::FILE, $this->root.'/site/highlights/index.md'));
+
+        $run = $this->runPages($api);
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame($states, file_get_contents($api.'/'.IssueStates::FILE));
+        self::assertStringStartsWith("# Highlights\n", $this->site('highlights/index.md'));
+    }
+
+    public function testTwoHardLinkedSiteAssetsGetTheirOwnContentWhenOnlyOneSourceChanges(): void
+    {
+        $same = "document.title = 'same';\n";
+        file_put_contents($this->root.'/docs/pages/assets/a.js', $same);
+        file_put_contents($this->root.'/docs/pages/assets/b.js', $same);
+        file_put_contents($this->root.'/docs/pages/index.html', "<script src=\"assets/a.js\"></script><script src=\"assets/b.js\"></script>\n");
+        $first = $this->runPages();
+        self::assertSame(0, $first->getExitCode(), $first->getErrorOutput());
+        unlink($this->root.'/site/assets/b.js');
+        self::assertTrue(link($this->root.'/site/assets/a.js', $this->root.'/site/assets/b.js'));
+        file_put_contents($this->root.'/docs/pages/assets/a.js', "document.title = 'changed';\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame($same, $this->site('assets/b.js'));
+        self::assertSame("document.title = 'changed';\n", $this->site('assets/a.js'));
+        self::assertStringContainsString('assets/b.js?v='.$this->version('assets/b.js').'"', $this->site('index.html'));
     }
 
     public function testTheSourcePagesKeepTheirPlainLinks(): void

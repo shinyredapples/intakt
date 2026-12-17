@@ -98,10 +98,7 @@ foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$re
     }
 }
 
-// Every file read is a source the build must not write through: a destination file linked to one is refused below.
-$read = [];
-$readSource = static function (string $file) use (&$read): string {
-    $read[] = $file;
+$readSource = static function (string $file): string {
     $content = @file_get_contents($file);
 
     if (false === $content) {
@@ -196,8 +193,8 @@ $versionAttribute = static function (string $attributes, string $name, string $p
         $attributes,
     ), $page);
 };
-// Comments, elements whose content is text (opening tag with its quoted values, then up to the closing tag or the page's end; a self-closing one such as SVG's <title/> is a plain tag) and every other start or end tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
-$tag = '/<!--.*?-->|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])(?:[^>"\']|"[^"]*"|\'[^\']*\')*(?<!\/)>(?:.*?<\/\k<text>\s*>|.*)|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>|.*)|<\/?[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
+// Comments, CDATA sections (inline SVG), elements whose content is text (opening tag with its quoted values, then up to the closing tag or the page's end; a self-closing one such as SVG's <title/> is a plain tag) and every other start or end tag with its quoted values are skipped whole, so only real link and script tags are rewritten.
+$tag = '/<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(?<text>style|textarea|title|xmp|noembed|noframes|iframe)(?=[\s>\/])(?:[^>"\']|"[^"]*"|\'[^\']*\')*(?<!\/)>(?:.*?<\/\k<text>\s*>|.*)|<link(?<lattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>|<script(?<sattr>(?=[\s\/>])(?:[^>"\']|"[^"]*"|\'[^\']*\')*)>(?<body>.*?<\/script\s*>|.*)|<\/?[a-z][^\s\/>"\']*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is';
 $versioned = static function (string $content, string $page) use ($tag, $isStylesheet, $versionAttribute, $intact): string {
     return $intact(preg_replace_callback(
         $tag,
@@ -230,20 +227,19 @@ if (is_file($folder.'/index.md')) {
     exit(1);
 }
 
-// A destination file that is a symlink or hard link to a source would carry the versioned page into the tracked file.
-$identity = static function (string $file): ?string {
-    $stat = @stat($file);
-
-    return false === $stat ? null : $stat['dev'].':'.$stat['ino'];
-};
-$sourceIdentities = array_filter(array_map($identity, $read));
+// A symlink anywhere on a destination path, dangling or not, could lead the write to a source, so it is refused before anything is written.
+$top = rtrim($folder, '/') ?: '/';
 
 foreach (array_keys($files) as $path) {
-    $destination = $identity($folder.'/'.$path);
+    $at = $top;
 
-    if (null !== $destination && in_array($destination, $sourceIdentities, true)) {
-        fwrite(STDERR, $folder.'/'.$path." is the same file as a source of the site, which it would overwrite: build into a fresh folder\n");
-        exit(1);
+    foreach (['', ...explode('/', $path)] as $part) {
+        $at .= '' === $part ? '' : '/'.$part;
+
+        if (is_link($at)) {
+            fwrite(STDERR, $at." is a symlink, which could lead the write to a source of the site: build into a folder without symlinks\n");
+            exit(1);
+        }
     }
 }
 
@@ -261,8 +257,12 @@ foreach (array_unique(array_map(dirname(...), array_keys($changed))) as $subfold
     }
 }
 
+// Each file is written beside its place and renamed over it, so a hard link there (to a source or another site file) is replaced, never written through.
 foreach ($changed as $path => $content) {
-    if (false === @file_put_contents($folder.'/'.$path, $content)) {
+    $temporary = dirname($folder.'/'.$path).'/.pages-'.bin2hex(random_bytes(6));
+
+    if (false === @file_put_contents($temporary, $content) || !@rename($temporary, $folder.'/'.$path)) {
+        @unlink($temporary);
         fwrite(STDERR, 'cannot write '.$folder.'/'.$path."\n");
         exit(1);
     }
