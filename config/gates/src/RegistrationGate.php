@@ -185,6 +185,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $served = $routes->all();
+            // Because a localized prefix renames each route of its collection to the route's name, a dot and the locale, while the aliases, which point at no route, keep their names, a place also ends under every served name that adds a dot and more to one of its names.
+            foreach ($places as $key => $names) {
+                foreach (array_map(strval(...), array_keys($served)) as $name) {
+                    if (array_any($names, static fn (string $placeName): bool => str_starts_with($name, $placeName.'.'))) {
+                        $places[$key][] = $name;
+                    }
+                }
+            }
             $firstLoad = null === $booted ? [] : $booted->all();
             $valuesOf = static function (Route $route, ?int $priority): array {
                 [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];

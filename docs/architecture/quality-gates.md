@@ -503,6 +503,8 @@ Each wrapped load records its route names, these route objects (held until the e
 
 In the following load it also adds one alias per route to the collection it returns, under a name that holds a mark drawn for the run and points at no route. A `name_prefix` prefixes every alias its collection holds, also after config displaced the route, so the alias ends under the route's final name: the prefixes every import applied, then the loaded name. The hook reads those names and removes the aliases.
 
+A localized `prefix` (one path per locale) renames each route to its name, a dot and the locale, but leaves the aliases, which point at no route, under their names. So a place also ends under every served name that adds a dot and more to one of its names, and a config route there is a replacement even while a bare import of the same class serves the place's own name.
+
 Neither the route's name nor its defaults would do: a displaced route leaves the collection before a later prefix, and config may set any default, `_canonical_route` included.
 
 Only a named class that a file of Symfony's installed routing package declares is wrapped (the package directory holding `AttributeClassLoader` itself, compared by real path). So neither an `AttributeClassLoader` subclass of the application (which may merge any route into its load), under whatever namespace, also `Symfony\`, nor an anonymous one (named after its Symfony parent) is. A route a loader outside Symfony returns never counts as recorded, so one under an attribute route's final name is a replacement.
@@ -540,6 +542,8 @@ Route "x" may replace an attribute route whose final name the gate cannot tell, 
 A known boundary, kept on purpose: when a loader adds the very route objects of an import, uncopied, to a second collection under other names, and config then replaces those entries, the gate passes. No hook runs when a route object is added to a collection, so the gate cannot see that add, and the check by recorded name never covered those names either.
 
 Refusing every config route whose name ends with an attribute route's name would be a guess by name: it would refuse a legitimate separate route such as `legacy_probe_show_probe` and still miss any other renaming (issue #5239, closed by the owner's decision of 2026-12-17).
+
+A second boundary of the same kind: config that tells a gate run from the served application can register a replacement only outside the gate. The two loads catch config that tells the following load's `Route` subclass apart when the routes it ends with differ. When they end the same, for example a clone made only when the route is exactly a `Route` and then replaced by a route config registers in both loads, the plain load leaves no trace of the clone, since PHP tells a copy only to the copy's own class. The gate on main had the same reach: config can read the wrapped loaders from its loader's resolver in every run (decision 13 of issue #5082).
 
 A route of the collection boot loaded is a replacement too when it stands under an attribute route's final name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
@@ -592,7 +596,7 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route under an imported attribute route's name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above).
+A config route under a name a wrapped load recorded or under an attribute route's final name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above).
 
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
@@ -605,7 +609,7 @@ These fail the gate:
 - a service list without a `kernel` class, since the routes are listed in a run that boots that class;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
-- a run that answers the imported classes without a valid route listing or an `unnamed`, a `replaced`, a `lost` or an `unobserved` list.
+- a run that answers the imported classes without a valid route listing, a digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere` or an `unobserved` list.
 
 Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
 
@@ -625,7 +629,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - rejected as a replacement: a YAML or PHP config route under an attribute route's name that changes only a default, one that repeats the attribute exactly, one with a vendor controller, one at the attribute's bare path that replaces a route of a `prefix` import, and a vendor route a loader outside Symfony returns under an attribute route's name;
 - rejected as a replacement: YAML routes that name no controller under both attribute route names, and, with the first-load kernel below, one that names no controller only the first load registers;
-- rejected as a replacement, under the final name: a vendor route at the prefixed name of a `name_prefix` import, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` encloses, beside a bare import, and a replacement under an import whose defaults set `_canonical_route`;
+- rejected as a replacement, under the final name: a vendor route at the prefixed name of a `name_prefix` import, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` or a localized `prefix` encloses, beside a bare import, and a replacement under an import whose defaults set `_canonical_route`;
 - rejected as a replacement: a vendor route at the name of an attribute route still served under a second name (also with a `_canonical_route` the attribute or import defaults set), and a route at a displaced route's prefixed name while a sibling is served under a second name;
 - rejected as lost: a config route whose name ends with that of an attribute route a loader outside Symfony copied into a collection of its own, also a vendor route over a prefixed clone the loader adds beside the intact import (the clones themselves are lost as well, also with no config route), and a vendor route over the only copy of a route a loader re-keyed keeping its aliases;
 - rejected as lost: a route over the only copy of an attribute route a PHP route file moved to an unrelated name;
@@ -634,7 +638,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected as a replacement and as differing between the loads: a route a PHP route file adds only when the loaded route is exactly a `Route`; rejected as differing: a route it adds only when it is not;
 - rejected as differing: a route whose methods alone differ between the loads, one whose only difference is a string JSON cannot hold, objects of one class with different state, an array shaped like an object beside the object, and an `ArrayObject` (an internal class); rejected as differing: two routes that differ only 65 levels deep; passing: a route that holds an object whose methods would throw, the same in both loads (none of them runs);
 - rejected as lost anywhere: a route over a clone a PHP route file made under an unrelated name beside the intact original;
-- rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource (that route also as lost), and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
+- rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource, and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
 - passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces or beside a vendor route `legacy_probe_show_probe`, and a vendor route of a loader outside Symfony under a name of its own;
