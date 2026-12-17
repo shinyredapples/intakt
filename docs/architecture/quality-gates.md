@@ -513,6 +513,8 @@ The run that answers the imported classes answers the names of those routes too,
 
 A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
 
+Since Symfony 8.2.2 the route compiler itself refuses a path or host variable named `_controller`. With the locked Symfony such a route makes `debug:router` fail first, so the gate fails with the attribute run's exit code (255) before its own rule sees the route.
+
 Before anything is built, that run looks up every class or service ID a route without a function names, listed or not.
 
 An object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name. A service the container gives that `debug:container` does not list (one tagged `container.excluded`) and boot has not built is built like a factory service.
@@ -555,7 +557,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
-- rejected: a route whose path or host holds `{_controller}`, with a requirement, an inline requirement or `!`, with no default or a vendor or function default, also one whose default service's factory throws;
+- rejected: a route whose path or host holds `{_controller}`, with a requirement, an inline requirement or `!`, with no default or a vendor or function default, also one whose default service's factory throws (with the locked Symfony each fails as an attribute run that exits with 255, see above);
 - rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces or sets unlisted, one another route's factory replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, built or made lazily, which is neither built nor initialized) or of a class;
 - rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
