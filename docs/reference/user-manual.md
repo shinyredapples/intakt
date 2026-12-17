@@ -1035,6 +1035,8 @@ When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `
 
 Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once; only the order of the gate lines can differ, because each gate's line is printed as soon as that gate ends.
 
+Set `INTAKT_CHECK_FAILURES_ONLY=1` to see only the gates that fail: a passing gate's line and its error output are left out. The result line, its `failed` list, the full report it names and the exit code stay the same. A build job sets it for the Developer, because everything a check prints stays in the build's context. Any other value shows every gate.
+
 The `rector` gate starts at most 4 workers of its own, each allowed 300 s (`withParallel` in `config/gates/rector.php`), whatever the processor count. With Rector's defaults (a worker per core, 120 s), several `bin/check` runs at once on one machine starved each other's workers until they timed out, and the gate failed with `Child process timed out after 120 seconds` and no finding of its own.
 
 The gate hands Rector its files in a list file named by `INTAKT_RECTOR_PATHS_FILE`. A list file that is missing or incomplete fails the gate; it never checks fewer files. To run Rector by hand, name the paths on its command line.
@@ -1063,11 +1065,11 @@ When every gate passed and the report was written, `bin/check` also notes that p
 {"result":"pass","failed":[],"reused":true}
 ```
 
-and exits with 0, and it writes no report. With `audit`, it prints the `audit` line first, and the result line also names the report of that run, which holds only the `audit` gate.
+and exits with 0, and it writes no report. With `audit`, it prints the `audit` line first, and the result line also names the report of that run, which holds only the `audit` gate. With `INTAKT_CHECK_FAILURES_ONLY=1`, a passing `audit` still runs and is in that report, but prints no line.
 
 Every other gate, `environment` included, does not run in such a run. Without `--reuse`, `bin/check` never reads the note and runs every gate: CI and every step that gates a change run it that way, because the note is a file anyone working in the tree can write and proves nothing.
 
-Anything that could change the result runs the gates again: a file in the folder that is added, deleted, edited or only rewritten, ignored files included (`vendor/`, `.env.*.local`, `phpunit.xml`), what is behind a link, an edit staged with `git add`, another commit or base branch, a shallow history made deeper or shallower, other options, another PHP version, extension or setting, or another environment variable (only `_`, `OLDPWD` and `SHLVL` are left out).
+Anything that could change the result runs the gates again: a file in the folder that is added, deleted, edited or only rewritten, ignored files included (`vendor/`, `.env.*.local`, `phpunit.xml`), what is behind a link, an edit staged with `git add`, another commit or base branch, a shallow history made deeper or shallower, other options, another PHP version, extension or setting, or another environment variable (only `_`, `OLDPWD`, `SHLVL`, `INTAKT_CHECK_RESULT` and `INTAKT_CHECK_FAILURES_ONLY` are left out).
 
 With `--root`, the folder of `bin/check` counts too: `bin/check`, `config/gates/`, `composer.lock`, `vendor/`, `ratchet/`, `src/`, `migrations/` and `tests/`.
 
@@ -1133,7 +1135,7 @@ Each module in the dashboard's import map also carries a sha384 integrity hash o
 
 `bin/check` runs each selected gate in a process of its own, several at the same time, and prints each gate's line as soon as that gate ends, then, once all have ended, the result line, whose `failed` list keeps the usual gate order.
 
-A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it.
+A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it. With `INTAKT_CHECK_FAILURES_ONLY=1`, a gate without a line may also have passed before the stop.
 
 A gate whose process crashes, runs longer than 3600 seconds, or prints anything but that gate's own result line fails with the finding `gate process ended with exit code <n> and no valid result line: ...`, followed by what the process wrote to its output and then to its error output.
 
@@ -1427,9 +1429,15 @@ The `docs` gate keeps the documentation readable. A paragraph in `README.md` or 
 
 Paragraphs and pages that were already too long are listed under `ratchet/docs/`, a list apart from the PHPStan ratchet lists above: one JSON file per listed page, at the page's path plus `.json`, and `ratchet/docs/cleanup.json`, which names the cleanup issue, such as `{"cleanup": "#4053"}`.
 
-The list may only shrink: a new entry, a new file, a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid. While the list is not yet split, the single file `ratchet/docs.json` is read the same way.
+The list may only shrink: a new entry, a new file (other than the moved file of a renamed page, below), a higher count or another cleanup issue fails, and a page with no entries left has its file deleted. Two changes that shorten different pages touch different files and do not conflict. Deleting the list fails; a list of only `cleanup.json` is valid.
 
-Once `ratchet/docs/` holds a file, `ratchet/docs.json` is no longer read, and a change that deletes `ratchet/docs/` after the target branch split the list fails.
+The former single file `ratchet/docs.json` is no longer read in your tree. It is read only from a target branch that has not split the list yet, so the change that splits it must keep the same entries.
+
+When you rename a listed page, move its file with it, for example `git mv ratchet/docs/docs/guide/old.md.json ratchet/docs/docs/guide/new.md.json`. The moved file passes when the old page (under `docs/` or the `README.md`) is gone, the new page is not on the target branch, each of its keys is in the old file and its paragraph is on the old page there, and none of its counts is higher than there.
+
+A file that lists a page count passes only when at least half of the words the new page counts (paragraphs, headings and table rows; a piece repeated on the page counts as often as the old page held it) were on the old page, the old page had a page limit and the count is no higher than the old page's words, so a new page cannot take a deleted page's count.
+
+A page renamed onto the name of another listed page that moves on in the same change is not recognized: rename them in two changes.
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 

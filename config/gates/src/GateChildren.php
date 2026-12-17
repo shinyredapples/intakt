@@ -36,6 +36,7 @@ final readonly class GateChildren
         private Closure $afterEachEnd = static function (GateReport $report): void {
         },
         private TestIdsLine $testIds = TestIdsLine::NotAsked,
+        private ShownGates $shown = ShownGates::Every,
     ) {
     }
 
@@ -203,8 +204,7 @@ final readonly class GateChildren
 
             if ($result instanceof ProcessResult) {
                 $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
-                // Because writing the child's stderr blocks for as long as nobody reads it, it only joins the queue here, so nothing stands between a later child's end and its line.
-                $stderr->queue($gate, $result->errors);
+                $this->queueShownStderr($stderr, $reports[$gate], $result);
             }
         }
 
@@ -214,9 +214,20 @@ final readonly class GateChildren
     private function reportedAtItsEnd(string $gate, ProcessResult $result, ?ScratchDirectory $scratch): GateReport
     {
         $report = GateReport::fromChild($gate, $result, $this->testIds);
-        ($this->afterEachEnd)($report);
+
+        if ($this->shown->shows($report)) {
+            ($this->afterEachEnd)($report);
+        }
 
         return $this->keptIn($scratch, $report);
+    }
+
+    // Because writing the child's stderr blocks for as long as nobody reads it, it only joins the queue here, so nothing stands between a later child's end and its line.
+    private function queueShownStderr(ChildStderr $stderr, GateReport $report, ProcessResult $result): void
+    {
+        if ($this->shown->shows($report)) {
+            $stderr->queue($report->gate, $result->errors);
+        }
     }
 
     private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
