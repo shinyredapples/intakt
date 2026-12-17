@@ -64,7 +64,7 @@ final readonly class DocsListFiles
     private function legacyAtBase(Workspace $workspace, string $mergeBase): array
     {
         // Because a recursive listing never names an empty folder, the shared file's path is listed on its own: a folder there, empty or not, is no list file.
-        $entry = $this->tree->listed($workspace, $mergeBase, [DocsLegacyBaseFile::PATH], recursive: false)[DocsLegacyBaseFile::PATH] ?? null;
+        $entry = $this->tree->entryAt($workspace, $mergeBase, DocsLegacyBaseFile::PATH);
 
         if (null === $entry) {
             return [];

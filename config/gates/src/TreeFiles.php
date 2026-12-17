@@ -13,7 +13,6 @@ final readonly class TreeFiles
     // Because git prints "-" for the size of a submodule and "BAD" for a missing object, such an entry fails only when that file is read.
     private const string ENTRY = '/\A([0-7]{6}) [a-z]+ ([0-9a-f]+) +([0-9]+|-|BAD)\t(.+)\z/s';
 
-    // Because a recursive listing never names a folder, an empty one included, a listing without recursion names the folder itself.
     /**
      * @param list<string> $pathspecs
      *
@@ -21,9 +20,32 @@ final readonly class TreeFiles
      *
      * @throws ScopeFailure
      */
-    public function listed(Workspace $workspace, string $commit, array $pathspecs, bool $recursive = true): array
+    public function listed(Workspace $workspace, string $commit, array $pathspecs): array
     {
-        $listing = $workspace->git(['ls-tree', ...($recursive ? ['-r'] : []), '-l', '-z', $commit, '--', ...$pathspecs]);
+        return $this->listing($workspace, ['-r', $commit, '--', ...$pathspecs]);
+    }
+
+    // Because a recursive listing never names a folder, an empty one included, one path is also listed without recursion, a folder there under its own path.
+    /**
+     * @return ?array{mode: string, object: string, size: ?int}
+     *
+     * @throws ScopeFailure
+     */
+    public function entryAt(Workspace $workspace, string $commit, string $path): ?array
+    {
+        return $this->listing($workspace, [$commit, '--', $path])[$path] ?? null;
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array<string, array{mode: string, object: string, size: ?int}>
+     *
+     * @throws ScopeFailure
+     */
+    private function listing(Workspace $workspace, array $arguments): array
+    {
+        $listing = $workspace->git(['ls-tree', '-l', '-z', ...$arguments]);
 
         if (!$listing->succeeded()) {
             throw new ScopeFailure($listing->firstErrorLine());

@@ -68,7 +68,7 @@ final readonly class DocsRenamedPages
         return $candidates;
     }
 
-    // Every new page is read to learn whether the target branch held it, and the deleted pages it may take a page ceiling of for their text.
+    // Because a page the target branch holds is no rename, every new page is read too, besides the deleted pages it may take a page ceiling of.
     /**
      * @param array<string, list<string>> $candidates
      *
@@ -127,8 +127,8 @@ final readonly class DocsRenamedPages
             return false;
         }
 
-        $pieces = $page->countedPieces();
-        $before = $old->countedPieces();
+        $pieces = $this->wordsByText($page);
+        $before = $this->wordsByText($old);
         $kept = 0;
 
         foreach ($pieces as $text => $words) {
@@ -136,5 +136,19 @@ final readonly class DocsRenamedPages
         }
 
         return 0 < $kept && 2 * $kept >= array_sum($pieces);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function wordsByText(MarkdownPage $page): array
+    {
+        $words = [];
+
+        foreach ($page->countedPieces() as [$text, $count]) {
+            $words[$text] = ($words[$text] ?? 0) + $count;
+        }
+
+        return $words;
     }
 }

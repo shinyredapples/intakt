@@ -67,7 +67,7 @@ final class TreeFilesTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
-        $sandbox->write('README.md', "# Shop");
+        $sandbox->write('README.md', '# Shop');
         $sandbox->commitAll('chore: start');
 
         return $sandbox;
