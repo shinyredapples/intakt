@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\SetupStep;
+use Intakt\Core\Dashboard\Infrastructure\BoardLedgerMoment;
 use Intakt\Core\Dashboard\Infrastructure\BoardLedgerRead;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
@@ -54,13 +55,11 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // The banners read every row but the build steps once until #4835, the cards are placed from that same read, and the build tasks come from the kept state in the same snapshot, so a row appended meanwhile cannot show the banners, the cards and Working now at two moments (#5085); only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
+    // The banners read every row but the build steps once until #4835, the cards are placed from that same read inside its snapshot, and the build tasks come from the kept state in it too, so a row appended or a status published meanwhile cannot show the banners, the cards and Working now at two moments (#5085); only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
-        $moment = $this->boardRead->now();
-        $events = $moment->events;
-        $read = $this->reviewPages->cardReadAt($moment);
+        [$events, $read] = $this->boardRead->placedNow(fn (BoardLedgerMoment $moment): array => [$moment->events, $this->reviewPages->cardReadAt($moment)]);
         $placed = $read->board();
         $headLines = $this->headBannerLines->of($events);
 

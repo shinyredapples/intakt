@@ -6,7 +6,7 @@ namespace Intakt\Core\Dashboard\Domain;
 
 use Doctrine\ORM\Mapping as ORM;
 
-// One row per task the build has recorded a step for, kept from the ledger as each step is stored, so the board reads the current build state without reading the build's history. Written with statements on the connection, because the ledger applies it inside the flush that stores the step.
+// One row per task the build has recorded a step for, kept from the ledger (on SQLite as each step is stored, on another engine by the next catch-up), so the board reads the current build state without reading the build's history. Written with statements on the connection, because on SQLite the ledger applies it inside the flush that stores the step.
 #[ORM\Entity]
 #[ORM\Table(name: self::TABLE)]
 // The shown fields and the key in an index of their own, so the board finds the shown tasks without reading past each row's runs, which grow with the task's history (#5085).

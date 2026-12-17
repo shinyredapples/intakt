@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolver;
@@ -42,6 +44,7 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Server\Contract\EndpointDown;
 use Intakt\Core\Server\Contract\HubHealth;
 use Intakt\Core\Server\Contract\ServerMetrics;
@@ -467,6 +470,22 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/');
 
         self::assertSame(['#41', '#42'], $this->cardNumbersIn($page, 'In review'));
+    }
+
+    // Published by another writer after the board's snapshot began, as a red head can commit between the shared read and the placement: the snapshot still answers the approval the banners' moment held, a read after it the newer status, so only a placement inside the snapshot keeps the card where the banners show it (decision 2 of #5085).
+    public function testTheCardsArePlacedInsideTheSnapshotOfTheSharedRead(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $connection = $registry->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+        $this->publishedStatusRead = static fn (): ReviewStatus => $connection->isTransactionActive() ? ReviewStatus::Approved : ReviewStatus::WithBuilder;
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertSame(['#42'], $this->cardNumbersIn($page, 'Done'));
     }
 
     public function testAReviewWhoseLatestRoundIsJudgedIsACardInDone(): void

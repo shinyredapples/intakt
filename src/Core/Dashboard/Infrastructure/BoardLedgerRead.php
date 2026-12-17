@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -22,26 +23,46 @@ final readonly class BoardLedgerRead
     ) {
     }
 
-    // Caught up before the transaction, because catching up writes; both reads then run in one transaction, whose snapshot holds them at one moment, and it ends before the board is rendered or its cards priced.
     public function now(): BoardLedgerMoment
     {
+        return $this->placedNow(static fn (BoardLedgerMoment $moment): BoardLedgerMoment => $moment);
+    }
+
+    // Caught up before the transaction, because catching up writes; both reads and the placement then run in one transaction, whose snapshot holds them at one moment, because placing a card reads its published status and the watcher's red heads, which a commit between the read and the placement could move to another column than the banners show (decision 2 of #5085). It ends before the board is rendered or its cards priced.
+    /**
+     * @template T
+     *
+     * @param Closure(BoardLedgerMoment): T $place
+     *
+     * @return T
+     */
+    public function placedNow(Closure $place): mixed
+    {
         $this->buildTasks->catchUp();
+        $read = fn (): mixed => $place($this->read());
 
         if ($this->connection->isTransactionActive()) {
-            return $this->connection->transactional($this->insideAnOpenTransaction(...));
+            return $this->connection->transactional(fn (): mixed => $this->insideAnOpenTransaction($read));
         }
 
-        return $this->inOneSnapshot();
+        return $this->inOneSnapshot($read);
     }
 
     // A nested transaction is a savepoint, which keeps its outer transaction's level and can ask for none: SQLite keeps one snapshot per transaction, but another engine's outer transaction may run at read committed, where each read sees its own moment, so the board refuses it instead of mixing two moments.
-    private function insideAnOpenTransaction(): BoardLedgerMoment
+    /**
+     * @template T
+     *
+     * @param Closure(): T $read
+     *
+     * @return T
+     */
+    private function insideAnOpenTransaction(Closure $read): mixed
     {
         if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
             throw new LogicException('The board reads the ledger in a transaction of its own, because it cannot set the isolation level of a transaction it did not open.');
         }
 
-        return $this->read();
+        return $read();
     }
 
     private function read(): BoardLedgerMoment
@@ -59,7 +80,14 @@ final readonly class BoardLedgerRead
     }
 
     // MySQL and MariaDB set the level of the next transaction only and refuse to change a running one, so they ask before it begins; PostgreSQL takes it only as the transaction's first statement. Both may run a connection at read committed, which reads each statement at its own moment; SQLite keeps one snapshot per transaction.
-    private function inOneSnapshot(): BoardLedgerMoment
+    /**
+     * @template T
+     *
+     * @param Closure(): T $read
+     *
+     * @return T
+     */
+    private function inOneSnapshot(Closure $read): mixed
     {
         $platform = $this->connection->getDatabasePlatform();
 
@@ -67,12 +95,12 @@ final readonly class BoardLedgerRead
             $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         }
 
-        return $this->connection->transactional(function () use ($platform): BoardLedgerMoment {
+        return $this->connection->transactional(function () use ($platform, $read): mixed {
             if ($platform instanceof PostgreSQLPlatform) {
                 $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             }
 
-            return $this->read();
+            return $read();
         });
     }
 }

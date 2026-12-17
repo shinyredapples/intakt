@@ -22,7 +22,7 @@ use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
 
-// Through the connection, because the rows are applied inside the flush that stores a ledger row, where the entity manager takes no new queries or work.
+// Through the connection, because an append checks the state, and on SQLite applies its row, inside the flush that stores the ledger row, where the entity manager takes no new queries or work.
 #[AsAlias(LedgerProjections::class)]
 final readonly class DoctrineLedgerProjections implements LedgerProjections
 {
