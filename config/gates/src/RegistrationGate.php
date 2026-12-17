@@ -575,20 +575,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $lost = $this->stringsIn($answer->lost ?? null);
         $lostAnywhere = $this->stringsIn($answer->lostAnywhere ?? null);
         $unobserved = $this->stringsIn($answer->unobserved ?? null);
-        $loaded = $this->digestIn($answer->loaded ?? null);
+        $loaded = new RouteLoads()->digestIn($answer->loaded ?? null);
 
         return in_array(null, [$classes, $unnamed, $replaced, $lost, $lostAnywhere, $unobserved, $loaded], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route, of attribute loads the gate did not watch or of exactly one digest of the loaded routes' : ['loaded' => $loaded, 'routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'lost' => $lost, 'lostAnywhere' => $lostAnywhere, 'unobserved' => $unobserved];
-    }
-
-    /**
-     * @return list<string>|null
-     */
-    private function digestIn(mixed $answered): ?array
-    {
-        // Because two answers without a digest would compare equal, an answer counts only with exactly one SHA-256 digest.
-        $digests = $this->stringsIn($answered);
-
-        return null !== $digests && 1 === count($digests) && 1 === preg_match('/\A[0-9a-f]{64}\z/', $digests[0]) ? $digests : null;
     }
 
     /**

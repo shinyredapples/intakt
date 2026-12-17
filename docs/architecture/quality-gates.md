@@ -523,7 +523,9 @@ Route "x" replaces an attribute route of the same name: a route registered in co
 
 A loader that copies the routes of a collection into another one leaves the aliases behind, also when it keeps the collection itself beside the copy. A loader may also move a route away from the name its alias ends under, re-key the routes and copy the aliases unchanged, or rename the aliases themselves, since config can read them.
 
-So in the following load a place counts as tracked only when one of its alias names serves a recorded route that the place's own class loaded under the place's own name (the one it recorded, or one a second import of that class loaded; a route another class declares under that name does not count) or a replacement the gate already names. An untracked place, and every place of a load one of whose routes was cloned, could end under any prefix of its loaded name.
+So in the following load a place counts as tracked only when one of its alias names serves a recorded route that the place's own class loaded under the place's own name (the one it recorded, or one a second import of that class loaded) or a replacement the gate already names. A route another class declares under that name does not count.
+
+An untracked place, and every place of a load one of whose routes was cloned, could end under any prefix of its loaded name.
 
 The hook then answers as `lost` each configured route whose name ends with that loaded name (a clone counts as configured, so the copies themselves are answered too). When the collection serves the untracked place's recorded route under no name at all, a loader may have moved it anywhere before config displaced it, so every configured route is `lost` anywhere.
 

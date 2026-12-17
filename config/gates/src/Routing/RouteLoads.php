@@ -33,6 +33,15 @@ final readonly class RouteLoads
     }
 
     /**
+     * @return list<string>|null
+     */
+    public function digestIn(mixed $answered): ?array
+    {
+        // Because two answers without a digest would compare equal, an answer counts only with exactly one SHA-256 digest.
+        return is_array($answered) && [0] === array_keys($answered) && is_string($answered[0]) && 1 === preg_match('/\A[0-9a-f]{64}\z/', $answered[0]) ? [$answered[0]] : null;
+    }
+
+    /**
      * @param list<string> $plain
      * @param list<string> $followed
      *
