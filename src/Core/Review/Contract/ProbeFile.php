@@ -22,7 +22,7 @@ final readonly class ProbeFile
         }
     }
 
-    // Asked before a probe is built from untrusted text, so a name bin/probe would refuse becomes a refusal and not an exception.
+    // Asked before a probe is built from untrusted text, so a bad name is a refusal, not an exception.
     public static function accepts(string $name): bool
     {
         return 1 === preg_match(self::NAME, $name);

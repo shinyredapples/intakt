@@ -29,7 +29,7 @@ final readonly class HeldCredentialSpans
         return $spans;
     }
 
-    // A character JSON may escape can take any number of backslashes, so only a value without one has a longest spelling: itself.
+    // A JSON-escaped character can take any number of backslashes, so only a value without one has a longest spelling.
     public function spelledWithin(int $bytes, #[SensitiveParameter] string ...$credentials): bool
     {
         return array_all($credentials, fn (string $credential): bool => strlen($credential) <= $bytes && !array_any(mb_str_split($credential, 1, 'UTF-8'), $this->jsonMayEscape(...)));

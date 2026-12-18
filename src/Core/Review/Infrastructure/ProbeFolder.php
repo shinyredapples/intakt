@@ -23,12 +23,12 @@ final readonly class ProbeFolder
 
     public const string PREFIX = 'probes-';
 
-    // Its content is never read, because only the file's lock tells the sweep that the job using the folder beside it still runs.
+    // Never read, because only its lock tells the sweep that the job using the folder still runs.
     public const string HELD = "held while its review job runs\n";
 
     private const string SUFFIX = '.d';
 
-    // The script reads its arguments by position, so the login, diff file and diff reader slots stay, empty, in front of the folder.
+    // The script reads its arguments by position, so the slots before the folder stay, empty.
     private const int SLOTS_BEFORE = 3;
 
     private function __construct(
@@ -137,7 +137,7 @@ final readonly class ProbeFolder
         try {
             $this->filesystem->remove($this->paths());
         } catch (IOException) {
-            // Left to the sweep before the next review, because it removes a review's inputs once the job's time limit has passed.
+            // Left to the sweep, which removes a review's inputs once the job's time limit has passed.
         }
     }
 }
