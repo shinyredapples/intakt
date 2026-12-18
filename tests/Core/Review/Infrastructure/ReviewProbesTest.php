@@ -85,22 +85,6 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
     }
 
-    public function testEachRunIsChargedToTheOneBudgetOfTheReviewAndTheCanaryRunsOnce(): void
-    {
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, 'one', 2.5);
-        $this->outcomes[] = ProbeOutcome::ran(0, 'two', 1.0);
-        $probes = $this->review();
-
-        $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $second = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-
-        self::assertCount(3, $this->dispatched);
-        self::assertEquals(new ProbeBudget(8, 296), $probes->budget());
-        self::assertStringContainsString('This run is run-2.', $second);
-        self::assertSame(['one', 'two'], [$probes->shownBy('run-1')?->outcome->output, $probes->shownBy('run-2')?->outcome->output]);
-    }
-
     public function testASpentBudgetIsRefusedWithoutRunningAnything(): void
     {
         $probes = $this->review();

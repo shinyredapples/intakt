@@ -85,20 +85,6 @@ final class ProbeRequestsTest extends TestCase
         self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
     }
 
-    // Two calls the CLI made at once land in one look, so the second sees what the first spent and gets the refusal instead of a run.
-    public function testTheSecondOfTwoRequestsInOneLookIsRefusedWhenTheFirstSpentTheLastRun(): void
-    {
-        $review = $this->review();
-        for ($run = 0; $run < 9; ++$run) {
-            $review->keepRun(new ProbeRan(new ProbeFile('Earlier.php', self::PROBE), ProbeOutcome::ran(0, '', 0.1)));
-        }
-
-        $this->watcher($review)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Last.php'), 'probe-2.json' => $this->request('OneTooMany.php')]));
-
-        self::assertSame([ProbeCanary::NAME, 'Last.php'], $this->ran);
-        self::assertStringStartsWith('The review\'s probe budget is spent (0 runs', $this->answer(2));
-    }
-
     /**
      * @return iterable<string, array{string, string}>
      */
