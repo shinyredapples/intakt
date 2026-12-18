@@ -697,7 +697,7 @@ final class PagesCommandTest extends TestCase
                 $sources[$page] = (string) file_get_contents($root.'/docs/pages/'.$page);
             }
 
-            // A file and not a static property (the gates forbid static state), written before the idempotence test can rebuild the site.
+            // Kept in a file, because the gates forbid static properties and the idempotence test rebuilds the site the other checks read.
             file_put_contents($result, json_encode(['exit' => $run->getExitCode(), 'error' => $run->getErrorOutput(), 'site' => self::siteContentsIn($root), 'sources' => $sources], JSON_THROW_ON_ERROR));
         }
 
