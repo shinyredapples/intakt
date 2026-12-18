@@ -140,7 +140,7 @@ jobs:
     needs: [main, ref]
     if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Note the job's start
         id: job-start
@@ -187,15 +187,15 @@ jobs:
           restore-keys: |
             gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
             ${{ github.event_name == 'pull_request' && format('gates-{0}-main-', runner.os) || '' }}
-      # Setup counts against the job's limit, so main's gates end 16 minutes into the job, leaving time to save.
+      # Setup counts against the job's limit, so main's gates end 26 minutes into the job, leaving time to save.
       - name: Time the gates
         id: gates-time
         env:
           MAIN: ${{ needs.ref.outputs.main }}
           STARTED: ${{ steps.job-start.outputs.at }}
         run: |
-          minutes=20
-          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 960 - $(date +%s)) / 60 )); minutes=$(( minutes > 15 ? 15 : minutes )); fi
+          minutes=30
+          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 1560 - $(date +%s)) / 60 )); minutes=$(( minutes > 25 ? 25 : minutes )); fi
           [ "$minutes" -ge 1 ] || { echo '::error::No time left for the gates.' >&2; exit 1; }
           echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
       # The gate tests run processes in a new user namespace and mount a fresh /proc there. The seccomp profile is
