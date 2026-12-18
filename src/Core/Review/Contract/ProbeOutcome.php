@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Contract;
 
 use Closure;
+use Intakt\Core\Platform\Contract\Redaction;
 
 // A failure of the path is an outcome like a run, because a probe step that throws would stop the review it only serves; the output is what bin/probe printed for a run, and the reason otherwise; the seconds are the probe's own run time, which its review's budget is charged.
 final readonly class ProbeOutcome
@@ -29,14 +30,9 @@ final readonly class ProbeOutcome
      */
     public function redactedBy(Closure $redacted): self
     {
-        if (null === $this->beforeTheCut) {
-            return new self($this->state, $this->exitCode, $redacted($this->output), $this->seconds);
-        }
+        $output = null === $this->beforeTheCut ? $redacted($this->output) : $redacted(substr($this->output, 0, -$this->tailBytes)).$this->redactedTail($redacted);
 
-        // With the bytes before the cut, so a credential the cut fell in is found whole; then cut back to the tail's length.
-        $tail = $redacted($this->beforeTheCut.substr($this->output, -$this->tailBytes));
-
-        return new self($this->state, $this->exitCode, $redacted(substr($this->output, 0, -$this->tailBytes)).mb_strcut($tail, max(0, strlen($tail) - $this->tailBytes), null, 'UTF-8'), $this->seconds);
+        return new self($this->state, $this->exitCode, $output, $this->seconds);
     }
 
     // Only for an output that ends with the marked tail, so a fixed reason never takes the kept bytes.
@@ -79,5 +75,29 @@ final readonly class ProbeOutcome
     public static function headLockFailed(string $reason): self
     {
         return new self(ProbeState::HeadLockFailed, null, $reason, 0.0);
+    }
+
+    // The tail redacted alone, so no byte kept before the cut is shown; when the redaction of those bytes with the tail finds a secret across the cut, only what follows that secret's marker. No marker between the two, because one would split the secret it has to find.
+    /**
+     * @param Closure(string): string $redacted
+     */
+    private function redactedTail(Closure $redacted): string
+    {
+        $alone = $redacted(substr($this->output, -$this->tailBytes));
+        $joined = $redacted($this->beforeTheCut.substr($this->output, -$this->tailBytes));
+
+        if (str_ends_with($joined, $alone)) {
+            return $alone;
+        }
+
+        $same = 0;
+        while ($same < min(strlen($joined), strlen($alone)) && $joined[-1 - $same] === $alone[-1 - $same]) {
+            ++$same;
+        }
+        while ($same > 0 && !str_ends_with(substr($joined, 0, -$same), Redaction::MARKER)) {
+            --$same;
+        }
+
+        return Redaction::MARKER.(0 === $same ? '' : substr($joined, -$same));
     }
 }

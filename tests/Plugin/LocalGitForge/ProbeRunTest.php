@@ -170,11 +170,10 @@ final class ProbeRunTest extends TestCase
 
         $outcome = $this->probeAt($head, '<?php echo base64_decode('.var_export(base64_encode(str_pad($secret."\n", 8180, 'a')), true).');')->redactedBy(static fn (string $text): string => new Redaction()->redact($text, $secret));
 
-        self::assertSame(8192 + 3, strlen($outcome->output));
+        self::assertStringStartsWith('...'.Redaction::MARKER."\naaa", $outcome->output);
         self::assertStringNotContainsString(substr($secret, intdiv(strlen($secret), 2), 8), $outcome->output);
     }
 
-    // The cut's marker only before printed text, because "..." would make a blank run evidence.
     // The cut's marker only before printed text, because "..." would make a blank run evidence.
     #[TestWith([8180, ' ', false])]
     #[TestWith([8180, '.', true])]

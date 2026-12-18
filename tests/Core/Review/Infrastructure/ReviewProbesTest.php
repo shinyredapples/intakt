@@ -216,6 +216,17 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString(str_repeat('a', 100), $answer);
     }
 
+    // Because the cut can split a secret, and the bytes kept before it can start with a secret's rest that no rule finds.
+    #[TestWith(['opaqueheld', "value0123456789 rest\n"])]
+    #[TestWith(["value0123456789\nopaqueheldvalue0123456789 ", "rest\n"])]
+    public function testNoByteBeforeTheCutAndNoPartOfASecretAcrossItIsShown(string $before, string $tail): void
+    {
+        $outcome = ProbeOutcome::ran(0, '...'.$tail, 1.0)->cutAfter($before, '...'.$tail)->redactedBy(static fn (string $text): string => new Redaction()->redact($text, 'opaqueheldvalue0123456789'));
+
+        self::assertStringNotContainsString('value0123', $outcome->output);
+        self::assertStringEndsWith(str_ends_with($tail, " rest\n") ? Redaction::MARKER." rest\n" : "...rest\n", $outcome->output);
+    }
+
     // No cut was made, so a printed ... is the probe's own and stays.
     public function testAnUncutOutputStartingWithDotsIsKeptWhole(): void
     {
