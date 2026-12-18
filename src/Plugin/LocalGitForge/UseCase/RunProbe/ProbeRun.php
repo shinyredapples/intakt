@@ -46,7 +46,7 @@ final readonly class ProbeRun
 
     private const int INSTALL_SECONDS = 600;
 
-    // bin/instance's kill exit, whatever was printed around it, because the killed command's children can still print during its cleanup.
+    // bin/instance's kill exit, whatever was printed around it, because a killed command's children can still print.
     private const int KILLED_EXIT = 124;
 
     // The lines bin/probe prints last when it started no probe, so harness diagnostics are never a run's evidence.
@@ -202,7 +202,7 @@ final readonly class ProbeRun
         };
     }
 
-    // The budget cut to what the caller's limit leaves after the install, so both end within it; only this cut can leave it no seconds.
+    // The budget cut to what the caller's limit leaves after the install, so both end within it.
     private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
     {
         if (null === $run->withinSeconds) {

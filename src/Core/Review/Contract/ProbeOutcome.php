@@ -81,7 +81,7 @@ final readonly class ProbeOutcome
         return new self(ProbeState::OutOfBudget, null, $reason, 0.0);
     }
 
-    // With the seconds of a probe bin/probe started but did not end, because the review spent them; the path's own failures cost none.
+    // With the seconds of a probe bin/probe started but did not end, because the review spent them.
     public static function pathBroken(string $reason, float $seconds = 0.0): self
     {
         return new self(ProbeState::PathBroken, null, $reason, $seconds);

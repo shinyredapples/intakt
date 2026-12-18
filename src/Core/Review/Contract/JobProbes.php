@@ -14,7 +14,7 @@ final class JobProbes
 
     private ProbeBudget $budget;
 
-    // The decision only, because the canary's output may hold a credential an argument trace would show.
+    // The decision only, because a trace could show a credential in the canary's output.
     private ?bool $canaryPassed = null;
 
     // By the identifier the reviewer cites, because a finding names the run it proves, not the probe's file.
@@ -52,7 +52,7 @@ final class JobProbes
         $this->canaryPassed = null === ProbeCanary::failureOf($outcome);
     }
 
-    // Every run is charged, as it may have cost an install; each gets a new identifier, because two runs of one file can differ.
+    // Every run is charged, as it may have cost an install; each gets its own identifier, as two runs can differ.
     public function keepRun(ProbeRan $run): string
     {
         $this->budget = $this->budget->after($run->outcome);
