@@ -250,6 +250,28 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
     }
 
+    // ProbeRun keeps the last 8,192 bytes, so a credential that starts an 8,193-byte transcript is cut to its last 24.
+    #[TestWith([''])]
+    #[TestWith(['bin/probe ran no probe to its end: '])]
+    public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $prefix): void
+    {
+        $held = 'opaqueheldvalue0123456789';
+        $transcript = $held."\n".str_repeat('a', 8193 - 26 - 13)."exit code: 1\n";
+        $_SERVER[self::HELD] = $held;
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = '' === $prefix ? ProbeOutcome::ran(1, '...'.substr($transcript, -8192), 1.0) : ProbeOutcome::pathBroken($prefix.'...'.substr($transcript, -8192), 1.0);
+        $probes = $this->review();
+
+        try {
+            $answer = $this->probes(redactor: new HeldCredentialRedactor(new Redaction(), new HeldCredentials([self::HELD])))->answer($probes, $this->probe(), $this->seconds(900));
+        } finally {
+            unset($_SERVER[self::HELD]);
+        }
+
+        self::assertStringNotContainsString(substr($held, -8), $answer.$probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringContainsString(str_repeat('a', 100), $answer);
+    }
+
     // An opaque value the install holds, not the job's login, so only the injected redactor knows it.
     public function testACredentialTheInstallHoldsIsRedactedFromTheProbeItsNameTheAnswerAndTheKeptRun(): void
     {
