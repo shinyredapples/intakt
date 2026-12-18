@@ -145,7 +145,9 @@ A column with more than 12 cards shows its newest 12 and a **Show 12 more** link
 
 The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows.
 
-Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version. The banners and the project filter still read the whole history.
+Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
+
+The banners still read the whole history except the build steps, and the project filter's reviews still read the whole history. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 

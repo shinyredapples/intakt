@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ProviderKey;
 use Intakt\Core\Ai\Contract\ProviderKeyAlreadyKept;
 use Intakt\Core\Ai\Infrastructure\KeptProviderKeyFile;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\FormIsRefused;
 use Intakt\Core\Dashboard\Infrastructure\FormPress;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
@@ -28,6 +29,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiProviderCatalog;
 use Intakt\Plugin\Vendor\Contract\KeyCheck;
 use Intakt\Plugin\Vendor\Contract\KeyCheckOutcome;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
@@ -195,7 +197,9 @@ final class KeepProviderKeyControllerTest extends WebTestCase
         $browser->disableReboot();
         $container = self::getContainer();
         // Answered without the database, because the page the redirect leads to reads the ledger and this test creates no schema.
-        $container->set(Ledger::class, new DashboardLedger());
+        $ledger = new DashboardLedger();
+        $container->set(Ledger::class, $ledger);
+        $container->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
         $check = self::createStub(KeyCheck::class);
         $check->method('check')->willReturnCallback($outcome instanceof Closure ? $outcome : static fn (): KeyCheckOutcome => $outcome);
