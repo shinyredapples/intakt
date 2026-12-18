@@ -138,10 +138,11 @@ final class WorkspaceTest extends SandboxTestCase
 
         self::assertSame([], self::exceptionsWithoutTheirLine($sandbox->root));
 
-        [$file, $script, $line] = self::SCRIPTS_NAMED_BUT_NOT_USED[0];
-        $sandbox->write($file, "<?php\n".implode("\n", array_slice($lines[$file], 1))."\n");
+        $emptied = self::SCRIPTS_NAMED_BUT_NOT_USED[0][0];
+        $sandbox->write($emptied, "<?php\n");
+        $ofTheFile = array_filter(self::SCRIPTS_NAMED_BUT_NOT_USED, static fn (array $exception): bool => $emptied === $exception[0]);
 
-        self::assertSame([$file.': '.$script.': '.$line], self::exceptionsWithoutTheirLine($sandbox->root));
+        self::assertSame(self::lines(array_values($ofTheFile)), self::exceptionsWithoutTheirLine($sandbox->root));
     }
 
     // Because the scan has to see every literal read: a dotted, hidden or punctuated name, a second copy of an excused line, and this file itself outside its list of exceptions. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
