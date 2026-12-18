@@ -31,7 +31,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
     private const string FALLBACK_UNVERIFIED = 'Route "fallback" of '.self::CONTROLLER.' could not be verified as an attribute route';
     private const string SUFFIX_LOST = 'Route "%s" may replace an attribute route whose final name the gate cannot tell';
 
-    // Because a later lookup may change the route an earlier one returned, a boot-only replacement is judged against the route as its own lookup found it.
+    // Because a later lookup may change the route an earlier one returned, a replacement only the boot's first load registers, an exact copy of the attribute route but for its methods, is judged against the route as its own lookup found it.
     public function testABootOnlyReplacementALaterLookupMakesEqualToTheAttributeRouteFailsTheGate(): void
     {
         $sandbox = $this->routeSandbox();
@@ -60,7 +60,9 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
                         };
                         $routes->addCollection($loader->load('kernel::loadRoutes', 'service'));
                         if (0 === $loads++) {
-                            $routes->add('probe_show_probe', new \Symfony\Component\Routing\Route('/probe', ['_controller' => 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController'], methods: ['POST']));
+                            $replacement = clone $routes->get('probe_show_probe');
+                            $replacement->setMethods('POST');
+                            $routes->add('probe_show_probe', $replacement);
                         }
                         $routes->add('last', new \Symfony\Component\Routing\Route('/last'));
 
