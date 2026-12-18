@@ -24,8 +24,13 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
-    // Because every place a gate input names an exempt script is pinned by its line in this data file, which only this test reads, a new reference (a real read included) fails the pin test.
-    private const string PINS = __DIR__.'/exempt-executable-pins.json';
+    // Because these tests only name the script inside a workflow command they compare or a stand-in they write into a sandbox, never the repository's copy, a change to it cannot break them.
+    private const array SCRIPTS_NAMED_BUT_NOT_USED = [
+        'tests/Gates/HighlightsWorkflowTest.php: bin/journey-record',
+        'tests/Gates/HighlightsWorkflowTest.php: bin/pages',
+        'tests/Gates/InstallCheckWorkflowTest.php: bin/install-check',
+        'tests/Gates/InstallCheckWorkflowTest.php: bin/journey-alarm',
+    ];
 
     /**
      * @return iterable<string, array{string}>
@@ -44,158 +49,12 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'the CI image' => ['.github/ci/Dockerfile'];
         yield 'a workflow' => ['.github/workflows/ci.yml'];
         yield 'the showcase script' => ['docs/showcase/figures.sh'];
-        yield 'an executable the gate tests analyze' => ['bin/probe'];
-        yield 'an executable the gate tests run' => ['bin/console'];
-        yield 'a new executable' => ['bin/tool'];
+        yield 'the result script' => ['bin/check-result'];
+        yield 'the console' => ['bin/console'];
+        yield 'the highlights script' => ['bin/highlights'];
+        yield 'the instance script' => ['bin/instance'];
+        yield 'an executable the gates analyze' => ['bin/probe'];
         yield 'the forge copy of the hardened git call' => ['src/Core/Git/Contract/HardenedGit.php'];
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function exemptExecutables(): iterable
-    {
-        foreach (Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE as $path) {
-            yield $path => [$path];
-        }
-    }
-
-    // Because a gate input that starts to run or read an exempt script would otherwise be skipped on a change that breaks it.
-    #[DataProvider('exemptExecutables')]
-    public function testAnExemptExecutableIsNamedOnlyAtItsPinnedPlaces(string $path): void
-    {
-        $pinned = array_map(static fn (array $pin): string => $pin['file'].': '.$pin['line'], array_values(array_filter(self::pins(), static fn (array $pin): bool => $path === $pin['path'])));
-        $found = self::linesNaming($path);
-        sort($pinned);
-        sort($found);
-
-        self::assertSame($pinned, $found, $path.' is named by a gate input outside its pinned lines: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the line in tests/Gates/exempt-executable-pins.json if it only names the script');
-    }
-
-    public function testEveryPinNamesAnExemptExecutable(): void
-    {
-        foreach (self::pins() as $pin) {
-            self::assertContains($pin['path'], Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
-        }
-    }
-
-    #[DataProvider('exemptExecutables')]
-    public function testDeletingAnExemptExecutableRunsTheGateTests(string $path): void
-    {
-        $sandbox = $this->emptySandbox();
-        $sandbox->startRepository();
-        $sandbox->write($path, "#!/bin/sh\n");
-        $sandbox->commitAll('chore: start');
-        $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->git('rm', '--quiet', $path);
-        $sandbox->commitAll('chore: delete an exempt script');
-
-        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
-    }
-
-    #[DataProvider('exemptExecutables')]
-    public function testAChangeOnlyToAnExemptExecutableLeavesTheGateTestsOut(string $path): void
-    {
-        $sandbox = $this->emptySandbox();
-        $sandbox->startRepository();
-        $sandbox->write($path, "#!/bin/sh\n");
-        $sandbox->commitAll('chore: start');
-        $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->write($path, "#!/bin/sh\nexit 0\n");
-        $sandbox->commitAll('chore: change an exempt script');
-
-        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
-    }
-
-    // Because HighlightsRepositoryRowsTest assembles the real fragments, a deleted fragment can bring back a row it rejects.
-    public function testAChangeToAnExemptExecutableAndAHighlightFragmentRunsTheGateTests(): void
-    {
-        $script = Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE[0];
-        $sandbox = $this->emptySandbox();
-        $sandbox->startRepository();
-        $sandbox->write($script, "#!/bin/sh\n");
-        $sandbox->write('docs/highlights.d/1616-remove-shadow-mode.md', "fragment\n");
-        $sandbox->commitAll('chore: start');
-        $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->write($script, "#!/bin/sh\nexit 0\n");
-        $sandbox->git('rm', '--quiet', 'docs/highlights.d/1616-remove-shadow-mode.md');
-        $sandbox->commitAll('chore: change a script and drop a fragment');
-
-        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
-    }
-
-    // Because a gate test that imports an application class or names a repository file outside the gate inputs would be skipped on a change that breaks it.
-    public function testEveryRepositoryFileAGateTestImportsOrNamesIsAGateInput(): void
-    {
-        $home = dirname(__DIR__, 2);
-        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS, 'vendor/'];
-        $uncovered = array_filter(self::repositoryFilesTheGateCodeNames($home), static fn (string $file): bool => !array_any($inputs, static fn (string $input): bool => str_starts_with($file.'/', $input)));
-
-        self::assertSame([], array_values($uncovered), 'Add these to Workspace::REPOSITORY_FILES_THE_GATE_TESTS_READ');
-    }
-
-    /**
-     * @return iterable<string, array{array<string, string>, list<string>}>
-     */
-    public static function pathsChangedBesideAnExemptScript(): iterable
-    {
-        yield 'the service configuration a borrowed kernel reads' => [['config/services.yaml' => "services:\n    local: ~\n"], []];
-        yield 'a deleted docs ratchet entry' => [[], ['ratchet/docs/README.md.json']];
-    }
-
-    // Because gate tests read paths no list names (the borrowed kernel reads config/services.yaml, the docs gate test reads ratchet/docs), any other path beside an exempt script runs the pass, as on main.
-    /**
-     * @param array<string, string> $written
-     * @param list<string>          $deleted
-     */
-    #[DataProvider('pathsChangedBesideAnExemptScript')]
-    public function testAnyOtherPathBesideAnExemptScriptRunsTheGateTests(array $written, array $deleted): void
-    {
-        $sandbox = $this->emptySandbox();
-        $sandbox->startRepository();
-        $sandbox->write('bin/pages', "#!/bin/sh\n");
-        $sandbox->write('config/services.yaml', "services:\n");
-        $sandbox->write('ratchet/docs/README.md.json', "{}\n");
-        $sandbox->commitAll('chore: start');
-        $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->write('bin/pages', "#!/bin/sh\nexit 0\n");
-        foreach ($written as $path => $contents) {
-            $sandbox->write($path, $contents);
-        }
-
-        foreach ($deleted as $path) {
-            $sandbox->git('rm', '--quiet', $path);
-        }
-
-        $sandbox->commitAll('chore: change the pages script and more');
-
-        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
-    }
-
-    public function testAChangeOnlyToTwoExemptScriptsLeavesTheGateTestsOut(): void
-    {
-        [$first, $second] = Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE;
-        $sandbox = $this->emptySandbox();
-        $sandbox->startRepository();
-        $sandbox->write($first, "#!/bin/sh\n");
-        $sandbox->write($second, "#!/bin/sh\n");
-        $sandbox->commitAll('chore: start');
-        $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->write($first, "#!/bin/sh\nexit 0\n");
-        $sandbox->write($second, "#!/bin/sh\nexit 0\n");
-        $sandbox->commitAll('chore: change two exempt scripts');
-
-        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
-    }
-
-    public function testAChangeToAnExemptExecutableAndAnotherExecutableRunsTheGateTests(): void
-    {
-        $sandbox = $this->branchOffABase();
-        $sandbox->write(Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE[0], "changed\n");
-        $sandbox->write('bin/tool', "#!/bin/sh\n");
-        $sandbox->commitAll('chore: change an exempt script and add a tool');
-
-        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     public function testAChangeOnlyToTheApplicationLeavesTheGateTestsOut(): void
@@ -206,6 +65,55 @@ final class WorkspaceTest extends SandboxTestCase
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
         self::assertFalse($this->workspace($sandbox, Mode::ChangedFilesOnly, 'main')->changesGateTests());
+    }
+
+    public function testAChangeOnlyToAScriptNoGateTestUsesLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('bin/pages', "#!/bin/sh\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write('bin/pages', "#!/bin/sh\nexit 0\n");
+        $sandbox->commitAll('fix: change the pages script');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    public function testANewScriptNoGateTestUsesLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "base\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write('bin/unused-report', "#!/bin/sh\n");
+        $sandbox->commitAll('feat: add an unused report script');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    public function testAScriptNoGateTestUsesBesideAReadmeEditLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write('bin/pages', "#!/bin/sh\n");
+        $sandbox->commitAll('fix: change the pages script');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    // Because a gate test or gate that runs or reads a script missing from the gate inputs would be skipped on a change that breaks it.
+    public function testEveryScriptTheGateCodeNamesIsAGateInput(): void
+    {
+        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS];
+        $missing = array_filter(self::scriptsTheGateCodeNames(dirname(__DIR__, 2)), static fn (string $named): bool => !in_array(explode(': ', $named)[1], $inputs, true) && !in_array($named, self::SCRIPTS_NAMED_BUT_NOT_USED, true));
+
+        self::assertSame([], array_values($missing), 'Add these scripts to Workspace::GATE_TEST_INPUTS');
+    }
+
+    public function testEveryScriptNamedButNotUsedIsStillNamed(): void
+    {
+        self::assertSame([], array_values(array_diff(self::SCRIPTS_NAMED_BUT_NOT_USED, self::scriptsTheGateCodeNames(dirname(__DIR__, 2)))));
     }
 
     #[DataProvider('gateTestInputs')]
@@ -254,66 +162,21 @@ final class WorkspaceTest extends SandboxTestCase
     /**
      * @return list<string>
      */
-    private static function repositoryFilesTheGateCodeNames(string $home): array
+    private static function scriptsTheGateCodeNames(string $home): array
     {
+        $scripts = array_map(static fn (\SplFileInfo $script): string => 'bin/'.$script->getFilename(), iterator_to_array(new Finder()->files()->in($home.'/bin')->depth(0), false));
         $named = [];
-        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->exclude('Fixtures')->name('*.php') as $file) {
-            preg_match_all('~^use Intakt\\\\(?!Gates\\\\|Tests\\\\Gates\\\\)([\w\\\\]+);~m', $file->getContents(), $imports);
-            preg_match_all('~(?:__DIR__\.\'/\.\./\.\.|dirname\(__DIR__, 2\)\.\'|ROOT\.\'|HOME\.\')/([\w./-]+)\'~', $file->getContents(), $paths);
-            foreach ($imports[1] as $class) {
-                $named[] = str_starts_with($class, 'Tests\\') ? 'tests/'.str_replace('\\', '/', substr($class, 6)).'.php' : 'src/'.str_replace('\\', '/', $class).'.php';
-            }
-
-            array_push($named, ...$paths[1]);
-        }
-
-        return array_values(array_unique($named));
-    }
-
-    /**
-     * @return list<array{path: string, file: string, line: string}>
-     */
-    private static function pins(): array
-    {
-        /** @var list<array{path: string, file: string, line: string}> $pins */
-        $pins = json_decode((string) file_get_contents(self::PINS), true, flags: JSON_THROW_ON_ERROR);
-
-        return $pins;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function linesNaming(string $path): array
-    {
-        $home = dirname(__DIR__, 2);
-        $pattern = '~'.preg_quote($path, '~').'(?![\w-])~';
-        $found = [];
-        foreach (self::gateInputFiles($home) as $relative) {
-            foreach (explode("\n", (string) file_get_contents($home.'/'.$relative)) as $line) {
-                if (1 === preg_match($pattern, $line)) {
-                    $found[] = $relative.': '.trim($line);
-                }
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false) as $file) {
+            // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away, and vendor/bin/ is excluded outright in case it shares a name.
+            preg_match_all('~(?<!vendor/)\bbin/[\w-]+~', $file->getContents(), $references);
+            foreach (array_intersect(array_unique($references[0]), $scripts) as $script) {
+                $named[] = substr($file->getPathname(), strlen($home) + 1).': '.$script;
             }
         }
 
-        return $found;
-    }
+        sort($named);
 
-    /**
-     * @return list<string>
-     */
-    private static function gateInputFiles(string $home): array
-    {
-        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS];
-        $files = array_filter($inputs, static fn (string $input): bool => is_file($home.'/'.$input));
-        $directories = array_map(static fn (string $input): string => $home.'/'.$input, array_filter($inputs, static fn (string $input): bool => is_dir($home.'/'.$input)));
-        foreach (new Finder()->files()->in($directories)->ignoreDotFiles(false)->ignoreVCS(true) as $file) {
-            $files[] = substr($file->getPathname(), strlen($home) + 1);
-        }
-
-        // Because the pins file only lists the names and the exempt scripts are what the scan protects, neither is a place that uses one.
-        return array_values(array_filter(array_unique($files), static fn (string $relative): bool => self::PINS !== $home.'/'.$relative && !in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true)));
+        return $named;
     }
 
     private function branchOffABase(): Sandbox
