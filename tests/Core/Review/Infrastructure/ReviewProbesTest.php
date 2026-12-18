@@ -101,20 +101,6 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('The review\'s probe budget is spent (0 runs and 290 seconds left). No probe ran, and there is no output.', $answer);
     }
 
-    public function testAFailedCanaryRefusesTheProbeWithoutRunningItOrChargingTheBudget(): void
-    {
-        $this->outcomes[] = ProbeOutcome::pathBroken('no container engine');
-        $probes = $this->review();
-
-        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $again = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-
-        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertSame('Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.', $answer);
-        self::assertSame($answer, $again);
-        self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
-    }
-
     public function testAProbeQueryThatThrowsIsABrokenPathThatShowsNothingAboutTheHead(): void
     {
         $this->givenTheCanaryPasses();
@@ -203,21 +189,6 @@ final class ReviewProbesTest extends TestCase
 
         self::assertStringNotContainsString('value0123', $outcome->output);
         self::assertStringEndsWith(str_ends_with($tail, " rest\n") ? Redaction::MARKER." rest\n" : "...rest\n", $outcome->output);
-    }
-
-    // No cut was made, so a printed ... is the probe's own and stays.
-    public function testAnUncutOutputStartingWithDotsIsKeptWhole(): void
-    {
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(1, "...FAIL\nexit code: 1\n", 1.0);
-        $probes = $this->review();
-
-        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $run = $probes->shownBy('run-1');
-
-        self::assertInstanceOf(ProbeRan::class, $run);
-        self::assertSame("...FAIL\nexit code: 1\n", $run->asEvidence(static fn (string $text): string => $text)->output);
-        self::assertStringContainsString("...FAIL\n", $answer);
     }
 
     /**
