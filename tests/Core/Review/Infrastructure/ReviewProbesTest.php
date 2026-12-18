@@ -411,6 +411,14 @@ final class ReviewProbesTest extends TestCase
         self::assertSame(['one', 'two'], [$probes->shownBy('run-1')?->outcome->output, $probes->shownBy('run-2')?->outcome->output]);
     }
 
+    public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
+    {
+        $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));
+
+        self::assertSame([], $this->dispatched);
+        self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
+    }
+
     private function givenTheCanaryPasses(): void
     {
         $this->outcomes[] = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0);

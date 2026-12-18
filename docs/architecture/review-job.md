@@ -251,6 +251,8 @@ So the tool uses the one way the app already sees the running job: its output fo
 
    `ProbeOutcome::redactedBy()` redacts the tail alone and the kept bytes together with the tail; it shows only the redacted tail, or, when a secret lies across the cut, only what follows that secret's redaction marker, so no byte kept before the cut and no part of a secret the cut fell in is shown.
 
+   A held value longer than those 16 KiB (`Redaction::LONGEST_HELD`) is refused as a configuration error, and an end line of a private key with no begin line before it hides the text up to it, so a key whose begin line the cut left out shows none of its body.
+
 The probe runs in the sandbox's throwaway export of the head, so nothing it writes reaches the branch or the job's read-only checkout.
 
 ## Open
