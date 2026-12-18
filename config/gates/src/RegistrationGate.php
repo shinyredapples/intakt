@@ -173,6 +173,23 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
                 }
             }
+            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, verbatim: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
+            $recordedNames = array_fill_keys(array_unique($loadedNames), true);
+            $valuesOf = static function (Route $route, ?int $priority): array {
+                [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
+                ksort($defaults);
+                ksort($requirements);
+                ksort($options);
+
+                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
+            };
+            $replaced = array_map(static fn (): bool => true, array_filter($routes->all(), static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH));
+            foreach (null === $booted ? [] : $booted->all() as $name => $route) {
+                $attribute = $routes->get((string) $name);
+                if (isset($recordedNames[(string) $name]) && (null === $attribute || !$recorded->offsetExists($attribute) || $valuesOf($route, $booted->getPriority((string) $name)) !== $valuesOf($attribute, $routes->getPriority((string) $name)))) {
+                    $replaced[$name] = true;
+                }
+            }
             // Because a route keeps its place's alias wherever its collection goes, the name before the mark, the prefixes every import applied, joined to the loaded name tells the final name of that place; a place may end under several names when its collection was added more than once, and the aliases are dropped so nothing else reads them.
             $places = [];
             foreach (array_keys($routes->getAliases()) as $alias) {
@@ -195,14 +212,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $firstLoad = null === $booted ? [] : $booted->all();
-            $valuesOf = static function (Route $route, ?int $priority): array {
-                [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
-                ksort($defaults);
-                ksort($requirements);
-                ksort($options);
-
-                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
-            };
             // Because Symfony refuses an alias that resolves in a circle, and a collection may answer a lookup with another route than its listing holds, every name the boot's first load held is looked up in the reload, as the check by recorded name does, and the route the lookup returns is judged as well, so config whose aliases cannot resolve fails the gate closed; because collection code a later lookup or priority read runs may change a route an earlier lookup returned, also through a PHP reference among its values, each name is decided right after its own lookup, in the order the check by recorded name reads it, and only whether it equals is kept; a name whose lookup returns no recorded route is decided before any other call.
             $equalAt = [];
             foreach (array_map(strval(...), array_keys($firstLoad)) as $name) {
@@ -225,7 +234,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 return isset($equalAt[$name]) && !$equalAt[$name];
             };
             // Because config can read and rename the aliases, a configured route under a name a wrapped load recorded is a replacement whatever the aliases tell, as on the gate before final names; the final-name check only adds to it.
-            $replaced = [];
             foreach (array_unique($loadedNames) as $name) {
                 if ($configuredAt($name)) {
                     $replaced[$name] = true;
