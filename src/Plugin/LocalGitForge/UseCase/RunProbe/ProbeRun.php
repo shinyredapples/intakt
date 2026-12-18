@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\RunProbe;
 
+use Closure;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeState;
@@ -35,10 +38,24 @@ final readonly class ProbeRun
     // The tail only, because a probe that prints without end must not fill the ledger or a prompt.
     private const int KEPT_OUTPUT_BYTES = 8192;
 
+    // Kept before the tail and handed on unshown, so the review redacts a credential the cut fell in whole before it shows the same tail.
+    private const int CONTEXT_BYTES = Redaction::LONGEST_HELD;
+
     // Kept beyond the tail, so the cut can move back to the first byte of the character it falls in and still lies in what was kept.
     private const int UTF8_LONGEST = 4;
 
     private const int INSTALL_SECONDS = 600;
+
+    // bin/instance's kill exit, whatever was printed around it, because the killed command's children can still print during its cleanup.
+    private const int KILLED_EXIT = 124;
+
+    // The lines bin/probe prints last when it started no probe, so harness diagnostics are never a run's evidence.
+
+    private const string NOT_READY = 'the instance did not become ready: ';
+
+    private const string NOT_STARTED = 'cannot start the offline instance';
+
+    private const string NO_TEST = 'PHPUnit ran no test';
 
     // Above the 60 seconds bin/instance gives the probe, so its own kill with 124 comes first, and below the boot limit plus that, so a hanging boot ends too.
     private const int PROBE_SECONDS = 240;
@@ -53,8 +70,10 @@ final readonly class ProbeRun
     {
         // Before any snapshot, so a review that spent its budget pays no install either.
         if (!$run->budget->allowsARun()) {
-            return ProbeOutcome::outOfBudget(sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $run->budget->runs, $run->budget->seconds));
+            return ProbeOutcome::outOfBudget($run->budget->spent());
         }
+
+        $started = hrtime(true);
 
         try {
             $forge = $this->snapshots->forgeFor($run->at->source);
@@ -70,16 +89,29 @@ final readonly class ProbeRun
             return $this->snapshots->withExportOf(
                 $forge,
                 $run->at->commit,
-                function (string $snapshot) use ($hidden, $harness, $run, $lockFailure): ProbeOutcome {
+                function (string $snapshot) use ($hidden, $harness, $run, $lockFailure, $started): ProbeOutcome {
                     $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
-                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure) ?? $this->placedAndRunIn($sandbox, $harness, $run);
+                    // In whole seconds, so a last second still installs.
+                    $install = self::installSecondsOf($run->withinSeconds, intdiv(hrtime(true) - $started, 1_000_000_000));
+
+                    if ($install <= 0) {
+                        return ProbeOutcome::pathBroken(sprintf('The harness read and the export took all of the %d seconds.', $run->withinSeconds));
+                    }
+
+                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, $install) ?? $this->placedAndRunIn($sandbox, $harness, $this->afterTheInstall($run, $started));
                 },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
         } catch (Throwable $crash) {
             return ProbeOutcome::pathBroken($crash->getMessage());
         }
+    }
+
+    // All of Composer's own limit without a caller's limit, because a canary has no job to end before.
+    public static function installSecondsOf(?int $within, int $spent): int
+    {
+        return null === $within ? self::INSTALL_SECONDS : min(self::INSTALL_SECONDS, $within - $spent);
     }
 
     // The content of each harness file, or the reason it cannot be placed.
@@ -158,16 +190,28 @@ final readonly class ProbeRun
     }
 
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used. Its error output as a tail like the probe's, because a long install log must not fill the ledger or a prompt either.
-    private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
+    private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure, int $seconds): ?ProbeOutcome
     {
-        $install = $this->snapshots->installIn($sandbox, self::INSTALL_SECONDS, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
+        $install = $this->snapshots->installIn($sandbox, $seconds, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST + self::CONTEXT_BYTES);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
-            InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$this->tailOf($install->errorOutput)),
-            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', self::INSTALL_SECONDS)),
-            InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$this->tailOf($install->errorOutput)),
+            InstallEnd::CouldNotRun => $this->withTailOf($install->errorOutput, static fn (string $tail): ProbeOutcome => ProbeOutcome::pathBroken('composer could not run: '.$tail)),
+            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', $seconds)),
+            InstallEnd::Failed => $this->withTailOf($install->errorOutput, fn (string $tail): ProbeOutcome => $this->lockFailed($lockFailure, 'composer install failed: '.$tail)),
         };
+    }
+
+    // The budget cut to what the caller's limit leaves after the install, so both end within it; only this cut can leave it no seconds.
+    private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
+    {
+        if (null === $run->withinSeconds) {
+            return $run;
+        }
+
+        $left = max(0, $run->withinSeconds - (int) ceil((hrtime(true) - $started) / 1e9));
+
+        return new RunProbe($run->at, $run->harness, $run->probe, new ProbeBudget($run->budget->runs, $run->budget->limitFor($left)), $run->withinSeconds);
     }
 
     /**
@@ -187,19 +231,19 @@ final readonly class ProbeRun
         }
 
         $this->snapshots->place($sandbox->snapshot, $probe->path(), $probe->content);
+        $limit = $run->budget->limitFor(self::PROBE_SECONDS);
 
-        return $this->ranIn($sandbox, $run);
+        return $limit > 0 ? $this->ranIn($sandbox, $run, $limit) : ProbeOutcome::pathBroken(sprintf('The install took all of the %d seconds the probe was given, so the probe did not run.', $run->withinSeconds));
     }
 
     // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only from the sandbox's ready line, because before that no probe ran, and the setup's mounts are not the probe's to pay.
-    private function ranIn(ProbeSandbox $sandbox, RunProbe $run): ProbeOutcome
+    private function ranIn(ProbeSandbox $sandbox, RunProbe $run, int $limit): ProbeOutcome
     {
-        $limit = $run->budget->limitFor(self::PROBE_SECONDS);
         $tail = '';
         $errors = new SandboxErrors(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
         $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
         $exitCode = $this->snapshots->finished($step, $errors, static function (string $chunk) use (&$tail): void {
-            $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
+            $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST + self::CONTEXT_BYTES));
         });
         $seconds = $errors->secondsSinceReady();
 
@@ -216,13 +260,34 @@ final readonly class ProbeRun
             return ProbeOutcome::pathBroken('The probe sandbox could not start: '.$errors->output());
         }
 
-        return ProbeOutcome::ran($exitCode, $this->tailOf($tail), $seconds);
+        return $this->withTailOf($tail, fn (string $output): ProbeOutcome => $this->harnessEndOf($output, $exitCode, $seconds));
     }
 
-    // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all.
-    private function tailOf(string $kept): string
+    // A run only when not killed, bin/probe's last line holds the real exit and the line before is no harness stop, because the harness's stops exit through it too; a probe printing one last only loses its own evidence.
+    private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
     {
-        return mb_scrub(strlen($kept) > self::KEPT_OUTPUT_BYTES ? '...'.mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept, 'UTF-8');
+        $lines = explode("\n", rtrim($output, "\n"));
+        $before = $lines[count($lines) - 2] ?? '';
+
+        return match (true) {
+            self::KILLED_EXIT === $exitCode => ProbeOutcome::timedOut('bin/instance killed it at its own time limit, or it exited with that code.', $seconds),
+            !str_ends_with(end($lines), sprintf('exit code: %d', $exitCode)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            0 !== $exitCode && (str_contains($before, self::NOT_READY) || str_contains($before, self::NO_TEST) || str_ends_with($before, self::NOT_STARTED)) => ProbeOutcome::pathBroken('bin/probe ran no probe to its end: '.$output, $seconds),
+            default => ProbeOutcome::ran($exitCode, $output, $seconds),
+        };
+    }
+
+    // Cut at a whole UTF-8 character and scrubbed, because the prompt cannot encode broken or binary bytes; marked only before a tail with text besides the exit line, because a marked blank run would look printed.
+    /**
+     * @param Closure(string): ProbeOutcome $outcome
+     */
+    private function withTailOf(string $kept, Closure $outcome): ProbeOutcome
+    {
+        $tail = strlen($kept) > self::KEPT_OUTPUT_BYTES ? mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept;
+        $cut = $tail !== $kept && '' !== trim((string) preg_replace('/exit code: -?\d+\n?\z/', '', $tail));
+        $shown = mb_scrub($cut ? '...'.$tail : $tail, 'UTF-8');
+
+        return $outcome($shown)->cutAfter($cut ? substr($kept, 0, strlen($kept) - strlen($tail)) : null, $shown);
     }
 
     private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome

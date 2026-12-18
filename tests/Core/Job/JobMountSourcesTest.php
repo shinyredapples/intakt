@@ -14,6 +14,7 @@ use Intakt\Core\HandBack\UseCase\RunRegressionTests\RunRegressionTests;
 use Intakt\Core\Job\Infrastructure\DockerJobMountProbe;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use Intakt\Core\Review\Infrastructure\HeadClones;
+use Intakt\Core\Review\Infrastructure\ProbeFolder;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -36,7 +37,7 @@ final class JobMountSourcesTest extends TestCase
     private const string PROJECT_VAR = '%kernel.project_dir%/var/';
 
     // Named, so a new class that hands a job a folder fails until its folder is in the manual too.
-    private const array CALLERS = [InstanceBoot::class, RunCheckJob::class, RunRegressionTests::class, DependencyJobs::class, ReviewJob::class, RunBuildJob::class];
+    private const array CALLERS = [InstanceBoot::class, RunCheckJob::class, RunRegressionTests::class, DependencyJobs::class, ReviewJob::class, RunBuildJob::class, ProbeFolder::class];
 
     // Read from the code instead of copied, so a moved folder fails the manual's list.
     private const array AUTOWIRED_ORIGINS = [JobOutputDirectories::class, ReviewJob::class, RunBuildJob::class, HeadClones::class, InstanceBoot::class, HandBackFile::class, DependencyJobs::class];

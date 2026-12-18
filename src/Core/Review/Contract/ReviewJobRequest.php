@@ -10,10 +10,14 @@ use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Platform\Contract\HeldCredentialSpans;
 use Intakt\Core\Platform\Contract\RedactedSpans;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 use InvalidArgumentException;
+use Override;
 use SensitiveParameter;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-final readonly class ReviewJobRequest
+#[Exclude]
+final readonly class ReviewJobRequest implements Redactor
 {
     public function __construct(
         public string $project,
@@ -32,6 +36,8 @@ final readonly class ReviewJobRequest
         public int $seconds = JobReview::LONGEST_SECONDS,
         // The name of the file at the checkout's root that holds the whole diff the prompt cut, so the job's script allows that one untracked file; null when the prompt cut nothing.
         public ?string $diffFile = null,
+        // The review's probes, so the job gets the probe tool and Intakt answers its calls; null for a job without the tool.
+        public ?JobProbes $probes = null,
     ) {
         // Refused here, because the job script hands a login to Claude Code or Codex alone, and a login of another provider would reach the wrong vendor or be ignored.
         if ($login instanceof AccountLogin && (!in_array($model->provider, [Provider::ClaudeCode, Provider::Codex], true) || $login->account->provider !== $model->provider)) {
@@ -49,6 +55,25 @@ final readonly class ReviewJobRequest
 
         // A failed match would leave the rest unredacted, so nothing of the text goes on.
         return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;
+    }
+
+    #[Override]
+    public function redact(string $text): string
+    {
+        return $this->withoutLogin($text);
+    }
+
+    // From the login's secrets, the ones withoutLogin() redacts, so what a cut may hide cannot drift from what is redacted.
+    #[Override]
+    public function spellsEachHeldValueWithin(int $bytes): bool
+    {
+        return !$this->login instanceof AccountLogin || new HeldCredentialSpans()->spelledWithin($bytes, ...$this->secretsOf($this->login));
+    }
+
+    // A copy without the prompt, because a trace that holds the redactor shows the object.
+    public function loginRedaction(): Redactor
+    {
+        return new self($this->project, $this->checkout, $this->head, $this->reviewer, $this->model, '', $this->login);
     }
 
     // A Codex login is a whole auth.json, and a CLI that leaks it quotes one token of it, never the file; every value under its tokens is held, so a new token kind Codex adds is held too.
