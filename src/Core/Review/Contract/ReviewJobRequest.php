@@ -14,7 +14,9 @@ use Intakt\Core\Platform\Contract\Redactor;
 use InvalidArgumentException;
 use Override;
 use SensitiveParameter;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
+#[Exclude]
 final readonly class ReviewJobRequest implements Redactor
 {
     public function __construct(
