@@ -981,16 +981,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->handOvers = new QueuedCycleHandOvers();
     }
 
-    // As a worker delivers them once the hand-over committed, in a project in reviewer-for-loop mode.
-    private function deliverHandOversTo(ScriptedGitHub $github): void
-    {
-        $published = new PublishedReviews(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new HandedOverChanges(new InMemoryLedger()));
-        $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), new NullLogger());
-        foreach ($this->handOvers->queued as $handOver) {
-            $handler($handOver);
-        }
-    }
-
     private function recordInMemory(int $accepted): void
     {
         $this->ledger = new InMemoryLedger($accepted);
@@ -1185,6 +1175,16 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function queueChange(string $project, string $change, string $head): void
     {
         $this->heads()->queue(new PushedHead($project, new ChangeId($change), new CommitId($head)), $this->clock->now());
+    }
+
+    // Delivered after the admission returned, because a worker takes them only once the hand-over committed; reviewer-for-loop, so the publication policy lets them through.
+    private function deliverHandOversTo(ScriptedGitHub $github): void
+    {
+        $published = new PublishedReviews(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new HandedOverChanges(new InMemoryLedger()));
+        $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), new NullLogger());
+        foreach ($this->handOvers->queued as $handOver) {
+            $handler($handOver);
+        }
     }
 
     /**
