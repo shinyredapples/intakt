@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Plain code decides whether a reviewer's probe runs, and only through RunProbe, so it runs in the no-network sandbox within the review's budget or not at all; the output is fenced, because it is untrusted.
+// Plain code runs a reviewer's probe only through RunProbe, so it runs in the no-network sandbox within budget or not at all; output is fenced, because it is untrusted.
 final readonly class ReviewProbes
 {
     public const string NOTHING_RAN = 'No probe ran, and there is no output.';
@@ -71,17 +71,13 @@ final readonly class ReviewProbes
         // Null in a test without the container, so the shapes Redaction knows are still redacted.
         private ?Redactor $redactor = null,
         // The job's own login, because the shapes Redaction knows miss an opaque token, and a retry job may log in anew before a run is cited.
-        /** @var ?Closure(string): string */
-        private ?Closure $withoutLogin = null,
+        private ?Redactor $login = null,
     ) {
     }
 
-    /**
-     * @param Closure(string): string $withoutLogin
-     */
-    public function forTheJobLogin(Closure $withoutLogin): self
+    public function forTheJobLogin(Redactor $login): self
     {
-        return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $withoutLogin);
+        return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $login);
     }
 
     // The budget before the canary, so a spent review pays none; the canary and the probe get the seconds left, asked after each, less the reserve.
@@ -119,7 +115,7 @@ final readonly class ReviewProbes
         }
     }
 
-    // Once per review, uncharged, because it checks the path, not the head. A failure is kept unless the job's limit may have cut it, so a broken path is not tried again at every call, while one cut short does not refuse a retry job with a fresh limit.
+    // Once per review, uncharged, because it checks the path, not the head; a failure is kept, so it is not retried each call, unless the job's limit may have cut it.
     /**
      * @param Closure(): int $secondsLeft
      */
@@ -153,7 +149,7 @@ final readonly class ReviewProbes
     private function ran(JobProbes $probes, RunProbe $run): string
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
-        $outcome = $this->redactor instanceof Redactor ? $this->outcomeOf($run)->redactedWith($this->redactor, $this->redacted(...)) : $this->outcomeOf($run)->redactedBy($this->redacted(...));
+        $outcome = $this->outcomeOf($run)->redactedWith($this->redacted(...), ...array_filter([$this->redactor, $this->login]));
         // Replaced whole, because a name with the redaction's marker in it is none a probe may have; kept only, never answered, because the reviewer chose it.
         $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
         $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));
@@ -168,7 +164,7 @@ final readonly class ReviewProbes
 
     private function redacted(string $text): string
     {
-        $text = $this->withoutLogin instanceof Closure ? ($this->withoutLogin)($text) : $text;
+        $text = $this->login?->redact($text) ?? $text;
 
         return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
     }

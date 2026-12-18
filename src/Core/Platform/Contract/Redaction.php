@@ -44,6 +44,10 @@ final readonly class Redaction
             return self::MARKER;
         }
 
+        // Key blocks first, on the text as it is, because a header's value would mask a begin line and leave the key's body.
+        if (!new SecretShape(self::SECRET_SHAPES[0])->addFoundIn($text, $spans)) {
+            return self::MARKER;
+        }
         foreach (array_unique([$text, $spans->maskedKeepingLineBreaksIn($text)]) as $view) {
             $found = $this->structuredSpans($view);
             if (!$found instanceof RedactedSpans) {

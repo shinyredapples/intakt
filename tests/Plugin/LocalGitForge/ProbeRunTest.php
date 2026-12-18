@@ -188,7 +188,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame([ProbeState::Ran, $evidence], [$outcome->state, new ProbeRan(new ProbeFile('CartProbe.php', '<?php'), $outcome)->showsTheHead()]);
     }
 
-    // Through the project's own bin/probe, with a stand-in for the instance it boots, because only bin/probe can tell a runner that never started from a failing test; it only looks at the files, so no project code runs outside bin/instance.
+    // With a stand-in instance, because only bin/probe tells a runner that never started from a failing test; no project code runs outside bin/instance.
     /**
      * @param array<string, string> $files
      */

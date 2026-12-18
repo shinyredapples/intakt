@@ -15,7 +15,7 @@ final readonly class ProbeRan
     ) {
     }
 
-    // Only a probe that ran to its end and printed something, because a broken path or a failed install shows the tools, a timeout cannot tell a stalled boot from the probe, and a silent one shows nothing.
+    // Only a probe that ran to its end and printed something, because other outcomes show the tools or nothing.
     public function showsTheHead(): bool
     {
         return ProbeState::Ran === $this->outcome->state && '' !== trim($this->outcome->printedByTheProbe());

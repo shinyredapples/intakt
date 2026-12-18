@@ -16,7 +16,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// The probe tool reaches the app only through the job's output, which the runner reads while the job runs, and gets answers through a read-only folder, so the job needs no network, socket or port. Untrusted requests are answered one after the other, so two calls never spend the same budget. Built per job.
+// Requests come through the job's output and answers through a read-only folder, so the job needs no network; one at a time, because two calls must never spend the same budget. Built per job.
 #[Exclude]
 final class ProbeRequests implements JobWatcher
 {
@@ -48,7 +48,7 @@ final class ProbeRequests implements JobWatcher
     ) {
     }
 
-    // Never winds the job down; its time limit ends it. A request is handed over once, and an answer that could not be written is written at a later look, so a failed write never runs or charges the probe again.
+    // A request is handed over once and a failed answer write is retried at a later look, so a probe never runs or is charged twice.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         foreach ($this->requestsIn($soFar) as $number => $request) {

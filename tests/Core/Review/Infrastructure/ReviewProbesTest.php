@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Closure;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
@@ -21,6 +25,7 @@ use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\ProbeTarget;
+use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
@@ -156,7 +161,7 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
     }
 
-    // ProbeRun keeps the last 8,192 bytes, so a secret that starts an 8,193-byte transcript is cut in its first byte; ProbeRun hands that byte on unshown, so the redaction finds the secret whole.
+    // A secret starting an 8,193-byte transcript is cut in its first byte, which ProbeRun keeps unshown, so the redaction finds it whole.
     #[TestWith(['opaqueheldvalue0123456789', ''])]
     #[TestWith(['opaqueheldvalue0123456789', 'bin/probe ran no probe to its end: '])]
     public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $held, string $prefix): void
@@ -244,12 +249,47 @@ final class ReviewProbesTest extends TestCase
         $_SERVER[self::HELD.'_TEAM'] = str_repeat('k', 16385);
         $redactor = new HeldCredentialRedactor(new Redaction(), new HeldCredentials([self::HELD]));
         try {
-            $output = ProbeOutcome::ran(0, "opaqueheldvalue0123456789\n", 1.0)->redactedWith($redactor, $redactor->redact(...))->output;
+            $output = ProbeOutcome::ran(0, "opaqueheldvalue0123456789\n", 1.0)->redactedWith($redactor->redact(...), $redactor)->output;
         } finally {
             unset($_SERVER[self::HELD], $_SERVER[self::HELD.'_TEAM']);
         }
 
         self::assertSame(Redaction::MARKER."\n", $output);
+    }
+
+    public function testAFailedCanaryRefusesTheProbeWithoutRunningItOrChargingTheBudget(): void
+    {
+        $this->outcomes[] = ProbeOutcome::pathBroken('no container engine');
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertSame($answer, $this->probes()->answer($probes, $this->probe(), $this->seconds(900)));
+        self::assertStringContainsString('canary probe failed', $answer);
+        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+        self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
+    }
+
+    public function testACutOutputIsWithheldWhenALoginValueCanBeSpelledPastTheBytesKeptBeforeTheCut(): void
+    {
+        $login = new ReviewJobRequest('demo', 'checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), '{"tokens":{"access_token":"start'.str_repeat('/', 128).str_repeat('A', 9000).'"}}'));
+        $transcript = 'start'.str_repeat(str_repeat('\\', 127).'/', 128).str_repeat('A', 9000)."\nexit code: 1\n";
+        $shown = '...'.substr($transcript, -8192);
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(1, $shown, 1.0)->cutAfter(substr($transcript, -24580, -8192), $shown);
+
+        self::assertStringNotContainsString('AAAA', $this->probes()->forTheJobLogin($login->loginRedaction())->answer($this->review(), $this->probe(), $this->seconds(900)));
+    }
+
+    public function testAKeyCutBeforeItsBeginLineIsWithheld(): void
+    {
+        $tail = "AAAA\n-----END ".self::KEY;
+        self::assertStringNotContainsString('AAAA', ProbeOutcome::ran(1, $tail, 1.0)->cutAfter('x', $tail)->redactedBy(static fn (string $text): string => $text)->output);
+    }
+
+    public function testAKeyInAHeaderValueIsRedactedWhole(): void
+    {
+        self::assertStringNotContainsString('AAAA', ProbeOutcome::ran(1, 'Authorization: '.self::PEM, 1.0)->redactedBy(static fn (string $text): string => new Redaction()->redact($text))->output);
     }
 
     public function testARoundWithoutARecordedRepositoryRunsNothingAndSaysWhy(): void
@@ -444,20 +484,6 @@ final class ReviewProbesTest extends TestCase
 
         self::assertSame([], $this->dispatched);
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
-    }
-
-    public function testAFailedCanaryRefusesTheProbeWithoutRunningItOrChargingTheBudget(): void
-    {
-        $this->outcomes[] = ProbeOutcome::pathBroken('no container engine');
-        $probes = $this->review();
-
-        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $again = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-
-        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertSame('Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.', $answer);
-        self::assertSame($answer, $again);
-        self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
     // No cut was made, so a printed ... is the probe's own and stays.

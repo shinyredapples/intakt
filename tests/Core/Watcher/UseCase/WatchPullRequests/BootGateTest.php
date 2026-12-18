@@ -384,6 +384,16 @@ final class BootGateTest extends KernelTestCase
         self::assertStringNotContainsString('AAAA', $stored);
     }
 
+    public function testAPassingCanaryCutInsideAKeyStaysPassing(): void
+    {
+        $tail = "...AAAA\n-----END RSA PRIVATE KEY-----\n".ProbeCanary::KNOWN_LINE."\nexit code: 0\n";
+        $this->mainCanary = ProbeOutcome::ran(0, $tail, 1.0)->cutAfter('x', $tail);
+        $this->headCanary = $this->mainCanary;
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
     public function testAFailedHeadCanaryComparesWithMainsStoredCanaryInsteadOfRunningItAgain(): void
     {
         $gate = $this->gate();

@@ -263,7 +263,7 @@ final readonly class ProbeRun
         return $this->withTailOf($tail, fn (string $output): ProbeOutcome => $this->harnessEndOf($output, $exitCode, $seconds));
     }
 
-    // A run only when it did not end with the kill's exit, bin/probe's last line ends with the exit its process really ended with, and the line before is no harness stop, because the harness's own stops exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
+    // A run only when not killed, bin/probe's last line holds the real exit and the line before is no harness stop, because the harness's stops exit through it too; a probe printing one last only loses its own evidence.
     private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
     {
         $lines = explode("\n", rtrim($output, "\n"));
@@ -277,7 +277,7 @@ final readonly class ProbeRun
         };
     }
 
-    // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all. The cut is marked only before a tail that shows text besides bin/probe's exit line, because the marker would make a blank run look printed and so evidence.
+    // Cut at a whole UTF-8 character and scrubbed, because the prompt cannot encode broken or binary bytes; marked only before a tail with text besides the exit line, because a marked blank run would look printed.
     /**
      * @param Closure(string): ProbeOutcome $outcome
      */

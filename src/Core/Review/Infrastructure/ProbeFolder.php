@@ -102,7 +102,7 @@ final readonly class ProbeFolder
         return $this->probes instanceof JobProbes ? new ProbeRequests($probes, $this->probes, $this->answers(), $deadline, $clock) : null;
     }
 
-    // The folder before the held file, because the sweep finds a review's folder only through its held file, so a removal cut short in between must leave the file, not the folder.
+    // The folder first, because the sweep finds it only through its held file.
     /**
      * @return list<string>
      */

@@ -172,7 +172,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // Evidence naming a run Intakt made for this review is replaced by the probe and output it recorded, redacted like the verdict, because the model could claim any output; other evidence is dropped (docs/design/05-architecture/07-reviews.md).
+    // Evidence is replaced by the run Intakt recorded for this review, or dropped, because the model could claim any output.
     private function withRecordedEvidence(Verdict $verdict, JobProbes $probes, ReviewJobRequest $run): Verdict
     {
         return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $finding->evidence instanceof Evidence ? $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence($run->withoutLogin(...))) : $finding, $verdict->findings));
