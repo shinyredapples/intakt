@@ -39,7 +39,7 @@ final readonly class ProbeOutcome
         return new self($this->state, $this->exitCode, $output, $this->seconds);
     }
 
-    // A cut output is withheld because a held value longer than the bytes kept before the cut, or spelled with any number of backslashes, could lie across it unfound.
+    // Withheld when cut, because a held value too long or with unbounded backslashes could lie across the cut unfound.
     /**
      * @param Closure(string): string $redacted
      */

@@ -78,7 +78,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
 
-// A probe's whole way from a reviewer in a job to its finding, with a loop for the runner's looks and a stand-in sandbox, because there is no container engine here.
+// A probe's way from a reviewer in a job to its finding, with a stand-in sandbox, because there is no container engine here.
 #[CoversClass(ReviewerInJob::class)]
 #[CoversClass(ProbeRequests::class)]
 #[CoversClass(ReviewProbes::class)]
@@ -228,7 +228,7 @@ final class ProbeInReviewJobTest extends TestCase
         return new ReviewerInJob(RemembersNothing::prompt(), new JobPrompt(new ResponseFormatFactory()), new HeadClones(new Filesystem(), $this->folder.'/clones'), $job, $logins, new VerdictParser(), Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(), StoredSerializerFactory::create());
     }
 
-    // Every 50 milliseconds, because ContainerJobRunner looks every 30 seconds and a request is only seen at a look; read-only, because the job's mount makes the clone so.
+    // Every 50 ms, because a request is only seen at a look; read-only, because the job's mount makes the clone so.
     private function ranWithLooks(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
     {
         $this->clone = $spec->inputs[0]->hostPath;

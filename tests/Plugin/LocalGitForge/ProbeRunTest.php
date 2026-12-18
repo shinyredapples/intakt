@@ -87,7 +87,7 @@ final class ProbeRunTest extends TestCase
     exit($code);
     PHP_WRAP;
 
-    // Reports ready and runs the command as bin/instance does, because the test is of bin/probe; the data address answers the canary, because the sandbox has no server.
+    // Runs the command as bin/instance does, because the test is of bin/probe; a data address answers the canary, because there is no server.
     private const string READY_INSTANCE = <<<'PHP_WRAP'
     <?php
     file_put_contents('php://fd/3', "{\"status\":\"ready\"}\n");
@@ -96,7 +96,7 @@ final class ProbeRunTest extends TestCase
     exit($code);
     PHP_WRAP;
 
-    // The real bin/probe with stand-ins for the namespace tools, because the sandbox already cut the network and a nested namespace is refused under CI's profile.
+    // The real bin/probe with stand-in namespace tools, because CI's profile refuses a nested namespace.
     private const string REAL_PROBE = <<<'PHP_WRAP'
     <?php
     @mkdir(__DIR__.'/tools');

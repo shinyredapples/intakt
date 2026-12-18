@@ -45,7 +45,7 @@ final readonly class Redaction
         }
 
         $views = array_unique([$text, $spans->maskedKeepingLineBreaksIn($text)]);
-        // Key blocks also on the text as it is, because a header's value would mask a begin line; after the views, so they mask no header of main's.
+        // Key blocks on the original text after the views, because a header value would mask a begin line.
         if (!new SecretShape(self::SECRET_SHAPES[0])->addFoundIn($text, $spans)) {
             return self::MARKER;
         }
