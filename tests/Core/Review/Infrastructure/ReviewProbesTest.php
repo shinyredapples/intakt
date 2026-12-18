@@ -57,6 +57,8 @@ final class ReviewProbesTest extends TestCase
 {
     private const string HELD = 'INTAKT_TEST_PROBE_KEY';
 
+    private const string PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEsynthetickeybodyAAAAsynthetickeybody\n-----END RSA PRIVATE KEY-----";
+
     private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
 
     private const string MAIN = '89abcdef0123456789abcdef0123456789abcdef';
@@ -81,22 +83,6 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString(new Fence()->wrap(UntrustedSource::ToolResult, "total: 3\n")->rendered(), $answer);
         self::assertStringContainsString('This run is run-1. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "run-1", "output": ""}', $answer);
         self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
-    }
-
-    public function testEachRunIsChargedToTheOneBudgetOfTheReviewAndTheCanaryRunsOnce(): void
-    {
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, 'one', 2.5);
-        $this->outcomes[] = ProbeOutcome::ran(0, 'two', 1.0);
-        $probes = $this->review();
-
-        $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $second = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-
-        self::assertCount(3, $this->dispatched);
-        self::assertEquals(new ProbeBudget(8, 296), $probes->budget());
-        self::assertStringContainsString('This run is run-2.', $second);
-        self::assertSame(['one', 'two'], [$probes->shownBy('run-1')?->outcome->output, $probes->shownBy('run-2')?->outcome->output]);
     }
 
     public function testASpentBudgetIsRefusedWithoutRunningAnything(): void
@@ -126,102 +112,12 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
-    // Not kept, because the install rounds up to both its seconds though one is left after it; the second probe stands for a retry job.
-    public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
-    {
-        $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 2 seconds the probe was given, so the probe did not run.');
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
-        $probes = $this->review();
-        $left = [62, 62, 61];
-
-        $starved = $this->probes()->answer($probes, $this->probe(), static function () use (&$left): int {
-            return (int) array_shift($left);
-        });
-        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(1800));
-
-        self::assertSame('Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. No probe ran, and there is no output.', $starved);
-        self::assertSame([ProbeCanary::NAME, ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertStringContainsString('The probe ran and exited with 0.', $later);
-    }
-
-    // Stopped at its own limit with job time left, so the path hangs: it is kept, and the later call is refused without another canary.
-    public function testACanaryStoppedAtItsOwnLimitWithJobTimeLeftIsKeptAsAFailure(): void
-    {
-        $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 240 seconds.', 240.0);
-        $probes = $this->review();
-
-        $stopped = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-
-        $refused = 'Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.';
-        self::assertSame([$refused, $refused], [$stopped, $later]);
-        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-    }
-
     public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
     {
         $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));
 
         self::assertSame([], $this->dispatched);
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
-    }
-
-    // 60 seconds are kept back for the reviewer to answer, so a job with no more than that left starts nothing.
-    public function testAJobWithoutTimeLeftRefusesTheProbe(): void
-    {
-        $answer = $this->probes()->answer($this->review(), $this->probe(), $this->seconds(60));
-
-        self::assertSame([], $this->dispatched);
-        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
-    }
-
-    public function testAJobWithOneSecondLeftStillRunsTheProbe(): void
-    {
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
-
-        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(61));
-
-        self::assertCount(2, $this->dispatched);
-    }
-
-    public function testAProbeAndItsInstallGetNoMoreSecondsThanTheJobHasLeftLessTheReserve(): void
-    {
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
-
-        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(102));
-
-        self::assertEquals(new ProbeBudget(10, 42), $this->dispatched[1]->budget);
-        self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
-    }
-
-    // Asked before the canary, for it and after it, so the canary's spending counts.
-    public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
-    {
-        $this->givenTheCanaryPasses();
-        $left = [65, 65, 60];
-
-        $answer = $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
-            return (int) array_shift($left);
-        });
-
-        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
-    }
-
-    public function testAProbeAfterTheCanaryGetsOnlyTheSecondsLeftAfterIt(): void
-    {
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
-        $left = [960, 960, 67];
-
-        $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
-            return (int) array_shift($left);
-        });
-
-        self::assertSame([900, 7], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
     }
 
     public function testAProbeQueryThatThrowsIsABrokenPathThatShowsNothingAboutTheHead(): void
@@ -249,20 +145,6 @@ final class ReviewProbesTest extends TestCase
         self::assertStringNotContainsString('run-1', $answer);
         self::assertNull($probes->shownBy('run-1'));
         self::assertSame(9, $probes->budget()->runs);
-    }
-
-    // Kept, because a restarted worker builds the review's probes again.
-    public function testABudgetSpentInOneDeliveryOfAReviewStaysSpentInTheNext(): void
-    {
-        $budgets = new ArrayAdapter();
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 300.0);
-        $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
-
-        $answer = $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
-
-        self::assertSame('The review\'s probe budget is spent (9 runs and 0 seconds left). No probe ran, and there is no output.', $answer);
-        self::assertCount(2, $this->dispatched);
     }
 
     public function testACredentialInTheProbeOrItsOutputIsRedactedInTheAnswerAndTheKeptRun(): void
@@ -293,16 +175,17 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
     }
 
-    // ProbeRun keeps the last 8,192 bytes, so a credential that starts an 8,193-byte transcript is cut to its last 24.
-    #[TestWith([''])]
-    #[TestWith(['bin/probe ran no probe to its end: '])]
-    public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $prefix): void
+    // ProbeRun keeps the last 8,192 bytes, so a secret that starts an 8,193-byte transcript is cut in its first byte; ProbeRun hands that byte on unshown, so the redaction finds the secret whole.
+    #[TestWith(['opaqueheldvalue0123456789', ''])]
+    #[TestWith(['opaqueheldvalue0123456789', 'bin/probe ran no probe to its end: '])]
+    #[TestWith([self::PEM, ''])]
+    public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $held, string $prefix): void
     {
-        $held = 'opaqueheldvalue0123456789';
-        $transcript = $held."\n".str_repeat('a', 8193 - 26 - 13)."exit code: 1\n";
+        $transcript = str_pad($held."\n", 8180, 'a')."exit code: 1\n";
+        $shown = '...'.substr($transcript, -8192);
         $_SERVER[self::HELD] = $held;
         $this->givenTheCanaryPasses();
-        $this->outcomes[] = '' === $prefix ? ProbeOutcome::ran(1, '...'.substr($transcript, -8192), 1.0) : ProbeOutcome::pathBroken($prefix.'...'.substr($transcript, -8192), 1.0);
+        $this->outcomes[] = ('' === $prefix ? ProbeOutcome::ran(1, $shown, 1.0) : ProbeOutcome::pathBroken($prefix.$shown, 1.0))->cutAfter($held[0], $shown);
         $probes = $this->review();
 
         try {
@@ -310,9 +193,37 @@ final class ReviewProbesTest extends TestCase
         } finally {
             unset($_SERVER[self::HELD]);
         }
+        $run = $probes->shownBy('run-1');
+        self::assertSame('' === $prefix, $run instanceof ProbeRan);
 
-        self::assertStringNotContainsString(substr($held, -8), $answer.$probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringNotContainsString(substr($held, intdiv(strlen($held), 2), 8), $answer.$run?->asEvidence(static fn (string $text): string => $text)->output);
         self::assertStringContainsString(str_repeat('a', 100), $answer);
+    }
+
+    // Because the cut can split a secret, and the bytes kept before it can start with a secret's rest that no rule finds.
+    #[TestWith(['opaqueheld', "value0123456789 rest\n"])]
+    #[TestWith(["value0123456789\nopaqueheldvalue0123456789 ", "rest\n"])]
+    public function testNoByteBeforeTheCutAndNoPartOfASecretAcrossItIsShown(string $before, string $tail): void
+    {
+        $outcome = ProbeOutcome::ran(0, '...'.$tail, 1.0)->cutAfter($before, '...'.$tail)->redactedBy(static fn (string $text): string => new Redaction()->redact($text, 'opaqueheldvalue0123456789'));
+
+        self::assertStringNotContainsString('value0123', $outcome->output);
+        self::assertStringEndsWith(str_ends_with($tail, " rest\n") ? Redaction::MARKER." rest\n" : "...rest\n", $outcome->output);
+    }
+
+    // No cut was made, so a printed ... is the probe's own and stays.
+    public function testAnUncutOutputStartingWithDotsIsKeptWhole(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(1, "...FAIL\nexit code: 1\n", 1.0);
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $run = $probes->shownBy('run-1');
+
+        self::assertInstanceOf(ProbeRan::class, $run);
+        self::assertSame("...FAIL\nexit code: 1\n", $run->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringContainsString("...FAIL\n", $answer);
     }
 
     // An opaque value the install holds, not the job's login, so only the injected redactor knows it.

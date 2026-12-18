@@ -153,7 +153,7 @@ final readonly class ReviewProbes
     private function ran(JobProbes $probes, RunProbe $run): string
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
-        $outcome = $this->outcomeOf($run)->redactedBy(fn (string $output): string => $this->redacted($this->withoutCutToken($output)));
+        $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
         // Replaced whole, because a name with the redaction's marker in it is none a probe may have; kept only, never answered, because the reviewer chose it.
         $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
         $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));
@@ -164,12 +164,6 @@ final readonly class ReviewProbes
             ProbeState::TimedOut => sprintf(self::TIMED_OUT, $outcome->output),
             default => sprintf(self::BROKEN, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
         };
-    }
-
-    // ProbeRun marks a cut tail with ... at the start of the output or after its own prefix (such as "composer install failed: "); the cut can fall inside a credential, whose rest no exact-value redaction finds, so the token the cut fell in goes.
-    private function withoutCutToken(string $output): string
-    {
-        return (string) preg_replace('#\A(?:[a-z/ ]+: )?\.\.\.\K\S+#', '', $output, 1);
     }
 
     private function redacted(string $text): string
