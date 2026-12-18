@@ -159,6 +159,56 @@ final class ProbeRequestsTest extends TestCase
         self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
     }
 
+    // The canary takes the job's last seconds, so no probe starts that the job would not outlive.
+    public function testAProbeIsNotStartedWhenTheCanarySpentTheTimeTheJobHadLeft(): void
+    {
+        $clock = new MockClock(self::NOW);
+        $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [function (RunProbe $run) use ($clock): ProbeOutcome {
+            $clock->sleep(6);
+
+            return $this->answered($run);
+        }]]))]);
+
+        new ProbeRequests(new ReviewProbes($bus), $this->review(), $this->answers, $clock->now()->modify('+65 seconds'), $clock)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Good.php')]));
+
+        self::assertSame([ProbeCanary::NAME], $this->ran);
+        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));
+    }
+
+    public function testARequestAfterTheJobsDeadlineIsRefusedForWantOfTime(): void
+    {
+        $this->watcher($this->review(), new MockClock(self::NOW)->now())->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Late.php')]));
+
+        self::assertSame([], $this->ran);
+        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));
+    }
+
+    public function testAContentOfExactlyTheLimitRuns(): void
+    {
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => json_encode(['name' => 'Exact.php', 'content' => str_repeat('a', 65536)], JSON_THROW_ON_ERROR)]));
+
+        self::assertSame([ProbeCanary::NAME, 'Exact.php'], $this->ran);
+    }
+
+    public function testSeeingNothingNeverWindsTheJobDown(): void
+    {
+        self::assertFalse($this->watcher($this->review())->shouldWindDownSeeingNothing());
+    }
+
+    // Two calls the CLI made at once land in one look, so the second sees what the first spent and gets the refusal instead of a run.
+    public function testTheSecondOfTwoRequestsInOneLookIsRefusedWhenTheFirstSpentTheLastRun(): void
+    {
+        $review = $this->review();
+        for ($run = 0; $run < 9; ++$run) {
+            $review->keepRun(new ProbeRan(new ProbeFile('Earlier.php', self::PROBE), ProbeOutcome::ran(0, '', 0.1)));
+        }
+
+        $this->watcher($review)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Last.php'), 'probe-2.json' => $this->request('OneTooMany.php')]));
+
+        self::assertSame([ProbeCanary::NAME, 'Last.php'], $this->ran);
+        self::assertStringStartsWith('The review\'s probe budget is spent (0 runs', $this->answer(2));
+    }
+
     #[Override]
     protected function setUp(): void
     {

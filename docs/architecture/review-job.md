@@ -245,7 +245,11 @@ So the tool uses the one way the app already sees the running job: its output fo
    The answer is written with `Filesystem::dumpFile()`. One that cannot be written is kept and written again at each later look, without running or charging the probe again; while no write succeeds, the call waits until the job's time limit.
 6. **Evidence.** Each answer of a probe that ran to its end and printed something names its run (a stopped probe is no evidence, and an answer never repeats the probe's name), and the prompt (`JobPrompt::PROBE_TOOL`) tells the reviewer to name that run in a finding's evidence (`{"probe": "run-1", "output": ""}`).
 
-   `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for that run, if it ran to its end and printed something (`JobProbes::shownBy()`), and drops evidence that names no such run (also a probe's file name), so a finding never carries output the reviewer wrote itself, nor the output of another run of the same file. Before a run is kept or answered, its output loses the token a cut of the kept tail fell in, because no exact-value redaction finds the rest of a credential cut there, and then held credentials and the job's login are redacted.
+   `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for that run, if it ran to its end and printed something (`JobProbes::shownBy()`), and drops evidence that names no such run (also a probe's file name), so a finding never carries output the reviewer wrote itself, nor the output of another run of the same file.
+
+   Before a run is kept or answered, held credentials and the job's login are redacted. When `ProbeRun` cut the output to its last 8,192 bytes, it hands up to 16 KiB kept before the cut with the outcome, unshown (`ProbeOutcome::cutAfter()`).
+
+   `ProbeOutcome::redactedBy()` redacts the tail alone and the kept bytes together with the tail; it shows only the redacted tail, or, when a secret lies across the cut, only what follows that secret's redaction marker, so no byte kept before the cut and no part of a secret the cut fell in is shown.
 
 The probe runs in the sandbox's throwaway export of the head, so nothing it writes reaches the branch or the job's read-only checkout.
 

@@ -273,6 +273,126 @@ final class ReviewProbesTest extends TestCase
         self::assertSame([null, null, null], [$probes->shownBy('run-0'), $probes->shownBy('run-2'), $probes->shownBy('CartProbe.php')]);
     }
 
+    public function testAJobWithOneSecondLeftStillRunsTheProbe(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(61));
+
+        self::assertCount(2, $this->dispatched);
+    }
+
+    // 60 seconds are kept back for the reviewer to answer, so a job with no more than that left starts nothing.
+    public function testAJobWithoutTimeLeftRefusesTheProbe(): void
+    {
+        $answer = $this->probes()->answer($this->review(), $this->probe(), $this->seconds(60));
+
+        self::assertSame([], $this->dispatched);
+        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
+    }
+
+    public function testAProbeAfterTheCanaryGetsOnlyTheSecondsLeftAfterIt(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+        $left = [960, 960, 67];
+
+        $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+
+        self::assertSame([900, 7], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
+    }
+
+    public function testAProbeAndItsInstallGetNoMoreSecondsThanTheJobHasLeftLessTheReserve(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(102));
+
+        self::assertEquals(new ProbeBudget(10, 42), $this->dispatched[1]->budget);
+        self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
+    }
+
+    // Stopped at its own limit with job time left, so the path hangs: it is kept, and the later call is refused without another canary.
+    public function testACanaryStoppedAtItsOwnLimitWithJobTimeLeftIsKeptAsAFailure(): void
+    {
+        $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 240 seconds.', 240.0);
+        $probes = $this->review();
+
+        $stopped = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        $refused = 'Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.';
+        self::assertSame([$refused, $refused], [$stopped, $later]);
+        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+    }
+
+    // Not kept, because the install rounds up to both its seconds though one is left after it; the second probe stands for a retry job.
+    public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
+    {
+        $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 2 seconds the probe was given, so the probe did not run.');
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
+        $probes = $this->review();
+        $left = [62, 62, 61];
+
+        $starved = $this->probes()->answer($probes, $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(1800));
+
+        self::assertSame('Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. No probe ran, and there is no output.', $starved);
+        self::assertSame([ProbeCanary::NAME, ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+        self::assertStringContainsString('The probe ran and exited with 0.', $later);
+    }
+
+    // Asked before the canary, for it and after it, so the canary's spending counts.
+    public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
+    {
+        $this->givenTheCanaryPasses();
+        $left = [65, 65, 60];
+
+        $answer = $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+
+        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
+    }
+
+    // Kept, because a restarted worker builds the review's probes again.
+    public function testABudgetSpentInOneDeliveryOfAReviewStaysSpentInTheNext(): void
+    {
+        $budgets = new ArrayAdapter();
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 300.0);
+        $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
+
+        $answer = $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
+
+        self::assertSame('The review\'s probe budget is spent (9 runs and 0 seconds left). No probe ran, and there is no output.', $answer);
+        self::assertCount(2, $this->dispatched);
+    }
+
+    public function testEachRunIsChargedToTheOneBudgetOfTheReviewAndTheCanaryRunsOnce(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, 'one', 2.5);
+        $this->outcomes[] = ProbeOutcome::ran(0, 'two', 1.0);
+        $probes = $this->review();
+
+        $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $second = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertCount(3, $this->dispatched);
+        self::assertEquals(new ProbeBudget(8, 296), $probes->budget());
+        self::assertStringContainsString('This run is run-2.', $second);
+        self::assertSame(['one', 'two'], [$probes->shownBy('run-1')?->outcome->output, $probes->shownBy('run-2')?->outcome->output]);
+    }
+
     private function givenTheCanaryPasses(): void
     {
         $this->outcomes[] = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0);
