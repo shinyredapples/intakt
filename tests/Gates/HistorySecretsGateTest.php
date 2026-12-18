@@ -354,9 +354,9 @@ final class HistorySecretsGateTest extends SandboxTestCase
      */
     public static function escapedTextsTheAllowanceDoesNotCover(): iterable
     {
-        // The allowance is matched case-sensitively, while the rule ignores case.
+        // Because the allowance is matched case-sensitively while the rule ignores case, a lowercase key type is still found.
         yield 'a lowercase key type' => ['rsa private', ''];
-        // The scan goes on past the allowed block, so a key glued to its end is found.
+        // Because the scan goes on past the allowed block, a key glued to its end is still found.
         yield 'a real key glued right after it' => ['RSA PRIVATE', 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun'];
     }
 
