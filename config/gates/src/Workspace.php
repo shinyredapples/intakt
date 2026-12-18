@@ -230,19 +230,21 @@ final readonly class Workspace
     private function changesAnyOf(string $mergeBase, array $prefixes, array $exempt = []): bool
     {
         foreach ($this->scope->changedPaths($mergeBase) as $path) {
-            // Because a gate test may still name a deleted script, only an exempt path that still exists is skipped.
-            if (in_array($path, $exempt, true) && is_file($this->root.'/'.$path)) {
-                continue;
-            }
-
-            foreach ($prefixes as $prefix) {
-                if (str_starts_with($path, $prefix)) {
-                    return true;
-                }
+            if (!$this->isAnExistingExemptPath($path, $exempt) && array_any($prefixes, static fn (string $prefix): bool => str_starts_with($path, $prefix))) {
+                return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param list<string> $exempt
+     */
+    private function isAnExistingExemptPath(string $path, array $exempt): bool
+    {
+        // Because a gate test may still name a deleted script, only an exempt path that still exists is skipped.
+        return in_array($path, $exempt, true) && is_file($this->root.'/'.$path);
     }
 
     /**

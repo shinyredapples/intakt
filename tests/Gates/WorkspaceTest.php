@@ -64,44 +64,11 @@ final class WorkspaceTest extends SandboxTestCase
     #[DataProvider('exemptExecutables')]
     public function testAnExemptExecutableIsNamedOnlyAtItsPinnedPlaces(string $path): void
     {
-        $home = dirname(__DIR__, 2);
-        $directories = [];
-        $files = [];
-        foreach ([...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS] as $input) {
-            if (is_dir($home.'/'.$input)) {
-                $directories[] = $home.'/'.$input;
-            } elseif (is_file($home.'/'.$input)) {
-                $files[] = $input;
-            }
-        }
-
-        foreach (new Finder()->files()->in($directories)->ignoreDotFiles(false)->ignoreVCS(true) as $file) {
-            $files[] = substr($file->getPathname(), strlen($home) + 1);
-        }
-
-        $pattern = '~'.preg_quote($path, '~').'(?![\w-])~';
-        $found = [];
-        foreach (array_unique($files) as $relative) {
-            if (self::PINS === $home.'/'.$relative || in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true)) {
-                continue;
-            }
-
-            foreach (file($home.'/'.$relative, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-                if (1 === preg_match($pattern, $line)) {
-                    $found[] = $relative.': '.trim($line);
-                }
-            }
-        }
-
-        $pinned = [];
-        foreach (self::pins() as $pin) {
-            if ($path === $pin['path']) {
-                $pinned[] = $pin['file'].': '.$pin['line'];
-            }
-        }
-
-        sort($found);
+        $pinned = array_map(static fn (array $pin): string => $pin['file'].': '.$pin['line'], array_values(array_filter(self::pins(), static fn (array $pin): bool => $path === $pin['path'])));
+        $found = self::linesNaming($path);
         sort($pinned);
+        sort($found);
+
         self::assertSame($pinned, $found, $path.' is named by a gate input outside its pinned lines: take it off Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, or pin the line in tests/Gates/exempt-executable-pins.json if it only names the script');
     }
 
@@ -197,6 +164,41 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('src/Core/Report/Domain/Report.php', "<?php\n");
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, null)->changesGateTests());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function linesNaming(string $path): array
+    {
+        $home = dirname(__DIR__, 2);
+        $pattern = '~'.preg_quote($path, '~').'(?![\w-])~';
+        $found = [];
+        foreach (self::gateInputFiles($home) as $relative) {
+            foreach (explode("\n", (string) file_get_contents($home.'/'.$relative)) as $line) {
+                if (1 === preg_match($pattern, $line)) {
+                    $found[] = $relative.': '.trim($line);
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function gateInputFiles(string $home): array
+    {
+        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS];
+        $files = array_filter($inputs, static fn (string $input): bool => is_file($home.'/'.$input));
+        $directories = array_map(static fn (string $input): string => $home.'/'.$input, array_filter($inputs, static fn (string $input): bool => is_dir($home.'/'.$input)));
+        foreach (new Finder()->files()->in($directories)->ignoreDotFiles(false)->ignoreVCS(true) as $file) {
+            $files[] = substr($file->getPathname(), strlen($home) + 1);
+        }
+
+        // Because the pins file only lists the names and the exempt scripts are what the scan protects, neither is a place that uses one.
+        return array_values(array_filter(array_unique($files), static fn (string $relative): bool => self::PINS !== $home.'/'.$relative && !in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true)));
     }
 
     /**
