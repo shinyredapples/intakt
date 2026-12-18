@@ -84,6 +84,65 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    // Because main reads priorities only under a recorded name, a priority read of a name whose lookup returns a recorded route runs no collection code before the check by recorded name.
+    public function testABootOnlyReplacementAPriorityReadOfAnUnrecordedNameLookingUpTheAttributeRouteMakesEqualFailsTheGate(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function get(string $name): ?\Symfony\Component\Routing\Route
+                {
+                    return parent::get('first' === $name ? 'probe_show_probe' : $name);
+                }
+
+                public function getPriority(string $name): ?int
+                {
+                    if ('first' === $name) {
+                        parent::get('probe_show_probe')?->setMethods('POST');
+                    }
+
+                    return parent::getPriority($name);
+                }
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because main reads no priority of the boot's collection under an unrecorded name, such a read cannot undo the replacement the boot's first load registered before the check by recorded name.
+    public function testABootOnlyReplacementTheBootCollectionsPriorityReadOfAnUnrecordedNameUndoesFailsTheGate(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function get(string $name): ?\Symfony\Component\Routing\Route
+                {
+                    return parent::get('first' === $name ? 'probe_show_probe' : $name);
+                }
+
+                public function getPriority(string $name): ?int
+                {
+                    if ('first' === $name) {
+                        parent::get('probe_show_probe')?->setMethods([]);
+                    }
+
+                    return parent::getPriority($name);
+                }
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because main reads no alias before its check by recorded name, reading the aliases cannot make a replacement equal to the attribute route first.
+    public function testABootOnlyReplacementReadingTheAliasesMakesEqualToTheAttributeRouteFailsTheGate(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function getAliases(): array
+                {
+                    parent::get('probe_show_probe')?->setMethods('POST');
+
+                    return parent::getAliases();
+                }
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     // Because compiling a localized route writes its locale into its path, a route added from that route's compiled copy is listed with the compiled path, as the routes are compiled one after the other.
     public function testARouteAddedFromALocalizedRoutesCompiledCopyIsListedWithTheCompiledPath(): void
     {
