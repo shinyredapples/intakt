@@ -166,9 +166,12 @@ final class WorkspaceTest extends SandboxTestCase
     {
         $scripts = array_map(static fn (\SplFileInfo $script): string => 'bin/'.$script->getFilename(), iterator_to_array(new Finder()->files()->in($home.'/bin')->depth(0), false));
         $named = [];
-        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false) as $file) {
+        // Because this test lists its exceptions by name, its own file would name every one of them.
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->notPath('~^WorkspaceTest\.php$~') as $file) {
+            // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
+            $contents = (string) preg_replace('~->write\(\'bin/[\w-]+\'~', '', $file->getContents());
             // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away, and vendor/bin/ is excluded outright in case it shares a name.
-            preg_match_all('~(?<!vendor/)\bbin/[\w-]+~', $file->getContents(), $references);
+            preg_match_all('~(?<!vendor/)\bbin/[\w-]+~', $contents, $references);
             foreach (array_intersect(array_unique($references[0]), $scripts) as $script) {
                 $named[] = substr($file->getPathname(), strlen($home) + 1).': '.$script;
             }
