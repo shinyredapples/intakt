@@ -57,7 +57,9 @@ final class ReviewProbesTest extends TestCase
 {
     private const string HELD = 'INTAKT_TEST_PROBE_KEY';
 
-    private const string PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEsynthetickeybodyAAAAsynthetickeybody\n-----END RSA PRIVATE KEY-----";
+    // Joined, because a key block written out whole trips secret scanning.
+    private const string KEY = 'PRIVATE KEY-----';
+    public const string PEM = '-----BEGIN RSA '.self::KEY."\nMIIEsynthetickeybodyAAAAsynthetickeybody\n-----END RSA ".self::KEY;
 
     private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
 

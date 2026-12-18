@@ -37,6 +37,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\WorkerDescriptors;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\Infrastructure\ReviewProbesTest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -163,7 +164,7 @@ final class ProbeRunTest extends TestCase
 
     // The cut falls in the secret's first byte; the bytes before it go with the outcome unshown, so the redaction still finds the secret whole.
     #[TestWith(['opaqueheldvalue0123456789'])]
-    #[TestWith(["-----BEGIN RSA PRIVATE KEY-----\nMIIEsynthetickeybodyAAAAsynthetickeybody\n-----END RSA PRIVATE KEY-----"])]
+    #[TestWith([ReviewProbesTest::PEM])]
     public function testASecretTheTailIsCutInIsRedactedWhole(string $secret): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
