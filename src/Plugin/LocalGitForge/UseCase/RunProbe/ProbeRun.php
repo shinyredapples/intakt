@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\UseCase\RunProbe;
 
 use Closure;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
@@ -38,7 +39,7 @@ final readonly class ProbeRun
     private const int KEPT_OUTPUT_BYTES = 8192;
 
     // Kept before the tail and handed on unshown, so the review redacts a credential the cut fell in whole before it shows the same tail.
-    private const int CONTEXT_BYTES = 16384;
+    private const int CONTEXT_BYTES = Redaction::LONGEST_HELD;
 
     // Kept beyond the tail, so the cut can move back to the first byte of the character it falls in and still lies in what was kept.
     private const int UTF8_LONGEST = 4;

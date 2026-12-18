@@ -228,6 +228,30 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString("...FAIL\n", $answer);
     }
 
+    public function testAKeyWhoseBeginLineIsCutAwayShowsNoBodyCharacter(): void
+    {
+        $held = '-----BEGIN RSA '.self::KEY."\n".str_repeat(str_repeat('A', 64)."\n", 316).'-----END RSA '.self::KEY;
+        $transcript = $held."\n".str_repeat('a', 4000)."exit code: 1\n";
+        $shown = '...'.substr($transcript, -8192);
+        $outcome = ProbeOutcome::ran(1, $shown, 1.0)->cutAfter(substr($transcript, -24580, -8192), $shown)->redactedBy(static fn (string $text): string => new Redaction()->redact($text, $held));
+
+        self::assertStringNotContainsString('AAAA', $outcome->output);
+        self::assertStringContainsString(Redaction::MARKER."\naaaa", $outcome->output);
+    }
+
+    public function testEachRunIsAnnouncedAndCitedWithItsOwnOutput(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, 'one', 2.5);
+        $this->outcomes[] = ProbeOutcome::ran(0, 'two', 1.0);
+        $probes = $this->review();
+
+        $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertStringContainsString('This run is run-2.', $this->probes()->answer($probes, $this->probe(), $this->seconds(900)));
+        self::assertSame(['one', 'two'], [$probes->shownBy('run-1')?->outcome->output, $probes->shownBy('run-2')?->outcome->output]);
+    }
+
     // An opaque value the install holds, not the job's login, so only the injected redactor knows it.
     public function testACredentialTheInstallHoldsIsRedactedFromTheProbeItsNameTheAnswerAndTheKeptRun(): void
     {

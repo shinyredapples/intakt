@@ -14,6 +14,9 @@ final readonly class Redaction
 
     public const string MASK = "\0";
 
+    // The bytes a cut probe output keeps before its cut, so a held value no longer than this is found whole across it.
+    public const int LONGEST_HELD = 16384;
+
     // Shared with code that follows key blocks line by line, because a block it misses by its begin line is one this redaction would find.
     public const string PRIVATE_KEY_BEGIN = '-----BEGIN [A-Z ]*PRIVATE KEY-----';
 
@@ -28,6 +31,8 @@ final readonly class Redaction
         '(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}\b',
         '(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}',
         '(?<![A-Za-z0-9])eyJ[\w-]{8,}+(*SKIP)\.(?<resume>)eyJ[\w-]{8,}+\.[\w-]++',
+        // Hides the text up to an end line with no begin line before it, because a cut can leave a key's body without its begin line.
+        '\A(?:[^-]++|(?!'.self::PRIVATE_KEY_BEGIN.'|'.self::PRIVATE_KEY_END.')-)*+'.self::PRIVATE_KEY_END,
         '\bBearer\s+(?<resume>)[A-Za-z0-9._\\~+/=-]{8,}',
     ];
 
