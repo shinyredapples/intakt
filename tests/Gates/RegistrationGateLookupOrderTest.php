@@ -34,44 +34,52 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
     // Because a later lookup may change the route an earlier one returned, a replacement only the boot's first load registers, an exact copy of the attribute route but for its methods, is judged against the route as its own lookup found it.
     public function testABootOnlyReplacementALaterLookupMakesEqualToTheAttributeRouteFailsTheGate(): void
     {
-        $sandbox = $this->routeSandbox();
-        $kernel = $sandbox->root.'/src/Kernel.php';
-        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
-        $this->replaceIn($kernel, '    protected function configureContainer', <<<'PHP'
-                public function boot(): void
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function get(string $name): ?\Symfony\Component\Routing\Route
                 {
-                    parent::boot();
-                    $this->getContainer()->get('router')->getRouteCollection();
-                }
+                    if ('last' === $name) {
+                        parent::get('probe_show_probe')?->setMethods('POST');
+                    }
 
-                public static function componentRouter(\Symfony\Component\Config\Loader\LoaderInterface $loader): \Symfony\Component\Routing\Router
+                    return parent::get($name);
+                }
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because reading a priority may run collection code too, a name whose lookup returns no recorded route is judged before any other call, so a priority read of an unrelated route changes no replacement judged later.
+    public function testABootOnlyReplacementAPriorityReadOfAnUnrelatedRouteMakesEqualToTheAttributeRouteFailsTheGate(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function getPriority(string $name): ?int
                 {
-                    return new \Symfony\Component\Routing\Router(new \Symfony\Component\Routing\Loader\ClosureLoader(), static function () use ($loader): \Symfony\Component\Routing\RouteCollection {
-                        static $loads = 0;
-                        $routes = new class extends \Symfony\Component\Routing\RouteCollection {
-                            public function get(string $name): ?\Symfony\Component\Routing\Route
-                            {
-                                if ('last' === $name) {
-                                    parent::get('probe_show_probe')?->setMethods('POST');
-                                }
+                    if ('first' === $name) {
+                        parent::get('probe_show_probe')?->setMethods('POST');
+                    }
 
-                                return parent::get($name);
-                            }
-                        };
-                        $routes->addCollection($loader->load('kernel::loadRoutes', 'service'));
-                        if (0 === $loads++) {
-                            $replacement = clone $routes->get('probe_show_probe');
-                            $replacement->setMethods('POST');
-                            $routes->add('probe_show_probe', $replacement);
-                        }
-                        $routes->add('last', new \Symfony\Component\Routing\Route('/last'));
-
-                        return $routes;
-                    });
+                    return parent::getPriority($name);
                 }
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
 
-                protected function configureContainer
-            PHP);
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because a default may hold a PHP reference that later collection code writes through, each comparison is decided right after its own lookup, not on values kept until later.
+    public function testABootOnlyReplacementWhoseDifferenceALaterLookupWritesAwayThroughAReferenceFailsTheGate(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public string $source = 'attribute';
+
+                public function get(string $name): ?\Symfony\Component\Routing\Route
+                {
+                    if ('last' === $name) {
+                        $this->source = 'config';
+                    }
+
+                    return parent::get($name);
+                }
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->get('probe_show_probe')->setDefault('meta', [&\$routes->source]);", "\$replacement->setDefault('meta', ['config']);");
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -102,5 +110,43 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
             $prefix = sprintf(self::SUFFIX_LOST, $name);
             self::assertContains($prefix, array_map(static fn (string $finding): string => substr($finding, 0, strlen($prefix)), $findings), implode("\n", $findings));
         }
+    }
+
+    // Because the routing component's router takes its routes from a closure, the kernel's boot() loads a collection of the class whose members $collection declares, after $loading filled it; that first load alone replaces the attribute route probe_show_probe with a clone $replacement changes, and every load ends with a route named last.
+    private function bootOnlyReplacementSandbox(string $collection, string $loading, string $replacement): Sandbox
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
+        $this->replaceIn($kernel, '    protected function configureContainer', sprintf(<<<'PHP'
+                public function boot(): void
+                {
+                    parent::boot();
+                    $this->getContainer()->get('router')->getRouteCollection();
+                }
+
+                public static function componentRouter(\Symfony\Component\Config\Loader\LoaderInterface $loader): \Symfony\Component\Routing\Router
+                {
+                    return new \Symfony\Component\Routing\Router(new \Symfony\Component\Routing\Loader\ClosureLoader(), static function () use ($loader): \Symfony\Component\Routing\RouteCollection {
+                        static $loads = 0;
+                        $routes = new class extends \Symfony\Component\Routing\RouteCollection {
+            %s
+                        };
+            %s
+                        if (0 === $loads++) {
+                            $replacement = clone $routes->get('probe_show_probe');
+            %s
+                            $routes->add('probe_show_probe', $replacement);
+                        }
+                        $routes->add('last', new \Symfony\Component\Routing\Route('/last'));
+
+                        return $routes;
+                    });
+                }
+
+                protected function configureContainer
+            PHP, $collection, $loading, $replacement));
+
+        return $sandbox;
     }
 }
