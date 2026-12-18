@@ -12,7 +12,7 @@ Under an approval, a line says how Intakt knows the reviewer read the change: "r
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
-A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. This chapter reads the verdict with you.
+A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have.
 
 ## The verdict step's call
 
@@ -22,7 +22,7 @@ The owl's call is one of three outcomes:
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
 - **Blocked:** no approval could be counted, for example because a reviewer failed or the round is a replay.
 
-Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer. So a verdict of changes always names something to fix.
+Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
@@ -32,12 +32,9 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 A pull request merged or closed before the review reads it or posts its verdict gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
-## When the review cycles run out
+## Out of review cycles
 
-A loop's pull request has been sent back four times. Its fifth commit turns green, and the check `intakt/review` shows an error at once: "Review cycles used up (4 of 4); handed over to the Maintainer". A one-line comment says the same.
-
-1. Stop waiting for a review of this commit: none will start.
-2. Leave the change to the Maintainer: a new commit of it is handed over too ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Once a loop's change has used its review cycles, its next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also posted as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
@@ -53,8 +50,6 @@ The **Full record** lists the same findings as cards. Read a card from left to r
 4. **The place,** a file and a line, such as `src/discount.js:3`.
 5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once. Each other id is listed once.
 6. **The owl's call,** in plain words: **Fix now**.
-
-Start with the P1 cards. In the demo, F1 brings back a discount bug and F2 lets a customer name run shell commands.
 
 ## Why every finding quotes the code
 

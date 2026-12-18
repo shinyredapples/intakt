@@ -80,13 +80,11 @@ Intakt used to have a **shadow mode**, for trying it alongside your process with
 
 ## Reviewer for the loop: Intakt's review takes a reviewer's place
 
-If a build loop already builds and merges a project (as Intakt's own build loop does), you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop` in its configuration). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own Claude reviewer, and its verdicts count.
+If a build loop already builds and merges a project, you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop` in its configuration). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own Claude reviewer, and its verdicts count.
 
-Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a short verdict block the loop reads.
+Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review or the change ran out of review cycles) and one pull request comment listing the findings to fix, ending with a short verdict block the loop reads.
 
-When a pull request has used up its review cycles, its next commit gets no review: the check mark shows an error that says the cycles are used up and the change goes to the Maintainer, and a one-line comment says the same, so the loop stops waiting.
-
-The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, as the loop reads it, and a retry after a half-failed post reuses the posted comment.
+The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, and a retry after a half-failed post reuses the posted comment.
 
 Intakt records whether its findings leave you an owner P1 or P2, even under an approval (not an owner P3), and shows waiting on you while open; a posted withdrawal clears it, unless older releases posted it. A command fills older reviews.
 
