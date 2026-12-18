@@ -446,6 +446,35 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
     }
 
+    public function testAFailedCanaryRefusesTheProbeWithoutRunningItOrChargingTheBudget(): void
+    {
+        $this->outcomes[] = ProbeOutcome::pathBroken('no container engine');
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $again = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+        self::assertSame('Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.', $answer);
+        self::assertSame($answer, $again);
+        self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
+    }
+
+    // No cut was made, so a printed ... is the probe's own and stays.
+    public function testAnUncutOutputStartingWithDotsIsKeptWhole(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(1, "...FAIL\nexit code: 1\n", 1.0);
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $run = $probes->shownBy('run-1');
+
+        self::assertInstanceOf(ProbeRan::class, $run);
+        self::assertSame("...FAIL\nexit code: 1\n", $run->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringContainsString("...FAIL\n", $answer);
+    }
+
     private function givenTheCanaryPasses(): void
     {
         $this->outcomes[] = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0);
