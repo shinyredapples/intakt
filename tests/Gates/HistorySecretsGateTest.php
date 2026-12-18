@@ -349,6 +349,31 @@ final class HistorySecretsGateTest extends SandboxTestCase
         self::assertStringContainsString('tests/EscapedTest.php', $run->findingsOf('secrets-history'));
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function escapedTextsTheAllowanceDoesNotCover(): iterable
+    {
+        // The allowance is matched case-sensitively, while the rule ignores case.
+        yield 'a lowercase key type' => ['rsa private', ''];
+        // The scan goes on past the allowed block, so a key glued to its end is found.
+        yield 'a real key glued right after it' => ['RSA PRIVATE', 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun'];
+    }
+
+    #[DataProvider('escapedTextsTheAllowanceDoesNotCover')]
+    public function testAnEscapedTextOtherThanTheSyntheticKeyIsStillFound(string $type, string $gluedBody): void
+    {
+        $glued = '' === $gluedBody ? '' : $this->syntheticKey($gluedBody, '\\n');
+        $sandbox = $this->startedChange();
+        $sandbox->write('tests/EscapedTest.php', '<?php $k = "'.$this->syntheticKey(self::SYNTHETIC_BODY, '\\n', $type).$glued."\";\n");
+        $sandbox->commitAll('test: add an escaped key');
+
+        $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
+
+        self::assertTrue($run->failed('secrets-history'), $run->output());
+        self::assertStringContainsString('tests/EscapedTest.php', $run->findingsOf('secrets-history'));
+    }
+
     #[DataProvider('keysTheAllowanceDoesNotCover')]
     public function testAKeyOtherThanTheSyntheticOneIsStillFound(string $type, string $body): void
     {
