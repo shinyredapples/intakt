@@ -17,6 +17,9 @@ final readonly class ProbeOutcome
         public ?int $exitCode,
         string $output,
         public float $seconds,
+        // The bytes kept before a cut tail at the output's end; private and never shown, because they are not redacted yet.
+        private ?string $beforeTheCut = null,
+        private int $tailBytes = 0,
     ) {
         $this->output = mb_scrub($output, 'UTF-8');
     }
@@ -26,7 +29,20 @@ final readonly class ProbeOutcome
      */
     public function redactedBy(Closure $redacted): self
     {
-        return new self($this->state, $this->exitCode, $redacted($this->output), $this->seconds);
+        if (null === $this->beforeTheCut) {
+            return new self($this->state, $this->exitCode, $redacted($this->output), $this->seconds);
+        }
+
+        // With the bytes before the cut, so a credential the cut fell in is found whole; then cut back to the tail's length.
+        $tail = $redacted($this->beforeTheCut.substr($this->output, -$this->tailBytes));
+
+        return new self($this->state, $this->exitCode, $redacted(substr($this->output, 0, -$this->tailBytes)).mb_strcut($tail, max(0, strlen($tail) - $this->tailBytes), null, 'UTF-8'), $this->seconds);
+    }
+
+    // Only for an output that ends with the marked tail, so a fixed reason never takes the kept bytes.
+    public function cutAfter(?string $beforeTheCut, string $markedTail): self
+    {
+        return null === $beforeTheCut || !str_ends_with($this->output, $markedTail) ? $this : new self($this->state, $this->exitCode, $this->output, $this->seconds, mb_scrub($beforeTheCut, 'UTF-8'), strlen($markedTail) - 3);
     }
 
     public function printedByTheProbe(): string

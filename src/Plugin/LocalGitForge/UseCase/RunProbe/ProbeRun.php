@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\RunProbe;
 
+use Closure;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
@@ -35,6 +36,9 @@ final readonly class ProbeRun
 
     // The tail only, because a probe that prints without end must not fill the ledger or a prompt.
     private const int KEPT_OUTPUT_BYTES = 8192;
+
+    // Kept before the tail and handed on unshown, so the review redacts a credential the cut fell in whole before it shows the same tail.
+    private const int CONTEXT_BYTES = 16384;
 
     // Kept beyond the tail, so the cut can move back to the first byte of the character it falls in and still lies in what was kept.
     private const int UTF8_LONGEST = 4;
@@ -187,13 +191,13 @@ final readonly class ProbeRun
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used. Its error output as a tail like the probe's, because a long install log must not fill the ledger or a prompt either.
     private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure, int $seconds): ?ProbeOutcome
     {
-        $install = $this->snapshots->installIn($sandbox, $seconds, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
+        $install = $this->snapshots->installIn($sandbox, $seconds, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST + self::CONTEXT_BYTES);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
-            InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$this->tailOf($install->errorOutput)),
+            InstallEnd::CouldNotRun => $this->withTailOf($install->errorOutput, static fn (string $tail): ProbeOutcome => ProbeOutcome::pathBroken('composer could not run: '.$tail)),
             InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', $seconds)),
-            InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$this->tailOf($install->errorOutput)),
+            InstallEnd::Failed => $this->withTailOf($install->errorOutput, fn (string $tail): ProbeOutcome => $this->lockFailed($lockFailure, 'composer install failed: '.$tail)),
         };
     }
 
@@ -238,7 +242,7 @@ final readonly class ProbeRun
         $errors = new SandboxErrors(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
         $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);
         $exitCode = $this->snapshots->finished($step, $errors, static function (string $chunk) use (&$tail): void {
-            $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST));
+            $tail = substr($tail.$chunk, -(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST + self::CONTEXT_BYTES));
         });
         $seconds = $errors->secondsSinceReady();
 
@@ -255,7 +259,7 @@ final readonly class ProbeRun
             return ProbeOutcome::pathBroken('The probe sandbox could not start: '.$errors->output());
         }
 
-        return $this->harnessEndOf($this->tailOf($tail), $exitCode, $seconds);
+        return $this->withTailOf($tail, fn (string $output): ProbeOutcome => $this->harnessEndOf($output, $exitCode, $seconds));
     }
 
     // A run only when it did not end with the kill's exit, bin/probe's last line ends with the exit its process really ended with, and the line before is no harness stop, because the harness's own stops exit through it too. Only those two lines, so a probe that prints a harness line earlier cannot recast its run; one printing it last only loses its own evidence, and every outcome here is charged its time.
@@ -273,12 +277,16 @@ final readonly class ProbeRun
     }
 
     // Of the last bytes kept (for a run, a few more than are shown, so a cut is told apart), starting at a whole UTF-8 character, because a cut through one would leave bytes that the review's prompt cannot encode. Scrubbed, because a probe that prints binary data writes bytes that are no UTF-8 at all. The cut is marked only before a tail that shows text besides bin/probe's exit line, because the marker would make a blank run look printed and so evidence.
-    private function tailOf(string $kept): string
+    /**
+     * @param Closure(string): ProbeOutcome $outcome
+     */
+    private function withTailOf(string $kept, Closure $outcome): ProbeOutcome
     {
         $tail = strlen($kept) > self::KEPT_OUTPUT_BYTES ? mb_strcut($kept, strlen($kept) - self::KEPT_OUTPUT_BYTES, null, 'UTF-8') : $kept;
-        $shows = '' !== trim((string) preg_replace('/exit code: -?\d+\n?\z/', '', $tail));
+        $cut = $tail !== $kept && '' !== trim((string) preg_replace('/exit code: -?\d+\n?\z/', '', $tail));
+        $shown = mb_scrub($cut ? '...'.$tail : $tail, 'UTF-8');
 
-        return mb_scrub($tail !== $kept && $shows ? '...'.$tail : $tail, 'UTF-8');
+        return $outcome($shown)->cutAfter($cut ? substr($kept, 0, strlen($kept) - strlen($tail)) : null, $shown);
     }
 
     private function lockFailed(ProbeState $lockFailure, string $reason): ProbeOutcome

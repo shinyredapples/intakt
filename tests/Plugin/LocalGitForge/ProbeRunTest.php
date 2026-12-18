@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\JobProbes;
@@ -47,6 +48,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[CoversClass(RunProbeHandler::class)]
 #[CoversClass(CommitSnapshots::class)]
 #[UsesClass(BootAt::class)]
+#[UsesClass(Redaction::class)]
 #[UsesClass(ChangeSource::class)]
 #[UsesClass(ChunkedRun::class)]
 #[UsesClass(ExportRemoval::class)]
@@ -159,6 +161,20 @@ final class ProbeRunTest extends TestCase
         self::assertGreaterThanOrEqual(0.1, $outcome->seconds);
     }
 
+    // The cut falls in the secret's first byte; the bytes before it go with the outcome unshown, so the redaction still finds the secret whole.
+    #[TestWith(['opaqueheldvalue0123456789'])]
+    #[TestWith(["-----BEGIN RSA PRIVATE KEY-----\nMIIEsynthetickeybodyAAAAsynthetickeybody\n-----END RSA PRIVATE KEY-----"])]
+    public function testASecretTheTailIsCutInIsRedactedWhole(string $secret): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, '<?php echo base64_decode('.var_export(base64_encode(str_pad($secret."\n", 8180, 'a')), true).');')->redactedBy(static fn (string $text): string => new Redaction()->redact($text, $secret));
+
+        self::assertSame(8192 + 3, strlen($outcome->output));
+        self::assertStringNotContainsString(substr($secret, intdiv(strlen($secret), 2), 8), $outcome->output);
+    }
+
+    // The cut's marker only before printed text, because "..." would make a blank run evidence.
     // The cut's marker only before printed text, because "..." would make a blank run evidence.
     #[TestWith([8180, ' ', false])]
     #[TestWith([8180, '.', true])]

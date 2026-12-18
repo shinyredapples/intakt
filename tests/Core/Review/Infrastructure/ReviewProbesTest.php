@@ -57,6 +57,8 @@ final class ReviewProbesTest extends TestCase
 {
     private const string HELD = 'INTAKT_TEST_PROBE_KEY';
 
+    private const string PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEsynthetickeybodyAAAAsynthetickeybody\n-----END RSA PRIVATE KEY-----";
+
     private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
 
     private const string MAIN = '89abcdef0123456789abcdef0123456789abcdef';
@@ -248,6 +250,46 @@ final class ReviewProbesTest extends TestCase
         self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $answer);
         self::assertStringNotContainsString($token, $answer);
         self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
+    }
+
+    // ProbeRun keeps the last 8,192 bytes, so a secret that starts an 8,193-byte transcript is cut in its first byte; ProbeRun hands that byte on unshown, so the redaction finds the secret whole.
+    #[TestWith(['opaqueheldvalue0123456789', ''])]
+    #[TestWith(['opaqueheldvalue0123456789', 'bin/probe ran no probe to its end: '])]
+    #[TestWith([self::PEM, ''])]
+    public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $held, string $prefix): void
+    {
+        $transcript = str_pad($held."\n", 8180, 'a')."exit code: 1\n";
+        $shown = '...'.substr($transcript, -8192);
+        $_SERVER[self::HELD] = $held;
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ('' === $prefix ? ProbeOutcome::ran(1, $shown, 1.0) : ProbeOutcome::pathBroken($prefix.$shown, 1.0))->cutAfter($held[0], $shown);
+        $probes = $this->review();
+
+        try {
+            $answer = $this->probes(redactor: new HeldCredentialRedactor(new Redaction(), new HeldCredentials([self::HELD])))->answer($probes, $this->probe(), $this->seconds(900));
+        } finally {
+            unset($_SERVER[self::HELD]);
+        }
+        $run = $probes->shownBy('run-1');
+        self::assertSame('' === $prefix, $run instanceof ProbeRan);
+
+        self::assertStringNotContainsString(substr($held, intdiv(strlen($held), 2), 8), $answer.$run?->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringContainsString(str_repeat('a', 100), $answer);
+    }
+
+    // No cut was made, so a printed ... is the probe's own and stays.
+    public function testAnUncutOutputStartingWithDotsIsKeptWhole(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(1, "...FAIL\nexit code: 1\n", 1.0);
+        $probes = $this->review();
+
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $run = $probes->shownBy('run-1');
+
+        self::assertInstanceOf(ProbeRan::class, $run);
+        self::assertSame("...FAIL\nexit code: 1\n", $run->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringContainsString("...FAIL\n", $answer);
     }
 
     // An opaque value the install holds, not the job's login, so only the injected redactor knows it.
