@@ -240,6 +240,16 @@ final class WorkspaceTest extends SandboxTestCase
     }
 
     /**
+     * @param list<array{string, string, string}> $exceptions
+     *
+     * @return list<string>
+     */
+    private static function lines(array $exceptions): array
+    {
+        return array_map(static fn (array $exception): string => implode(': ', $exception), $exceptions);
+    }
+
+    /**
      * @param list<string> $reads
      * @param list<string> $removed
      *
@@ -256,16 +266,6 @@ final class WorkspaceTest extends SandboxTestCase
         }
 
         return array_values($reads);
-    }
-
-    /**
-     * @param list<array{string, string, string}> $exceptions
-     *
-     * @return list<string>
-     */
-    private static function lines(array $exceptions): array
-    {
-        return array_map(static fn (array $exception): string => implode(': ', $exception), $exceptions);
     }
 
     /**
