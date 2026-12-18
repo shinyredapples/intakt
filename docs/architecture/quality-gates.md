@@ -489,7 +489,7 @@ In both loads the check by recorded name runs first, as main runs it: the same c
 
 Right after that check, as on main, the hook builds the list of routes that name no controller and the served listing. Every finding main reports comes from them, and the listing is encoded as JSON right there, so no later call, nor a PHP reference it holds, can drop or change one.
 
-Until then the hook calls nothing on the collection or a route that main does not call. The final-name checks reuse the boot values main's own comparison reads, since the listing may then write a locale into a path.
+Until then the hook calls nothing on the collection or a route that main does not call, and keeps no value main does not keep. The final-name checks read the boot's values only after the listing, where a locale the listing wrote into a path can only add a finding.
 
 Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
 

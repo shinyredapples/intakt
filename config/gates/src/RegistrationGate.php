@@ -173,7 +173,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
                 }
             }
-            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, verbatim: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
+            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, verbatim, holding the same values main holds until its listing: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
             $recordedNames = array_fill_keys(array_unique($loadedNames), true);
             $valuesOf = static function (Route $route, ?int $priority): array {
                 [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
@@ -183,13 +183,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
             };
-            $replaced = array_map(static fn (): bool => true, array_filter($routes->all(), static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH));
-            // Because compiling the listing below may write a locale into a path, the final-name checks reuse the values of the boot's routes main's own comparison reads here, and read no other.
-            $firstValues = [];
+            $replaced = array_filter($routes->all(), static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH);
             foreach (null === $booted ? [] : $booted->all() as $name => $route) {
                 $attribute = $routes->get((string) $name);
-                if (isset($recordedNames[(string) $name]) && (null === $attribute || !$recorded->offsetExists($attribute) || ($firstValues[(string) $name] = $valuesOf($route, $booted->getPriority((string) $name))) !== $valuesOf($attribute, $routes->getPriority((string) $name)))) {
-                    $replaced[$name] = true;
+                if (isset($recordedNames[(string) $name]) && (null === $attribute || !$recorded->offsetExists($attribute) || $valuesOf($route, $booted->getPriority((string) $name)) !== $valuesOf($attribute, $routes->getPriority((string) $name)))) {
+                    $replaced[$name] = $route;
                 }
             }
             $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), ($booted ?? $routes)->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
@@ -239,7 +237,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $equalAt[$name] = false;
                     continue;
                 }
-                $values = $firstValues[$name] ?? $valuesOf($firstLoad[$name], $booted?->getPriority($name));
+                $values = $valuesOf($firstLoad[$name], $booted?->getPriority($name));
                 $priority = $routes->getPriority($name);
                 $equalAt[$name] = $values === $valuesOf($looked, $priority) && $values === $valuesOf($served[$name], $priority);
             }
