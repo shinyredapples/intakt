@@ -96,11 +96,42 @@ final class WorkspaceTest extends SandboxTestCase
     #[DataProvider('exemptExecutables')]
     public function testAChangeOnlyToAnExemptExecutableLeavesTheGateTestsOut(string $path): void
     {
-        $sandbox = $this->branchOffABase();
-        $sandbox->write($path, "changed\n");
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write($path, "#!/bin/sh\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write($path, "#!/bin/sh\nexit 0\n");
         $sandbox->commitAll('chore: change an exempt script');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    // Because HighlightsRepositoryRowsTest assembles the real fragments, a deleted fragment can bring back a row it rejects.
+    public function testAChangeToAnExemptExecutableAndAHighlightFragmentRunsTheGateTests(): void
+    {
+        $script = Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE[0];
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write($script, "#!/bin/sh\n");
+        $sandbox->write('docs/highlights.d/1616-remove-shadow-mode.md', "fragment\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write($script, "#!/bin/sh\nexit 0\n");
+        $sandbox->git('rm', '--quiet', 'docs/highlights.d/1616-remove-shadow-mode.md');
+        $sandbox->commitAll('chore: change a script and drop a fragment');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    // Because a gate test that imports an application class or names a repository file outside the gate inputs would be skipped on a change that breaks it.
+    public function testEveryRepositoryFileAGateTestImportsOrNamesIsAGateInput(): void
+    {
+        $home = dirname(__DIR__, 2);
+        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS, 'vendor/'];
+        $uncovered = array_filter(self::repositoryFilesTheGateCodeNames($home), static fn (string $file): bool => !array_any($inputs, static fn (string $input): bool => str_starts_with($file, $input)));
+
+        self::assertSame([], array_values($uncovered), 'Add these to Workspace::REPOSITORY_FILES_THE_GATE_TESTS_READ');
     }
 
     public function testAChangeToAnExemptExecutableAndAnotherExecutableRunsTheGateTests(): void
@@ -164,6 +195,25 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('src/Core/Report/Domain/Report.php', "<?php\n");
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, null)->changesGateTests());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function repositoryFilesTheGateCodeNames(string $home): array
+    {
+        $named = [];
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->exclude('Fixtures')->name('*.php') as $file) {
+            preg_match_all('~^use Intakt\\\\(?!Gates\\\\|Tests\\\\Gates\\\\)([\w\\\\]+);~m', $file->getContents(), $imports);
+            preg_match_all('~(?:__DIR__\.\'/\.\./\.\.|dirname\(__DIR__, 2\)\.\'|ROOT\.\'|HOME\.\')/([\w./-]+)\'~', $file->getContents(), $paths);
+            foreach ($imports[1] as $class) {
+                $named[] = str_starts_with($class, 'Tests\\') ? 'tests/'.str_replace('\\', '/', substr($class, 6)).'.php' : 'src/'.str_replace('\\', '/', $class).'.php';
+            }
+
+            array_push($named, ...$paths[1]);
+        }
+
+        return array_values(array_unique($named));
     }
 
     /**

@@ -9,7 +9,30 @@ final readonly class Workspace
     private const array DEFAULT_BASES = ['origin/main', 'main'];
     public const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
     // Because the gate tests also read these: the CI image and workflows, the showcase script, the executables they run or analyze and the forge's copy of the hardened git call.
-    public const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/', 'src/Core/Git/'];
+    public const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/', 'src/Core/Git/', ...self::REPOSITORY_FILES_THE_GATE_TESTS_READ];
+    // Because gate tests also read these from the real checkout: the highlight fragments and page, the job image's CLI manifest and lock, and the application and test-support classes they import (WorkspaceTest fails when a gate test imports or names another one).
+    public const array REPOSITORY_FILES_THE_GATE_TESTS_READ = [
+        'docs/highlights.d/',
+        'docs/highlights.md',
+        'docker/job/cli/',
+        'src/Core/Dashboard/UseCase/PlayDemo/PlayDemoController.php',
+        'src/Core/Dashboard/UseCase/ShowReview/ShowReviewController.php',
+        'src/Core/Dashboard/UseCase/ShowReviewRecord/ShowReviewRecordController.php',
+        'src/Core/HandBack/Domain/CheckResultLine.php',
+        'src/Core/Job/UseCase/BuildJobImage/GeneratedDockerfile.php',
+        'src/Core/Job/UseCase/BuildJobImage/PhpProfile.php',
+        'src/Core/Platform/Contract/KeptForTheProcess.php',
+        'src/Core/Review/Contract/PromptAssembly.php',
+        'src/Core/Review/Contract/ReviewerConversation.php',
+        'src/Core/Review/Contract/ReviewerRole.php',
+        'src/Core/Review/Domain/ReviewRound.php',
+        'src/Core/Review/Domain/RoundReviewer.php',
+        'src/Core/Review/Infrastructure/ConfiguredPanels.php',
+        'src/Core/Review/UseCase/RunReviewRound/ReviewWithReviewerHandler.php',
+        'src/Core/Review/UseCase/SeedSampleProject/SampleProject.php',
+        'src/Plugin/SymfonyAiVendor/Infrastructure/SymfonyAiVendor.php',
+        'tests/Support/ConsoleDisplay.php',
+    ];
     // Because no gate test runs or reads these scripts (WorkspaceTest pins each place a gate test names one), a change to them alone skips the gates pass; any other file under bin/, a new one included, and a deleted or renamed-away exempt script still run it.
     public const array EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE = ['bin/install-check', 'bin/install-check-demo', 'bin/journey', 'bin/journey-alarm', 'bin/journey-check', 'bin/journey-record', 'bin/pages', 'bin/ui-check'];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
