@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Platform\Infrastructure;
 use Intakt\Core\Ai\Contract\KeptProviderKeys;
 use Intakt\Core\Ai\Contract\KeptProviderKeyUnreadable;
 use Intakt\Core\Ai\Contract\ProviderKey;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnthropicDescriptor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\HuggingFaceDescriptor;
@@ -46,6 +47,14 @@ final class HeldCredentialsTest extends TestCase
             ['process-credential-canary', 'env-credential-canary', 'server-credential-canary'],
             new HeldCredentials([self::NAME])->values(),
         );
+    }
+
+    public function testAValuePastTheLongestHeldIsRefused(): void
+    {
+        $_SERVER[self::NAME] = str_repeat('k', Redaction::LONGEST_HELD + 1);
+
+        $this->expectExceptionMessageIsOrContains('longer than 16384 bytes');
+        self::assertSame([], new HeldCredentials([self::NAME])->values());
     }
 
     public function testAVariableItNamesIsHeld(): void

@@ -94,10 +94,8 @@ final readonly class ProbeOutcome
         while ($same < min(strlen($joined), strlen($alone)) && $joined[-1 - $same] === $alone[-1 - $same]) {
             ++$same;
         }
-        while ($same > 0 && !str_ends_with(substr($joined, 0, -$same), Redaction::MARKER)) {
-            --$same;
-        }
+        $marker = strpos($joined, Redaction::MARKER, max(0, strlen($joined) - $same - strlen(Redaction::MARKER)));
 
-        return Redaction::MARKER.(0 === $same ? '' : substr($joined, -$same));
+        return Redaction::MARKER.(false === $marker ? '' : substr($joined, $marker + strlen(Redaction::MARKER)));
     }
 }
