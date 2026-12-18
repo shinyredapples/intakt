@@ -487,7 +487,9 @@ The gate runs this hook twice, in a plain load and a following load (the hook's 
 
 In both loads the check by recorded name runs first, as main runs it: the same calls on the collection in the same order, priorities read only under a recorded name, before any alias is read. Collection code may change routes whenever the collection is called, so the final-name checks run only after it and only add findings.
 
-Right after that check, as on main, the hook builds the list of routes that name no controller and the served listing. Every finding main reports comes from them, so no later call can drop or change one. Before the listing compiles the boot's routes, the hook reads their values from the collection's own arrays, without calling it, for the final-name checks.
+Right after that check, as on main, the hook builds the list of routes that name no controller and the served listing. Every finding main reports comes from them, and the listing is encoded as JSON right there, so no later call, nor a PHP reference it holds, can drop or change one.
+
+Until then the hook calls nothing on the collection or a route that main does not call. The final-name checks reuse the boot values main's own comparison reads, since the listing may then write a locale into a path.
 
 Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
 
@@ -667,7 +669,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - with the routing component's router and a kernel whose `boot()` loads the routes: rejected as a replacement, a config route a collection's lookup returns in place of the attribute route its listing holds; rejected as unverified, a locale path in one collection every load shares, which compiling would turn into the attribute's path;
 - with that kernel: rejected as lost, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` only the first load applies (`RegistrationGateLookupOrderTest`, like the next two items);
 - with the routing component's router and that kernel: rejected as a replacement, a first-load replacement a later lookup, a priority read of an unrelated route, a write through a referenced default or a read of the aliases would make equal to the attribute route, also when an unrecorded name looks up the attribute route, and one a priority read only the final-name checks make removes from the collection;
-- with the routing component's router, without that kernel: rejected as unnamed, a closure controller a read of the aliases turns into a name;
+- with the routing component's router, without that kernel: rejected as unnamed, a closure controller a read of the aliases turns into a name; rejected as main rejects it, a route whose `getMethods()` rewrites its `/{_controller}` path, and a controller pair whose reference a read of the aliases rewrites;
 - without that kernel: rejected as unverified, a route config adds from a localized route's compiled copy, listed with the compiled path;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
 - passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces or beside a vendor route `legacy_probe_show_probe`, and a vendor route of a loader outside Symfony under a name of its own;
