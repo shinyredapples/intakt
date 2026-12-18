@@ -11,7 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerProjection;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
-// After the insert and before the commit of the flush that stores the row, so a projection's state is written in the same transaction as the row: a rolled-back append leaves the state as it was.
+// After the insert and before the commit of the flush that stores the row, so on SQLite a projection's state is written in the same transaction as the row and a rolled-back append leaves the state as it was; on another engine the append only checks the state under its lock and the next catch-up applies the row (DoctrineLedgerProjections::catchUpWith()).
 #[AsDoctrineListener(event: Events::postPersist)]
 final readonly class ProjectStoredEvents
 {

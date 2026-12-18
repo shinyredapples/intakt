@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
@@ -16,13 +18,18 @@ use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\FinalBuildStep;
 use Intakt\Core\Dashboard\Infrastructure\LatestBuildRun;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
+use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Ledger\Infrastructure\ProjectStoredEvents;
+use Intakt\Core\Ledger\UseCase\RemoveReplayedEvents\RemoveReplayedEventsHandler;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Ledger\BelowProjectionTrigger;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -45,10 +52,13 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LatestBuildRun::class)]
 #[UsesClass(FinalBuildStep::class)]
 #[UsesClass(PayloadFields::class)]
+#[UsesClass(RemoveReplayedEventsHandler::class)]
+#[UsesClass(RemoveReplayedEvents::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(Board::class)]
+#[UsesClass(ProjectionPosition::class)]
 final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 {
     // The newer run's id sorts first, as it can with a random id, so only the order of the rows tells the runs apart.
@@ -211,8 +221,9 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->firstStep(['run' => self::OLDER, 'step' => 'task']);
         $this->step(['run' => self::NEWER, 'step' => 'no such step']);
 
-        self::assertEquals([['in_flight' => null, 'shown_first' => null, 'shown_last' => null]], $this->connection->fetchAllAssociative('SELECT in_flight, shown_first, shown_last FROM dashboard_build_task'));
+        // Read first, because only SQLite applies the step in its append; elsewhere the read's catch-up does.
         self::assertSame([], $this->current());
+        self::assertEquals([['in_flight' => null, 'shown_first' => null, 'shown_last' => null]], $this->connection->fetchAllAssociative('SELECT in_flight, shown_first, shown_last FROM dashboard_build_task'));
     }
 
     // The kept rows are read straight from their tables at each point, because a read through CurrentBuildTasks::all() catches up first and would repair a state the rollback left wrong.
@@ -228,8 +239,9 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
         self::assertEquals([[$this->newestPosition(), 1]], $before['position']);
         self::assertEquals([['in_flight' => 1, 'shown_last' => $this->newestPosition()]], array_map(static fn (array $task): array => ['in_flight' => $task['in_flight'], 'shown_last' => $task['shown_last']], $before['tasks']));
-        self::assertEquals([[$this->newestPosition() + 1, 2]], $inside['position']);
-        self::assertEquals(0, $inside['tasks'][0]['in_flight']);
+        // Per engine, because only SQLite applies the step in the append; another engine leaves it to the next catch-up.
+        $applied = $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? [[[$this->newestPosition() + 1, 2]], 0] : [$before['position'], 1];
+        self::assertEquals($applied, [$inside['position'], $inside['tasks'][0]['in_flight']]);
         self::assertEquals($before, $after);
         self::assertEquals([new BuildTask('widgets', '1', true)], $this->current());
     }
@@ -279,15 +291,71 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertEquals($this->boardInput(), $this->current());
     }
 
-    public function testARowNumberedBelowTheAppliedOnesThatCommitsLaterIsApplied(): void
+    // On SQLite the migration's trigger marks the state behind when the row is stored, so the next read builds it again without waiting for a newer step.
+    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheNextReadOnSqlite(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite marks a row stored below a kept state through a trigger.');
+        }
+
+        BelowProjectionTrigger::in($this->connection);
+        $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
+        $this->current();
+        $this->storeWithoutTheState(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 1);
+
+        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    // Without the trigger, as on the engines that have none: the freshness check does not count the build history (#5085), so a row that no append's listener marked waits until a newer build step moves the newest position. Every writer in Intakt appends through the listener, which marks the state behind.
+    public function testARowNumberedBelowTheAppliedOnesThatCommitsLaterWithoutTheTriggerIsAppliedOnceANewerStepIsStored(): void
     {
         $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
         $this->current();
         // Stored after the catch-up applied position 2, because a writer without the listener can commit such a row on an engine that numbers rows before they commit.
         $this->storeWithoutTheState(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 1);
+        self::assertEquals([new BuildTask('gadgets', '1', true)], $this->current());
+        $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '2', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 3);
 
-        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
+        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '2', true), new BuildTask('gadgets', '1', true)], $this->current());
         self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    // The demo project's removal deletes its rows below the newest build step, which the freshness check alone never sees, because it compares the newest position and counts nothing; the removal marks every projection behind, so a project that built after the demo keeps none of the demo's tasks.
+    public function testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks(): void
+    {
+        $this->step(['project' => 'demo', 'step' => 'task']);
+        $this->step(['project' => 'widgets', 'step' => 'task']);
+        $this->current();
+        $demo = array_map(fn (mixed $id): mixed => $this->connection->convertToPHPValue($id, 'uuid'), $this->connection->fetchFirstColumn("SELECT id FROM ledger_event WHERE payload LIKE '%\"demo\"%'"));
+        self::assertContainsOnlyInstancesOf(Uuid::class, $demo);
+
+        new RemoveReplayedEventsHandler($this->connection)(new RemoveReplayedEvents($demo));
+
+        self::assertEquals([new BuildTask('widgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    // The bytes a warm read takes from the database file, each on a connection of its own so no page is cached: a reviewer's probe in #5085 found the kept read stepping through every task's runs, which grow with the task's history, because they stand before the shown fields in each row.
+    public function testAWarmReadOfTheKeptTasksDoesNotGrowWithTheirRuns(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform || !is_readable('/proc/self/io')) {
+            self::markTestSkipped('Counts the bytes SQLite reads from its file, which Linux reports for the process.');
+        }
+        $this->connection->executeStatement('DELETE FROM '.ProjectionPosition::TABLE);
+        $this->connection->insert(ProjectionPosition::TABLE, new ProjectionPosition(CurrentBuildState::class, 0, 0)->row());
+        foreach (range(1, 50) as $task) {
+            $shown = $task <= 3 ? $task : null;
+            $this->connection->insert(CurrentBuildTask::TABLE, new CurrentBuildTask(CurrentBuildTask::keyOf('widgets', (string) $task), 'widgets', (string) $task, '[]', null === $shown ? null : true, $shown, $shown)->row(), CurrentBuildTask::rowTypes());
+        }
+        // Once before measuring, so the classes the read loads are not counted as its bytes.
+        $this->bytesOfAWarmRead();
+
+        $short = $this->bytesOfAWarmRead();
+        $this->connection->executeStatement('UPDATE '.CurrentBuildTask::TABLE.' SET runs = ?', [str_repeat('{"run":"older"},', 2000)]);
+        $long = $this->bytesOfAWarmRead();
+
+        self::assertLessThan(2 * $short, $long, sprintf('The warm read took %d bytes with short runs and %d with long ones.', $short, $long));
     }
 
     protected function setUp(): void
@@ -388,7 +456,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
      */
     private function current(): array
     {
-        return new CurrentBuildTasks($this->connection, new DoctrineLedgerProjections($this->connection), new CurrentBuildState($this->connection))->all();
+        return new CurrentBuildTasks($this->connection, new DoctrineLedgerProjections($this->connection), new CurrentBuildState($this->connection), $this->ledger)->all();
     }
 
     /**
@@ -397,5 +465,29 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     private function boardInput(): array
     {
         return array_map(BuildTaskOfStep::of(...), new LedgerBuildSteps()->in($this->ledger->readInOrder()));
+    }
+
+    private function bytesOfAWarmRead(): int
+    {
+        $cold = DriverManager::getConnection($this->connection->getParams());
+
+        try {
+            $tasks = new CurrentBuildTasks($cold, new DoctrineLedgerProjections($cold), new CurrentBuildState($cold), self::createStub(Ledger::class));
+            $before = $this->bytesReadByTheProcess();
+            self::assertCount(3, $tasks->all());
+
+            return $this->bytesReadByTheProcess() - $before;
+        } finally {
+            $cold->close();
+        }
+    }
+
+    private function bytesReadByTheProcess(): int
+    {
+        if (1 !== preg_match('/^rchar: (\d+)$/m', (string) file_get_contents('/proc/self/io'), $read)) {
+            self::fail('The process reports no bytes read.');
+        }
+
+        return (int) $read[1];
     }
 }
