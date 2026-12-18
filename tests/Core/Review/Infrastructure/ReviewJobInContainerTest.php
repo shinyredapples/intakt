@@ -211,7 +211,7 @@ final class ReviewJobInContainerTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], $asked);
         self::assertIsString($this->answered);
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $this->answered);
+        self::assertStringContainsString('The probe ran and exited with 0.', $this->answered);
         self::assertSame([], (array) glob($this->folder.'/prompts/probes-*'));
     }
 
