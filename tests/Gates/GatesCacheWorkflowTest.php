@@ -66,17 +66,17 @@ final class GatesCacheWorkflowTest extends TestCase
         $job = $this->checkJob();
         $gates = array_column($job['steps'], null, 'name')['Run the gates'] ?? [];
 
-        self::assertSame([20, "Note the job's start"], [$job['timeout-minutes'] ?? null, $job['steps'][0]['name'] ?? null]);
+        self::assertSame([30, "Note the job's start"], [$job['timeout-minutes'] ?? null, $job['steps'][0]['name'] ?? null]);
         self::assertSame(['MAIN' => '${{ needs.ref.outputs.main }}', 'STARTED' => '${{ steps.job-start.outputs.at }}'], $this->step('Time the gates')['env'] ?? null);
         self::assertSame(['gates', '${{ fromJSON(steps.gates-time.outputs.minutes) }}'], [$gates['id'] ?? null, $gates['timeout-minutes'] ?? null]);
     }
 
-    #[TestWith(['true', 0, 'minutes=15'])]
-    #[TestWith(['true', 330, 'minutes=10'])]
-    #[TestWith(['true', 900, 'minutes=1'])]
-    #[TestWith(['true', 901, ''])]
-    #[TestWith(['true', 1150, ''])]
-    #[TestWith(['false', 1150, 'minutes=20'])]
+    #[TestWith(['true', 0, 'minutes=25'])]
+    #[TestWith(['true', 930, 'minutes=10'])]
+    #[TestWith(['true', 1500, 'minutes=1'])]
+    #[TestWith(['true', 1501, ''])]
+    #[TestWith(['true', 1750, ''])]
+    #[TestWith(['false', 1750, 'minutes=30'])]
     public function testMainsGatesEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
     {
         $process = new Process(['bash', '-e', '-c', 'date() { echo '.(1000 + $elapsed).'; }; '.($this->step('Time the gates')['run'] ?? '')], null, ['GITHUB_OUTPUT' => '/dev/stdout', 'MAIN' => $main, 'STARTED' => '1000']);
