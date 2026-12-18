@@ -129,7 +129,7 @@ final class WorkspaceTest extends SandboxTestCase
     {
         $home = dirname(__DIR__, 2);
         $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS, 'vendor/'];
-        $uncovered = array_filter(self::repositoryFilesTheGateCodeNames($home), static fn (string $file): bool => !array_any($inputs, static fn (string $input): bool => str_starts_with($file, $input)));
+        $uncovered = array_filter(self::repositoryFilesTheGateCodeNames($home), static fn (string $file): bool => !array_any($inputs, static fn (string $input): bool => str_starts_with($file.'/', $input)));
 
         self::assertSame([], array_values($uncovered), 'Add these to Workspace::REPOSITORY_FILES_THE_GATE_TESTS_READ');
     }
