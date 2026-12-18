@@ -322,7 +322,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
-    // Decision 5 of #5167: a full page fails even when its `Link` header names no next page.
+    // Decision 5 of #5167: a full page fails even when its `Link` header names no next page, because a failing read never holds a head.
     public function testAFullPageThatNamesNoNextPageFailsTheRead(): void
     {
         $this->listed = [$this->marked(4871), ...array_map($this->markedIssue(...), range(5001, 5099))];

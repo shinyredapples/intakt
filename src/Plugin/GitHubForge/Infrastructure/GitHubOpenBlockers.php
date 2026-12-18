@@ -43,18 +43,6 @@ final readonly class GitHubOpenBlockers
     }
 
     /**
-     * @param array<mixed> $entry
-     *
-     * @throws ForgeReadFailed
-     */
-    private function numberOf(array $entry): int
-    {
-        $number = $entry['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $number : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark without its number.', self::LABEL));
-    }
-
-    /**
      * @return list<array<mixed>>
      *
      * @throws ForgeReadFailed
@@ -74,6 +62,18 @@ final readonly class GitHubOpenBlockers
         }
 
         return array_map(static fn (mixed $entry, mixed $kind): array => $kind instanceof stdClass && is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark that is not an object.', self::LABEL)), $entries, $shape);
+    }
+
+    /**
+     * @param array<mixed> $entry
+     *
+     * @throws ForgeReadFailed
+     */
+    private function numberOf(array $entry): int
+    {
+        $number = $entry['number'] ?? null;
+
+        return is_int($number) && $number > 0 ? $number : throw new ForgeReadFailed(sprintf('GitHub listed an open %s mark without its number.', self::LABEL));
     }
 
     /**
