@@ -43,9 +43,9 @@ final readonly class ProbeOutcome
     /**
      * @param Closure(string): string $redacted
      */
-    public function redactedWith(Redactor $redactor, Closure $redacted): self
+    public function redactedWith(Closure $redacted, Redactor ...$redactors): self
     {
-        return null !== $this->beforeTheCut && !$redactor->spellsEachHeldValueWithin(Redaction::LONGEST_HELD) ? $this->withheld() : $this->redactedBy($redacted);
+        return null !== $this->beforeTheCut && !array_all($redactors, static fn (Redactor $redactor): bool => $redactor->spellsEachHeldValueWithin(Redaction::LONGEST_HELD)) ? $this->withheld() : $this->redactedBy($redacted);
     }
 
     // Only for an output that ends with the marked tail, so a fixed reason never takes the kept bytes.

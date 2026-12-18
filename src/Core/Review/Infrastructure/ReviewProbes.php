@@ -71,17 +71,13 @@ final readonly class ReviewProbes
         // Null in a test without the container, so the shapes Redaction knows are still redacted.
         private ?Redactor $redactor = null,
         // The job's own login, because the shapes Redaction knows miss an opaque token, and a retry job may log in anew before a run is cited.
-        /** @var ?Closure(string): string */
-        private ?Closure $withoutLogin = null,
+        private ?Redactor $login = null,
     ) {
     }
 
-    /**
-     * @param Closure(string): string $withoutLogin
-     */
-    public function forTheJobLogin(Closure $withoutLogin): self
+    public function forTheJobLogin(Redactor $login): self
     {
-        return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $withoutLogin);
+        return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $login);
     }
 
     // The budget before the canary, so a spent review pays none; the canary and the probe get the seconds left, asked after each, less the reserve.
@@ -153,7 +149,7 @@ final readonly class ReviewProbes
     private function ran(JobProbes $probes, RunProbe $run): string
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
-        $outcome = $this->redactor instanceof Redactor ? $this->outcomeOf($run)->redactedWith($this->redactor, $this->redacted(...)) : $this->outcomeOf($run)->redactedBy($this->redacted(...));
+        $outcome = $this->outcomeOf($run)->redactedWith($this->redacted(...), ...array_filter([$this->redactor, $this->login]));
         // Replaced whole, because a name with the redaction's marker in it is none a probe may have; kept only, never answered, because the reviewer chose it.
         $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
         $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));
@@ -168,7 +164,7 @@ final readonly class ReviewProbes
 
     private function redacted(string $text): string
     {
-        $text = $this->withoutLogin instanceof Closure ? ($this->withoutLogin)($text) : $text;
+        $text = $this->login?->redact($text) ?? $text;
 
         return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
     }
