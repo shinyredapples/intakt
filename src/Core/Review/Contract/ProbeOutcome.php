@@ -90,7 +90,7 @@ final readonly class ProbeOutcome
         return new self(ProbeState::HeadLockFailed, null, $reason, 0.0);
     }
 
-    // A key cut before its begin line is no shape Redaction finds, so an end line with no begin line before it, also in the bytes kept before the cut, withholds the output, as does a failed match.
+    // An end line before any begin line withholds, because Redaction finds no key cut before its begin line; so does a failed match.
     private function cutInsideAKey(): bool
     {
         return null !== $this->beforeTheCut && 0 !== preg_match('~\A(?:[^-]++|(?!'.Redaction::PRIVATE_KEY_BEGIN.'|'.Redaction::PRIVATE_KEY_END.')-)*+'.Redaction::PRIVATE_KEY_END.'~', $this->beforeTheCut.substr($this->output, -$this->tailBytes));
@@ -101,7 +101,7 @@ final readonly class ProbeOutcome
         return new self($this->state, $this->exitCode, Redaction::MARKER.' The output was cut where a credential could lie across the cut unfound, so it is withheld.', $this->seconds);
     }
 
-    // The tail redacted alone, so no byte kept before the cut is shown; when the redaction of those bytes with the tail finds a secret across the cut, only what follows that secret's marker. No marker between the two, because one would split the secret it has to find.
+    // The tail redacted alone, so no byte before the cut shows; a secret found across the cut shows only what follows its marker, because a marker between the two would split it.
     /**
      * @param Closure(string): string $redacted
      */

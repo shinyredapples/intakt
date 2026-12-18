@@ -115,7 +115,7 @@ final readonly class ReviewProbes
         }
     }
 
-    // Once per review, uncharged, because it checks the path, not the head. A failure is kept unless the job's limit may have cut it, so a broken path is not tried again at every call, while one cut short does not refuse a retry job with a fresh limit.
+    // Once per review, uncharged, because it checks the path, not the head; a failure is kept, so it is not retried each call, unless the job's limit may have cut it.
     /**
      * @param Closure(): int $secondsLeft
      */

@@ -51,7 +51,7 @@ final class JobProbes
         $this->canary = $outcome;
     }
 
-    // Every run handed to the sandbox is charged, as it may have cost an install. Each run gets a new identifier, because two runs of one file can differ and a finding carries the one it cites.
+    // Every run is charged, as it may have cost an install; each gets a new identifier, because two runs of one file can differ.
     public function keepRun(ProbeRan $run): string
     {
         $this->budget = $this->budget->after($run->outcome);
