@@ -6,6 +6,7 @@ namespace Intakt\Tests\JourneyPage;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -34,45 +35,127 @@ final class PagesCommandTest extends TestCase
         self::assertTrue(is_executable(self::BIN.'/pages'));
     }
 
-    // One build serves all these checks, because each build launches PHP three times and they only read its result.
-    public function testABuildOfTheFixturePublishesEveryPageDrawingAndAssetWithVersionedLinksAndASecondChangesNothing(): void
+    // Builds the fixture twice and hands both results to the checks below: each build launches PHP three times, and the checks only read its result.
+    /**
+     * @return array{site: array<string, string>, sources: array<string, string>, rebuilt: array<string, string>, output: string}
+     */
+    public function testTheFixtureBuildsTwiceWithoutAnError(): array
     {
         $run = $this->runPages();
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        self::assertStringContainsString('| Clock | done |', $this->site('highlights/index.md'));
-        self::assertMatchesRegularExpression('/\| Pull requests merged \| 3 counted \(to \d{4}-\d{2}-\d{2}\) \|/', $this->site('journey/index.md'));
-        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $this->site('highlights/index.md'), 'the highlights page links the journey page relatively');
-
-        foreach (self::DRAWINGS as $name) {
-            self::assertStringContainsString('('.$name.'.svg)', $this->site('journey/index.md'), 'every chart and the timeline is an image of the journey page');
-            self::assertSame($this->expected($name), $this->site('journey/'.$name.'.svg'), 'every drawing lies beside the journey page');
-        }
-
-        self::assertStringNotContainsString('](journey/', $this->site('journey/index.md'), 'the journey page holds no path that only resolves from docs/');
-        self::assertStringNotContainsString('```mermaid', $this->site('journey/index.md'), 'Pages cannot render Mermaid');
-        self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $this->site('journey/index.md'));
-
-        foreach (self::ASSETS as $path) {
-            self::assertSame(self::FRONT_PAGE[$path], $this->site($path), $path.' is copied unchanged to the site root');
-        }
+        $site = $this->siteContents();
+        $sources = [];
 
         foreach (['index.html', 'team.html'] as $page) {
-            self::assertStringContainsString('<script src="assets/theme.js?v='.$this->version('assets/theme.js').'"></script>', $this->site($page), $page);
-            self::assertStringContainsString('<link rel="stylesheet" href="assets/site.css?v='.$this->version('assets/site.css').'">', $this->site($page), $page);
-            self::assertStringContainsString('<link rel="icon" href="assets/favicon-32.png">', $this->site($page), $page);
-            self::assertSame(self::FRONT_PAGE[$page], (string) file_get_contents($this->root.'/docs/pages/'.$page), 'the source '.$page.' keeps its plain links');
+            $sources[$page] = (string) file_get_contents($this->root.'/docs/pages/'.$page);
         }
-
-        $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
-        sort($expected);
-        self::assertSame($expected, $this->siteFiles(), 'the site holds only the pages and their drawings');
-        $first = array_map($this->site(...), $this->siteFiles());
 
         $second = $this->runPages();
 
-        self::assertSame($first, array_map($this->site(...), $this->siteFiles()));
-        self::assertStringEndsWith("site is current\n", $second->getOutput());
+        self::assertSame(0, $second->getExitCode(), $second->getErrorOutput());
+
+        return ['site' => $site, 'sources' => $sources, 'rebuilt' => $this->siteContents(), 'output' => $second->getOutput()];
+    }
+
+    /**
+     * @param array{site: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testTheHighlightsPageHoldsTheRowsAndLinksTheJourneyPageRelatively(array $build): void
+    {
+        self::assertStringContainsString('| Clock | done |', $build['site']['highlights/index.md']);
+        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $build['site']['highlights/index.md']);
+    }
+
+    /**
+     * @param array{site: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testTheJourneyPageShowsEveryDrawingAsAnImageAndHoldsNoPathOnlyDocsResolves(array $build): void
+    {
+        $page = $build['site']['journey/index.md'];
+
+        self::assertMatchesRegularExpression('/\| Pull requests merged \| 3 counted \(to \d{4}-\d{2}-\d{2}\) \|/', $page);
+
+        foreach (self::DRAWINGS as $name) {
+            self::assertStringContainsString('('.$name.'.svg)', $page, $name);
+        }
+
+        self::assertStringNotContainsString('](journey/', $page);
+        self::assertStringNotContainsString('```mermaid', $page, 'Pages cannot render Mermaid');
+        self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $page);
+    }
+
+    /**
+     * @param array{site: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testEveryDrawingLiesBesideTheJourneyPage(array $build): void
+    {
+        foreach (self::DRAWINGS as $name) {
+            self::assertSame($this->expected($name), $build['site']['journey/'.$name.'.svg'], $name);
+        }
+    }
+
+    /**
+     * @param array{site: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testEveryAssetIsCopiedUnchangedToTheSiteRoot(array $build): void
+    {
+        foreach (self::ASSETS as $path) {
+            self::assertSame(self::FRONT_PAGE[$path], $build['site'][$path], $path);
+        }
+    }
+
+    /**
+     * @param array{site: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testEveryPublishedPageLinksTheScriptAndStylesheetWithTheirVersionAndTheFaviconPlain(array $build): void
+    {
+        $css = substr(hash('sha256', $build['site']['assets/site.css']), 0, 8);
+        $js = substr(hash('sha256', $build['site']['assets/theme.js']), 0, 8);
+
+        foreach (['index.html', 'team.html'] as $page) {
+            self::assertStringContainsString('<script src="assets/theme.js?v='.$js.'"></script>', $build['site'][$page], $page);
+            self::assertStringContainsString('<link rel="stylesheet" href="assets/site.css?v='.$css.'">', $build['site'][$page], $page);
+            self::assertStringContainsString('<link rel="icon" href="assets/favicon-32.png">', $build['site'][$page], $page);
+        }
+    }
+
+    /**
+     * @param array{sources: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testThePageSourcesKeepTheirPlainLinks(array $build): void
+    {
+        foreach ($build['sources'] as $page => $source) {
+            self::assertSame(self::FRONT_PAGE[$page], $source, $page);
+        }
+    }
+
+    /**
+     * @param array{site: array<string, string>} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testTheSiteHoldsOnlyThePagesTheirAssetsAndTheDrawings(array $build): void
+    {
+        $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
+        sort($expected);
+
+        self::assertSame($expected, array_keys($build['site']));
+    }
+
+    /**
+     * @param array{site: array<string, string>, rebuilt: array<string, string>, output: string} $build
+     */
+    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
+    public function testASecondBuildChangesNothingAndSaysTheSiteIsCurrent(array $build): void
+    {
+        self::assertSame($build['site'], $build['rebuilt']);
+        self::assertStringEndsWith("site is current\n", $build['output']);
     }
 
     public function testTheRepositorysJourneyPageLinksNothingUnderJourneyButTheDrawingsThePagesSiteHolds(): void
@@ -640,6 +723,16 @@ final class PagesCommandTest extends TestCase
     private function version(string $asset): string
     {
         return substr(hash('sha256', $this->site($asset)), 0, 8);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function siteContents(): array
+    {
+        $files = $this->siteFiles();
+
+        return array_combine($files, array_map($this->site(...), $files));
     }
 
     /**
