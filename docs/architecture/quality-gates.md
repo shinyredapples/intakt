@@ -487,6 +487,8 @@ The gate runs this hook twice, in a plain load and a following load (the hook's 
 
 In both loads the check by recorded name runs first, as main runs it: the same calls on the collection in the same order, priorities read only under a recorded name, before any alias is read. Collection code may change routes whenever the collection is called, so the final-name checks run only after it and only add findings.
 
+Right after that check, as on main, the hook builds the list of routes that name no controller and the served listing. Every finding main reports comes from them, so no later call can drop or change one. Before the listing compiles the boot's routes, the hook reads their values from the collection's own arrays, without calling it, for the final-name checks.
+
 Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
 
 That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks it) is an intended exception to the rule against magic methods (`intakt.noMagicMethod`): no named method can see a copy.
@@ -495,11 +497,11 @@ Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merg
 
 Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
 
-The values are read before any route is compiled, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path.
+The reload's values are read before its own listing compiles it, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path.
 
 Each listing compiles its routes one after the other, reading each path just before compiling that route, as `debug:router` does, so a route config added from a localized route's compiled copy is listed with the compiled path.
 
-The served listing (the boot's, when the boot loaded a collection) comes first, since the boot's collection may share its route objects with the reload. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too.
+The served listing (the boot's, when the boot loaded a collection) comes first, taken where main takes it. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too.
 
 The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
 
@@ -664,7 +666,8 @@ Each case boots the fixture's console several times. A route case declares no ap
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
 - with the routing component's router and a kernel whose `boot()` loads the routes: rejected as a replacement, a config route a collection's lookup returns in place of the attribute route its listing holds; rejected as unverified, a locale path in one collection every load shares, which compiling would turn into the attribute's path;
 - with that kernel: rejected as lost, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` only the first load applies (`RegistrationGateLookupOrderTest`, like the next two items);
-- with the routing component's router and that kernel: rejected as a replacement, a first-load replacement a later lookup, a priority read of an unrelated route, a write through a referenced default or a read of the aliases would make equal to the attribute route, also when an unrecorded name looks up the attribute route;
+- with the routing component's router and that kernel: rejected as a replacement, a first-load replacement a later lookup, a priority read of an unrelated route, a write through a referenced default or a read of the aliases would make equal to the attribute route, also when an unrecorded name looks up the attribute route, and one a priority read only the final-name checks make removes from the collection;
+- with the routing component's router, without that kernel: rejected as unnamed, a closure controller a read of the aliases turns into a name;
 - without that kernel: rejected as unverified, a route config adds from a localized route's compiled copy, listed with the compiled path;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
 - passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces or beside a vendor route `legacy_probe_show_probe`, and a vendor route of a loader outside Symfony under a name of its own;
