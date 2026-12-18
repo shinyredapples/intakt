@@ -60,7 +60,7 @@ final class WorkspaceTest extends SandboxTestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
     public static function scriptsBeginningLikeAListedOne(): iterable
     {
