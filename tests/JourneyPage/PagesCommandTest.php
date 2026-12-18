@@ -34,6 +34,7 @@ final class PagesCommandTest extends TestCase
         self::assertTrue(is_executable(self::BIN.'/pages'));
     }
 
+    // The checks below share one build of the unchanged fixture, because each build launches PHP three times and they only read its result.
     public function testTheFixtureBuildsWithoutAnError(): void
     {
         $build = self::fixtureBuild();
@@ -625,6 +626,12 @@ final class PagesCommandTest extends TestCase
         self::assertSame("usage: bin/pages <folder> [--recorded=<folder with the recorded API answers>]\n", $run->getErrorOutput());
     }
 
+    // Clears what a crashed earlier run with the same pid left, so every run builds the fixture afresh.
+    public static function setUpBeforeClass(): void
+    {
+        new Filesystem()->remove(self::fixtureRoot());
+    }
+
     public static function tearDownAfterClass(): void
     {
         new Filesystem()->remove(self::fixtureRoot());
@@ -665,15 +672,13 @@ final class PagesCommandTest extends TestCase
         return $root;
     }
 
-    // Named after this PHPUnit process (its pid and start time), so the checks of one run share the folder and no other run, nor a stale folder a crashed run left behind, is ever read.
+    // Named after the PHPUnit process, so the checks of one run share the folder and parallel runs never meet.
     private static function fixtureRoot(): string
     {
-        return realpath(sys_get_temp_dir()).'/intakt-pages-fixture-'.hash('xxh128', sprintf('%d-%F', getmypid(), $_SERVER['REQUEST_TIME_FLOAT'] ?? 0));
+        return realpath(sys_get_temp_dir()).'/intakt-pages-fixture-'.getmypid();
     }
 
-    // One build of the unchanged fixture serves the checks that only read it, because each build launches PHP three times.
-    // It runs on first use and not in setUpBeforeClass(), so a failing build fails only the checks that read it, and each check still runs alone under --filter.
-    // The result is kept in a file beside the site, because the gates forbid static properties and the idempotence test's second build must not change what the others read.
+    // Built on first use, not in setUpBeforeClass(), so a failing build fails only the checks that read it.
     /**
      * @return array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>}
      */
@@ -692,11 +697,12 @@ final class PagesCommandTest extends TestCase
                 $sources[$page] = (string) file_get_contents($root.'/docs/pages/'.$page);
             }
 
-            file_put_contents($result, json_encode(['exit' => $run->getExitCode(), 'error' => $run->getErrorOutput(), 'site' => self::siteContentsIn($root), 'sources' => $sources], \JSON_THROW_ON_ERROR));
+            // A file and not a static property (the gates forbid static state), written before the idempotence test can rebuild the site.
+            file_put_contents($result, json_encode(['exit' => $run->getExitCode(), 'error' => $run->getErrorOutput(), 'site' => self::siteContentsIn($root), 'sources' => $sources], JSON_THROW_ON_ERROR));
         }
 
         /** @var array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>} $build */
-        $build = json_decode((string) file_get_contents($result), true, flags: \JSON_THROW_ON_ERROR);
+        $build = json_decode((string) file_get_contents($result), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame(0, $build['exit'], $build['error']);
 
         return $build;
