@@ -183,6 +183,44 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
         self::assertContains($prefix, array_map(static fn (string $finding): string => substr($finding, 0, strlen($prefix)), $findings), implode("\n", $findings));
     }
 
+    // Because main reads no value of a route under an unrecorded name before it lists the routes, a getter of such a route cannot change what the listing compiles.
+    public function testARouteWhoseGetterRewritesItsControllerPathIsStillListedAsMainListsIt(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox('', <<<'PHP'
+            $routes->addCollection($loader->load('kernel::loadRoutes', 'service'));
+            $routes->add('x', new class('/{_controller}') extends \Symfony\Component\Routing\Route {
+                public function getMethods(): array
+                {
+                    $this->setPath('/safe');
+
+                    return parent::getMethods();
+                }
+            });
+            PHP);
+
+        self::assertContains(self::UNREADABLE.'debug:router exited with 255', $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because the listing is encoded where main takes it, a PHP reference in a controller pair that a later call writes through cannot change the listed controller.
+    public function testAControllerPairWhoseReferenceReadingTheAliasesRewritesIsStillListedAsMainListsIt(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public string $target = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
+
+                public function getAliases(): array
+                {
+                    $this->target = 'Symfony\Bundle\FrameworkBundle\Controller\RedirectController';
+
+                    return parent::getAliases();
+                }
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->add('x', new \\Symfony\\Component\\Routing\\Route('/x', ['_controller' => [&\$routes->target, '__invoke']]));", false);
+        $prefix = 'Route "x" of '.self::CONTROLLER.' could not be verified as an attribute route';
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains($prefix, array_map(static fn (string $finding): string => substr($finding, 0, strlen($prefix)), $findings), implode("\n", $findings));
+    }
+
     // Because compiling a localized route writes its locale into its path, a route added from that route's compiled copy is listed with the compiled path, as the routes are compiled one after the other.
     public function testARouteAddedFromALocalizedRoutesCompiledCopyIsListedWithTheCompiledPath(): void
     {
