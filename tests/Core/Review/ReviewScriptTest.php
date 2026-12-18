@@ -1653,7 +1653,7 @@ final class ReviewScriptTest extends TestCase
         return $recorded['sessions'][$server];
     }
 
-    // A copy of the real tool in a folder of its own, because ReviewJob mounts it so and the script runs the copy it finds there.
+    // A copy of the real tool in its own folder, as ReviewJob mounts it.
     private function probeFolder(): string
     {
         $folder = $this->folder.'/probes';

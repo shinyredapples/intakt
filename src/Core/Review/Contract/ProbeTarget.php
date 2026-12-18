@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Intakt\Plugin\Forge\Contract\CommitId;
 
-// Head and harness commits pinned from the round's identity, so a moving branch changes neither and the head never certifies its own probe path.
+// Head and harness commits pinned from the round, so a moving branch changes neither and the head never certifies its own probe path.
 final readonly class ProbeTarget
 {
     public function __construct(

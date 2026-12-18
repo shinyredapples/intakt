@@ -1,4 +1,4 @@
-// run_probe hands a probe to Intakt and waits for its answer: the probe runs in Intakt's no-network sandbox, so this server needs no network and runs nothing.
+// run_probe hands a probe to Intakt and waits for the answer, so this server needs no network and runs nothing.
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -149,7 +149,7 @@ function handOver(probe) {
     }
 }
 
-// Exclusively under a new name, because a part file whose removal failed is still linked to a request Intakt may not have read.
+// Under a new name, because a part file whose removal failed may still be linked to an unread request.
 function freshPart(text) {
     for (;;) {
         lastPart += 1;
@@ -182,7 +182,7 @@ function claimed(part, number) {
     return true;
 }
 
-// Without a limit of its own, because the job's time limit ends the wait, and the CLI's own limit for a tool is set above it.
+// No limit of its own, because the job's time limit ends the wait.
 async function awaitTheAnswer(number) {
     const file = join(answers, `answer-${number}.json`);
     while (!existsSync(file)) {

@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Closure;
 
-// One probe Intakt ran for a reviewer and what it gave, so a finding's evidence is taken from what the app recorded, never from the reviewer's own text.
+// One probe Intakt ran for a reviewer and its outcome, so evidence is what the app recorded, never the reviewer's text.
 final readonly class ProbeRan
 {
     public function __construct(

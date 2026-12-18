@@ -191,7 +191,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertEquals(new Evidence(self::PROBE, "total: 3\n"), $verdict->findings[0]->evidence);
     }
 
-    // Two runs of one file name can show different output, so the finding carries the run it names, not the latest of that name.
+    // Two runs of one file can differ, so the finding carries the run it names.
     public function testAFindingCitingTheFirstOfTwoRunsOfOneProbeCarriesTheOutputOfTheFirst(): void
     {
         $probes = new JobProbes();

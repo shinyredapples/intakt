@@ -161,7 +161,7 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('RedactedName.php', $probes->shownBy('run-1')?->probe->name);
     }
 
-    // A secret starting an 8,193-byte transcript is cut in its first byte, which ProbeRun keeps unshown, so the redaction finds it whole.
+    // A secret starting an 8,193-byte transcript is cut in its first byte, kept unshown, so the redaction finds it whole.
     #[TestWith(['opaqueheldvalue0123456789', ''])]
     #[TestWith(['opaqueheldvalue0123456789', 'bin/probe ran no probe to its end: '])]
     public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $held, string $prefix): void

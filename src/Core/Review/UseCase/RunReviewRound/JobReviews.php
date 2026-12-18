@@ -23,7 +23,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
 
-// Decided per review from the install's setting, so an install without a container engine keeps reviewing in its own process, without probes.
+// Decided per review, so an install without a container engine keeps reviewing in its own process, without probes.
 final readonly class JobReviews
 {
     // The probe runs in the local sandbox, not in a job, so no image names its tools.
