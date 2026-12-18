@@ -35,7 +35,7 @@ final class PagesCommandTest extends TestCase
         self::assertTrue(is_executable(self::BIN.'/pages'));
     }
 
-    // Builds the fixture twice and hands both results to the checks below: each build launches PHP three times, and the checks only read its result.
+    // One build serves all the checks below, because each build launches PHP three times and they only read its result.
     /**
      * @return array{site: array<string, string>, sources: array<string, string>, rebuilt: array<string, string>, output: string}
      */
