@@ -33,7 +33,7 @@ final readonly class Workspace
         'src/Plugin/SymfonyAiVendor/Infrastructure/SymfonyAiVendor.php',
         'tests/Support/ConsoleDisplay.php',
     ];
-    // Because no gate test runs or reads these scripts (WorkspaceTest pins each place a gate test names one), a change to them alone skips the gates pass; any other file under bin/, a new one included, and a deleted or renamed-away exempt script still run it.
+    // Because no gate test runs or reads these scripts (WorkspaceTest pins each place a gate test names one), a change made only of edits to them skips the gates pass; any other changed path beside them, a deletion or rename included, runs it as on main.
     public const array EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE = ['bin/install-check', 'bin/install-check-demo', 'bin/journey', 'bin/journey-alarm', 'bin/journey-check', 'bin/journey-record', 'bin/pages', 'bin/ui-check'];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
@@ -141,7 +141,14 @@ final readonly class Workspace
             return true;
         }
 
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS], self::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE);
+        $changed = $this->scope->changedPaths($mergeBase);
+
+        // Because a gate test may read any other path of the change, the pass is skipped only when every changed path is an exempt script that still exists.
+        if ([] !== $changed && array_all($changed, $this->isAnExistingExemptScript(...))) {
+            return false;
+        }
+
+        return self::matchesAnyOf($changed, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]);
     }
 
     public function baseTip(): ?string
@@ -248,20 +255,24 @@ final readonly class Workspace
 
     /**
      * @param list<string> $prefixes
-     * @param list<string> $exempt
      */
-    private function changesAnyOf(string $mergeBase, array $prefixes, array $exempt = []): bool
+    private function changesAnyOf(string $mergeBase, array $prefixes): bool
     {
-        return array_any($this->scope->changedPaths($mergeBase), fn (string $path): bool => !$this->isAnExistingExemptPath($path, $exempt) && array_any($prefixes, static fn (string $prefix): bool => str_starts_with($path, $prefix)));
+        return self::matchesAnyOf($this->scope->changedPaths($mergeBase), $prefixes);
     }
 
     /**
-     * @param list<string> $exempt
+     * @param list<string> $paths
+     * @param list<string> $prefixes
      */
-    private function isAnExistingExemptPath(string $path, array $exempt): bool
+    private static function matchesAnyOf(array $paths, array $prefixes): bool
     {
-        // Because a gate test may still name a deleted script, only an exempt path that still exists is skipped.
-        return in_array($path, $exempt, true) && is_file($this->root.'/'.$path);
+        return array_any($paths, static fn (string $path): bool => array_any($prefixes, static fn (string $prefix): bool => str_starts_with($path, $prefix)));
+    }
+
+    private function isAnExistingExemptScript(string $path): bool
+    {
+        return in_array($path, self::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true) && is_file($this->root.'/'.$path);
     }
 
     /**

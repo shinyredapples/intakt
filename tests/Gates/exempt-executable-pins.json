@@ -123,5 +123,15 @@
         "path": "bin/ui-check",
         "file": "tests/Gates/TestsGateTest.php",
         "line": "$sandbox->git('rm', '--quiet', 'bin/ui-check');"
+    },
+    {
+        "path": "bin/pages",
+        "file": "tests/Gates/WorkspaceTest.php",
+        "line": "$sandbox->write('bin/pages', \"#!/bin/sh\\n\");"
+    },
+    {
+        "path": "bin/pages",
+        "file": "tests/Gates/WorkspaceTest.php",
+        "line": "$sandbox->write('bin/pages', \"#!/bin/sh\\nexit 0\\n\");"
     }
 ]

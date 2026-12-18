@@ -134,6 +134,60 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame([], array_values($uncovered), 'Add these to Workspace::REPOSITORY_FILES_THE_GATE_TESTS_READ');
     }
 
+    /**
+     * @return iterable<string, array{array<string, string>, list<string>}>
+     */
+    public static function pathsChangedBesideAnExemptScript(): iterable
+    {
+        yield 'the service configuration a borrowed kernel reads' => [['config/services.yaml' => "services:\n    local: ~\n"], []];
+        yield 'a deleted docs ratchet entry' => [[], ['ratchet/docs/README.md.json']];
+    }
+
+    // Because gate tests read paths no list names (the borrowed kernel reads config/services.yaml, the docs gate test reads ratchet/docs), any other path beside an exempt script runs the pass, as on main.
+    /**
+     * @param array<string, string> $written
+     * @param list<string> $deleted
+     */
+    #[DataProvider('pathsChangedBesideAnExemptScript')]
+    public function testAnyOtherPathBesideAnExemptScriptRunsTheGateTests(array $written, array $deleted): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('bin/pages', "#!/bin/sh\n");
+        $sandbox->write('config/services.yaml', "services:\n");
+        $sandbox->write('ratchet/docs/README.md.json', "{}\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write('bin/pages', "#!/bin/sh\nexit 0\n");
+        foreach ($written as $path => $contents) {
+            $sandbox->write($path, $contents);
+        }
+
+        foreach ($deleted as $path) {
+            $sandbox->git('rm', '--quiet', $path);
+        }
+
+        $sandbox->commitAll('chore: change the pages script and more');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    public function testAChangeOnlyToTwoExemptScriptsLeavesTheGateTestsOut(): void
+    {
+        [$first, $second] = Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE;
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write($first, "#!/bin/sh\n");
+        $sandbox->write($second, "#!/bin/sh\n");
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $sandbox->write($first, "#!/bin/sh\nexit 0\n");
+        $sandbox->write($second, "#!/bin/sh\nexit 0\n");
+        $sandbox->commitAll('chore: change two exempt scripts');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
     public function testAChangeToAnExemptExecutableAndAnotherExecutableRunsTheGateTests(): void
     {
         $sandbox = $this->branchOffABase();
