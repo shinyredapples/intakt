@@ -50,7 +50,7 @@ final readonly class JobReviews
         return new JobReview($commits->head, $role, $this->jobs, JobReview::LONGEST_SECONDS, new JobProbes($this->targetOf($round, $commits), $reviewer->toRfc4122()));
     }
 
-    // At the round's head with its base as the harness; none without a recorded repository, or unless the author is trusted at this head, because a probe runs the head's code as a boot does (BootGate).
+    // None without a recorded repository or a trusted author at this head, because a probe runs the head's code as a boot does (BootGate).
     private function targetOf(ReviewRound $round, CommitRange $commits): ?ProbeTarget
     {
         $source = $this->sourceOf($round->id()->toRfc4122());

@@ -48,7 +48,7 @@ final class ProbeRequests implements JobWatcher
     ) {
     }
 
-    // Never winds the job down; its time limit ends it. A request is handed over once, and an answer that could not be written is written at a later look, so a failed write never runs or charges the probe again.
+    // A request is handed over once and a failed answer write is retried at a later look, so a probe never runs or is charged twice.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         foreach ($this->requestsIn($soFar) as $number => $request) {

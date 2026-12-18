@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Plain code decides whether a reviewer's probe runs, and only through RunProbe, so it runs in the no-network sandbox within the review's budget or not at all; the output is fenced, because it is untrusted.
+// Plain code runs a reviewer's probe only through RunProbe, so it runs in the no-network sandbox within budget or not at all; output is fenced, because it is untrusted.
 final readonly class ReviewProbes
 {
     public const string NOTHING_RAN = 'No probe ran, and there is no output.';

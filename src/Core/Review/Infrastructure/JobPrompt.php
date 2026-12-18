@@ -72,7 +72,7 @@ final readonly class JobPrompt
         return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, ...('' === $this->probeTool ? [] : [$this->probeTool]), $this->answerForm($form)]);
     }
 
-    // The citing form answers a job whose CLI reads no file of the checkout, so its instructions promise none: it judges and cites the diff it was given, and, with a diff file, reads it whole with its one tool that reads the change.
+    // The citing form promises no file reads, because its job's CLI reads none of the checkout; it cites the diff it was given.
     /**
      * @param class-string<Verdict|CitingVerdict> $form
      */
