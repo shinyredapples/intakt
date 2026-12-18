@@ -63,6 +63,25 @@ final class HoldForOpenBlockerTest extends TestCase
         self::assertSame([LogLevel::INFO, LogLevel::DEBUG, LogLevel::INFO], $logger->levels);
     }
 
+    public function testAtTheLimitOnlyTheHeadLookedAtLongestAgoIsForgotten(): void
+    {
+        $logger = new HoldLog();
+        $hold = new HoldForOpenBlocker($this->blockerOpen(), $this->soleFailure('audit'), $logger);
+        $heads = array_map(static fn (int $n): string => sprintf('%040x', $n), range(1, 1000));
+        foreach ($heads as $head) {
+            self::assertTrue($hold($this->red($head), $this->ci(CiRunState::Failed)));
+        }
+        self::assertTrue($hold($this->red($heads[0]), $this->ci(CiRunState::Failed)));
+        $logger->levels = [];
+
+        self::assertTrue($hold($this->red(self::HEAD), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[0]), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[2]), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[1]), $this->ci(CiRunState::Failed)));
+
+        self::assertSame([LogLevel::INFO, LogLevel::DEBUG, LogLevel::DEBUG, LogLevel::INFO], $logger->levels);
+    }
+
     public function testARateLimitedReadOfTheBlockerMarksSendsTheHeadBackAsUsual(): void
     {
         $marks = self::createStub(BlockerMarks::class);

@@ -21,7 +21,7 @@ use Psr\Log\LoggerInterface;
 // While a blocker's pull request is open, a head that fails only the gate the blocker fixes failed for main's sake, not its own, so it is not sent back for rework (docs/design/05-architecture/08-merge.md#blockers).
 final class HoldForOpenBlocker
 {
-    // Bounded, because a watcher that runs for weeks must not grow with every head it ever held; starting over only logs a hold at info again.
+    // Bounded, because a watcher that runs for weeks must not grow with every head it ever held; at the limit only the head looked at longest ago is forgotten, so heads still held stay known.
     private const int REMEMBERED = 1000;
 
     // Per-process state on purpose: a blocker open for days logs each held head at info once, not on every watcher turn, and a reset between messages would bring that line back each turn; a restart logs each once more.
@@ -80,13 +80,16 @@ final class HoldForOpenBlocker
         $key = $red->project."\n".$red->change."\n".$red->head;
         $context = ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
         if (isset($this->logged[$key])) {
+            // Moved to the end, so the oldest entry is the head looked at longest ago.
+            unset($this->logged[$key]);
+            $this->logged[$key] = true;
             $this->logger->debug('An open blocker still holds a red head that fails only the audit.', $context);
 
             return;
         }
 
         if (count($this->logged) >= self::REMEMBERED) {
-            $this->logged = [];
+            unset($this->logged[array_key_first($this->logged)]);
         }
         $this->logged[$key] = true;
         $this->logger->info('A red head fails only the audit while a blocker is open, so it stays queued and is not sent back.', $context);

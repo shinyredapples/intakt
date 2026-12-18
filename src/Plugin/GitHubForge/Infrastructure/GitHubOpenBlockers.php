@@ -30,12 +30,16 @@ final readonly class GitHubOpenBlockers
     public function pullRequestsIn(RepositoryAddress $repository): array
     {
         $read = $this->calls->read($repository->path().'/issues', ['state' => 'open', 'labels' => self::LABEL, 'per_page' => self::PAGE_SIZE]);
-        // A next page may hold a blocker, and one missed there would let its heads go back; only the `Link` header says whether there is one. A full page fails even when it shows a blocker, because a failing read never holds a head (issue #5167, decision 5).
-        if ($read->hasNextPage) {
+        $entries = $this->entriesOf($read->body);
+        // A full page fails whether or not its `Link` header names a next page, and even when it shows a blocker, because a failing read never holds a head (issue #5167, decision 5).
+        if ($read->hasNextPage || count($entries) >= self::PAGE_SIZE) {
             throw new ForgeReadFailed(sprintf('GitHub lists more open items marked %s than one page of %d, more than this forge reads.', self::LABEL, self::PAGE_SIZE));
         }
 
-        return array_values(array_map($this->numberOf(...), array_filter($this->entriesOf($read->body), $this->isOpenMarkedPullRequest(...))));
+        // Every entry's number is checked before the filter, because a malformed entry makes the whole listing unreadable, whatever else it shows.
+        $numbers = array_map($this->numberOf(...), $entries);
+
+        return array_values(array_intersect_key($numbers, array_filter($entries, $this->isOpenMarkedPullRequest(...))));
     }
 
     /**

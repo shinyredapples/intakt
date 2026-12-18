@@ -322,9 +322,21 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
-    public function testAFullPageThatNamesNoNextPageIsReadWhole(): void
+    // Decision 5 of #5167: a full page fails even when its `Link` header names no next page.
+    public function testAFullPageThatNamesNoNextPageFailsTheRead(): void
     {
-        $this->listed = array_map($this->marked(...), range(4801, 4900));
+        $this->listed = [$this->marked(4871), ...array_map($this->markedIssue(...), range(5001, 5099))];
+        $this->events = [4871 => [$this->labeled(self::APP)]];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
+    public function testAPageOneShortOfFullWithACountedBlockerIsRead(): void
+    {
+        $this->listed = [$this->marked(4871), ...array_map($this->markedIssue(...), range(5001, 5098))];
+        $this->events = [4871 => [$this->labeled(self::APP)]];
 
         self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
     }
@@ -341,6 +353,16 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     public function testAListedMarkWithoutItsNumberFailsTheRead(): void
     {
         $this->listed = [[...$this->marked(4871), 'number' => 0]];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an open blocker mark without its number.'));
+
+        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+    }
+
+    public function testAMalformedIssueBesideACountedBlockerFailsTheRead(): void
+    {
+        $this->listed = [[...$this->markedIssue(4870), 'number' => 0], $this->marked(4871)];
+        $this->events = [4871 => [$this->labeled(self::APP)]];
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an open blocker mark without its number.'));
 
