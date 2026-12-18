@@ -203,25 +203,26 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
             };
-            // Because Symfony refuses an alias that resolves in a circle, and a collection may answer a lookup with another route than its listing holds, every name the boot's first load held is looked up in the reload, as the check by recorded name does, and the route the lookup returns is judged as well, so config whose aliases cannot resolve fails the gate closed; because a lookup may change a route an earlier lookup returned, each name's values are read right after its own lookup, as the check by recorded name compares them.
-            $lookedUp = [];
+            // Because Symfony refuses an alias that resolves in a circle, and a collection may answer a lookup with another route than its listing holds, every name the boot's first load held is looked up in the reload, as the check by recorded name does, and the route the lookup returns is judged as well, so config whose aliases cannot resolve fails the gate closed; because collection code a later lookup or priority read runs may change a route an earlier lookup returned, also through a PHP reference among its values, each name is decided right after its own lookup, in the order the check by recorded name reads it, and only whether it equals is kept; a name whose lookup returns no recorded route is decided before any other call.
+            $equalAt = [];
             foreach (array_map(strval(...), array_keys($firstLoad)) as $name) {
                 $looked = $routes->get($name);
+                if (null === $looked || !$recorded->offsetExists($looked) || !isset($served[$name])) {
+                    $equalAt[$name] = false;
+                    continue;
+                }
+                $values = $valuesOf($firstLoad[$name], $booted?->getPriority($name));
                 $priority = $routes->getPriority($name);
-                $lookedUp[$name] = [null !== $looked && $recorded->offsetExists($looked) ? $valuesOf($looked, $priority) : null, isset($served[$name]) ? $valuesOf($served[$name], $priority) : null, $valuesOf($firstLoad[$name], $booted?->getPriority($name))];
+                $equalAt[$name] = $values === $valuesOf($looked, $priority) && $values === $valuesOf($served[$name], $priority);
             }
             // Because a route that names no controller still takes the attribute route's path away, a configured route is told by its identity alone, whatever its defaults hold; because the boot's first load went past every wrapped loader, a route it held is configured unless both the route the reload lists and the one its lookup returns under that name are recorded and equal it in every value, its priority among them, since an exact repeat only that load registered serves what the attribute route serves.
-            $configuredAt = static function (string $name) use ($served, $lookedUp, $recorded): bool {
+            $configuredAt = static function (string $name) use ($served, $equalAt, $recorded): bool {
                 $attribute = $served[$name] ?? null;
                 if (null !== $attribute && !$recorded->offsetExists($attribute)) {
                     return true;
                 }
-                if (!isset($lookedUp[$name])) {
-                    return false;
-                }
-                [$looked, $listed, $values] = $lookedUp[$name];
 
-                return null === $attribute || null === $looked || $values !== $listed || $values !== $looked;
+                return isset($equalAt[$name]) && !$equalAt[$name];
             };
             // Because config can read and rename the aliases, a configured route under a name a wrapped load recorded is a replacement whatever the aliases tell, as on the gate before final names; the final-name check only adds to it.
             $replaced = [];
