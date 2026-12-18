@@ -167,6 +167,17 @@ final class WorkspaceTest extends SandboxTestCase
     }
 
     /**
+     * @return list<array{path: string, file: string, line: string}>
+     */
+    private static function pins(): array
+    {
+        /** @var list<array{path: string, file: string, line: string}> $pins */
+        $pins = json_decode((string) file_get_contents(self::PINS), true, flags: JSON_THROW_ON_ERROR);
+
+        return $pins;
+    }
+
+    /**
      * @return list<string>
      */
     private static function linesNaming(string $path): array
@@ -199,17 +210,6 @@ final class WorkspaceTest extends SandboxTestCase
 
         // Because the pins file only lists the names and the exempt scripts are what the scan protects, neither is a place that uses one.
         return array_values(array_filter(array_unique($files), static fn (string $relative): bool => self::PINS !== $home.'/'.$relative && !in_array($relative, Workspace::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true)));
-    }
-
-    /**
-     * @return list<array{path: string, file: string, line: string}>
-     */
-    private static function pins(): array
-    {
-        /** @var list<array{path: string, file: string, line: string}> $pins */
-        $pins = json_decode((string) file_get_contents(self::PINS), true, flags: JSON_THROW_ON_ERROR);
-
-        return $pins;
     }
 
     private function branchOffABase(): Sandbox

@@ -229,13 +229,7 @@ final readonly class Workspace
      */
     private function changesAnyOf(string $mergeBase, array $prefixes, array $exempt = []): bool
     {
-        foreach ($this->scope->changedPaths($mergeBase) as $path) {
-            if (!$this->isAnExistingExemptPath($path, $exempt) && array_any($prefixes, static fn (string $prefix): bool => str_starts_with($path, $prefix))) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->scope->changedPaths($mergeBase), fn (string $path): bool => !$this->isAnExistingExemptPath($path, $exempt) && array_any($prefixes, static fn (string $prefix): bool => str_starts_with($path, $prefix)));
     }
 
     /**
