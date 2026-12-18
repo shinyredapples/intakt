@@ -6,7 +6,6 @@ namespace Intakt\Tests\JourneyPage;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -30,50 +29,35 @@ final class PagesCommandTest extends TestCase
 
     private string $root = '';
 
+    private static string $fixtureRoot = '';
+
+    /** @var array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>}|null */
+    private static ?array $fixture = null;
+
     public function testThePagesCommandIsExecutable(): void
     {
         self::assertTrue(is_executable(self::BIN.'/pages'));
     }
 
-    // One build serves all the checks below, because each build launches PHP three times and they only read its result.
-    /**
-     * @return array{site: array<string, string>, sources: array<string, string>, rebuilt: array<string, string>, output: string}
-     */
-    public function testTheFixtureBuildsTwiceWithoutAnError(): array
+    public function testTheFixtureBuildsWithoutAnError(): void
     {
-        $run = $this->runPages();
+        $build = self::fixtureBuild();
 
-        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
-        $site = $this->siteContents();
-        $sources = [];
-
-        foreach (['index.html', 'team.html'] as $page) {
-            $sources[$page] = (string) file_get_contents($this->root.'/docs/pages/'.$page);
-        }
-
-        $second = $this->runPages();
-
-        self::assertSame(0, $second->getExitCode(), $second->getErrorOutput());
-
-        return ['site' => $site, 'sources' => $sources, 'rebuilt' => $this->siteContents(), 'output' => $second->getOutput()];
+        self::assertSame(0, $build['exit'], $build['error']);
     }
 
-    /**
-     * @param array{site: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testTheHighlightsPageHoldsTheRowsAndLinksTheJourneyPageRelatively(array $build): void
+    public function testTheHighlightsPageHoldsTheRowsAndLinksTheJourneyPageRelatively(): void
     {
+        $build = self::fixtureBuild();
+
         self::assertStringContainsString('| Clock | done |', $build['site']['highlights/index.md']);
         self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $build['site']['highlights/index.md']);
     }
 
-    /**
-     * @param array{site: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testTheJourneyPageShowsEveryDrawingAsAnImageAndHoldsNoPathOnlyDocsResolves(array $build): void
+    public function testTheJourneyPageShowsEveryDrawingAsAnImageAndHoldsNoPathOnlyDocsResolves(): void
     {
+        $build = self::fixtureBuild();
+
         $page = $build['site']['journey/index.md'];
 
         self::assertMatchesRegularExpression('/\| Pull requests merged \| 3 counted \(to \d{4}-\d{2}-\d{2}\) \|/', $page);
@@ -87,34 +71,28 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $page);
     }
 
-    /**
-     * @param array{site: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testEveryDrawingLiesBesideTheJourneyPage(array $build): void
+    public function testEveryDrawingLiesBesideTheJourneyPage(): void
     {
+        $build = self::fixtureBuild();
+
         foreach (self::DRAWINGS as $name) {
             self::assertSame($this->expected($name), $build['site']['journey/'.$name.'.svg'], $name);
         }
     }
 
-    /**
-     * @param array{site: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testEveryAssetIsCopiedUnchangedToTheSiteRoot(array $build): void
+    public function testEveryAssetIsCopiedUnchangedToTheSiteRoot(): void
     {
+        $build = self::fixtureBuild();
+
         foreach (self::ASSETS as $path) {
             self::assertSame(self::FRONT_PAGE[$path], $build['site'][$path], $path);
         }
     }
 
-    /**
-     * @param array{site: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testEveryPublishedPageLinksTheScriptAndStylesheetWithTheirVersionAndTheFaviconPlain(array $build): void
+    public function testEveryPublishedPageLinksTheScriptAndStylesheetWithTheirVersionAndTheFaviconPlain(): void
     {
+        $build = self::fixtureBuild();
+
         $css = substr(hash('sha256', $build['site']['assets/site.css']), 0, 8);
         $js = substr(hash('sha256', $build['site']['assets/theme.js']), 0, 8);
 
@@ -125,37 +103,34 @@ final class PagesCommandTest extends TestCase
         }
     }
 
-    /**
-     * @param array{sources: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testThePageSourcesKeepTheirPlainLinks(array $build): void
+    public function testThePageSourcesKeepTheirPlainLinks(): void
     {
+        $build = self::fixtureBuild();
+
         foreach ($build['sources'] as $page => $source) {
             self::assertSame(self::FRONT_PAGE[$page], $source, $page);
         }
     }
 
-    /**
-     * @param array{site: array<string, string>} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testTheSiteHoldsOnlyThePagesTheirAssetsAndTheDrawings(array $build): void
+    public function testTheSiteHoldsOnlyThePagesTheirAssetsAndTheDrawings(): void
     {
+        $build = self::fixtureBuild();
+
         $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
         sort($expected);
 
         self::assertSame($expected, array_keys($build['site']));
     }
 
-    /**
-     * @param array{site: array<string, string>, rebuilt: array<string, string>, output: string} $build
-     */
-    #[Depends('testTheFixtureBuildsTwiceWithoutAnError')]
-    public function testASecondBuildChangesNothingAndSaysTheSiteIsCurrent(array $build): void
+    public function testASecondBuildChangesNothingAndSaysTheSiteIsCurrent(): void
     {
-        self::assertSame($build['site'], $build['rebuilt']);
-        self::assertStringEndsWith("site is current\n", $build['output']);
+        $build = self::fixtureBuild();
+
+        $second = self::runPagesIn(self::$fixtureRoot);
+
+        self::assertSame(0, $second->getExitCode(), $second->getErrorOutput());
+        self::assertSame($build['site'], self::siteContentsIn(self::$fixtureRoot));
+        self::assertStringEndsWith("site is current\n", $second->getOutput());
     }
 
     public function testTheRepositorysJourneyPageLinksNothingUnderJourneyButTheDrawingsThePagesSiteHolds(): void
@@ -657,30 +632,73 @@ final class PagesCommandTest extends TestCase
 
     protected function setUp(): void
     {
-        // Resolved, so an absolute site folder holds no symlink when the temporary folder lies behind one (/tmp on macOS).
-        $this->root = realpath(sys_get_temp_dir()).'/intakt-pages-'.bin2hex(random_bytes(6));
-        $files = new Filesystem();
-        $files->mkdir([$this->root.'/docs/journey', $this->root.'/docs/highlights.d']);
-
-        foreach (['pages', 'highlights', 'journey'] as $command) {
-            $files->copy(self::BIN.'/'.$command, $this->root.'/bin/'.$command);
-        }
-
-        $files->symlink((string) realpath(__DIR__.'/../../vendor'), $this->root.'/vendor');
-
-        foreach (self::FRONT_PAGE as $path => $content) {
-            $files->dumpFile($this->root.'/docs/pages/'.$path, $content);
-        }
-
-        $files->copy(self::FIXTURES.'/journey.md', $this->root.'/docs/journey.md');
-        $files->copy(self::FIXTURES.'/usage.jsonl', $this->root.'/docs/journey/usage.jsonl');
-        $files->dumpFile($this->root.'/docs/highlights.d/layout.md', "# Highlights\n\n## Tooling\n\n| Feature | Status |\n|---|---|\n");
-        $files->dumpFile($this->root.'/docs/highlights.d/1-clock.md', "## Tooling\n| Clock | done |\n");
+        $this->root = self::prepareRoot();
     }
 
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->root);
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        if ('' !== self::$fixtureRoot) {
+            new Filesystem()->remove(self::$fixtureRoot);
+        }
+
+        self::$fixtureRoot = '';
+        self::$fixture = null;
+    }
+
+    private static function prepareRoot(): string
+    {
+        // Resolved, so an absolute site folder holds no symlink when the temporary folder lies behind one (/tmp on macOS).
+        $root = realpath(sys_get_temp_dir()).'/intakt-pages-'.bin2hex(random_bytes(6));
+        $files = new Filesystem();
+        $files->mkdir([$root.'/docs/journey', $root.'/docs/highlights.d']);
+
+        foreach (['pages', 'highlights', 'journey'] as $command) {
+            $files->copy(self::BIN.'/'.$command, $root.'/bin/'.$command);
+        }
+
+        $files->symlink((string) realpath(__DIR__.'/../../vendor'), $root.'/vendor');
+
+        foreach (self::FRONT_PAGE as $path => $content) {
+            $files->dumpFile($root.'/docs/pages/'.$path, $content);
+        }
+
+        $files->copy(self::FIXTURES.'/journey.md', $root.'/docs/journey.md');
+        $files->copy(self::FIXTURES.'/usage.jsonl', $root.'/docs/journey/usage.jsonl');
+        $files->dumpFile($root.'/docs/highlights.d/layout.md', "# Highlights\n\n## Tooling\n\n| Feature | Status |\n|---|---|\n");
+        $files->dumpFile($root.'/docs/highlights.d/1-clock.md', "## Tooling\n| Clock | done |\n");
+
+        return $root;
+    }
+
+    /**
+     * Builds the unchanged fixture once per class, because each build launches PHP three times and the checks that call this only read its result.
+     * Built on first use and not in setUpBeforeClass(), so a failing build fails only the checks that read it, each on its own, and every check also runs alone under --filter.
+     * The site is kept as a snapshot, so the idempotence test's second build into the same folder cannot change what the other checks read.
+     *
+     * @return array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>}
+     */
+    private static function fixtureBuild(): array
+    {
+        if (null === self::$fixture) {
+            self::$fixtureRoot = self::prepareRoot();
+            $run = self::runPagesIn(self::$fixtureRoot);
+            $sources = [];
+
+            foreach (['index.html', 'team.html'] as $page) {
+                $sources[$page] = (string) file_get_contents(self::$fixtureRoot.'/docs/pages/'.$page);
+            }
+
+            self::$fixture = ['exit' => $run->getExitCode(), 'error' => $run->getErrorOutput(), 'site' => self::siteContentsIn(self::$fixtureRoot), 'sources' => $sources];
+        }
+
+        self::assertSame(0, self::$fixture['exit'], self::$fixture['error']);
+
+        return self::$fixture;
     }
 
     private function writeFeatureRows(): void
@@ -703,8 +721,16 @@ final class PagesCommandTest extends TestCase
      */
     private function runPages(string $recorded = self::FIXTURES.'/api', string $folder = 'site', array $ini = []): Process
     {
+        return self::runPagesIn($this->root, $recorded, $folder, $ini);
+    }
+
+    /**
+     * @param list<string> $ini
+     */
+    private static function runPagesIn(string $root, string $recorded = self::FIXTURES.'/api', string $folder = 'site', array $ini = []): Process
+    {
         $settings = array_merge(...array_map(static fn (string $setting): array => ['-d', $setting], $ini));
-        $process = new Process([PHP_BINARY, ...$settings, 'bin/pages', $folder, '--recorded='.$recorded], $this->root);
+        $process = new Process([PHP_BINARY, ...$settings, 'bin/pages', $folder, '--recorded='.$recorded], $root);
         $process->run();
 
         return $process;
@@ -728,11 +754,11 @@ final class PagesCommandTest extends TestCase
     /**
      * @return array<string, string>
      */
-    private function siteContents(): array
+    private static function siteContentsIn(string $root): array
     {
-        $files = $this->siteFiles();
+        $files = self::siteFilesIn($root);
 
-        return array_combine($files, array_map($this->site(...), $files));
+        return array_combine($files, array_map(static fn (string $file): string => (string) file_get_contents($root.'/site/'.$file), $files));
     }
 
     /**
@@ -740,8 +766,16 @@ final class PagesCommandTest extends TestCase
      */
     private function siteFiles(): array
     {
-        $paths = [...(array) glob($this->root.'/site/*.*'), ...(array) glob($this->root.'/site/assets/*'), ...(array) glob($this->root.'/site/highlights/*'), ...(array) glob($this->root.'/site/journey/*')];
-        $files = array_map(fn (string $path): string => substr($path, strlen($this->root.'/site/')), array_filter($paths, is_string(...)));
+        return self::siteFilesIn($this->root);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function siteFilesIn(string $root): array
+    {
+        $paths = [...(array) glob($root.'/site/*.*'), ...(array) glob($root.'/site/assets/*'), ...(array) glob($root.'/site/highlights/*'), ...(array) glob($root.'/site/journey/*')];
+        $files = array_map(static fn (string $path): string => substr($path, strlen($root.'/site/')), array_filter($paths, is_string(...)));
         sort($files);
 
         return $files;
