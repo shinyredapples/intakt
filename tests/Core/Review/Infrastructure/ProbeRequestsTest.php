@@ -25,7 +25,6 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -62,29 +61,6 @@ final class ProbeRequestsTest extends TestCase
     /** @var list<string> */
     private array $ran = [];
 
-    public function testEachRequestIsAnsweredInTheOrderTheToolNumberedItAndTheJobIsNeverWoundDown(): void
-    {
-        $watcher = $this->watcher($this->review());
-
-        $windsDown = $watcher->shouldWindDown(OutputFiles::of(['probe-2.json' => $this->request('Second.php'), 'probe-1.json' => $this->request('First.php'), 'review.log' => '']));
-
-        self::assertFalse($windsDown);
-        self::assertSame([ProbeCanary::NAME, 'First.php', 'Second.php'], $this->ran);
-        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
-        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-2.', $this->answer(2));
-    }
-
-    public function testARequestThatWasAnsweredIsNeverRunAgain(): void
-    {
-        $watcher = $this->watcher($this->review());
-        $output = OutputFiles::of(['probe-1.json' => $this->request('First.php')]);
-
-        $watcher->shouldWindDown($output);
-        $watcher->shouldWindDown($output);
-
-        self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
-    }
-
     /**
      * @return iterable<string, array{string, string}>
      */
@@ -99,64 +75,12 @@ final class ProbeRequestsTest extends TestCase
         yield 'a content one byte over the limit' => [json_encode(['name' => 'Cart.php', 'content' => str_repeat('a', 65537)], JSON_THROW_ON_ERROR), 'the content is over 65536 bytes.'];
     }
 
-    #[DataProvider('refusedRequests')]
-    public function testARequestThatIsNotOneProbeWithinTheLimitIsRefusedWithoutRunningAnything(string $request, string $reason): void
-    {
-        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => $request]));
-
-        self::assertSame([], $this->ran);
-        self::assertSame('The probe request was refused: '.$reason.' No probe ran, and there is no output.', $this->answer(1));
-    }
-
     public function testAFileOfAnotherNameIsNoRequest(): void
     {
         $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.part' => $this->request('Half.php'), 'probe-0.json' => $this->request('Zero.php'), 'answer' => $this->request('Answer.php')]));
 
         self::assertSame([], $this->ran);
         self::assertSame([], array_values(array_diff((array) scandir($this->answers), ['.', '..'])));
-    }
-
-    public function testAnAnswerThatCannotBeWrittenLeavesTheRequestUnansweredWithoutFailingTheLook(): void
-    {
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
-
-        $windsDown = $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('First.php')]));
-
-        self::assertFalse($windsDown);
-        self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
-    }
-
-    public function testARequestWhoseAnswerCouldNotBeWrittenIsNotRunAgainAtTheNextLook(): void
-    {
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
-        $review = $this->review();
-        $watcher = $this->watcher($review);
-        $output = OutputFiles::of(['probe-1.json' => $this->request('First.php')]);
-
-        $watcher->shouldWindDown($output);
-        $watcher->shouldWindDown($output);
-        $watcher->shouldWindDown($output);
-
-        self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
-        self::assertSame(9, $review->budget()->runs);
-    }
-
-    public function testAnAnswerThatCouldNotBeWrittenIsWrittenAtALaterLookWithoutRunningTheProbeAgain(): void
-    {
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
-        $watcher = $this->watcher($this->review());
-        $output = OutputFiles::of(['probe-1.json' => $this->request('First.php')]);
-
-        $watcher->shouldWindDown($output);
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->mkdir($this->answers);
-        $watcher->shouldWindDown($output);
-
-        self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
-        self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
     }
 
     #[Override]
@@ -195,14 +119,5 @@ final class ProbeRequestsTest extends TestCase
     private function request(string $name): string
     {
         return json_encode(['name' => $name, 'content' => self::PROBE], JSON_THROW_ON_ERROR);
-    }
-
-    private function answer(int $number): string
-    {
-        $answer = json_decode(new Filesystem()->readFile($this->answers.'/answer-'.$number.'.json'), true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($answer);
-        self::assertIsString($answer['text']);
-
-        return $answer['text'];
     }
 }

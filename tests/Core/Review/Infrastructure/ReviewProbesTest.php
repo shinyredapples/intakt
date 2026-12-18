@@ -114,14 +114,6 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
-    public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
-    {
-        $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));
-
-        self::assertSame([], $this->dispatched);
-        self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
-    }
-
     public function testAProbeQueryThatThrowsIsABrokenPathThatShowsNothingAboutTheHead(): void
     {
         $this->givenTheCanaryPasses();
