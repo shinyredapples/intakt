@@ -281,6 +281,12 @@ final class ReviewProbesTest extends TestCase
         self::assertStringNotContainsString('AAAA', $this->probes()->forTheJobLogin($login->loginRedaction())->answer($this->review(), $this->probe(), $this->seconds(900)));
     }
 
+    public function testAKeyCutBeforeItsBeginLineIsWithheld(): void
+    {
+        $tail = "AAAA\n-----END ".self::KEY;
+        self::assertStringNotContainsString('AAAA', ProbeOutcome::ran(1, $tail, 1.0)->cutAfter('x', $tail)->redactedBy(static fn (string $text): string => $text)->output);
+    }
+
     public function testAKeyInAHeaderValueIsRedactedWhole(): void
     {
         self::assertStringNotContainsString('AAAA', ProbeOutcome::ran(1, 'Authorization: '.self::PEM, 1.0)->redactedBy(static fn (string $text): string => new Redaction()->redact($text))->output);
