@@ -12,6 +12,8 @@ use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\SetupStep;
+use Intakt\Core\Dashboard\Infrastructure\BoardLedgerMoment;
+use Intakt\Core\Dashboard\Infrastructure\BoardLedgerRead;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
@@ -21,7 +23,6 @@ use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\RunSetup\RunSetupController;
-use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
 use Intakt\Core\Server\Contract\ServerStatus;
@@ -37,7 +38,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 final readonly class ShowBoardController
 {
     public function __construct(
-        private Ledger $ledger,
+        private BoardLedgerRead $boardRead,
         private LedgerReviewPages $reviewPages,
         private LedgerFailingHeads $failingHeads,
         private FailingMains $failingMains,
@@ -54,12 +55,11 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // The banners read the whole ledger once until #4835, and the cards are placed from that same read, so a row appended meanwhile cannot show the banners and the cards at two moments; only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
+    // The banners read every row but the build steps once until #4835, the cards are placed from that same read inside its snapshot, and the build tasks come from the kept state in it too, so a row appended or a status published meanwhile cannot show the banners, the cards and Working now at two moments (#5085); only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
-        $events = $this->ledger->readInOrder();
-        $read = $this->reviewPages->cardReadOf($events);
+        [$events, $read] = $this->boardRead->placedNow(fn (BoardLedgerMoment $moment): array => [$moment->events, $this->reviewPages->cardReadAt($moment)]);
         $placed = $read->board();
         $headLines = $this->headBannerLines->of($events);
 

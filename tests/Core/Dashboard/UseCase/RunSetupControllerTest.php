@@ -21,6 +21,7 @@ use Intakt\Core\Dashboard\Domain\RepositoryField;
 use Intakt\Core\Dashboard\Domain\SetupStep;
 use Intakt\Core\Dashboard\Domain\StepState;
 use Intakt\Core\Dashboard\Domain\TierLine;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\FormIsRefused;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
@@ -50,6 +51,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\HuggingFaceDescriptor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\OpenAiDescriptor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiProviderCatalog;
 use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
@@ -1075,6 +1077,7 @@ final class RunSetupControllerTest extends WebTestCase
         // Kept between requests, so the ledger double and the bus mock stay for the post after the page that hands out the token.
         $browser->disableReboot();
         self::getContainer()->set(Ledger::class, $this->ledger);
+        self::getContainer()->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($this->ledger));
         // The ledger stamps its rows at one moment, so a round is not overdue and ended by the time the page reads it.
         self::clockAt($this->now);
         // Answered without the database, because the first review step reads the ledger in memory and this test creates no schema.
