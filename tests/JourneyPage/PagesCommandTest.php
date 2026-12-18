@@ -29,11 +29,6 @@ final class PagesCommandTest extends TestCase
 
     private string $root = '';
 
-    private static string $fixtureRoot = '';
-
-    /** @var array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>}|null */
-    private static ?array $fixture = null;
-
     public function testThePagesCommandIsExecutable(): void
     {
         self::assertTrue(is_executable(self::BIN.'/pages'));
@@ -126,10 +121,10 @@ final class PagesCommandTest extends TestCase
     {
         $build = self::fixtureBuild();
 
-        $second = self::runPagesIn(self::$fixtureRoot);
+        $second = self::runPagesIn(self::fixtureRoot(), ['bin/pages', 'site', '--recorded='.self::FIXTURES.'/api']);
 
         self::assertSame(0, $second->getExitCode(), $second->getErrorOutput());
-        self::assertSame($build['site'], self::siteContentsIn(self::$fixtureRoot));
+        self::assertSame($build['site'], self::siteContentsIn(self::fixtureRoot()));
         self::assertStringEndsWith("site is current\n", $second->getOutput());
     }
 
@@ -630,6 +625,11 @@ final class PagesCommandTest extends TestCase
         self::assertSame("usage: bin/pages <folder> [--recorded=<folder with the recorded API answers>]\n", $run->getErrorOutput());
     }
 
+    public static function tearDownAfterClass(): void
+    {
+        new Filesystem()->remove(self::fixtureRoot());
+    }
+
     protected function setUp(): void
     {
         $this->root = self::prepareRoot();
@@ -638,16 +638,6 @@ final class PagesCommandTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->root);
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        if ('' !== self::$fixtureRoot) {
-            new Filesystem()->remove(self::$fixtureRoot);
-        }
-
-        self::$fixtureRoot = '';
-        self::$fixture = null;
     }
 
     private static function prepareRoot(): string
@@ -675,30 +665,41 @@ final class PagesCommandTest extends TestCase
         return $root;
     }
 
+    // Named after this PHPUnit process (its pid and start time), so the checks of one run share the folder and no other run, nor a stale folder a crashed run left behind, is ever read.
+    private static function fixtureRoot(): string
+    {
+        return realpath(sys_get_temp_dir()).'/intakt-pages-fixture-'.hash('xxh128', sprintf('%d-%F', getmypid(), $_SERVER['REQUEST_TIME_FLOAT'] ?? 0));
+    }
+
+    // One build of the unchanged fixture serves the checks that only read it, because each build launches PHP three times.
+    // It runs on first use and not in setUpBeforeClass(), so a failing build fails only the checks that read it, and each check still runs alone under --filter.
+    // The result is kept in a file beside the site, because the gates forbid static properties and the idempotence test's second build must not change what the others read.
     /**
-     * Builds the unchanged fixture once per class, because each build launches PHP three times and the checks that call this only read its result.
-     * Built on first use and not in setUpBeforeClass(), so a failing build fails only the checks that read it, each on its own, and every check also runs alone under --filter.
-     * The site is kept as a snapshot, so the idempotence test's second build into the same folder cannot change what the other checks read.
-     *
      * @return array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>}
      */
     private static function fixtureBuild(): array
     {
-        if (null === self::$fixture) {
-            self::$fixtureRoot = self::prepareRoot();
-            $run = self::runPagesIn(self::$fixtureRoot);
+        $root = self::fixtureRoot();
+        $result = $root.'/first-build.json';
+
+        if (!is_file($result)) {
+            new Filesystem()->remove($root);
+            new Filesystem()->rename(self::prepareRoot(), $root);
+            $run = self::runPagesIn($root, ['bin/pages', 'site', '--recorded='.self::FIXTURES.'/api']);
             $sources = [];
 
             foreach (['index.html', 'team.html'] as $page) {
-                $sources[$page] = (string) file_get_contents(self::$fixtureRoot.'/docs/pages/'.$page);
+                $sources[$page] = (string) file_get_contents($root.'/docs/pages/'.$page);
             }
 
-            self::$fixture = ['exit' => $run->getExitCode(), 'error' => $run->getErrorOutput(), 'site' => self::siteContentsIn(self::$fixtureRoot), 'sources' => $sources];
+            file_put_contents($result, json_encode(['exit' => $run->getExitCode(), 'error' => $run->getErrorOutput(), 'site' => self::siteContentsIn($root), 'sources' => $sources], \JSON_THROW_ON_ERROR));
         }
 
-        self::assertSame(0, self::$fixture['exit'], self::$fixture['error']);
+        /** @var array{exit: int|null, error: string, site: array<string, string>, sources: array<string, string>} $build */
+        $build = json_decode((string) file_get_contents($result), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(0, $build['exit'], $build['error']);
 
-        return self::$fixture;
+        return $build;
     }
 
     private function writeFeatureRows(): void
@@ -721,16 +722,17 @@ final class PagesCommandTest extends TestCase
      */
     private function runPages(string $recorded = self::FIXTURES.'/api', string $folder = 'site', array $ini = []): Process
     {
-        return self::runPagesIn($this->root, $recorded, $folder, $ini);
+        $settings = array_merge(...array_map(static fn (string $setting): array => ['-d', $setting], $ini));
+
+        return self::runPagesIn($this->root, [...$settings, 'bin/pages', $folder, '--recorded='.$recorded]);
     }
 
     /**
-     * @param list<string> $ini
+     * @param list<string> $arguments
      */
-    private static function runPagesIn(string $root, string $recorded = self::FIXTURES.'/api', string $folder = 'site', array $ini = []): Process
+    private static function runPagesIn(string $root, array $arguments): Process
     {
-        $settings = array_merge(...array_map(static fn (string $setting): array => ['-d', $setting], $ini));
-        $process = new Process([PHP_BINARY, ...$settings, 'bin/pages', $folder, '--recorded='.$recorded], $root);
+        $process = new Process([PHP_BINARY, ...$arguments], $root);
         $process->run();
 
         return $process;
