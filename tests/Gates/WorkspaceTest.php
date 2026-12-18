@@ -121,7 +121,9 @@ final class WorkspaceTest extends SandboxTestCase
 
     public function testEveryScriptNamedButNotUsedIsStillNamed(): void
     {
-        self::assertSame([], self::withoutEach(self::lines(self::SCRIPTS_NAMED_BUT_NOT_USED), self::scriptReads(dirname(__DIR__, 2))));
+        $reads = self::scriptReads(dirname(__DIR__, 2));
+
+        self::assertSame([], self::withoutEach(self::lines(self::SCRIPTS_NAMED_BUT_NOT_USED), $reads));
     }
 
     // Because the scan has to see every literal read: a dotted name, a second copy of an excused line, and this file itself outside its list of exceptions. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
@@ -221,31 +223,12 @@ final class WorkspaceTest extends SandboxTestCase
      */
     private static function scriptReads(string $home): array
     {
-        $scripts = [];
-        foreach (new Finder()->files()->in($home.'/bin')->depth(0) as $executable) {
-            $scripts[] = 'bin/'.$executable->getFilename();
-        }
-
+        $scripts = self::scriptsIn($home);
         $reads = [];
-        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->sortByName() as $file) {
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false) as $file) {
             $relative = substr($file->getPathname(), strlen($home) + 1);
-            $inExceptions = false;
-            foreach (explode("\n", $file->getContents()) as $line) {
-                // Because the exceptions have to name the lines they excuse, only their own list in this file is skipped, never the rest of it.
-                if (self::GUARD === $relative && 1 === preg_match('~^\s*private const array SCRIPTS_NAMED_BUT_NOT_USED = \[$~', $line)) {
-                    $inExceptions = true;
-                }
-                if ($inExceptions) {
-                    $inExceptions = '];' !== trim($line);
-
-                    continue;
-                }
-
-                // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
-                $read = (string) preg_replace('~->write\(\'bin/[\w.-]+\'~', '', $line);
-                // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away; a name is read whole, dots included, but a sentence's closing dot is not part of it.
-                preg_match_all('~(?<!vendor/)\bbin/[\w.-]*[\w-]~', $read, $references);
-                foreach (array_intersect(array_unique($references[0]), $scripts) as $script) {
+            foreach (explode("\n", self::withoutTheExceptions($relative, $file->getContents())) as $line) {
+                foreach (self::scriptsALineReads($line, $scripts) as $script) {
                     $reads[] = $relative.': '.$script.': '.trim($line);
                 }
             }
@@ -254,16 +237,6 @@ final class WorkspaceTest extends SandboxTestCase
         sort($reads);
 
         return $reads;
-    }
-
-    /**
-     * @param list<array{string, string, string}> $exceptions
-     *
-     * @return list<string>
-     */
-    private static function lines(array $exceptions): array
-    {
-        return array_map(static fn (array $exception): string => implode(': ', $exception), $exceptions);
     }
 
     /**
@@ -283,6 +256,50 @@ final class WorkspaceTest extends SandboxTestCase
         }
 
         return array_values($reads);
+    }
+
+    /**
+     * @param list<array{string, string, string}> $exceptions
+     *
+     * @return list<string>
+     */
+    private static function lines(array $exceptions): array
+    {
+        return array_map(static fn (array $exception): string => implode(': ', $exception), $exceptions);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function scriptsIn(string $home): array
+    {
+        $scripts = [];
+        foreach (new Finder()->files()->in($home.'/bin')->depth(0) as $executable) {
+            $scripts[] = 'bin/'.$executable->getFilename();
+        }
+
+        return $scripts;
+    }
+
+    // Because the exceptions have to name the lines they excuse, only their own list in this file is left out of the scan, never the rest of it.
+    private static function withoutTheExceptions(string $relative, string $contents): string
+    {
+        return self::GUARD === $relative ? (string) preg_replace('~^\s*private const array SCRIPTS_NAMED_BUT_NOT_USED = \[\n.*?^\s*\];$~ms', '', $contents) : $contents;
+    }
+
+    /**
+     * @param list<string> $scripts
+     *
+     * @return list<string>
+     */
+    private static function scriptsALineReads(string $line, array $scripts): array
+    {
+        // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
+        $read = (string) preg_replace('~->write\(\'bin/[\w.-]+\'~', '', $line);
+        // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away; a name is read whole, dots included, but a sentence's closing dot is not part of it.
+        preg_match_all('~(?<!vendor/)\bbin/[\w.-]*[\w-]~', $read, $references);
+
+        return array_values(array_intersect(array_unique($references[0]), $scripts));
     }
 
     private function branchOffABase(): Sandbox
