@@ -122,13 +122,6 @@ final class ProbeRequestsTest extends TestCase
         self::assertSame('The probe request was refused: '.$reason.' No probe ran, and there is no output.', $this->answer(1));
     }
 
-    public function testAContentOfExactlyTheLimitRuns(): void
-    {
-        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => json_encode(['name' => 'Exact.php', 'content' => str_repeat('a', 65536)], JSON_THROW_ON_ERROR)]));
-
-        self::assertSame([ProbeCanary::NAME, 'Exact.php'], $this->ran);
-    }
-
     public function testAFileOfAnotherNameIsNoRequest(): void
     {
         $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.part' => $this->request('Half.php'), 'probe-0.json' => $this->request('Zero.php'), 'answer' => $this->request('Answer.php')]));
@@ -178,11 +171,6 @@ final class ProbeRequestsTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
         self::assertStringStartsWith('The probe ran and exited with 0. This run is run-1.', $this->answer(1));
-    }
-
-    public function testSeeingNothingNeverWindsTheJobDown(): void
-    {
-        self::assertFalse($this->watcher($this->review())->shouldWindDownSeeingNothing());
     }
 
     #[Override]

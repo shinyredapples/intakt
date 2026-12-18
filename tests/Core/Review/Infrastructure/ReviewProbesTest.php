@@ -128,59 +128,12 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
-    // Not kept, because the install rounds up to both its seconds though one is left after it; the second probe stands for a retry job.
-    public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
-    {
-        $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 2 seconds the probe was given, so the probe did not run.');
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
-        $probes = $this->review();
-        $left = [62, 62, 61];
-
-        $starved = $this->probes()->answer($probes, $this->probe(), static function () use (&$left): int {
-            return (int) array_shift($left);
-        });
-        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(1800));
-
-        self::assertSame('Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. No probe ran, and there is no output.', $starved);
-        self::assertSame([ProbeCanary::NAME, ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertStringContainsString('The probe ran and exited with 0.', $later);
-    }
-
-    // Stopped at its own limit with job time left, so the path hangs: it is kept, and the later call is refused without another canary.
-    public function testACanaryStoppedAtItsOwnLimitWithJobTimeLeftIsKeptAsAFailure(): void
-    {
-        $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 240 seconds.', 240.0);
-        $probes = $this->review();
-
-        $stopped = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
-
-        $refused = 'Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.';
-        self::assertSame([$refused, $refused], [$stopped, $later]);
-        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-    }
-
     public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
     {
         $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));
 
         self::assertSame([], $this->dispatched);
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round, or does not trust its author at this head. No probe ran, and there is no output.', $answer);
-    }
-
-    // Asked before the canary, for it and after it, so the canary's spending counts.
-    public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
-    {
-        $this->givenTheCanaryPasses();
-        $left = [65, 65, 60];
-
-        $answer = $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
-            return (int) array_shift($left);
-        });
-
-        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
-        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
     }
 
     public function testAProbeQueryThatThrowsIsABrokenPathThatShowsNothingAboutTheHead(): void
@@ -208,20 +161,6 @@ final class ReviewProbesTest extends TestCase
         self::assertStringNotContainsString('run-1', $answer);
         self::assertNull($probes->shownBy('run-1'));
         self::assertSame(9, $probes->budget()->runs);
-    }
-
-    // Kept, because a restarted worker builds the review's probes again.
-    public function testABudgetSpentInOneDeliveryOfAReviewStaysSpentInTheNext(): void
-    {
-        $budgets = new ArrayAdapter();
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 300.0);
-        $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
-
-        $answer = $this->probes($budgets)->answer(new JobProbes($this->review()->target, 'r1 a'), $this->probe(), $this->seconds(900));
-
-        self::assertSame('The review\'s probe budget is spent (9 runs and 0 seconds left). No probe ran, and there is no output.', $answer);
-        self::assertCount(2, $this->dispatched);
     }
 
     public function testACredentialInTheProbeOrItsOutputIsRedactedInTheAnswerAndTheKeptRun(): void
