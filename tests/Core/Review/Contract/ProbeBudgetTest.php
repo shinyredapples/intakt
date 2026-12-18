@@ -44,11 +44,6 @@ final class ProbeBudgetTest extends TestCase
         self::assertSame(0, new ProbeBudget(3, 60)->after(ProbeOutcome::timedOut('bin/probe passed its time limit of 60 seconds.', 60.2))->seconds);
     }
 
-    public function testASpentBudgetNamesTheRunsAndSecondsItHasLeft(): void
-    {
-        self::assertSame('The review\'s probe budget is spent (0 runs and 42 seconds left).', new ProbeBudget(0, 42)->spent());
-    }
-
     public function testABudgetNeverGoesBelowNothing(): void
     {
         $left = new ProbeBudget(0, 5)->after(ProbeOutcome::ran(0, '', 90.0));

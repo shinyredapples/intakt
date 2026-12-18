@@ -111,6 +111,13 @@ final class RedactedJsonFormatterTest extends TestCase
         self::assertStringContainsString('[redacted]', $line);
     }
 
+    public function testAHeldValueLongerThanACutProbeOutputKeepsStillLetsARecordBeWritten(): void
+    {
+        $_SERVER[self::CREDENTIAL] = str_repeat('k', 16385);
+
+        self::assertStringContainsString('It ran.', $this->format('info', 'It ran.', []));
+    }
+
     public function testAnUnsetCredentialRedactsNothing(): void
     {
         unset($_SERVER[self::CREDENTIAL]);

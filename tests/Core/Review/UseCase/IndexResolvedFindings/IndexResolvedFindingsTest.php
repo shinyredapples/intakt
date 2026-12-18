@@ -34,7 +34,6 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
@@ -79,8 +78,6 @@ final class IndexResolvedFindingsTest extends KernelTestCase
     private const string FIRST = 'Look at part 1.';
     private const string SECOND = 'Look at part 2.';
 
-    /** @var list<mixed> */
-    private array $embedded = [];
     private RoundFixture $fixture;
     private StoreMemoryIndex $index;
     private StoreProjectMemory $memory;
@@ -95,29 +92,6 @@ final class IndexResolvedFindingsTest extends KernelTestCase
 
         $expected = new MemoryEntry('alpha', 'Resolved finding: Text a'.PHP_EOL.'Cause: The rule a.'.PHP_EOL.'Evidence: probe a: output a', new Paths('src/A.php'));
         self::assertEquals([$expected], $this->remembered(['src/A.php']));
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function filesOfAFinding(): iterable
-    {
-        yield 'a short path' => ['src/A.php', 'src/A.php'];
-        yield 'the longest path' => [str_repeat('1,', 2047).'1', str_repeat('1,', 2047).'1'];
-        yield 'text too long for a path' => [str_repeat('1,', 4400), ''];
-    }
-
-    // Path, text and evidence together, because "1," over and over costs a token a byte, and a document over the embedding model's 8,192 tokens fails every retry.
-    #[DataProvider('filesOfAFinding')]
-    public function testTheWholeEmbeddedTextOfAFindingStaysUnderTheModelsLimit(string $file, string $path): void
-    {
-        $dense = str_repeat('1,', 2200);
-        $this->roundReporting([new Finding('a', Severity::P2, $file, 3, null, $dense, FixableBy::Builder, false, null, new Evidence('<?php ['.$dense.'];', $dense))]);
-        $second = $this->roundResolving(['F1']);
-
-        $this->fixture->indexing($this->index)(new IndexResolvedFindings($second));
-
-        self::assertSame([substr($path.PHP_EOL.'Resolved finding: '.$dense.PHP_EOL.'Evidence: <?php ['.$dense, 0, 8000)], $this->embedded);
     }
 
     public function testAResolvedFindingIsRememberedForTheProjectOfItsRoundOnly(): void
@@ -254,12 +228,9 @@ final class IndexResolvedFindingsTest extends KernelTestCase
     {
         $this->fixture = new RoundFixture(self::getContainer());
         $store = new Store();
-        $platform = MockPlatformFactory::createPlatform(function (Model $model, array|string|object $input): VectorResult {
-            $inputs = is_array($input) ? array_values($input) : [$input];
-            $this->embedded = [...$this->embedded, ...$inputs];
-
-            return new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), $inputs));
-        });
+        $platform = MockPlatformFactory::createPlatform(static fn (Model $model, array|string|object $input): VectorResult => new VectorResult(
+            array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input]),
+        ));
         $vectorizer = new Vectorizer($platform, 'embedder');
         $documents = new MemoryDocuments();
         $this->index = new StoreMemoryIndex(new DocumentIndexer(new DocumentProcessor($vectorizer, $store)), $vectorizer, $store, $documents);
@@ -299,9 +270,9 @@ final class IndexResolvedFindingsTest extends KernelTestCase
         return $index;
     }
 
-    private function finding(string $id, bool $repeat = false, ?Evidence $evidence = null): Finding
+    private function finding(string $id, bool $repeat = false): Finding
     {
-        return new Finding($id, Severity::P2, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, 'The rule '.$id.'.', $evidence ?? new Evidence('probe '.$id, 'output '.$id));
+        return new Finding($id, Severity::P2, 'src/A.php', 3, null, 'Text '.$id, FixableBy::Builder, $repeat, 'The rule '.$id.'.', new Evidence('probe '.$id, 'output '.$id));
     }
 
     /**

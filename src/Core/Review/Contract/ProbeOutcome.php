@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Closure;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 
 // A failure of the path is an outcome like a run, because a probe step that throws would stop the review it only serves; the output is what bin/probe printed for a run, and the reason otherwise; the seconds are the probe's own run time, which its review's budget is charged.
 final readonly class ProbeOutcome
@@ -30,9 +31,21 @@ final readonly class ProbeOutcome
      */
     public function redactedBy(Closure $redacted): self
     {
+        if ($this->cutInsideAKey()) {
+            return $this->withheld();
+        }
         $output = null === $this->beforeTheCut ? $redacted($this->output) : $redacted(substr($this->output, 0, -$this->tailBytes)).$this->redactedTail($redacted);
 
         return new self($this->state, $this->exitCode, $output, $this->seconds);
+    }
+
+    // A cut output is withheld because a held value longer than the bytes kept before the cut, or spelled with any number of backslashes, could lie across it unfound.
+    /**
+     * @param Closure(string): string $redacted
+     */
+    public function redactedWith(Redactor $redactor, Closure $redacted): self
+    {
+        return null !== $this->beforeTheCut && !$redactor->spellsEachHeldValueWithin(Redaction::LONGEST_HELD) ? $this->withheld() : $this->redactedBy($redacted);
     }
 
     // Only for an output that ends with the marked tail, so a fixed reason never takes the kept bytes.
@@ -75,6 +88,17 @@ final readonly class ProbeOutcome
     public static function headLockFailed(string $reason): self
     {
         return new self(ProbeState::HeadLockFailed, null, $reason, 0.0);
+    }
+
+    // A key cut before its begin line is no shape Redaction finds, so an end line with no begin line before it, also in the bytes kept before the cut, withholds the output, as does a failed match.
+    private function cutInsideAKey(): bool
+    {
+        return null !== $this->beforeTheCut && 0 !== preg_match('~\A(?:[^-]++|(?!'.Redaction::PRIVATE_KEY_BEGIN.'|'.Redaction::PRIVATE_KEY_END.')-)*+'.Redaction::PRIVATE_KEY_END.'~', $this->beforeTheCut.substr($this->output, -$this->tailBytes));
+    }
+
+    private function withheld(): self
+    {
+        return new self($this->state, $this->exitCode, Redaction::MARKER.' The output was cut where a credential could lie across the cut unfound, so it is withheld.', $this->seconds);
     }
 
     // The tail redacted alone, so no byte kept before the cut is shown; when the redaction of those bytes with the tail finds a secret across the cut, only what follows that secret's marker. No marker between the two, because one would split the secret it has to find.

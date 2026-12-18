@@ -6,8 +6,6 @@ namespace Intakt\Core\Platform\Infrastructure;
 
 use Intakt\Core\Ai\Contract\KeptProviderKeys;
 use Intakt\Core\Ai\Contract\KeptProviderKeyUnreadable;
-use Intakt\Core\Platform\Contract\Redaction;
-use LengthException;
 use RuntimeException;
 use SodiumException;
 use Symfony\Bundle\FrameworkBundle\Secrets\AbstractVault;
@@ -32,13 +30,8 @@ final readonly class HeldCredentials
     public function values(): array
     {
         $values = [...$this->environmentValues(), ...$this->vaultValues(), $this->keptValue()];
-        $held = array_values(array_unique(array_filter($values, static fn (mixed $value): bool => is_string($value) && '' !== $value)));
-        // A longer value can start before the bytes a cut probe output keeps, where nothing finds it.
-        if (array_any($held, static fn (string $value): bool => strlen($value) > Redaction::LONGEST_HELD)) {
-            throw new LengthException(sprintf('A held credential is longer than %d bytes, the most Intakt redacts across a cut probe output.', Redaction::LONGEST_HELD));
-        }
 
-        return $held;
+        return array_values(array_unique(array_filter($values, static fn (mixed $value): bool => is_string($value) && '' !== $value)));
     }
 
     /**
