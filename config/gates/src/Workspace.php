@@ -241,11 +241,6 @@ final readonly class Workspace
         return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::CONTAINER_CONFIGURATION]) || $this->changesImportedServices($mergeBase);
     }
 
-    private function changesImportedServices(string $mergeBase): bool
-    {
-        return array_any($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, 'tests/') && str_ends_with($path, self::IMPORTED_SERVICES));
-    }
-
     private function isHead(string $commit): bool
     {
         $head = $this->git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
@@ -261,6 +256,16 @@ final readonly class Workspace
         return self::matchesAnyOf($this->scope->changedPaths($mergeBase), $prefixes);
     }
 
+    private function changesImportedServices(string $mergeBase): bool
+    {
+        return array_any($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, 'tests/') && str_ends_with($path, self::IMPORTED_SERVICES));
+    }
+
+    private function isAnExistingExemptScript(string $path): bool
+    {
+        return in_array($path, self::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true) && is_file($this->root.'/'.$path);
+    }
+
     /**
      * @param list<string> $paths
      * @param list<string> $prefixes
@@ -268,11 +273,6 @@ final readonly class Workspace
     private static function matchesAnyOf(array $paths, array $prefixes): bool
     {
         return array_any($paths, static fn (string $path): bool => array_any($prefixes, static fn (string $prefix): bool => str_starts_with($path, $prefix)));
-    }
-
-    private function isAnExistingExemptScript(string $path): bool
-    {
-        return in_array($path, self::EXECUTABLES_THE_GATE_TESTS_LEAVE_ALONE, true) && is_file($this->root.'/'.$path);
     }
 
     /**

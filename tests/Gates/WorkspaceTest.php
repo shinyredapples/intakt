@@ -146,7 +146,7 @@ final class WorkspaceTest extends SandboxTestCase
     // Because gate tests read paths no list names (the borrowed kernel reads config/services.yaml, the docs gate test reads ratchet/docs), any other path beside an exempt script runs the pass, as on main.
     /**
      * @param array<string, string> $written
-     * @param list<string> $deleted
+     * @param list<string>          $deleted
      */
     #[DataProvider('pathsChangedBesideAnExemptScript')]
     public function testAnyOtherPathBesideAnExemptScriptRunsTheGateTests(array $written, array $deleted): void
