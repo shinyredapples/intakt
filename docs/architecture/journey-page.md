@@ -64,7 +64,7 @@ Before writing anything, it refuses a destination path that is or passes through
 
 It also refuses a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes. When the folder exists, its device and inode are compared with those of each source and every folder above it, so another spelling of the folder is caught as well.
 
-Both checks run before the generators and again after them, so a refused folder leaves `docs/` as it was. Before the generators it also refuses a symlink, dangling or not, at `docs/highlights.md`, `docs/journey.md`, `docs/journey/` or a `*.svg` in it, because `bin/highlights` or `bin/journey` would write through it, onto a page source for example.
+Both checks run before the generators and again after them, so a refused folder leaves `docs/` as it was. Before the generators it also refuses a symlink, dangling or not, at `docs/highlights.md`, `docs/journey.md`, `docs/journey/` or a `*.svg` in it, and such a file with a link count above 1 (a hard link), because `bin/highlights` or `bin/journey` would write through it, onto a page source for example.
 
 It writes each file to a temporary file in the same folder and renames it into place, so a hard link at a destination (to a source, to the recorded `issue-states.json` or to another file of the site) is replaced, never written through.
 

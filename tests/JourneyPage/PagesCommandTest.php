@@ -418,6 +418,31 @@ final class PagesCommandTest extends TestCase
         yield 'a drawing' => ['docs/journey/timeline.svg', '../pages/index.html'];
     }
 
+    #[DataProvider('hardLinkedGeneratorOutputs')]
+    public function testAGeneratorOutputHardLinkedToAPageSourceIsRefusedBeforeTheGeneratorsRun(string $output): void
+    {
+        new Filesystem()->remove($this->root.'/'.$output);
+        new Filesystem()->mkdir(dirname($this->root.'/'.$output));
+        self::assertTrue(link($this->root.'/docs/pages/index.html', $this->root.'/'.$output));
+
+        $run = $this->runPages();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString($output.' has another hard link, which bin/highlights or bin/journey would write over too', $run->getErrorOutput());
+        self::assertSame(self::FRONT_PAGE['index.html'], file_get_contents($this->root.'/docs/pages/index.html'));
+        self::assertSame([], $this->siteFiles());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function hardLinkedGeneratorOutputs(): iterable
+    {
+        yield 'the highlights page' => ['docs/highlights.md'];
+        yield 'the journey page' => ['docs/journey.md'];
+        yield 'a drawing' => ['docs/journey/timeline.svg'];
+    }
+
     public function testASiteFileHardLinkedToASourceIsReplacedAndTheSourceKeepsItsPlainLinks(): void
     {
         mkdir($this->root.'/site');

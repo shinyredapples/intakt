@@ -152,7 +152,7 @@ if (is_file($folder.'/index.md')) {
     exit(1);
 }
 
-// The generators write docs/highlights.md, docs/journey.md and the drawings in docs/journey/, so a symlink there, dangling or not, could lead them to write over a page source.
+// The generators write docs/highlights.md, docs/journey.md and the drawings in docs/journey/, so a symlink there, dangling or not, or a hard link could lead them to write over a page source.
 $generated = [$root.'/docs/highlights.md', $root.'/docs/journey.md', $root.'/docs/journey'];
 
 foreach (is_dir($root.'/docs/journey') && !is_link($root.'/docs/journey') ? new FilesystemIterator($root.'/docs/journey', FilesystemIterator::SKIP_DOTS) : [] as $entry) {
@@ -164,6 +164,13 @@ foreach (is_dir($root.'/docs/journey') && !is_link($root.'/docs/journey') ? new 
 foreach ($generated as $output) {
     if (is_link($output)) {
         $refuse($output, 'is a symlink, which could lead bin/highlights or bin/journey to write over another file: make it a plain file or folder');
+    }
+
+    // A hard link shares its content with another name, so writing the output in place would change that file too, a page source among them.
+    $stat = @stat($output);
+
+    if (false !== $stat && !is_dir($output) && 1 < $stat['nlink']) {
+        $refuse($output, 'has another hard link, which bin/highlights or bin/journey would write over too: make it a file of its own');
     }
 }
 

@@ -981,7 +981,7 @@ When `issue-states.json` in the `--recorded` folder supplies usable states (at l
 
 Rows written `planned`, rows naming no issue, a row naming a number the file lacks (unless another is open) and the Found in the beta table keep their written status. A missing, empty or invalid file keeps every status as written and omits that sentence.
 
-It also copies the front page, `docs/pages/index.html`, and everything under `docs/pages/assets/` to the folder's root. It exits 1 and writes nothing to the folder when a source file cannot be read, naming the file; the two commands have already regenerated their files under `docs/`. It also refuses a folder that holds an `index.md` at its root, left from the old layout: the front page replaces it, so remove it or build into a fresh folder.
+It also copies the front page, `docs/pages/index.html`, and everything under `docs/pages/assets/` to the folder's root. It exits 1 and writes nothing to the folder when a source file cannot be read, naming the file: a page or asset under `docs/pages/` is read before the two commands run, so `docs/` stays as it was, while `docs/highlights.md` and `docs/journey.md` are read after the two commands have regenerated them. It also refuses a folder that holds an `index.md` at its root, left from the old layout: the front page replaces it, so remove it or build into a fresh folder.
 
 A rerun with the same inputs changes nothing and prints `site is current`. It never deletes a file: a drawing removed from `docs/journey/` stays in the folder's `journey/` when you build into the same folder again, so build into a fresh folder to leave it out. Apart from the folder, it changes only what the two commands regenerate under `docs/`.
 
@@ -993,7 +993,7 @@ The pages in `docs/pages/` keep their plain links.
 
 The command refuses to build into `docs/pages` or a folder inside it, also spelled `docs/Pages` on a case-insensitive file system, into `/`, into a stream URL such as `file://…`, into an empty folder name or one with a `.` or `..` part, or into a folder where the path of a file it writes is or passes through a symlink, dangling or not: the folder and every folder above it, and every folder and file below it.
 
-It also refuses to build when a source it reads is a symlink or lies inside the folder, for example `docs/pages/index.html` linked to `site/index.html`, and, before running the two commands, when a file they write (`docs/highlights.md`, `docs/journey.md`, a drawing in `docs/journey/`) or that folder is a symlink.
+It also refuses to build when a source it reads is a symlink or lies inside the folder, for example `docs/pages/index.html` linked to `site/index.html`, and, before running the two commands, when a file they write (`docs/highlights.md`, `docs/journey.md`, a drawing in `docs/journey/`) or that folder is a symlink, or when such a file has another hard link.
 
 It writes each file under a new name beside it and renames it into place, so a hard link there, to a source or to another file of the site, is replaced and never written through. If a link cannot be read (a PCRE limit), it exits 1 before running the two commands and writes nothing to the folder.
 
