@@ -173,7 +173,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
                 }
             }
-            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, verbatim, holding the same values main holds until its listing: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
+            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, in main's order of calls on the collection, holding the same values main holds until its listing: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
             $recordedNames = array_fill_keys(array_unique($loadedNames), true);
             $valuesOf = static function (Route $route, ?int $priority): array {
                 [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];

@@ -156,6 +156,16 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
         self::assertContains(sprintf(self::LOST_ANYWHERE, 'show'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testARouteWithoutAControllerOverACopyASecondImportMovedToAnUnrelatedNamePassesBesideTheIntactImport(): void
+    {
+        // Because the kernel's own import still serves the attribute route unchanged under its own name, nothing is replaced: the served routes equal a config route `show` without a controller beside an intact import, which passes by design.
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/move.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$route = \$routes->get('probe_show_probe');\n\$routes->remove('probe_show_probe');\n\$routes->add('show', \$route);\n\$routes->add('show', new \\Symfony\\Component\\Routing\\Route('/replacement'));\n\nreturn \$routes;\n");
+        self::assertSame('/probe', $this->listedPathIn($sandbox));
+
+        self::assertTrue($sandbox->gateResult(new RegistrationGate())->isPassing());
+    }
+
     public function testAnotherClassDeclaringTheNameOfARouteALoaderMovedToAnUnrelatedNameHidesNoConfigRouteOverIt(): void
     {
         $sandbox = $this->routeSandbox();
