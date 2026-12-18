@@ -493,7 +493,11 @@ Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merg
 
 Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
 
-The values are read before any route is compiled, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path. Each listing compiles its routes one after the other, reading each path just before compiling that route, as `debug:router` does, so a route config added from a localized route's compiled copy is listed with the compiled path. The served listing (the boot's, when the boot loaded a collection) comes first, since the boot's collection may share its route objects with the reload. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too.
+The values are read before any route is compiled, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path.
+
+Each listing compiles its routes one after the other, reading each path just before compiling that route, as `debug:router` does, so a route config added from a localized route's compiled copy is listed with the compiled path.
+
+The served listing (the boot's, when the boot loaded a collection) comes first, since the boot's collection may share its route objects with the reload. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too.
 
 The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
 
@@ -606,7 +610,9 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route under a recorded name or an attribute route's final name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above). A config route only that first load registers under a name that ends with a recorded route's name, such as one under a `name_prefix` only that load applies, is refused as lost, since no reload records the final name it replaces.
+A config route under a recorded name or an attribute route's final name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above).
+
+A config route only that first load registers under a name that ends with a recorded route's name, such as one under a `name_prefix` only that load applies, is refused as lost, since no reload records the final name it replaces.
 
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
@@ -619,7 +625,8 @@ These fail the gate:
 - a service list without a `kernel` class, since the routes are listed in a run that boots that class;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
-- a run whose reload holds aliases that resolve in a circle at a name the boot's first load held, since Symfony refuses such an alias when the hook looks up each of those names, as the check by recorded name does (named by the exit code); the route each lookup returns is judged as well, with the values it and the listed route hold right after that lookup, so a collection that answers a lookup with a config route fails as a replacement, also when a later lookup changes the route;
+- a run whose reload holds aliases that resolve in a circle at a name the boot's first load held, since Symfony refuses such an alias when the hook looks up each of those names, as the check by recorded name does (named by the exit code);
+- a collection that answers a lookup with a config route, as a replacement: the route each lookup returns is judged as well, with the values it and the listed route hold right after that lookup, also when a later lookup changes the route;
 - a run that answers the imported classes without a valid route listing, exactly one SHA-256 digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere` or an `unobserved` list.
 
 Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
