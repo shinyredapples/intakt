@@ -223,6 +223,35 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString('withheld', $answer);
     }
 
+    public function testACutOutputIsWithheldWhenTheKeyCheckCannotMatch(): void
+    {
+        $limits = [ini_get('pcre.jit'), ini_get('pcre.backtrack_limit')];
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '1');
+        try {
+            $outcome = ProbeOutcome::ran(0, '...'.str_repeat('a-', 50), 1.0)->cutAfter('x', '...'.str_repeat('a-', 50))->redactedBy(static fn (string $text): string => $text);
+        } finally {
+            ini_set('pcre.jit', (string) $limits[0]);
+            ini_set('pcre.backtrack_limit', (string) $limits[1]);
+        }
+
+        self::assertStringEndsWith('so it is withheld.', $outcome->output);
+    }
+
+    public function testAnUncutOutputIsRedactedWhenAHeldValueIsTooLongToBeFoundAcrossACut(): void
+    {
+        $_SERVER[self::HELD] = 'opaqueheldvalue0123456789';
+        $_SERVER[self::HELD.'_TEAM'] = str_repeat('k', 16385);
+        $redactor = new HeldCredentialRedactor(new Redaction(), new HeldCredentials([self::HELD]));
+        try {
+            $output = ProbeOutcome::ran(0, "opaqueheldvalue0123456789\n", 1.0)->redactedWith($redactor, $redactor->redact(...))->output;
+        } finally {
+            unset($_SERVER[self::HELD], $_SERVER[self::HELD.'_TEAM']);
+        }
+
+        self::assertSame(Redaction::MARKER."\n", $output);
+    }
+
     public function testARoundWithoutARecordedRepositoryRunsNothingAndSaysWhy(): void
     {
         self::assertStringContainsString('Intakt recorded no repository for this round', $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900)));
