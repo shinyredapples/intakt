@@ -15,10 +15,10 @@ final readonly class ProbeRan
     ) {
     }
 
-    // Only a probe that ran to its end and printed something, because other outcomes show the tools or nothing.
+    // Only a probe that ran to its end and printed something not withheld, because other outcomes show the tools or nothing.
     public function showsTheHead(): bool
     {
-        return ProbeState::Ran === $this->outcome->state && '' !== trim($this->outcome->printedByTheProbe());
+        return ProbeState::Ran === $this->outcome->state && !$this->outcome->withholds() && '' !== trim($this->outcome->printedByTheProbe());
     }
 
     /**

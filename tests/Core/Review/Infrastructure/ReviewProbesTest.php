@@ -224,7 +224,8 @@ final class ReviewProbesTest extends TestCase
             unset($_SERVER[self::HELD]);
         }
 
-        self::assertStringNotContainsString('AAAA', $answer.$probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertNull($probes->shownBy('run-1'));
+        self::assertStringNotContainsString('AAAA', $answer);
         self::assertStringContainsString('withheld', $answer);
     }
 
@@ -268,6 +269,7 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString('canary probe failed', $answer);
         self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
+        self::assertStringNotContainsString('no container engine', print_r($probes, true));
     }
 
     public function testACutOutputIsWithheldWhenALoginValueCanBeSpelledPastTheBytesKeptBeforeTheCut(): void
@@ -346,7 +348,7 @@ final class ReviewProbesTest extends TestCase
 
         self::assertNull($probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text));
         self::assertSame(9, $probes->budget()->runs);
-        self::assertStringContainsString('It printed nothing, so this run is no evidence.', $answer);
+        self::assertStringContainsString('It printed nothing that can be cited, so this run is no evidence.', $answer);
         self::assertStringNotContainsString('run-1', $answer);
     }
 

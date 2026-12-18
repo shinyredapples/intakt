@@ -14,7 +14,8 @@ final class JobProbes
 
     private ProbeBudget $budget;
 
-    private ?ProbeOutcome $canary = null;
+    // The decision only, because the canary's output may hold a credential an argument trace would show.
+    private ?bool $canaryPassed = null;
 
     // By the identifier the reviewer cites, because a finding names the run it proves, not the probe's file.
     /** @var array<string, ProbeRan> */
@@ -41,14 +42,14 @@ final class JobProbes
     }
 
     // Null until the first probe of the review asked for it, because a review whose reviewer runs no probe pays no canary.
-    public function canary(): ?ProbeOutcome
+    public function canaryPassed(): ?bool
     {
-        return $this->canary;
+        return $this->canaryPassed;
     }
 
-    public function keepCanary(ProbeOutcome $outcome): void
+    public function keepCanary(bool $passed): void
     {
-        $this->canary = $outcome;
+        $this->canaryPassed = $passed;
     }
 
     // Every run is charged, as it may have cost an install; each gets a new identifier, because two runs of one file can differ.

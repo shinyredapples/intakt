@@ -263,7 +263,7 @@ final readonly class ProbeRun
         return $this->withTailOf($tail, fn (string $output): ProbeOutcome => $this->harnessEndOf($output, $exitCode, $seconds));
     }
 
-    // A run only when not killed, bin/probe's last line holds the real exit and the line before is no harness stop, because the harness's stops exit through it too; a probe printing one last only loses its own evidence.
+    // A run only when not killed, the last line holds the real exit and the line before is no harness stop, because harness stops exit through it too.
     private function harnessEndOf(string $output, int $exitCode, float $seconds): ProbeOutcome
     {
         $lines = explode("\n", rtrim($output, "\n"));
@@ -277,7 +277,7 @@ final readonly class ProbeRun
         };
     }
 
-    // Cut at a whole UTF-8 character and scrubbed, because the prompt cannot encode broken or binary bytes; marked only before a tail with text besides the exit line, because a marked blank run would look printed.
+    // Cut at a whole UTF-8 character, because the prompt cannot encode broken bytes; marked only before a tail with text besides the exit line, so a blank run never looks printed.
     /**
      * @param Closure(string): ProbeOutcome $outcome
      */

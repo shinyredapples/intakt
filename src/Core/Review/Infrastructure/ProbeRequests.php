@@ -16,7 +16,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// Requests come through the job's output and answers through a read-only folder, so the job needs no network; one at a time, because two calls must never spend the same budget. Built per job.
+// Requests come through the job's output and answers through a read-only folder, so the job needs no network; one at a time, because two calls must never spend the same budget.
 #[Exclude]
 final class ProbeRequests implements JobWatcher
 {

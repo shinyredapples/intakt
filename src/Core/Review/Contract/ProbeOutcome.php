@@ -11,6 +11,8 @@ use Intakt\Core\Platform\Contract\Redactor;
 // A failure of the path is an outcome like a run, because a probe step that throws would stop the review it only serves; the output is what bin/probe printed for a run, and the reason otherwise; the seconds are the probe's own run time, which its review's budget is charged.
 final readonly class ProbeOutcome
 {
+    private const string WITHHELD = Redaction::MARKER.' The output was cut where a credential could lie across the cut unfound, so it is withheld.';
+
     public string $output;
 
     // Scrubbed here for every state, because a reason can carry bytes that are no UTF-8 (an install's error output, a crash message), and one such byte makes the outcome fail to encode as JSON.
@@ -52,6 +54,11 @@ final readonly class ProbeOutcome
     public function cutAfter(?string $beforeTheCut, string $markedTail): self
     {
         return null === $beforeTheCut || !str_ends_with($this->output, $markedTail) ? $this : new self($this->state, $this->exitCode, $this->output, $this->seconds, mb_scrub($beforeTheCut, 'UTF-8'), strlen($markedTail) - 3);
+    }
+
+    public function withholds(): bool
+    {
+        return self::WITHHELD === $this->output;
     }
 
     public function printedByTheProbe(): string
@@ -98,7 +105,7 @@ final readonly class ProbeOutcome
 
     private function withheld(): self
     {
-        return new self($this->state, $this->exitCode, Redaction::MARKER.' The output was cut where a credential could lie across the cut unfound, so it is withheld.', $this->seconds);
+        return new self($this->state, $this->exitCode, self::WITHHELD, $this->seconds);
     }
 
     // The tail redacted alone, so no byte before the cut shows; a secret found across the cut shows only what follows its marker, because a marker between the two would split it.

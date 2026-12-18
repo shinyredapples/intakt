@@ -252,13 +252,14 @@ final readonly class Probe
         return [PHP_BINARY, $file];
     }
 
-    // From PHPUnit's JUnit log, which it writes only after it ran the tests; removed, because it lies outside the export.
+    // Executed tests in PHPUnit's JUnit log, written after the run, as a skipped test's body never ran; removed, because it lies outside the export.
     private function testsIn(string $log): int
     {
-        $tests = 1 === preg_match('#<testsuite\b[^>]*\btests="(\d+)"#', (string) @file_get_contents($log), $match) ? (int) $match[1] : 0;
+        $suite = 1 === preg_match('#<testsuite\b[^>]*>#', (string) @file_get_contents($log), $match) ? $match[0] : '';
         @unlink($log);
+        $count = static fn (string $name): int => 1 === preg_match('#\b'.$name.'="(\d+)"#', $suite, $found) ? (int) $found[1] : 0;
 
-        return $tests;
+        return max(0, $count('tests') - $count('skipped'));
     }
 
     // Exact lines rather than decoded JSON, because anything else from the instance must count as not ready.

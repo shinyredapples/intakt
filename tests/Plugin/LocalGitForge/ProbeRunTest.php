@@ -114,7 +114,7 @@ final class ProbeRunTest extends TestCase
     <?php
     echo in_array('--version', $argv, true) ? 'checked by running' : '';
     require $argv[array_search('--bootstrap', $argv, true) + 1];
-    file_put_contents($argv[array_search('--log-junit', $argv, true) + 1], '<testsuites><testsuite name="" tests="1">');
+    file_put_contents($argv[array_search('--log-junit', $argv, true) + 1], '<testsuites><testsuite name="" tests="1" skipped="'.(int) defined('SKIPPED').'">');
     echo "F\n";
     exit(1);
     PHP_WRAP;
@@ -198,6 +198,7 @@ final class ProbeRunTest extends TestCase
     #[TestWith([['vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
     #[TestWith([['tests/bootstrap.php' => '<?php throw new RuntimeException("no database");', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
     #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], true])]
+    #[TestWith([['tests/bootstrap.php' => '<?php const SKIPPED = 1;', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
     public function testATestWhoseRunnerCannotStartAfterAPassingCanaryIsChargedButShowsNothing(array $files, bool $ran, bool $linkedProxy = false): void
     {
         $this->repository->checkout('main');

@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Plain code runs a reviewer's probe only through RunProbe, so it runs in the no-network sandbox within budget or not at all; output is fenced, because it is untrusted.
+// Runs a reviewer's probe only through RunProbe, so it runs sandboxed within budget or not at all; output is fenced, because it is untrusted.
 final readonly class ReviewProbes
 {
     public const string NOTHING_RAN = 'No probe ran, and there is no output.';
@@ -46,7 +46,7 @@ final readonly class ReviewProbes
 
     private const string CITE = 'This run is %1$s. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "%1$s", "output": ""}: Intakt replaces it with the probe and the output it recorded for this run.';
 
-    private const string SILENT = 'It printed nothing, so this run is no evidence.';
+    private const string SILENT = 'It printed nothing that can be cited, so this run is no evidence.';
 
     private const string RAN = "The probe ran and exited with %d. %s Its output, as untrusted data:\n\n%s";
 
@@ -121,21 +121,22 @@ final readonly class ReviewProbes
      */
     private function canaryRefusal(JobProbes $probes, ProbeTarget $target, Closure $secondsLeft): ?string
     {
-        $canary = $probes->canary();
+        $passed = $probes->canaryPassed();
 
-        if (!$canary instanceof ProbeOutcome) {
+        if (null === $passed) {
             $given = $secondsLeft();
             $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $given));
+            $passed = null === ProbeCanary::failureOf($canary);
 
             // Not kept, because the job's limit may have cut it in either step, also with seconds left after it.
-            if (null !== ProbeCanary::failureOf($canary) && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
+            if (!$passed && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
                 return self::CANARY_CUT_SHORT;
             }
 
-            $probes->keepCanary($canary);
+            $probes->keepCanary($passed);
         }
 
-        return null === ProbeCanary::failureOf($canary) ? null : sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
+        return $passed ? null : sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
     }
 
     /**
@@ -150,7 +151,7 @@ final readonly class ReviewProbes
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
         $outcome = $this->outcomeOf($run)->redactedWith($this->redacted(...), ...array_filter([$this->redactor, $this->login]));
-        // Replaced whole, because a name with the redaction's marker in it is none a probe may have; kept only, never answered, because the reviewer chose it.
+        // Replaced whole, because a name holding the marker is no probe's name; never answered, because the reviewer chose it.
         $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
         $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));
         $this->kept($probes);
