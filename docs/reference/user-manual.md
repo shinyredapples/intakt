@@ -145,7 +145,9 @@ A column with more than 12 cards shows its newest 12 and a **Show 12 more** link
 
 The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows.
 
-Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version. The banners and the project filter still read the whole history.
+Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
+
+The banners still read the whole history except the build steps, and the project filter's reviews still read the whole history. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 
@@ -1677,10 +1679,18 @@ When one cannot run (not on `PATH` or not executable, a failing exit code, ended
 
 ```
 [ERROR] Project "alpha", tier "light": the claude CLI cannot run in Intakt's container (not found on PATH, or not executable); its callers in Intakt's own process: judge. Install claude in the container, or map the tier to another provider.
-intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above
+intakt: a tier names a CLI that cannot run where its callers run (this container or the review image), or one whose check failed, so nothing is started; the project, tier and CLI are named above
 ```
 
-The image ships `claude` but not `codex`. A call that runs in a review job is not checked here, because it needs the CLI in the review image instead. Since the judge, sizing and the escalation review each use one of the three tiers, a project that maps any tier to `codex` needs `codex` in Intakt's container. `php bin/console intakt:ai:check-startup-clis` runs the same check by hand.
+The image ships `claude` but not `codex`. Since the judge, sizing and the escalation review each use one of the three tiers, a project that maps any tier to `codex` needs `codex` in Intakt's container.
+
+A tier whose only calls run in a review job is checked against the review image instead, not against Intakt's container: its CLI must be one of the commands the packages in `docker/job/cli/package.json` install into every review image (today `claude` and `codex`, as `docker/job/cli/package-lock.json` records them). When it is not, nothing starts either:
+
+```
+[ERROR] Project "alpha", tier "standard": the codex CLI is not in the build manifest of the review image (no package the review image installs provides it); its callers in review jobs: reviewer docs. Add a package that provides codex to the review image's CLIs (docker/job/cli/package.json) and regenerate its package-lock.json, or map the tier to another provider.
+```
+
+A manifest or lock that cannot be read stops boot too, but then whether the CLI is there is unknown: the message says so, names the file and the reason, and asks you to repair `docker/job/cli/package.json` and its `package-lock.json` instead of adding a package. `php bin/console intakt:ai:check-startup-clis` runs the same checks by hand.
 
 A GitHub pause caught while the network is offline leaves the head due as it was, with no reset time stored.
 
