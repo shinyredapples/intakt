@@ -87,7 +87,7 @@ final class ProbeRunTest extends TestCase
     exit($code);
     PHP_WRAP;
 
-    // Runs the command as bin/instance does, because the test is of bin/probe; a data address answers the canary, because there is no server.
+    // Runs the command as bin/instance does, because the test is of bin/probe; a data address answers the canary.
     private const string READY_INSTANCE = <<<'PHP_WRAP'
     <?php
     file_put_contents('php://fd/3', "{\"status\":\"ready\"}\n");
@@ -135,7 +135,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame("the cart keeps its discount\nexit code: 3\n", $outcome->output);
     }
 
-    // The real harness lines count only right before bin/probe's last line and with the kill's exit, because the probe can print them anywhere; charged either way.
+    // Harness lines count only right before bin/probe's last line and with the kill's exit, as a probe can print them anywhere; charged either way.
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
     #[TestWith(["the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]
@@ -162,7 +162,7 @@ final class ProbeRunTest extends TestCase
         self::assertGreaterThanOrEqual(0.1, $outcome->seconds);
     }
 
-    // The cut falls in the secret's first byte; the bytes before it go with the outcome unshown, so the redaction still finds the secret whole.
+    // The cut falls in the secret's first byte, whose bytes before it go along unshown, so the redaction finds it whole.
     #[TestWith(['opaqueheldvalue0123456789'])]
     #[TestWith([ReviewProbesTest::PEM])]
     public function testASecretTheTailIsCutInIsRedactedWhole(string $secret): void
@@ -188,7 +188,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame([ProbeState::Ran, $evidence], [$outcome->state, new ProbeRan(new ProbeFile('CartProbe.php', '<?php'), $outcome)->showsTheHead()]);
     }
 
-    // With a stand-in instance, because only bin/probe tells a runner that never started from a failing test; no project code runs outside bin/instance.
+    // A stand-in instance, because only bin/probe tells a runner that never started from a failing test.
     /**
      * @param array<string, string> $files
      */

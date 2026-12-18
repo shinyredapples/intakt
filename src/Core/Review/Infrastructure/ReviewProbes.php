@@ -80,7 +80,7 @@ final readonly class ReviewProbes
         return new self($this->queries, $this->fence, $this->budgets, $this->redactor, $login);
     }
 
-    // The budget before the canary, so a spent review pays none; the canary and the probe get the seconds left, asked after each, less the reserve.
+    // The budget before the canary, so a spent review pays none; canary and probe each get the seconds then left, less the reserve.
     /**
      * @param Closure(): int $secondsLeft
      */
@@ -115,7 +115,7 @@ final readonly class ReviewProbes
         }
     }
 
-    // Once per review, uncharged, because it checks the path, not the head; a failure is kept, so it is not retried each call, unless the job's limit may have cut it.
+    // Once per review, uncharged, because it checks the path, not the head; a failure is kept unless the job's limit may have cut it.
     /**
      * @param Closure(): int $secondsLeft
      */

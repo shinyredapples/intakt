@@ -14,7 +14,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// A folder beside a held file, because the engine mounts the folder the job reads answers from and the held file's lock tells the sweep its job runs.
+// A folder beside a held file: the job reads answers from the folder, and the file's lock tells the sweep its job runs.
 final readonly class ProbeFolder
 {
     public const string MOUNTED_AT = '/input/probes';
@@ -65,7 +65,7 @@ final readonly class ProbeFolder
         return $folder;
     }
 
-    // With the folder of each probe file among them, because a sweep finds only the held file, and removing a path that does not exist does nothing.
+    // With each probe file's folder, because a sweep finds only the held file; removing a missing path does nothing.
     /**
      * @param list<string> $paths
      *

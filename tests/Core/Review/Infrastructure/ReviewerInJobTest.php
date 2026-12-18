@@ -1182,7 +1182,7 @@ final class ReviewerInJobTest extends TestCase
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
         [, , , , , , , $provider, $model] = [...$spec->command];
-        // The reader's and the probe folder's places in the job stand for their copies on this host, because the script runs here without the job's mounts.
+        // The job's reader and probe folder paths stand for their host copies, because the script runs here without the job's mounts.
         $hostPaths = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
         $diffFile = array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, array_slice([...$spec->command], 10));
         $proxy = 'http://egress-proxy:3128';

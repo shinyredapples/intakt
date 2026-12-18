@@ -108,7 +108,7 @@ final readonly class ProbeOutcome
         return new self($this->state, $this->exitCode, self::WITHHELD, $this->seconds);
     }
 
-    // The tail redacted alone, so no byte before the cut shows; a secret found across the cut shows only what follows its marker, because a marker between the two would split it.
+    // The tail redacted alone, so no byte before the cut shows; a secret across the cut shows only what follows its marker.
     /**
      * @param Closure(string): string $redacted
      */

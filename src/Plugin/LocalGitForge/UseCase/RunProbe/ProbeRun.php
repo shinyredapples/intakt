@@ -38,7 +38,7 @@ final readonly class ProbeRun
     // The tail only, because a probe that prints without end must not fill the ledger or a prompt.
     private const int KEPT_OUTPUT_BYTES = 8192;
 
-    // Kept before the tail and handed on unshown, so the review redacts a credential the cut fell in whole before it shows the same tail.
+    // Kept before the tail, unshown, so the review redacts a credential the cut fell in whole.
     private const int CONTEXT_BYTES = Redaction::LONGEST_HELD;
 
     // Kept beyond the tail, so the cut can move back to the first byte of the character it falls in and still lies in what was kept.

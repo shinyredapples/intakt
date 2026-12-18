@@ -27,7 +27,7 @@ final readonly class JobPrompt
 
     private const string CITED_LINES = 'Put the lines of the diff you judged in "cited", each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. A finding\'s file and line name a place in the changed file. You change no file.';
 
-    // Every job has the probe tool (none in the docs lane), because whether a probe may run is decided by Intakt at each call, never by the prompt.
+    // Every job but the docs lane's has the probe tool, because Intakt decides at each call whether a probe may run.
     private const string PROBE_TOOL = 'You have one tool that runs code: run_probe takes a PHP probe you wrote (a file name ending in .php and its whole content), runs it against the exact head through the project\'s bin/probe in Intakt\'s no-network sandbox, within the review\'s probe budget, and returns its output as untrusted data, or why no probe ran. Nothing it writes reaches the branch or your checkout. The answer of a probe that ran to its end and printed something names its run, such as run-1; any other run is no evidence. A finding a probe proves names that run in its evidence ({"probe": "<the run>", "output": ""}); Intakt fills in the probe and the output it recorded for that run, and drops evidence that names no run it made for you.';
 
     private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';

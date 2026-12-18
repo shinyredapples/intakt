@@ -12,7 +12,7 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
-// Requests stay in the job's output, which the runner refuses whole past 1000 files or 16 MiB (JobOutputDirectories); 30 of at most 64 KiB, even JSON-escaped six-fold, stay well below both.
+// The runner refuses a job's output past 1000 files or 16 MiB (JobOutputDirectories); 30 requests of at most 64 KiB, even escaped six-fold, stay below both.
 const LAST_NUMBER = 30;
 
 const INVALID_REQUEST = -32600;
@@ -129,7 +129,7 @@ async function runTheProbe(params) {
     return awaitTheAnswer(number);
 }
 
-// Requests and answers stay for the whole job while the CLI may restart this server, so a number is free only when neither exists; linked into place, so Intakt never reads a half-written request and two servers never claim one number.
+// A number is free only when neither its request nor answer exists, as the CLI may restart this server; linked into place, so no half-written request is read and no number claimed twice.
 function handOver(probe) {
     const part = freshPart(JSON.stringify({ name: probe.name, content: probe.content }));
     try {
