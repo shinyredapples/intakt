@@ -121,22 +121,19 @@ final readonly class ReviewProbes
      */
     private function canaryRefusal(JobProbes $probes, ProbeTarget $target, Closure $secondsLeft): ?string
     {
-        $passed = $probes->canaryPassed();
-
-        if (null === $passed) {
+        if (null === $probes->canaryPassed()) {
             $given = $secondsLeft();
             $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $given));
-            $passed = null === ProbeCanary::failureOf($canary);
 
             // Not kept, because the job's limit may have cut it in either step, also with seconds left after it.
-            if (!$passed && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
+            if (null !== ProbeCanary::failureOf($canary) && ProbeState::Ran !== $canary->state && $given < self::CANARY_OWN_SECONDS) {
                 return self::CANARY_CUT_SHORT;
             }
 
-            $probes->keepCanary($passed);
+            $probes->keepCanary($canary);
         }
 
-        return $passed ? null : sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
+        return true === $probes->canaryPassed() ? null : sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
     }
 
     /**

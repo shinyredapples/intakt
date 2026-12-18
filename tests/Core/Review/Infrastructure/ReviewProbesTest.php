@@ -280,7 +280,12 @@ final class ReviewProbesTest extends TestCase
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(1, $shown, 1.0)->cutAfter(substr($transcript, -24580, -8192), $shown);
 
-        self::assertStringNotContainsString('AAAA', $this->probes()->forTheJobLogin($login->loginRedaction())->answer($this->review(), $this->probe(), $this->seconds(900)));
+        $probes = $this->review();
+        $answer = $this->probes()->forTheJobLogin($login->loginRedaction())->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertStringNotContainsString('AAAA', $answer);
+        self::assertStringContainsString('so this run is no evidence', $answer);
+        self::assertNull($probes->shownBy('run-1'));
     }
 
     public function testAKeyCutBeforeItsBeginLineIsWithheld(): void

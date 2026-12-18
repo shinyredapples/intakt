@@ -135,7 +135,7 @@ final class ProbeRunTest extends TestCase
         self::assertSame("the cart keeps its discount\nexit code: 3\n", $outcome->output);
     }
 
-    // Harness lines count only right before bin/probe's last line and with the kill's exit, as a probe can print them anywhere; charged either way.
+    // Harness lines count only right before bin/probe's last line and with the kill's exit, because a probe can print them anywhere; charged either way.
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
     #[TestWith(["the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
     #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]

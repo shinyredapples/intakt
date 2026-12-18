@@ -14,7 +14,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// A folder beside a held file: the job reads answers from the folder, and the file's lock tells the sweep its job runs.
+// A folder beside a held file, because the job reads answers from the folder and the file's lock tells the sweep its job runs.
 final readonly class ProbeFolder
 {
     public const string MOUNTED_AT = '/input/probes';
@@ -137,7 +137,7 @@ final readonly class ProbeFolder
         try {
             $this->filesystem->remove($this->paths());
         } catch (IOException) {
-            // Left to the sweep, which removes a review's inputs once the job's time limit has passed.
+            // Left to the sweep, because it removes a review's inputs once the job's time limit has passed.
         }
     }
 }

@@ -47,9 +47,9 @@ final class JobProbes
         return $this->canaryPassed;
     }
 
-    public function keepCanary(bool $passed): void
+    public function keepCanary(ProbeOutcome $outcome): void
     {
-        $this->canaryPassed = $passed;
+        $this->canaryPassed = null === ProbeCanary::failureOf($outcome);
     }
 
     // Every run is charged, as it may have cost an install; each gets a new identifier, because two runs of one file can differ.
