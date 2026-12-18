@@ -153,7 +153,8 @@ final readonly class ReviewProbes
     private function ran(JobProbes $probes, RunProbe $run): string
     {
         // Redacted before it is kept or answered, so no credential reaches the reviewer or the evidence.
-        $outcome = $this->outcomeOf($run)->redactedBy($this->redacted(...));
+        $outcome = $this->outcomeOf($run);
+        $outcome = ($this->redactor?->spellsEachHeldValueWithin(Redaction::LONGEST_HELD) ?? true ? $outcome : $outcome->withheld())->redactedBy($this->redacted(...));
         // Replaced whole, because a name with the redaction's marker in it is none a probe may have; kept only, never answered, because the reviewer chose it.
         $name = $this->redacted($run->probe->name) === $run->probe->name ? $run->probe->name : self::HIDDEN_NAME;
         $id = $probes->keepRun(new ProbeRan(new ProbeFile($name, $this->redacted($run->probe->content)), $outcome));

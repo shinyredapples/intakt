@@ -26,6 +26,7 @@ use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -172,7 +173,6 @@ final class ReviewProbesTest extends TestCase
     // ProbeRun keeps the last 8,192 bytes, so a secret that starts an 8,193-byte transcript is cut in its first byte; ProbeRun hands that byte on unshown, so the redaction finds the secret whole.
     #[TestWith(['opaqueheldvalue0123456789', ''])]
     #[TestWith(['opaqueheldvalue0123456789', 'bin/probe ran no probe to its end: '])]
-    #[TestWith([self::PEM, ''])]
     public function testACredentialTheTailCutIntoLeavesNoPartOfItInTheAnswerOrTheKeptRun(string $held, string $prefix): void
     {
         $transcript = str_pad($held."\n", 8180, 'a')."exit code: 1\n";
@@ -220,15 +220,42 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString("...FAIL\n", $answer);
     }
 
-    public function testAKeyWhoseBeginLineIsCutAwayShowsNoBodyCharacter(): void
+    /**
+     * @return iterable<array{string, string}>
+     */
+    public static function heldValuesSpelledPastTheBytesKeptBeforeACut(): iterable
     {
-        $held = '-----BEGIN RSA '.self::KEY."\n".str_repeat(str_repeat('A', 64)."\n", 316).'-----END RSA '.self::KEY;
-        $transcript = $held."\n".str_repeat('a', 4000)."exit code: 1\n";
-        $shown = '...'.substr($transcript, -8192);
-        $outcome = ProbeOutcome::ran(1, $shown, 1.0)->cutAfter(substr($transcript, -24580, -8192), $shown)->redactedBy(static fn (string $text): string => new Redaction()->redact($text, $held));
+        yield ['start'.str_repeat('/', 128).str_repeat('A', 9000), 'start'.str_repeat(str_repeat('\\', 127).'/', 128).str_repeat('A', 9000)];
+        yield [str_repeat('A', 16385), str_repeat('A', 16385)];
+        yield [self::PEM, self::PEM];
+        yield ['opaqueheldvalue0123456789', '-----BEGIN RSA '.self::KEY."\n".str_repeat(str_repeat('A', 64)."\n", 400).'-----END RSA '.self::KEY];
+    }
 
-        self::assertStringNotContainsString('AAAA', $outcome->output);
-        self::assertStringContainsString(Redaction::MARKER."\naaaa", $outcome->output);
+    // The held value is withheld whole because its start can lie before the bytes ProbeRun keeps, where no redaction finds it.
+    #[DataProvider('heldValuesSpelledPastTheBytesKeptBeforeACut')]
+    public function testACutOutputIsWithheldWhenAHeldValueCanBeSpelledPastTheBytesKeptBeforeTheCut(string $held, string $printed): void
+    {
+        $transcript = str_pad($printed."\n", 8180, 'a')."exit code: 1\n";
+        $shown = '...'.substr($transcript, -8192);
+        $_SERVER[self::HELD] = $held;
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(1, $shown, 1.0)->cutAfter(substr($transcript, -24580, -8192), $shown);
+        $probes = $this->review();
+
+        try {
+            $answer = $this->probes(redactor: new HeldCredentialRedactor(new Redaction(), new HeldCredentials([self::HELD])))->answer($probes, $this->probe(), $this->seconds(900));
+        } finally {
+            unset($_SERVER[self::HELD]);
+        }
+
+        self::assertStringNotContainsString('AAAA', $answer.$probes->shownBy('run-1')?->asEvidence(static fn (string $text): string => $text)->output);
+        self::assertStringContainsString('withheld', $answer);
+    }
+
+    public function testARoundWithoutARecordedRepositoryRunsNothingAndSaysWhy(): void
+    {
+        self::assertStringContainsString('Intakt recorded no repository for this round', $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900)));
+        self::assertSame([], $this->dispatched);
     }
 
     public function testEachRunIsAnnouncedAndCitedWithItsOwnOutput(): void

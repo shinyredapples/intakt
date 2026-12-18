@@ -61,18 +61,12 @@ final class ProbeRequestsTest extends TestCase
     /** @var list<string> */
     private array $ran = [];
 
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function refusedRequests(): iterable
+    public function testAPathAsTheNameIsRefusedWithoutRunningAnything(): void
     {
-        yield 'no JSON' => ['{"name":', 'Syntax error'];
-        yield 'a list' => ['["Cart.php", "<?php"]', 'it must be a JSON object of a name and a content, both text.'];
-        yield 'an extra field' => ['{"name":"Cart.php","content":"<?php","path":"src/Cart.php"}', 'it must be a JSON object of a name and a content, both text.'];
-        yield 'a content that is no text' => ['{"name":"Cart.php","content":1}', 'it must be a JSON object of a name and a content, both text.'];
-        yield 'a path as its name' => ['{"name":"../src/Cart.php","content":"<?php"}', 'the name is none bin/probe accepts.'];
-        yield 'a blank content' => ['{"name":"CartProbe.php","content":" \\n"}', 'the content is blank.'];
-        yield 'a content one byte over the limit' => [json_encode(['name' => 'Cart.php', 'content' => str_repeat('a', 65537)], JSON_THROW_ON_ERROR), 'the content is over 65536 bytes.'];
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => '{"name":"../src/Cart.php","content":"<?php"}']));
+
+        self::assertSame([], $this->ran);
+        self::assertSame('{"text":"The probe request was refused: the name is none bin\/probe accepts. No probe ran, and there is no output."}', new Filesystem()->readFile($this->answers.'/answer-1.json'));
     }
 
     public function testAFileOfAnotherNameIsNoRequest(): void

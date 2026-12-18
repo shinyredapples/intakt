@@ -30,9 +30,18 @@ final readonly class ProbeOutcome
      */
     public function redactedBy(Closure $redacted): self
     {
+        if ($this->cutInsideAKey()) {
+            return $this->withheld();
+        }
         $output = null === $this->beforeTheCut ? $redacted($this->output) : $redacted(substr($this->output, 0, -$this->tailBytes)).$this->redactedTail($redacted);
 
         return new self($this->state, $this->exitCode, $output, $this->seconds);
+    }
+
+    // For a cut output whose redaction cannot be trusted to find every credential across the cut.
+    public function withheld(): self
+    {
+        return null === $this->beforeTheCut ? $this : new self($this->state, $this->exitCode, Redaction::MARKER.' The output was cut where a credential could lie across the cut unfound, so it is withheld.', $this->seconds);
     }
 
     // Only for an output that ends with the marked tail, so a fixed reason never takes the kept bytes.
@@ -75,6 +84,12 @@ final readonly class ProbeOutcome
     public static function headLockFailed(string $reason): self
     {
         return new self(ProbeState::HeadLockFailed, null, $reason, 0.0);
+    }
+
+    // A key cut before its begin line is no shape Redaction finds, so an end line with no begin line before it, also in the bytes kept before the cut, withholds the output.
+    private function cutInsideAKey(): bool
+    {
+        return null !== $this->beforeTheCut && 1 === preg_match('~\A(?:[^-]++|(?!'.Redaction::PRIVATE_KEY_BEGIN.'|'.Redaction::PRIVATE_KEY_END.')-)*+'.Redaction::PRIVATE_KEY_END.'~', $this->beforeTheCut.substr($this->output, -$this->tailBytes));
     }
 
     // The tail redacted alone, so no byte kept before the cut is shown; when the redaction of those bytes with the tail finds a secret across the cut, only what follows that secret's marker. No marker between the two, because one would split the secret it has to find.
