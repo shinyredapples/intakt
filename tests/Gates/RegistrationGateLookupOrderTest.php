@@ -43,7 +43,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::get($name);
                 }
-            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n".self::replacingOnFirstLoad("\$replacement->setMethods('POST');"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -60,7 +60,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::getPriority($name);
                 }
-            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n".self::replacingOnFirstLoad("\$replacement->setMethods('POST');"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -79,7 +79,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::get($name);
                 }
-            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->get('probe_show_probe')->setDefault('meta', [&\$routes->source]);", "\$replacement->setDefault('meta', ['config']);");
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->get('probe_show_probe')->setDefault('meta', [&\$routes->source]);\n".self::replacingOnFirstLoad("\$replacement->setDefault('meta', ['config']);"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -101,7 +101,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::getPriority($name);
                 }
-            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n".self::replacingOnFirstLoad("\$replacement->setMethods('POST');"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -123,7 +123,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::getPriority($name);
                 }
-            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n".self::replacingOnFirstLoad("\$replacement->setMethods('POST');"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -138,7 +138,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::getAliases();
                 }
-            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n".self::replacingOnFirstLoad("\$replacement->setMethods('POST');"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -160,7 +160,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::getPriority($name);
                 }
-            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n".self::replacingOnFirstLoad("\$replacement->setMethods('POST');"));
 
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
@@ -175,7 +175,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
 
                     return parent::getAliases();
                 }
-            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->add('x', new \\Symfony\\Component\\Routing\\Route('/x', ['_controller' => static fn (): null => null]));", '', false);
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->add('x', new \\Symfony\\Component\\Routing\\Route('/x', ['_controller' => static fn (): null => null]));", false);
         $prefix = 'Route "x" is served by a closure';
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
@@ -211,8 +211,14 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
         }
     }
 
-    // Because the routing component's router takes its routes from a closure, the kernel's boot() loads (with $bootLoads) a collection of the class whose members $collection declares, after $loading filled it; that first load alone replaces the attribute route probe_show_probe with a clone $replacement changes, and every load ends with a route named last.
-    private function bootOnlyReplacementSandbox(string $collection, string $loading, string $replacement, bool $bootLoads = true): Sandbox
+    // Because the boot's first load is the only one that replaces the attribute route probe_show_probe, the replacement is a clone of it that $change changes, added on the first load alone.
+    private static function replacingOnFirstLoad(string $change): string
+    {
+        return "if (0 === \$loads++) {\n    \$replacement = clone \$routes->get('probe_show_probe');\n    ".$change."\n    \$routes->add('probe_show_probe', \$replacement);\n}\n";
+    }
+
+    // Because the routing component's router takes its routes from a closure, the kernel's boot() loads (with $bootLoads) a collection of the class whose members $collection declares, where $loading fills it ($loads counts the loads), and every load ends with a route named last.
+    private function bootOnlyReplacementSandbox(string $collection, string $loading, bool $bootLoads = true): Sandbox
     {
         $sandbox = $this->routeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
@@ -227,11 +233,6 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
             %s
                         };
             %s
-                        if (0 === $loads++) {
-                            $replacement = clone $routes->get('probe_show_probe');
-            %s
-                            $routes->add('probe_show_probe', $replacement);
-                        }
                         $routes->add('last', new \Symfony\Component\Routing\Route('/last'));
 
                         return $routes;
@@ -239,7 +240,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
                 }
 
                 protected function configureContainer
-            PHP, $bootLoads ? "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n" : '', $collection, $loading, $replacement));
+            PHP, $bootLoads ? "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n" : '', $collection, $loading));
 
         return $sandbox;
     }
