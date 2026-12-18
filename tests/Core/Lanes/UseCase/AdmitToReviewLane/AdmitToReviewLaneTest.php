@@ -425,7 +425,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('spent');
         $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT + 1]);
 
-        (void) $this->admit(['spent' => self::GREEN], 1);
+        $this->admit(['spent' => self::GREEN], 1);
 
         self::assertEquals([new PublishReviewCyclesHandOver('spent', '7', self::HEAD, self::CYCLE_LIMIT)], $this->handOvers->queued);
     }
@@ -435,7 +435,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queue('fresh');
         $this->cyclesCompleted(['fresh' => self::CYCLE_LIMIT - 1]);
 
-        (void) $this->admit(['fresh' => self::GREEN], 1);
+        $this->admit(['fresh' => self::GREEN], 1);
 
         self::assertSame([], $this->handOvers->queued);
     }
@@ -446,7 +446,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
         $this->recordInMemory(0);
 
-        (void) $this->admit(['spent' => self::GREEN], 1);
+        $this->admit(['spent' => self::GREEN], 1);
 
         self::assertSame([null, []], [$this->queued('spent')->handedOverAt, $this->handOvers->queued]);
     }
@@ -462,7 +462,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         });
         $this->requests = $requests;
 
-        (void) $this->admit(['spent' => self::GREEN], 1);
+        $this->admit(['spent' => self::GREEN], 1);
 
         self::assertSame([], $this->handOvers->queued);
     }
@@ -835,7 +835,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $admitted = $this->admittedOneCycleBelowTheLimit();
         $this->completedCycles = self::CYCLE_LIMIT;
 
-        (void) $this->startThroughTheContract($admitted);
+        $this->startThroughTheContract($admitted);
 
         self::assertEquals([new PublishReviewCyclesHandOver('widgets', '7', self::HEAD, self::CYCLE_LIMIT)], $this->handOvers->queued);
     }
@@ -846,7 +846,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $admitted = $this->admittedOneCycleBelowTheLimit();
         $this->completedCycles = self::CYCLE_LIMIT;
 
-        (void) $this->startThroughTheContract($admitted);
+        $this->startThroughTheContract($admitted);
 
         self::assertSame([], $this->handOvers->queued);
     }
