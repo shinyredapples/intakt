@@ -238,7 +238,7 @@ final readonly class Workspace
         return false;
     }
 
-    // Because script names share beginnings (`bin/check` and `bin/check-result`, `bin/instance` and a new `bin/instance-report`), a listed script matches only itself; a folder and every other entry match as a prefix, as before.
+    // Because script names share beginnings (`bin/check` and `bin/check-result`), a listed script matches only itself; a folder and every other entry match as a prefix, as before.
     private static function matches(string $path, string $entry): bool
     {
         if (str_starts_with($entry, self::SCRIPTS) && !str_ends_with($entry, '/')) {
