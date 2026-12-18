@@ -2712,6 +2712,15 @@ description = "Identified a Private Key, which may compromise cryptographic secu
 regex = '''(?i)-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S-]{64,}?KEY(?: BLOCK)?-----'''
 keywords = ["-----begin"]
 
+# The synthetic key some probe tests once held literally (#4976 history): its body is the word synthetickeybody twice, so it opens nothing.
+# Only this exact block is allowed, with a real or an escaped line break; any other body is still found.
+# KE[Y] keeps this line itself from reading as a key to the scanner.
+[[rules.allowlists]]
+description = "The synthetic test key of the probe tests"
+regexes = [
+    '''\A-----BEGIN RSA PRIVATE KE[Y]-----(?:\\n|\n)MIIEsynthetickeybodyAAAAsynthetickeybody(?:\\n|\n)-----END RSA PRIVATE KE[Y]-----\z''',
+]
+
 [[rules]]
 id = "privateai-api-token"
 description = "Identified a PrivateAI Token, posing a risk of unauthorized access to AI services and data manipulation."
