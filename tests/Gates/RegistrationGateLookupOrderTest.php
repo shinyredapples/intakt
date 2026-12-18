@@ -143,6 +143,46 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
         self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    // Because main lists the routes right after its check by recorded name, a priority read only the final-name checks make cannot remove a replacement from the listing.
+    public function testABootOnlyReplacementAPriorityReadOfAnUnrecordedNameRemovesFromTheListingStillFailsTheGate(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function get(string $name): ?\Symfony\Component\Routing\Route
+                {
+                    return parent::get('first' === $name ? 'probe_show_probe' : $name);
+                }
+
+                public function getPriority(string $name): ?int
+                {
+                    if ('first' === $name) {
+                        $this->remove('probe_show_probe');
+                    }
+
+                    return parent::getPriority($name);
+                }
+            PHP, "\$routes->add('first', new \\Symfony\\Component\\Routing\\Route('/first'));\n\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));", "\$replacement->setMethods('POST');");
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because main builds the unnamed list right after its check by recorded name, reading the aliases for the final-name checks cannot turn a closure controller into a name first.
+    public function testAClosureControllerReadingTheAliasesRewritesIntoANameStillFailsAsUnnamed(): void
+    {
+        $sandbox = $this->bootOnlyReplacementSandbox(<<<'PHP'
+                public function getAliases(): array
+                {
+                    parent::get('x')?->setDefault('_controller', 'Symfony\Bundle\FrameworkBundle\Controller\RedirectController::urlRedirectAction');
+
+                    return parent::getAliases();
+                }
+            PHP, "\$routes->addCollection(\$loader->load('kernel::loadRoutes', 'service'));\n\$routes->add('x', new \\Symfony\\Component\\Routing\\Route('/x', ['_controller' => static fn (): null => null]));", '', false);
+        $prefix = 'Route "x" is served by a closure';
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains($prefix, array_map(static fn (string $finding): string => substr($finding, 0, strlen($prefix)), $findings), implode("\n", $findings));
+    }
+
     // Because compiling a localized route writes its locale into its path, a route added from that route's compiled copy is listed with the compiled path, as the routes are compiled one after the other.
     public function testARouteAddedFromALocalizedRoutesCompiledCopyIsListedWithTheCompiledPath(): void
     {
@@ -171,19 +211,14 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
         }
     }
 
-    // Because the routing component's router takes its routes from a closure, the kernel's boot() loads a collection of the class whose members $collection declares, after $loading filled it; that first load alone replaces the attribute route probe_show_probe with a clone $replacement changes, and every load ends with a route named last.
-    private function bootOnlyReplacementSandbox(string $collection, string $loading, string $replacement): Sandbox
+    // Because the routing component's router takes its routes from a closure, the kernel's boot() loads (with $bootLoads) a collection of the class whose members $collection declares, after $loading filled it; that first load alone replaces the attribute route probe_show_probe with a clone $replacement changes, and every load ends with a route named last.
+    private function bootOnlyReplacementSandbox(string $collection, string $loading, string $replacement, bool $bootLoads = true): Sandbox
     {
         $sandbox = $this->routeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
         $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
         $this->replaceIn($kernel, '    protected function configureContainer', sprintf(<<<'PHP'
-                public function boot(): void
-                {
-                    parent::boot();
-                    $this->getContainer()->get('router')->getRouteCollection();
-                }
-
+            %s
                 public static function componentRouter(\Symfony\Component\Config\Loader\LoaderInterface $loader): \Symfony\Component\Routing\Router
                 {
                     return new \Symfony\Component\Routing\Router(new \Symfony\Component\Routing\Loader\ClosureLoader(), static function () use ($loader): \Symfony\Component\Routing\RouteCollection {
@@ -204,7 +239,7 @@ final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
                 }
 
                 protected function configureContainer
-            PHP, $collection, $loading, $replacement));
+            PHP, $bootLoads ? "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n" : '', $collection, $loading, $replacement));
 
         return $sandbox;
     }
