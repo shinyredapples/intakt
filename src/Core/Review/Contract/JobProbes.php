@@ -52,7 +52,7 @@ final class JobProbes
         $this->canaryPassed = null === ProbeCanary::failureOf($outcome);
     }
 
-    // Every run is charged, as it may have cost an install; each gets its own identifier, as two runs can differ.
+    // Every run is charged, because it may have cost an install; each has its own identifier, because two runs can differ.
     public function keepRun(ProbeRan $run): string
     {
         $this->budget = $this->budget->after($run->outcome);
