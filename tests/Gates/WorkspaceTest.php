@@ -24,12 +24,14 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
-    // Because these tests only name the script inside a workflow command they compare or a stand-in they write into a sandbox, never the repository's copy, a change to it cannot break them.
+    private const string GUARD = 'tests/Gates/WorkspaceTest.php';
+    // Because these lines only name the script inside a workflow command a test compares, or say what a workflow runs, never touch the repository's copy, a change to it cannot break them. Each entry excuses that one line, once, so another line naming the same script is still checked.
     private const array SCRIPTS_NAMED_BUT_NOT_USED = [
-        'tests/Gates/HighlightsWorkflowTest.php: bin/journey-record',
-        'tests/Gates/HighlightsWorkflowTest.php: bin/pages',
-        'tests/Gates/InstallCheckWorkflowTest.php: bin/install-check',
-        'tests/Gates/InstallCheckWorkflowTest.php: bin/journey-alarm',
+        ['tests/Gates/HighlightsWorkflowTest.php', 'bin/pages', "private const string PAGES = 'bin/pages /page --recorded=/workspace/_journey-api';"],
+        ['tests/Gates/HighlightsWorkflowTest.php', 'bin/journey-record', "private const string RECORD = 'bin/journey-record _journey-api';"],
+        ['tests/Gates/HighlightsWorkflowTest.php', 'bin/journey-record', '// Because jekyll-build-pages and bin/journey-record read Pages, issues and pull requests, the build job may read them; only publish may write.'],
+        ['tests/Gates/InstallCheckWorkflowTest.php', 'bin/install-check', "'chmod +x bin/install-check; '.\$this->script('install-check', \$name),"],
+        ['tests/Gates/InstallCheckWorkflowTest.php', 'bin/journey-alarm', "['intakt-ci:abc', 'sh', '/workspace/.github/ci/run-on-copy.sh', 'bin/journey-alarm', '--run=https://github.example/runs/1', '--install-check=/install-check/2026-11-28T03-41-00/report.json'],"],
     ];
 
     /**
@@ -55,6 +57,15 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'the instance script' => ['bin/instance'];
         yield 'an executable the gates analyze' => ['bin/probe'];
         yield 'the forge copy of the hardened git call' => ['src/Core/Git/Contract/HardenedGit.php'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function scriptsBeginningLikeAListedOne(): iterable
+    {
+        yield 'a gate test input' => ['bin/instance-report', 'bin/instance'];
+        yield 'a gate definition' => ['bin/check-docs', 'bin/check'];
     }
 
     public function testAChangeOnlyToTheApplicationLeavesTheGateTestsOut(): void
@@ -105,15 +116,49 @@ final class WorkspaceTest extends SandboxTestCase
     // Because a gate test or gate that runs or reads a script missing from the gate inputs would be skipped on a change that breaks it.
     public function testEveryScriptTheGateCodeNamesIsAGateInput(): void
     {
-        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS];
-        $missing = array_filter(self::scriptsTheGateCodeNames(dirname(__DIR__, 2)), static fn (string $named): bool => !in_array(explode(': ', $named)[1], $inputs, true) && !in_array($named, self::SCRIPTS_NAMED_BUT_NOT_USED, true));
-
-        self::assertSame([], array_values($missing), 'Add these scripts to Workspace::GATE_TEST_INPUTS');
+        self::assertSame([], self::unlistedScriptReads(dirname(__DIR__, 2)), 'Add these scripts to Workspace::GATE_TEST_INPUTS');
     }
 
     public function testEveryScriptNamedButNotUsedIsStillNamed(): void
     {
-        self::assertSame([], array_values(array_diff(self::SCRIPTS_NAMED_BUT_NOT_USED, self::scriptsTheGateCodeNames(dirname(__DIR__, 2)))));
+        self::assertSame([], self::withoutEach(self::lines(self::SCRIPTS_NAMED_BUT_NOT_USED), self::scriptReads(dirname(__DIR__, 2))));
+    }
+
+    // Because the scan has to see every literal read: a dotted name, a second copy of an excused line, and this file itself outside its list of exceptions. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
+    public function testTheScanReportsEveryUnlistedRead(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $excused = self::SCRIPTS_NAMED_BUT_NOT_USED[0];
+        foreach (['bin/stand-in', 'bin/stand-in.sh', 'bin/stand-in-two', $excused[1]] as $script) {
+            $sandbox->write($script, "#!/bin/sh\n");
+        }
+        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\n");
+        $sandbox->write(self::GUARD, "<?php\n    private const array SCRIPTS_NAMED_BUT_NOT_USED = [\n        'bin/stand-in-two',\n    ];\nrequire 'bin/stand-in';\n");
+        $sandbox->write($excused[0], "<?php\n{$excused[2]}\n{$excused[2]}\nrequire 'bin/stand-in';\n");
+
+        self::assertSame([
+            "config/gates/read.php: bin/stand-in-two: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
+            "config/gates/read.php: bin/stand-in.sh: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
+            $excused[0].': '.$excused[1].': '.$excused[2],
+            $excused[0].": bin/stand-in: require 'bin/stand-in';",
+            self::GUARD.": bin/stand-in: require 'bin/stand-in';",
+        ], self::unlistedScriptReads($sandbox->root));
+    }
+
+    // Because a script whose name begins with a listed one (`bin/instance-report`, `bin/check-docs`) is not the listed one, a change to it alone skips the pass, while the listed script itself still runs it.
+    #[DataProvider('scriptsBeginningLikeAListedOne')]
+    public function testAScriptBeginningLikeAListedOneLeavesTheGateTestsOut(string $script, string $listed): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write($script, "#!/bin/sh\n");
+        $sandbox->commitAll('feat: add a script');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+
+        $sandbox->write($listed, "#!/bin/sh\n");
+        $sandbox->commitAll('fix: change a listed script');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     #[DataProvider('gateTestInputs')]
@@ -162,28 +207,82 @@ final class WorkspaceTest extends SandboxTestCase
     /**
      * @return list<string>
      */
-    private static function scriptsTheGateCodeNames(string $home): array
+    private static function unlistedScriptReads(string $home): array
+    {
+        $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS];
+        $unlisted = array_filter(self::scriptReads($home), static fn (string $read): bool => !in_array(explode(': ', $read)[1], $inputs, true));
+
+        return self::withoutEach(array_values($unlisted), self::lines(self::SCRIPTS_NAMED_BUT_NOT_USED));
+    }
+
+    // Because names in Workspace's own lists and in this test's cases are the list itself, not evidence that gate code uses a script, the scan only finds scripts missing from the list and never proves an entry is needed; it returns each read as `<file>: <script>: <trimmed line>`, once per line.
+    /**
+     * @return list<string>
+     */
+    private static function scriptReads(string $home): array
     {
         $scripts = [];
         foreach (new Finder()->files()->in($home.'/bin')->depth(0) as $executable) {
             $scripts[] = 'bin/'.$executable->getFilename();
         }
 
-        $named = [];
-        // Because this test lists its exceptions by name, its own file would name every one of them.
-        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->notPath('~^WorkspaceTest\.php$~') as $file) {
-            // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
-            $contents = (string) preg_replace('~->write\(\'bin/[\w-]+\'~', '', $file->getContents());
-            // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away, and vendor/bin/ is excluded outright in case it shares a name.
-            preg_match_all('~(?<!vendor/)\bbin/[\w-]+~', $contents, $references);
-            foreach (array_intersect(array_unique($references[0]), $scripts) as $script) {
-                $named[] = substr($file->getPathname(), strlen($home) + 1).': '.$script;
+        $reads = [];
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->sortByName() as $file) {
+            $relative = substr($file->getPathname(), strlen($home) + 1);
+            $inExceptions = false;
+            foreach (explode("\n", $file->getContents()) as $line) {
+                // Because the exceptions have to name the lines they excuse, only their own list in this file is skipped, never the rest of it.
+                if (self::GUARD === $relative && 1 === preg_match('~^\s*private const array SCRIPTS_NAMED_BUT_NOT_USED = \[$~', $line)) {
+                    $inExceptions = true;
+                }
+                if ($inExceptions) {
+                    $inExceptions = '];' !== trim($line);
+
+                    continue;
+                }
+
+                // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
+                $read = (string) preg_replace('~->write\(\'bin/[\w.-]+\'~', '', $line);
+                // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away; a name is read whole, dots included, but a sentence's closing dot is not part of it.
+                preg_match_all('~(?<!vendor/)\bbin/[\w.-]*[\w-]~', $read, $references);
+                foreach (array_intersect(array_unique($references[0]), $scripts) as $script) {
+                    $reads[] = $relative.': '.$script.': '.trim($line);
+                }
             }
         }
 
-        sort($named);
+        sort($reads);
 
-        return $named;
+        return $reads;
+    }
+
+    /**
+     * @param list<array{string, string, string}> $exceptions
+     *
+     * @return list<string>
+     */
+    private static function lines(array $exceptions): array
+    {
+        return array_map(static fn (array $exception): string => implode(': ', $exception), $exceptions);
+    }
+
+    /**
+     * @param list<string> $reads
+     * @param list<string> $removed
+     *
+     * @return list<string>
+     */
+    private static function withoutEach(array $reads, array $removed): array
+    {
+        // Because one entry stands for one line, it takes away one read only, so a copy of an excused line elsewhere in the file is still reported.
+        foreach ($removed as $entry) {
+            $at = array_search($entry, $reads, true);
+            if (false !== $at) {
+                unset($reads[$at]);
+            }
+        }
+
+        return array_values($reads);
     }
 
     private function branchOffABase(): Sandbox

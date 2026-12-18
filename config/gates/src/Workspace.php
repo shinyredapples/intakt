@@ -13,6 +13,7 @@ final readonly class Workspace
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
     private const string IMPORTED_SERVICES = '/services.yaml';
+    private const string SCRIPTS = 'bin/';
 
     private Scope $scope;
 
@@ -222,19 +223,29 @@ final readonly class Workspace
     }
 
     /**
-     * @param list<string> $prefixes
+     * @param list<string> $entries
      */
-    private function changesAnyOf(string $mergeBase, array $prefixes): bool
+    private function changesAnyOf(string $mergeBase, array $entries): bool
     {
         foreach ($this->scope->changedPaths($mergeBase) as $path) {
-            foreach ($prefixes as $prefix) {
-                if (str_starts_with($path, $prefix)) {
+            foreach ($entries as $entry) {
+                if (self::matches($path, $entry)) {
                     return true;
                 }
             }
         }
 
         return false;
+    }
+
+    // Because script names share beginnings (`bin/check` and `bin/check-result`, `bin/instance` and a new `bin/instance-report`), a listed script matches only itself; a folder and every other entry match as a prefix, as before.
+    private static function matches(string $path, string $entry): bool
+    {
+        if (str_starts_with($entry, self::SCRIPTS) && !str_ends_with($entry, '/')) {
+            return $path === $entry;
+        }
+
+        return str_starts_with($path, $entry);
     }
 
     /**
