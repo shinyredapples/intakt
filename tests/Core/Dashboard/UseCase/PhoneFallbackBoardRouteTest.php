@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\UseCase\ShowError\ShowErrorController;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use PHPUnit\Framework\Attributes\CoversClass;
 use RuntimeException;
 use Twig\Environment;
@@ -37,6 +39,8 @@ final class PhoneFallbackBoardRouteTest extends DashboardPageTestCase
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
-        self::getContainer()->set(Ledger::class, new DashboardLedger());
+        $ledger = new DashboardLedger();
+        self::getContainer()->set(Ledger::class, $ledger);
+        self::getContainer()->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
     }
 }

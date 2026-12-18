@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewOutcome;
 use Intakt\Core\Dashboard\Domain\ReviewState;
@@ -12,6 +13,8 @@ use Intakt\Core\Dashboard\Domain\ReviewSummary;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -36,6 +39,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\FixedRoundEndings;
 use Intakt\Tests\Support\ListedReviews;
 use Intakt\Tests\Support\ReplayMarkBus;
@@ -321,7 +325,9 @@ final class LedgerReviewsTest extends TestCase
     {
         $pages = new LedgerReviewPages(new MockClock(), $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, new ReplayMarks($queries));
 
-        return new LedgerReviews($pages)->newestFirst();
+        $unused = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+
+        return new LedgerReviews($pages, new CurrentBuildTasks($unused, new BehindLedgerProjections(), new CurrentBuildState($unused), $this->ledger))->newestFirst();
     }
 
     /**
