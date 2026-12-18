@@ -2713,12 +2713,12 @@ regex = '''(?i)-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S-]{64
 keywords = ["-----begin"]
 
 # The synthetic key some probe tests once held literally (#4976 history): its body is the word synthetickeybody twice, so it opens nothing.
-# Only this exact block is allowed, with a real or an escaped line break; any other body is still found.
+# Only this exact block with escaped line breaks is allowed, as the PHP strings held it; with real ones it is too short for the rule.
 # KE[Y] keeps this line itself from reading as a key to the scanner.
 [[rules.allowlists]]
 description = "The synthetic test key of the probe tests"
 regexes = [
-    '''\A-----BEGIN RSA PRIVATE KE[Y]-----(?:\\n|\n)MIIEsynthetickeybodyAAAAsynthetickeybody(?:\\n|\n)-----END RSA PRIVATE KE[Y]-----\z''',
+    '''\A-----BEGIN RSA PRIVATE KE[Y]-----\\nMIIEsynthetickeybodyAAAAsynthetickeybody\\n-----END RSA PRIVATE KE[Y]-----\z''',
 ]
 
 [[rules]]

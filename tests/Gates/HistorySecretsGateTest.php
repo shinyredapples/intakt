@@ -314,12 +314,11 @@ final class HistorySecretsGateTest extends SandboxTestCase
         self::assertTrue($run->failed('secrets-history'), $run->output());
     }
 
-    // Commit d62742a0 of #4976 holds this key literally in PHP strings, so the allowance must cover the escaped and the plain spelling.
+    // Commit d62742a0 of #4976 holds this key literally in PHP strings, so the allowance covers that escaped spelling.
     public function testTheSyntheticProbeTestKeyPassesTheHistoryScan(): void
     {
         $sandbox = $this->startedChange();
         $sandbox->write('tests/EscapedTest.php', '<?php $k = "'.$this->syntheticKey(self::SYNTHETIC_BODY, '\\n')."\";\n");
-        $sandbox->write('tests/fixture.pem', $this->syntheticKey(self::SYNTHETIC_BODY, "\n")."\n");
         $sandbox->commitAll('test: add the synthetic key');
 
         $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
@@ -335,6 +334,19 @@ final class HistorySecretsGateTest extends SandboxTestCase
         yield 'a longer body' => ['RSA PRIVATE', self::SYNTHETIC_BODY.'B'];
         yield 'another key type' => ['OPENSSH PRIVATE', self::SYNTHETIC_BODY];
         yield 'a real body after it' => ['RSA PRIVATE', self::SYNTHETIC_BODY."\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun"];
+    }
+
+    public function testARealKeyAfterTheEscapedSyntheticOneIsStillFound(): void
+    {
+        $sandbox = $this->startedChange();
+        $real = $this->syntheticKey('MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun', '\\n');
+        $sandbox->write('tests/EscapedTest.php', '<?php $k = "'.$this->syntheticKey(self::SYNTHETIC_BODY, '\\n').'\\n'.$real."\";\n");
+        $sandbox->commitAll('test: add two keys');
+
+        $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
+
+        self::assertTrue($run->failed('secrets-history'), $run->output());
+        self::assertStringContainsString('tests/EscapedTest.php', $run->findingsOf('secrets-history'));
     }
 
     #[DataProvider('keysTheAllowanceDoesNotCover')]
