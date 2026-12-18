@@ -164,7 +164,11 @@ final class WorkspaceTest extends SandboxTestCase
      */
     private static function scriptsTheGateCodeNames(string $home): array
     {
-        $scripts = array_map(static fn (\SplFileInfo $script): string => 'bin/'.$script->getFilename(), iterator_to_array(new Finder()->files()->in($home.'/bin')->depth(0), false));
+        $scripts = [];
+        foreach (new Finder()->files()->in($home.'/bin')->depth(0) as $executable) {
+            $scripts[] = 'bin/'.$executable->getFilename();
+        }
+
         $named = [];
         // Because this test lists its exceptions by name, its own file would name every one of them.
         foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false)->notPath('~^WorkspaceTest\.php$~') as $file) {
