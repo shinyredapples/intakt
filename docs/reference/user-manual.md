@@ -983,7 +983,9 @@ When `issue-states.json` in the `--recorded` folder supplies usable states (at l
 
 Rows written `planned`, rows naming no issue, a row naming a number the file lacks (unless another is open) and the Found in the beta table keep their written status. A missing, empty or invalid file keeps every status as written and omits that sentence.
 
-It also copies the front page, `docs/pages/index.html`, and everything under `docs/pages/assets/` to the folder's root. It exits 1 and writes nothing to the folder when a source file cannot be read, naming the file: a page or asset under `docs/pages/` is read before the two commands run, so `docs/` stays as it was, while `docs/highlights.md` and `docs/journey.md` are read after the two commands have regenerated them. It also refuses a folder that holds an `index.md` at its root, left from the old layout: the front page replaces it, so remove it or build into a fresh folder.
+It also copies the front page, `docs/pages/index.html`, and everything under `docs/pages/assets/` to the folder's root. It exits 1 and writes nothing to the folder when a source file cannot be read, naming the file: a page or asset under `docs/pages/` is read before the two commands run, so `docs/` stays as it was, while `docs/highlights.md` and `docs/journey.md` are read after the two commands have regenerated them.
+
+It also refuses a folder that holds an `index.md` at its root, left from the old layout: the front page replaces it, so remove it or build into a fresh folder.
 
 A rerun with the same inputs changes nothing and prints `site is current`. It never deletes a file: a drawing removed from `docs/journey/` stays in the folder's `journey/` when you build into the same folder again, so build into a fresh folder to leave it out. Apart from the folder, it changes only what the two commands regenerate under `docs/`.
 
