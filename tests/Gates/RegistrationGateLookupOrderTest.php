@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\BootedConsole;
+use Intakt\Gates\ConsoleErrors;
+use Intakt\Gates\Registration\CommandDefinitions;
+use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
+use Intakt\Gates\Registration\CommandsUseTheirAttribute;
+use Intakt\Gates\RegistrationGate;
+use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use Intakt\Gates\ScratchDirectory;
+use Intakt\Gates\Workspace;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+
+// Because a lookup, a compilation or a boot-only import may change what a later read sees, these cases pin the order the gate reads routes in: each lookup judged as it happens, the listing compiled route by route, and a name only the boot's first load serves judged by the attribute names it ends with.
+#[CoversClass(RegistrationGate::class)]
+#[CoversClass(RoutesUseTheirAttributes::class)]
+#[UsesClass(CommandsRegisteredByAttribute::class)]
+#[UsesClass(CommandDefinitions::class)]
+#[UsesClass(CommandsUseTheirAttribute::class)]
+#[UsesClass(BootedConsole::class)]
+#[UsesClass(ConsoleErrors::class)]
+#[UsesClass(ScratchDirectory::class)]
+#[UsesClass(Workspace::class)]
+final class RegistrationGateLookupOrderTest extends RegistrationGateTestCase
+{
+    private const string FALLBACK_UNVERIFIED = 'Route "fallback" of '.self::CONTROLLER.' could not be verified as an attribute route';
+    private const string SUFFIX_LOST = 'Route "%s" may replace an attribute route whose final name the gate cannot tell';
+
+    // Because a later lookup may change the route an earlier one returned, a boot-only replacement is judged against the route as its own lookup found it.
+    public function testABootOnlyReplacementALaterLookupMakesEqualToTheAttributeRouteFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.router', \\Symfony\\Component\\Routing\\Router::class)->factory([self::class, 'componentRouter'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('routing.loader')]);\n        \$container->services()->alias('router', 'fixture.router')->public();");
+        $this->replaceIn($kernel, '    protected function configureContainer', <<<'PHP'
+                public function boot(): void
+                {
+                    parent::boot();
+                    $this->getContainer()->get('router')->getRouteCollection();
+                }
+
+                public static function componentRouter(\Symfony\Component\Config\Loader\LoaderInterface $loader): \Symfony\Component\Routing\Router
+                {
+                    return new \Symfony\Component\Routing\Router(new \Symfony\Component\Routing\Loader\ClosureLoader(), static function () use ($loader): \Symfony\Component\Routing\RouteCollection {
+                        static $loads = 0;
+                        $routes = new class extends \Symfony\Component\Routing\RouteCollection {
+                            public function get(string $name): ?\Symfony\Component\Routing\Route
+                            {
+                                if ('last' === $name) {
+                                    parent::get('probe_show_probe')?->setMethods('POST');
+                                }
+
+                                return parent::get($name);
+                            }
+                        };
+                        $routes->addCollection($loader->load('kernel::loadRoutes', 'service'));
+                        if (0 === $loads++) {
+                            $routes->add('probe_show_probe', new \Symfony\Component\Routing\Route('/probe', ['_controller' => 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController'], methods: ['POST']));
+                        }
+                        $routes->add('last', new \Symfony\Component\Routing\Route('/last'));
+
+                        return $routes;
+                    });
+                }
+
+                protected function configureContainer
+            PHP);
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because compiling a localized route writes its locale into its path, a route added from that route's compiled copy is listed with the compiled path, as the routes are compiled one after the other.
+    public function testARouteAddedFromALocalizedRoutesCompiledCopyIsListedWithTheCompiledPath(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "#[Route('/probe', name: 'probe_show_probe')]", "#[Route(['en' => '/{_locale}/probe'], name: 'local')]\n    #[Route('/{_locale}/probe', name: 'fallback')]");
+        $sandbox->write('config/routes/fallback.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('fallback', \$routes->get('local.en'));\n\nreturn \$routes;\n");
+
+        self::assertContains(self::FALLBACK_UNVERIFIED, array_map(static fn (string $finding): string => substr($finding, 0, strlen(self::FALLBACK_UNVERIFIED)), $sandbox->gateResult(new RegistrationGate())->findings));
+    }
+
+    // Because a name prefix only the boot's first load applies reaches no wrapped loader, a controllerless route that load alone serves under a name ending with an attribute route's name may replace that route.
+    public function testControllerlessReplacementsOfAPrefixedImportOnlyTheBootsFirstLoadRegistersFailTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+        $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.{php,yaml}', 'glob');\n        }\n");
+        $sandbox->write('config/first-load/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /replaced\nprobe_show_probe_raw:\n    path: /replaced/raw\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        foreach (['p_probe_show_probe', 'p_probe_show_probe_raw'] as $name) {
+            $prefix = sprintf(self::SUFFIX_LOST, $name);
+            self::assertContains($prefix, array_map(static fn (string $finding): string => substr($finding, 0, strlen($prefix)), $findings), implode("\n", $findings));
+        }
+    }
+}
