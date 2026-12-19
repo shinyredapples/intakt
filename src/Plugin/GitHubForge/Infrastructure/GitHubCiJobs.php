@@ -62,10 +62,11 @@ final readonly class GitHubCiJobs
      */
     public function hasFailedSuiteNoFailedRunExplains(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
     {
-        $ofFailedRuns = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, $this->failed(...)));
         $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
+        $ofFailedRuns = array_values(array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, $this->failed(...))));
 
-        return array_any($suites, fn (array $suite): bool => $this->suiteIsUnexplained($suite, $head, $ofFailedRuns));
+        return array_any($suites, fn (array $suite): bool => strtolower($this->text($suite, 'head_sha')) === $head->hash
+            && self::disagreesWithItsRun('completed' === $this->text($suite, 'status') ? $this->text($suite, 'conclusion') : null, in_array($this->positive($suite, 'id'), $ofFailedRuns, true)));
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
@@ -407,25 +408,6 @@ final readonly class GitHubCiJobs
     }
 
     /**
-     * @param array<mixed> $suite
-     * @param list<mixed>  $ofFailedRuns
-     *
-     * @throws ForgeReadFailed
-     */
-    private function suiteIsUnexplained(array $suite, CommitId $head, array $ofFailedRuns): bool
-    {
-        if (strtolower($this->text($suite, 'head_sha')) !== $head->hash) {
-            return false;
-        }
-        $completed = 'completed' === $this->text($suite, 'status');
-        if (in_array($this->positive($suite, 'id'), $ofFailedRuns, true)) {
-            return !$completed || 'failure' !== $this->text($suite, 'conclusion');
-        }
-
-        return $completed && !in_array($this->text($suite, 'conclusion'), self::NO_FAILURE, true);
-    }
-
-    /**
      * @param array<mixed> $entry
      *
      * @throws ForgeReadFailed
@@ -438,5 +420,11 @@ final readonly class GitHubCiJobs
         }
 
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
+    }
+
+    // A suite of a failed run agrees only by failing too, because that failure is the run's own; any other suite agrees by passing or still going (null), because only a finished failure is one of its own.
+    private static function disagreesWithItsRun(?string $conclusion, bool $ofAFailedRun): bool
+    {
+        return $ofAFailedRun ? 'failure' !== $conclusion : !in_array($conclusion, [null, ...self::NO_FAILURE], true);
     }
 }
