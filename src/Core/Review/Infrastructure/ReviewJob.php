@@ -24,6 +24,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
@@ -86,12 +87,14 @@ final readonly class ReviewJob
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
         #[Autowire('%kernel.project_dir%/var/prompts')]
         private string $promptFolder,
+        private ReviewProbes $probes,
         private LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
     /**
      * @throws ReviewJobFailure|UnreadableJobAnswer
+     * @throws CodexTokenExpired
      * @throws InvalidArgumentException
      * @throws JobRefused
      * @throws DockerEngineFailed
@@ -107,17 +110,27 @@ final readonly class ReviewJob
         $prompt = $this->inputFile(self::PROMPT_PREFIX, '.md', $request->prompt);
         $login = null;
         $reader = null;
+        $probes = ProbeFolder::none();
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $reader = $this->readerFor($request);
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader)];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
+            $probes = $this->probeFolderFor($request);
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
-            return $this->answerOf($request, $this->ranJob($spec));
+            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
         } finally {
-            $this->removeInputs(array_filter([$prompt, $login, $reader]));
+            $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes->paths()]);
         }
+    }
+
+    // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure fails the reviewer.
+    public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure
+    {
+        $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+
+        return $expired->failure;
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
@@ -149,8 +162,8 @@ final readonly class ReviewJob
             return;
         }
         try {
-            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
-            $this->filesystem->remove(iterator_to_array($leftBehind));
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', ProbeFolder::PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $this->filesystem->remove(ProbeFolder::withFoldersOf(array_keys(iterator_to_array($leftBehind))));
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
         }
@@ -216,6 +229,11 @@ final readonly class ReviewJob
         return Provider::Codex === $request->model->provider && null !== $request->diffFile;
     }
 
+    private function probeFolderFor(#[SensitiveParameter] ReviewJobRequest $request): ProbeFolder
+    {
+        return ProbeFolder::for($request->probes, fn (): SplFileObject => $this->inputFile(ProbeFolder::PREFIX, '', ProbeFolder::HELD), dirname($this->reviewScript).'/'.ProbeFolder::TOOL_FILE);
+    }
+
     /**
      * @return list<JobInput>
      */
@@ -236,9 +254,9 @@ final readonly class ReviewJob
         return new JobId('review-'.substr(hash('sha256', $key), 0, 40));
     }
 
-    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request): JobCommand
+    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request, ProbeFolder $probes): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$this->lastArgumentsOf($request));
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$probes->lastArguments($this->lastArgumentsOf($request)));
     }
 
     // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position; the reader follows the name.
@@ -257,10 +275,10 @@ final readonly class ReviewJob
         };
     }
 
-    private function ranJob(JobSpec $spec): ?JobResult
+    private function ranJob(JobSpec $spec, ?JobWatcher $watcher): ?JobResult
     {
         try {
-            return $this->jobs->run($spec);
+            return $this->jobs->run($spec, $watcher);
         } catch (JobOutputRefused) {
             // No result, because the job wrote what the runner refuses to read.
             return null;
@@ -280,9 +298,7 @@ final readonly class ReviewJob
                 JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
             };
         } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
-            $this->coolDownAfterAnAccountError($request, $result->output);
-
-            throw $failure;
+            throw $this->afterAnAccountError($request, $result->output, $failure);
         }
     }
 
@@ -356,24 +372,37 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
-    private function coolDownAfterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): void
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more.
+    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
     {
-        $account = $request->login?->account;
-        if (Provider::Codex !== $request->model->provider || !$account instanceof Account) {
-            return;
+        $login = $request->login;
+        if (Provider::Codex !== $request->model->provider || !$login instanceof AccountLogin) {
+            return $failure;
         }
 
+        $errors = ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+
+        return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
+    }
+
+    // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
+    /**
+     * @param list<string> $errors
+     */
+    private function cooledDownAfter(Account $account, #[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
+    {
         try {
-            foreach (ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...)) as $error) {
+            foreach ($errors as $error) {
                 if ($this->accountErrors->coolDownAfter($account, $error)) {
-                    return;
+                    return $failure;
                 }
             }
             // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
         } catch (Throwable $unwritten) {
             $this->warnedOfAnUnwrittenCooldown($account, $unwritten);
         }
+
+        return $failure;
     }
 
     // False when the logger throws too: its exception is dropped, because it would replace the job's failure, with which the caller settles the call by its usage and stage, and nothing is left to report it with.
@@ -391,12 +420,12 @@ final readonly class ReviewJob
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.
     /**
-     * @param array<SplFileObject> $held
+     * @param list<string> $paths
      */
-    private function removeInputs(array $held): void
+    private function removeInputs(array $paths): void
     {
         try {
-            $this->filesystem->remove(array_map(static fn (SplFileObject $file): string => $file->getPathname(), $held));
+            $this->filesystem->remove($paths);
         } catch (IOException) {
             // Left to removeInputsLeftBehind(), because it removes a review's inputs once the job's time limit has passed.
         }

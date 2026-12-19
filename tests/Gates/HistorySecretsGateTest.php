@@ -17,6 +17,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(CommitSubjectsGate::class)]
 final class HistorySecretsGateTest extends SandboxTestCase
 {
+    private const string SYNTHETIC_BODY = 'MIIEsynthetickeybodyAAAAsynthetickeybody';
+
+    // Joined at runtime, because a whole key block in this file would be a finding of the scan it tests.
+    private const string KEY = 'KEY';
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -309,6 +314,79 @@ final class HistorySecretsGateTest extends SandboxTestCase
         self::assertTrue($run->failed('secrets-history'), $run->output());
     }
 
+    // Commit d62742a0 of #4976 holds this key literally in PHP strings, so the allowance covers that escaped spelling.
+    public function testTheSyntheticProbeTestKeyPassesTheHistoryScan(): void
+    {
+        $sandbox = $this->startedChange();
+        $sandbox->write('tests/EscapedTest.php', '<?php $k = "'.$this->syntheticKey(self::SYNTHETIC_BODY, '\\n')."\";\n");
+        $sandbox->commitAll('test: add the synthetic key');
+
+        $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
+
+        self::assertTrue($run->passed('secrets-history'), $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function keysTheAllowanceDoesNotCover(): iterable
+    {
+        yield 'a longer body' => ['RSA PRIVATE', self::SYNTHETIC_BODY.'B'];
+        yield 'another key type' => ['OPENSSH PRIVATE', self::SYNTHETIC_BODY];
+        yield 'a real body after it' => ['RSA PRIVATE', self::SYNTHETIC_BODY."\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun"];
+    }
+
+    public function testARealKeyAfterTheEscapedSyntheticOneIsStillFound(): void
+    {
+        $sandbox = $this->startedChange();
+        $real = $this->syntheticKey('MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun', '\\n');
+        $sandbox->write('tests/EscapedTest.php', '<?php $k = "'.$this->syntheticKey(self::SYNTHETIC_BODY, '\\n').'\\n'.$real."\";\n");
+        $sandbox->commitAll('test: add two keys');
+
+        $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
+
+        self::assertTrue($run->failed('secrets-history'), $run->output());
+        self::assertStringContainsString('tests/EscapedTest.php', $run->findingsOf('secrets-history'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function escapedTextsTheAllowanceDoesNotCover(): iterable
+    {
+        // Because the allowance is matched case-sensitively while the rule ignores case, a lowercase key type is still found.
+        yield 'a lowercase key type' => ['rsa private', ''];
+        // Because the scan goes on past the allowed block, a key glued to its end is still found.
+        yield 'a real key glued right after it' => ['RSA PRIVATE', 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun'];
+    }
+
+    #[DataProvider('escapedTextsTheAllowanceDoesNotCover')]
+    public function testAnEscapedTextOtherThanTheSyntheticKeyIsStillFound(string $type, string $gluedBody): void
+    {
+        $glued = '' === $gluedBody ? '' : $this->syntheticKey($gluedBody, '\\n');
+        $sandbox = $this->startedChange();
+        $sandbox->write('tests/EscapedTest.php', '<?php $k = "'.$this->syntheticKey(self::SYNTHETIC_BODY, '\\n', $type).$glued."\";\n");
+        $sandbox->commitAll('test: add an escaped key');
+
+        $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
+
+        self::assertTrue($run->failed('secrets-history'), $run->output());
+        self::assertStringContainsString('tests/EscapedTest.php', $run->findingsOf('secrets-history'));
+    }
+
+    #[DataProvider('keysTheAllowanceDoesNotCover')]
+    public function testAKeyOtherThanTheSyntheticOneIsStillFound(string $type, string $body): void
+    {
+        $sandbox = $this->startedChange();
+        $sandbox->write('tests/fixture.pem', $this->syntheticKey($body, "\n", $type)."\n");
+        $sandbox->commitAll('test: add a key');
+
+        $run = $sandbox->runGate(new HistorySecretsGate(), 'main');
+
+        self::assertTrue($run->failed('secrets-history'), $run->output());
+        self::assertStringContainsString('tests/fixture.pem', $run->findingsOf('secrets-history'));
+    }
+
     private function startedChange(): Sandbox
     {
         $sandbox = $this->emptySandbox();
@@ -324,6 +402,11 @@ final class HistorySecretsGateTest extends SandboxTestCase
     private function inlineAllowDirective(): string
     {
         return "gitleaks\x3aallow";
+    }
+
+    private function syntheticKey(string $body, string $break, string $type = 'RSA PRIVATE'): string
+    {
+        return '-----BEGIN '.$type.' '.self::KEY.'-----'.$break.$body.$break.'-----END '.$type.' '.self::KEY.'-----';
     }
 
     private function fakeGithubToken(): string

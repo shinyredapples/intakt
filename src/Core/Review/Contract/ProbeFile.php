@@ -17,9 +17,15 @@ final readonly class ProbeFile
         public string $name,
         public string $content,
     ) {
-        if (1 !== preg_match(self::NAME, $name)) {
+        if (!self::accepts($name)) {
             throw new InvalidArgumentException(sprintf('"%s" is no probe name bin/probe accepts.', $name));
         }
+    }
+
+    // Asked before a probe is built from untrusted text, so a bad name is a refusal, not an exception.
+    public static function accepts(string $name): bool
+    {
+        return 1 === preg_match(self::NAME, $name);
     }
 
     public function path(): string

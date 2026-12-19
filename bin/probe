@@ -96,6 +96,13 @@ final readonly class Probe
 
     private const string DEFAULT_SEARCH_PATH = '/bin:/usr/bin';
 
+    // Composer's proxy and the file it loads, so a runner whose package is gone counts too.
+    private const array TEST_RUNNER = ['vendor/bin/phpunit', 'vendor/phpunit/phpunit/phpunit'];
+
+    private const string TEST_BOOTSTRAP = 'tests/bootstrap.php';
+
+    private const string NO_TEST = 'PHPUnit ran no test';
+
     public function __construct(private string $root, private Isolation $isolation, private Network $network)
     {
     }
@@ -136,9 +143,9 @@ final readonly class Probe
     /**
      * @return list<string>
      */
-    public function command(string $file): array
+    public function command(string $file, string $log = '/dev/null'): array
     {
-        $instance = [PHP_BINARY, $this->root.'/bin/instance', '--', ...$this->probeCommand($file)];
+        $instance = [PHP_BINARY, $this->root.'/bin/instance', '--', ...$this->probeCommand($file, $log)];
 
         if (Isolation::ByCaller === $this->isolation) {
             return $instance;
@@ -188,7 +195,13 @@ final readonly class Probe
 
     private function runOffline(string $file): int
     {
-        $command = $this->command($file);
+        if ($this->isTest($file) && !$this->canRunTests()) {
+            return $this->notReady(self::TEST_RUNNER[0].' or '.self::TEST_BOOTSTRAP.' is missing, so no PHPUnit test can run (run composer install)');
+        }
+
+        // In the temp folder, because the probe sandbox gives each run one of its own.
+        $log = $this->isTest($file) ? (string) tempnam(sys_get_temp_dir(), 'probe-junit-') : '/dev/null';
+        $command = $this->command($file, $log);
         $descriptors = [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR, 3 => ['pipe', 'w']];
 
         $process = proc_open($command, $descriptors, $pipes, $this->root);
@@ -202,32 +215,80 @@ final readonly class Probe
         $status = trim((string) stream_get_contents($pipes[3]));
         fclose($pipes[3]);
         $exit = proc_close($process);
+        $tests = $this->isTest($file) ? $this->testsIn($log) : null;
 
-        return $this->exitOf($exit, $status);
+        return null === $tests || !$this->isReady($status) ? $this->exitOf($exit, $status) : $this->testEnd($tests, $exit);
+    }
+
+    private function isTest(string $file): bool
+    {
+        return str_ends_with($file, 'Test.php');
+    }
+
+    // Files only and nothing run, because a runner that cannot start ends like a failing test, while the project's code runs only inside bin/instance.
+    private function canRunTests(): bool
+    {
+        $proxy = $this->root.'/'.self::TEST_RUNNER[0];
+
+        return !is_link($proxy) && is_readable($proxy) && array_all([...self::TEST_RUNNER, self::TEST_BOOTSTRAP], fn (string $path): bool => is_file($this->root.'/'.$path));
+    }
+
+    private function notReady(string $reason, int $exit = 1): int
+    {
+        fwrite(STDERR, 'the instance did not become ready: '.$reason.PHP_EOL);
+
+        return 0 === $exit ? 1 : $exit;
     }
 
     /**
      * @return list<string>
      */
-    private function probeCommand(string $file): array
+    private function probeCommand(string $file, string $log): array
     {
-        if (str_ends_with($file, 'Test.php')) {
-            return [PHP_BINARY, 'vendor/bin/phpunit', '--no-configuration', '--bootstrap', 'tests/bootstrap.php', '--do-not-record-test-run-history', $file];
+        if ($this->isTest($file)) {
+            return [PHP_BINARY, self::TEST_RUNNER[0], '--no-configuration', '--bootstrap', self::TEST_BOOTSTRAP, '--do-not-record-test-run-history', '--log-junit', $log, $file];
         }
 
         return [PHP_BINARY, $file];
     }
 
+    // Executed tests in PHPUnit's JUnit log, written after the run, as a skipped test's body never ran; removed, because it lies outside the export.
+    private function testsIn(string $log): int
+    {
+        $suite = 1 === preg_match('#<testsuite\b[^>]*>#', (string) @file_get_contents($log), $match) ? $match[0] : '';
+        @unlink($log);
+        $count = static fn (string $name): int => 1 === preg_match('#\b'.$name.'="(\d+)"#', $suite, $found) ? (int) $found[1] : 0;
+
+        return max(0, $count('tests') - $count('skipped'));
+    }
+
+    // Exact lines rather than decoded JSON, because anything else from the instance must count as not ready.
+    private function isReady(string $status): bool
+    {
+        return in_array($status, ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'], true);
+    }
+
     private function exitOf(int $exit, string $status): int
     {
-        // Exact lines rather than decoded JSON, because anything else from the instance must count as not ready.
-        if (in_array($status, ['{"status":"ready"}', '{"status":"ready","mode":"worker"}'], true)) {
+        if ($this->isReady($status)) {
             return $exit;
         }
 
-        fwrite(STDERR, 'the instance did not become ready: '.('' === $status ? 'no status reported (is unshare with network namespaces available, or PROBE_ISOLATED set by a caller that isolates the run?)' : $status).PHP_EOL);
+        return $this->notReady('' === $status ? 'no status reported (is unshare with network namespaces available, or PROBE_ISOLATED set by a caller that isolates the run?)' : $status, $exit);
+    }
 
-        return 0 === $exit ? 1 : $exit;
+    // No test is a stop, because a bootstrap that throws, or a file without a test, ends like a failing test.
+    private function testEnd(int $tests, int $exit): int
+    {
+        if (0 === $tests) {
+            fwrite(STDERR, self::NO_TEST.' (its bootstrap failed, or the file holds no test)'.PHP_EOL);
+
+            return 0 === $exit ? 1 : $exit;
+        }
+
+        fwrite(STDOUT, 'tests run: '.$tests.PHP_EOL);
+
+        return $exit;
     }
 }
 

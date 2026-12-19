@@ -168,7 +168,7 @@ final readonly class ReviewWithReviewerHandler
         [$scoped, $backInScope] = $this->scopedOf($round);
         $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope);
 
-        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round()->identity()->commits->head, $reviewer->roleName()));
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()));
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.

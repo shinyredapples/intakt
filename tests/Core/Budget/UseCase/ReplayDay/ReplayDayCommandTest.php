@@ -10,7 +10,9 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
+use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
@@ -21,6 +23,7 @@ use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Core\Budget\Domain\OutageWatch;
 use Intakt\Core\Budget\Domain\PoolPace;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
+use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
@@ -330,6 +333,27 @@ final class ReplayDayCommandTest extends KernelTestCase
         });
 
         self::assertSame(['2026-11-02T08:00 start claude_code.main 0: start', '2026-11-02T08:01 start claude_code.main 0: at-ceiling'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, ' start '))));
+    }
+
+    // At 08:00 main's 45 is on its pace of 45, so 82% starts; team's 80 read at 10:00 against its pace of 30 would drop the short ceiling to 54 had the decision seen it.
+    public function testAReplayIgnoresAPeerWeeklyReadingTakenAfterTheDecision(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $entities->persist(new WindowReadingRecord(new WindowReading(new Account(Provider::ClaudeCode, 'team'), UsageWindow::Weekly, new Usage(80.0, new DateTimeImmutable('2026-11-07T05:00:00Z'))), new DateTimeImmutable('2026-11-02T10:00:00Z')));
+        $entities->flush();
+        $replay = new RolledBackReplay($entities, new LockFactory(new InMemoryStore()), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides(), new ConfiguredAccounts(['claude_code' => ['main', 'team']]));
+        $lines = [];
+
+        $replay->replay(array_map(ScriptedStep::parse(...), [
+            '2026-11-02T08:00 read claude_code.main five-hour 82 2026-11-02T13:00',
+            '2026-11-02T08:00 read claude_code.main weekly 45 2026-11-06T01:00',
+            '2026-11-02T08:00 start claude_code.main 0',
+        ]), new NullLogger(), static function (string $line) use (&$lines): void {
+            $lines[] = $line;
+        });
+
+        self::assertSame(['2026-11-02T08:00 start claude_code.main 0: start'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, ' start '))));
     }
 
     protected function setUp(): void

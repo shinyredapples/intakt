@@ -18,7 +18,7 @@ An admission step chooses heads under one lane lock (a confirmed blocker first, 
 
 Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it with the install's free review slots, and starts a round only on a head it admits, on finished CI or by age ([The review lane's queue](#the-review-lanes-queue)). A round holds its slot until it ends: a verdict, a failed judging, a newer push, a close, a hand-over or a stall at its wait ceiling ([Review slots](#review-slots)).
 
-A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen, or instead of started when its round start counts again.
+A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen, or instead of started when its round start counts again; where Intakt publishes its reviews, that head gets an `error` `intakt/review` status and a one-line comment naming the hand-over.
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
@@ -223,6 +223,18 @@ It also kills a forked process that places an owner's drain after the drain land
 `DeployDrainTest` shows across processes that `intakt:drain` asked before or after the final idle check is refused and leaves the deploy's drain holding rounds back, and that a drain placed once the deploy ended lets them start.
 
 `DeployDrainTest::testARoundAskedToStartAfterTheFinalIdleReadIsHeldBackUntilTheDeployEndsAndItsDrainIsLifted` forces the order across processes: a round asked during the read (`--pause-in-the-idle-read`) is held back by the lock, one asked after `idle` and one after the deploy ended are held back by the mark, and one after `intakt:undrain` starts. `testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds` keeps the manual drain's review lane.
+
+### A deploy runs its command in a process group of its own
+
+Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970), and the scan that cleans up what a deploy left behind is part 2 of #5184.
+
+**Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
+
+**Group tracking.** The launcher waits for one line on its input before it becomes `setsid`, so `run()` reads its process id while it surely still runs, then sends the line. `setsid` makes that id the id of the new session and process group, so a leader that exits at once still leaves its group, with every child it started, tracked.
+
+**The known limit.** A descendant that leaves the process group (by starting a session of its own, or by `setpgid()` while staying in the same session) and also clears its environment leaves the group and drops the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
+
+`DeployProcessesOnTheInstallTest` (also a leader ended by a signal) runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`. It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the child is still in the recorded group), a program named `--version`, a command that cannot be started and one that exits with 3.
 
 ### A long drain is an owner notice
 
@@ -721,7 +733,7 @@ Under the lane lock, `UseCase\AdmitToReviewLane\ReviewCycles::chooseWithCyclesLe
 
 From before the count until `chooseAllForReview()` commits, the step holds each candidate's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock `PublishVerdictHandler` holds). So no verdict is published between the count and the choice; Messenger retries a publication refused meanwhile. The lock is tried without waiting: a candidate whose publication is on the way leaves this turn's choice without a hand-over and stays due, so the next turn counts that verdict.
 
-The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over_at` under the guards of a choice (the shared `eligibility()`): the same id and `look_again_at` the turn read, not handed over, and the CI it was chosen on. In the same transaction (`atomically()`) it appends `review_cycles_handed_over` (project, change, head, `cause` `review_cycles`, `cycles`; [Ledger](ledger.md)).
+The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over_at` under the guards of a choice (the shared `eligibility()`): the same id and `look_again_at` the turn read, not handed over, and the CI it was chosen on. In the same transaction (`atomically()`) it appends `review_cycles_handed_over` (project, change, head, `cause` `review_cycles`, `cycles`; [Ledger](ledger.md)) and, once the append succeeded, queues the [published hand-over](#the-published-hand-over).
 
 A head out of cycles leaves the choice whether or not its hand-over happened, so no turn starts a cycle past the limit: `ReviewLaneChoice::without()` keeps the number of slots, so the next backup fills the slot, and the head is not postponed as a pending one. A replaced head fails the guard and records nothing; a record the ledger refuses is logged and rolls the hand-over back, so the next turn tries again.
 
@@ -729,9 +741,25 @@ With no free slot nothing is chosen, so no head is handed over. Pending CI, red 
 
 **Counted again at the round start.** Built in issue #4650. The round starts later, when the watcher takes the admitted head, and a request for changes published after the choice committed could have used the last cycle. So `RoundStarts` runs the whole start transaction through `ReviewLaneAdmission::startWithCyclesLeft()`, and `ReviewCycles::startWithCyclesLeft()` tries the change's publication lock without waiting and counts `completedCycles()` again.
 
-Below the limit, the start runs (its transaction calls `takeAdmitted()`) and the lock is released only after it commits or rolls back, so no verdict lands between this count and the round. At or past the limit, no round starts: `ReviewLaneHeads::handOverInsteadOfTaking()` sets `handed_over_at` under the take's guard (the due time the choice wrote), and the same `atomically()` transaction appends `review_cycles_handed_over` with `cause` `review_cycles`, as admission does.
+Below the limit, the start runs (its transaction calls `takeAdmitted()`) and the lock is released only after it commits or rolls back, so no verdict lands between this count and the round. At or past the limit, no round starts: `ReviewLaneHeads::handOverInsteadOfTaking()` sets `handed_over_at` under the take's guard (the due time the choice wrote), and the same `atomically()` transaction appends `review_cycles_handed_over` with `cause` `review_cycles` and queues the published hand-over, as admission does.
 
 A busy lock starts nothing and hands nothing over: the head stays queued and due, and a later tick admits and counts it again. A replaced, changed or rechosen entry fails the guard and records nothing; a refused record rolls the hand-over back and leaves the head queued.
+
+#### The published hand-over
+
+Built in issue #5261 (part 1 of #5230). So that a caller waiting on the head can act at once, both hand-overs above dispatch `Review/Contract/PublishReviewCyclesHandOver` (project, change, head, the configured limit) on the command bus right after the ledger append succeeded.
+
+It is routed to the `async` transport (`config/packages/messenger.yaml`), so it is stored in the hand-over's transaction: a hand-over the guard or the ledger refused, which rolls back, queues nothing, and the forge write runs in a worker, outside the lane lock and the publication lock the count holds.
+
+`Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverHandler` publishes only where a verdict would be published (`PublishedReviews::arePublishedFor()`: a `reviewer-for-loop` project or a pull request handed to Intakt). It holds the change's publication lock (`ChangePublications::whileHeld()`, refused for Messenger to retry while busy).
+
+It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the configured limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
+
+The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, so a redelivery finds the posted comment.
+
+Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
+
+A change that names no pull request (`ChangeNotFound`) is logged and dropped. No round is stored or recorded as published. A head handed over after a missed CI start publishes nothing, as before. Recovery of heads handed over before this was built is part 2 of #5230.
 
 ### Sending red CI back
 
@@ -840,6 +868,11 @@ Tests, on SQLite:
 - Also there, with the real publication lock: a publication tried while the turn counts is refused until the choice commits, and the next turn hands that head over; a head whose publication holds the lock stays due, not handed over, while a backup takes its slot.
 - Also there, through `startWithCyclesLeft()` (issue #4650): a request for changes published after the admission that uses the last cycle hands the head over at the start with cause `review_cycles` and runs no start; one cycle below the limit the start runs and takes the head while the publication lock is held; a busy lock runs nothing and hands nothing over.
 - Also there: a refused record or a replacement pushed after the admission leaves the queued head as it is at the start; a copy of the admission is refused.
+- Also there (issue #5261), with `QueuedCycleHandOvers` as the command bus: a new green head of a change out of cycles, on a pull request address, is handed over and its queued publication, delivered to the handler over `ScriptedGitHub`, writes exactly one comment and one `error` status.
+- Also there (issue #5291), counting the comment and the status GitHub stored apart after each pass: two deliveries of the same queued hand-over leave one of each after both passes; a first delivery whose status is refused leaves one comment and no status (one status attempt), and the second adds only the status.
+- Also there (issue #5261): a hand-over at or past the limit, at admission or at the start, queues one `PublishReviewCyclesHandOver` with the configured limit; a head with cycles left, a refused record (at admission or at the start) and a replacement pushed before the hand-over queue none.
+- `tests/Core/Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverTest.php`: the comment's one line and the status text, the configured limit in both places, a live project's pull request not handed to Intakt gets no write while a handed one does, a local branch is logged and writes nothing, and a busy publication lock refuses the publication for Messenger to retry.
+- Also there (issue #5291): a redelivery posts no second comment and no second status; one after a refused status posts only the status; a head already showing the status gets only the comment; an overlapping delivery, forced during the first one's pull request read, is refused (`PublicationBusy`) and its retry leaves one comment and one status; a `null` status row fails the delivery with no write.
 - In the watcher's tick, `WatchPullRequestsHandlerTest::testAVerdictPublishedAfterTheAdmissionHandsTheHeadOverWhenItUsesTheLastCycle` forces that order: no round is queued or stored; `testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound` and `testAnAdmittedHeadWhoseVerdictIsBeingPublishedWaitsAndStartsOnALaterTick` cover the other two sides.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
 - Also in `AdmitToReviewLaneTest.php`, through `Contract\ReviewLaneAdmission` (recorded GitHub runs, a `MockClock`): a project's admission reads only its own heads' CI and leaves another project's due head unlooked; an admission of some changes leaves another change's due head unread and unchosen; a project without a due head reads no CI; a finished head comes before an aged pending one in the same call.

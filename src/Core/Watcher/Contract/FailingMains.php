@@ -15,7 +15,8 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
  */
 final readonly class FailingMains
 {
-    private const array KINDS = [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed];
+    // Public, because the board reads only these lines for its boot banner and must not name them a second time.
+    public const array KINDS = [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed];
 
     // The failing and seen maps are kept in this loop and never handed to a helper, because a map that grows with the history and is passed by value would be copied on every line.
     /**

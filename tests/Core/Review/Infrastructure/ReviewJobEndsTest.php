@@ -27,6 +27,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -37,6 +38,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBus;
 
 // The ways a job of either provider ends without an answer, because each tells the caller whether the call may have been paid.
 #[CoversClass(ReviewJob::class)]
@@ -286,7 +288,7 @@ final class ReviewJobEndsTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $written = array_filter($files, is_string(...));
         $runner->method('run')->willReturn(new JobResult($end, OutputFiles::of(array_map(fn (string $content): string => $this->filledIn($content, $request->model->provider, $end->exitCode), $written))));
-        $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts');
+        $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()));
 
         try {
             (void) $job->run($request);

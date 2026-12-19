@@ -1,0 +1,12 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\Forge\Contract;
+
+// Whether a forge posts a verdict's status again when the head already shows it, because only a retry-safe publication (the review cycle hand-over) checks the head first, and every other verdict keeps posting its status on each delivery.
+enum StatusPublication: string
+{
+    case Always = 'always';
+    case UnlessPublished = 'unless_published';
+}
