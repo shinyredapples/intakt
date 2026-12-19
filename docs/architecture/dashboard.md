@@ -219,7 +219,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The `status:` label and the column both read this one status, so Waiting on you means an owner action exists for the current head and nothing else.
 
-  <a id="parked-questions-in-the-shared-status"></a>**Parked questions in the shared status (#5178, part 2 of #4922):** before any round state, `StoredLatestRoundStatus` reads the project's parked tasks through `Build\Contract\ParkedQuestions` (`tasksOf()`, then `of()`). When a stored question's `PullRequestHead` names the pull request (`ChangeAddress::sameChange()`) and its head is the listed head, the status is `WaitingOnYou`, also before the first judged round and over red CI. The listing is read only when a question names the pull request.
+  <a id="parked-questions-in-the-shared-status"></a>**Parked questions in the shared status (#5178, part 2 of #4922):** before any round state, `StoredLatestRoundStatus` reads the project's parked heads through `Build\Contract\ParkedQuestions::headsOf()` (one query). When a stored question's `PullRequestHead` names the pull request (`ChangeAddress::sameChange()`) and its head is the listed head, the status is `WaitingOnYou`, also before the first judged round and over red CI. The listing is read only when a question names the pull request.
 
   Only clearing the question (a later run of the task whose build job built) or a replacement that names no head or another head ends the wait; a newer rework run of the same head that asks again keeps it waiting. The label and the card move on at the next reconciliation and board read, on the same head. Answers posted on the issue are planned ([Steering Intakt](../guide/steering-intakt.md)).
 
