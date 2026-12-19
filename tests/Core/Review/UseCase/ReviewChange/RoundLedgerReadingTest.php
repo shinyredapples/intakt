@@ -24,6 +24,7 @@ use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewerFigures;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundUsageRows;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -47,6 +48,7 @@ use WeakReference;
 
 #[Group('persistence')]
 #[CoversClass(RoundLedgerReading::class)]
+#[CoversClass(RoundUsageRows::class)]
 #[CoversClass(LedgerPayloads::class)]
 #[CoversClass(RoundCostList::class)]
 #[CoversClass(RoundCost::class)]
@@ -71,7 +73,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
     private const string THIRD_ROUND = '0192a000-0000-7000-8000-000000000003';
 
-    // The round's two started rows from the lookup by round, then both calls' started and settled rows from the lookup by call.
+    // Six, because the lookup by round returns the round's two started rows and the lookup by call returns them again with their two settled rows.
     private const int OWN_ROWS = 2 + 4;
 
     private RoundFixture $fixture;
@@ -784,7 +786,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $this->append(LedgerEventKind::UsageRecorded, 'unsettled' === $ending ? $ended + ['failure' => 'RuntimeException'] : $ended);
     }
 
-    // The round's two calls, of reviewer r1, between thousands of calls of other rounds.
+    // In memory, because thousands of rows written to the database would make the read tests slow; the round's calls sit before and after the others, so neither end of the ledger alone holds them.
     private function ledgerWithHistory(int $otherCalls): Ledger
     {
         $ledger = new DashboardLedger();
