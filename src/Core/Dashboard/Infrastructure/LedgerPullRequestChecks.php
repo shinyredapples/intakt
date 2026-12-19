@@ -61,7 +61,7 @@ final readonly class LedgerPullRequestChecks
         $change = $fields->text('change');
         $check = $this->measured->of($fields);
 
-        if (null === $project || null === $change || null === $check) {
+        if (in_array(null, [$project, $change, $check], true)) {
             return;
         }
 
@@ -87,7 +87,7 @@ final readonly class LedgerPullRequestChecks
     // The pull request whose check ended last first, so the one CI ran most recently leads; ties broken by the change, so the order is one.
     /**
      * @param array<string, array{change: string, checks: array<string, array{run: int, attempt: int, completed_at: string, seconds: int}>}> $pulls
-     * @param array<string, bool>                                                                                                           $closed
+     * @param array<string, bool>                                                                                                            $closed
      *
      * @return list<array{change: string, checks: list<array{run: int, attempt: int, completed_at: string, seconds: int}>}>
      */

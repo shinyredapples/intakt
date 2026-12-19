@@ -30,7 +30,7 @@ final readonly class LedgerMainChecks
         foreach ($events as $recorded) {
             $fields = LedgerEventKind::MainCheckMeasured === $recorded->event->kind ? PayloadFields::of($recorded) : null;
             $project = $fields?->text('project');
-            $check = null === $fields ? null : $this->measured->of($fields);
+            $check = $fields instanceof PayloadFields ? $this->measured->of($fields) : null;
 
             if (null !== $project && null !== $check) {
                 // Keyed by run and attempt, because the watcher's per-project lock lives in the install's lock store, and watchers that do not share one store may each record the same attempt.
