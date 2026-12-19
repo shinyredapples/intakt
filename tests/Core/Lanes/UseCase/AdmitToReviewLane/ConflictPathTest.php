@@ -219,11 +219,13 @@ final class ConflictPathTest extends KernelTestCase
 
         $body = $this->notices['main-conflict-'.$this->head('1')]['body'];
         self::assertMatchesRegularExpression('/\n- and (\d+) more, which this comment has no room for\n/', $body);
-        preg_match('/- and (\d+) more/', $body, $omitted);
-        self::assertSame(2002, substr_count($body, "\n- `") + (int) $omitted[1]);
+        self::assertSame(1, preg_match('/- and (\d+) more/', $body, $omitted));
+        self::assertSame(2002, substr_count($body, "\n- `") + (int) ($omitted[1] ?? 0));
         self::assertGreaterThan(59000, mb_strlen($body));
         self::assertLessThanOrEqual(60000, mb_strlen($body));
-        self::assertCount(2002, $this->conflicts()[0]['files'] ?? []);
+        $recorded = $this->conflicts()[0]['files'] ?? null;
+        self::assertIsArray($recorded);
+        self::assertCount(2002, $recorded);
     }
 
     public function testANoticeThatFitsListsEveryFileWithoutACountOfOmittedOnes(): void
