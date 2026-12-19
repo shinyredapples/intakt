@@ -76,11 +76,15 @@ final readonly class PublishedStatuses
         }
 
         $statuses = $answer instanceof stdClass ? ($answer->statuses ?? null) : null;
-        if (!is_array($statuses) || !array_is_list($statuses) || !array_all($statuses, static fn (mixed $row): bool => $row instanceof stdClass)) {
-            throw new ForgeReadFailed('GitHub answered the statuses of a head without a list of status objects.');
+        if (!is_array($statuses) || !array_is_list($statuses)) {
+            throw $this->unreadable();
         }
 
-        /** @var list<stdClass> $statuses */
-        return $statuses;
+        return array_map(fn (mixed $row): stdClass => $row instanceof stdClass ? $row : throw $this->unreadable(), $statuses);
+    }
+
+    private function unreadable(): ForgeReadFailed
+    {
+        return new ForgeReadFailed('GitHub answered the statuses of a head without a list of status objects.');
     }
 }
