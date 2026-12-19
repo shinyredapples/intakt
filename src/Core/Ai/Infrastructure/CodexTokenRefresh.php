@@ -10,17 +10,27 @@ use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Throwable;
+use Uri\Rfc3986\Uri;
 
 // The endpoint and public client id the Codex CLI refreshes its own login with, so the orchestrator refreshes it the same way and the CLI never has to.
 final readonly class CodexTokenRefresh
 {
     private const string ENDPOINT = 'https://auth.openai.com/oauth/token';
     private const string CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
+    private const int HTTPS_PORT = 443;
 
     public function __construct(
         private HttpClientInterface $http,
         private ClockInterface $clock,
     ) {
+    }
+
+    // The host and port a proxy sees in the CLI's CONNECT when the CLI refreshes its own login, derived from the endpoint, so the refresh host has one home.
+    public static function connectTarget(): string
+    {
+        $endpoint = new Uri(self::ENDPOINT);
+
+        return sprintf('%s:%d', $endpoint->getHost(), $endpoint->getPort() ?? self::HTTPS_PORT);
     }
 
     public function refreshedIfDue(CodexLogin $login): ?CodexLogin
