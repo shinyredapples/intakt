@@ -63,7 +63,7 @@ if [[ -n ${HF_TOKEN:-} && -z ${OPENAI_COMPATIBLE_BASE_URL:-} && -z ${OPENAI_COMP
 fi
 
 READY_MARK=var/sample-ready
-# Kept until the last container rebuild below is done, because the health check boots the console, which would compile a container into the cache folder this start is removing (#5285).
+# Kept until the last container rebuild below is done, because the health check boots the console, which would compile a container into the cache folder this start is removing (#5285); while it exists the health check fails without booting the console. A failed start leaves it, so the container stays unhealthy.
 BOOT_MARK=var/booting
 mkdir -p var
 touch "$BOOT_MARK"
@@ -101,32 +101,10 @@ rebuild_container() {
         echo "intakt: could not read the kernel's environment, so its old container cannot be removed" >&2
         exit 1
     fi
-    if [[ -n $cache ]]; then sweep "$(kernel_dir "$cache" "$env")"; else sweep "var/cache/$env"; fi
-    [[ -z $build ]] || sweep "$(kernel_dir "$build" "$env")"
+    # No health check boots the console during the removal, because the start mark exists until the last rebuild is done; rm stopped with "Directory not empty" when one compiled into the folder meanwhile (#5285). A failed removal still stops the start with rm's error.
+    if [[ -n $cache ]]; then rm -rf "$(kernel_dir "$cache" "$env")"; else rm -rf "var/cache/$env"; fi
+    [[ -z $build ]] || rm -rf "$(kernel_dir "$build" "$env")"
     php bin/console cache:warmup --no-interaction
-}
-
-# Moved aside before it is removed, because a console that boots meanwhile (a docker exec, a health check) writes into the folder by its name, and rm stops with "Directory not empty" when a file appears in the folder it empties; the boot then fills a new folder instead. The aside name comes from mktemp, so a folder an interrupted start left cannot collide with it.
-sweep() {
-    local aside path
-    local -a old
-    # A link (also one whose target is gone) is removed as itself, so the kernel can create its folder at that path; the folder it points to is not touched, as with rm -rf.
-    if [[ -L $1 ]]; then
-        rm -f "$1"
-        return 0
-    fi
-    [[ -e $1 ]] || return 0
-    mapfile -d '' -t old < <(find "$1" -mindepth 1 -depth -print0)
-    aside=$(mktemp -d "$1.old.XXXXXX")
-    if mv -T "$1" "$aside"; then
-        rm -rf "$aside"
-        return 0
-    fi
-    # A rename across layers of the image's filesystem (EXDEV) makes mv copy and then delete the live folder, which a concurrent boot can fill again. Only what the folder held before the move is removed (children before their folders; a folder that a boot filled meanwhile stays), so what a concurrent boot compiled survives.
-    for path in "${old[@]}"; do
-        if [[ -d $path && ! -L $path ]]; then rmdir "$path" 2> /dev/null || true; else rm -f "$path"; fi
-    done
-    rm -rf "$aside"
 }
 
 # Prints APP_ENV, APP_CACHE_DIR, APP_BUILD_DIR and INTAKT_CONTAINER_ENGINE as NAME=value, one per line, as bin/console sees them: Symfony Runtime loads the dotenv files with the runtime options bin/console gets (a dotenv_path, an APP_ENV a dotenv file sets), and a value in the environment wins. The environment is APP_ENV also when an env_var_name option names another variable, because bin/console passes APP_ENV to the kernel. A value with a control character ends the read before anything is printed, because a line break would read as two values and bash drops a NUL byte, so either would name another folder. Built from the options here instead of through vendor/autoload_runtime.php, which takes the project folder from where vendor really lies; the project folder is the working folder, as for bin/console in the image.

@@ -268,55 +268,26 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container compiled with the removed project file survived');
     }
 
-    public function testAContainerCompiledWhileTheSweepRemovesTheCacheNeitherStopsTheStartNorIsRemoved(): void
+    public function testAHealthCheckDuringTheRebuildBootsNoConsoleAndTheStartStillCompletes(): void
     {
-        new Filesystem()->dumpFile($this->directory.'/var/cache/test/old-container', 'old');
-        $this->startEntrypoint(['PATH' => $this->interleavingRemoval().':'.$this->stubPrograms().':'.getenv('PATH'), 'LIVE_CACHE' => $this->directory.'/var/cache/test']);
+        $this->startEntrypoint(['PATH' => $this->healthCheckDuringTheWarmup().':'.$this->stubPrograms().':'.getenv('PATH')]);
 
         $this->waitForTheServer();
 
-        self::assertFileExists($this->directory.'/var/cache/test/pools/written-during-the-sweep', 'the boot during the sweep lost what it compiled');
-        self::assertFileDoesNotExist($this->directory.'/var/cache/test/old-container', 'the old container survived the sweep');
-        self::assertSame([], glob($this->directory.'/var/cache/test.*'), 'the folder moved aside was left behind');
-        self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
+        self::assertSame("the health check during the warmup ended with 1\n", $this->healthChecksDuringTheWarmup());
+        self::assertFileDoesNotExist($this->callsFile().'.probe', 'the health check ran php or curl during the rebuild');
+        self::assertFileDoesNotExist($this->directory.'/var/booting');
     }
 
-    public function testAMoveThatFallsBackToCopyAndDeleteWhileABootWritesStillLetsTheStartFinish(): void
+    public function testAHealthCheckDuringEitherDemoRebuildBootsNoConsoleAndTheStartStillCompletes(): void
     {
-        new Filesystem()->dumpFile($this->directory.'/var/cache/test/old-container', 'old');
-        $this->startEntrypoint(['PATH' => $this->crossLayerMove().':'.$this->stubPrograms().':'.getenv('PATH'), 'LIVE_CACHE' => $this->directory.'/var/cache/test']);
+        $this->startEntrypoint(['PATH' => $this->healthCheckDuringTheWarmup().':'.$this->stubPrograms().':'.getenv('PATH'), 'INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
 
         $this->waitForTheServer();
 
-        self::assertFileDoesNotExist($this->directory.'/var/cache/test/old-container', 'the old container survived the sweep');
-        self::assertFileExists($this->directory.'/var/cache/test/pools/written-during-the-sweep', 'the boot during the failed move lost what it compiled');
-        self::assertSame([], glob($this->directory.'/var/cache/test.*'), 'the copy of the folder was left behind');
-        self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
-    }
-
-    public function testALinkToAFolderIsRemovedWithoutTouchingTheFolder(): void
-    {
-        new Filesystem()->dumpFile($this->directory.'/elsewhere/kept', 'kept');
-        new Filesystem()->mkdir($this->directory.'/var/cache');
-        symlink($this->directory.'/elsewhere', $this->directory.'/var/cache/test');
-        $this->startEntrypoint([]);
-
-        $this->waitForTheServer();
-
-        self::assertFalse(is_link($this->directory.'/var/cache/test'));
-        self::assertFileExists($this->directory.'/elsewhere/kept');
-    }
-
-    public function testALinkWhoseTargetIsGoneIsRemovedSoTheStartGoesOn(): void
-    {
-        new Filesystem()->mkdir($this->directory.'/var/cache');
-        symlink($this->directory.'/gone', $this->directory.'/var/cache/test');
-        $this->startEntrypoint([]);
-
-        $this->waitForTheServer();
-
-        self::assertFalse(is_link($this->directory.'/var/cache/test'));
-        self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
+        self::assertSame(str_repeat("the health check during the warmup ended with 1\n", 2), $this->healthChecksDuringTheWarmup());
+        self::assertFileDoesNotExist($this->callsFile().'.probe', 'the health check ran php or curl during a rebuild');
+        self::assertFileExists($this->directory.'/var/sample-ready');
     }
 
     public function testTheStartIsMarkedAsBuildingTheContainerUntilItsWarmupIsDone(): void
@@ -1158,38 +1129,25 @@ final class EntrypointSampleSeedTest extends TestCase
         return $folder;
     }
 
-    // A stand-in rm that takes a folder apart as rm -rf does (the entries first, then the folder), and lets a separate writer compile into the live cache folder LIVE_CACHE between the two, as a console that boots during the sweep does; the real rmdir then fails with "Directory not empty" when the folder emptied is the live one, so the test forces the order that stopped a start (#5285).
-    private function interleavingRemoval(): string
+    // A stand-in php that runs the image's real health check at each cache:warmup, while the entrypoint rebuilds the container, as compose's health check every two seconds can, and notes its exit status; inside the check, php and curl are stand-ins that only note their call, so the test forces a check during the rebuild and sees whether it would have booted the console (#5285). Every other call goes to the usual stand-in.
+    private function healthCheckDuringTheWarmup(): string
     {
-        $folder = $this->directory.'/interleaving';
-        $finder = new ExecutableFinder();
-        $rm = $finder->find('rm');
-        $rmdir = $finder->find('rmdir');
-        $find = $finder->find('find');
-        self::assertNotNull($rm);
-        self::assertNotNull($rmdir);
-        self::assertNotNull($find);
-        new Filesystem()->dumpFile($folder.'/rm', "#!/bin/bash\nif [[ \$1 == -rf && -d \$2 ]]; then\n    ".escapeshellarg($find)." \"\$2\" -mindepth 1 -delete\n    ( mkdir -p \"\$LIVE_CACHE/pools\" && touch \"\$LIVE_CACHE/pools/written-during-the-sweep\" ) &\n    wait \$!\n    exec ".escapeshellarg($rmdir)." \"\$2\"\nfi\nexec ".escapeshellarg($rm)." \"\$@\"\n");
-        new Filesystem()->chmod($folder.'/rm', 0755);
+        $folder = $this->directory.'/during-warmup';
+        $probe = $this->directory.'/probe';
+        $filesystem = new Filesystem();
+        $filesystem->dumpFile($probe.'/php', "#!/bin/bash\necho \"php \$*\" >> \"\$CALLS.probe\"\n");
+        $filesystem->dumpFile($probe.'/curl', "#!/bin/bash\necho \"curl \$*\" >> \"\$CALLS.probe\"\n");
+        $filesystem->dumpFile($folder.'/php', "#!/bin/bash\nif [[ \$* == *cache:warmup* ]]; then\n    status=0\n    PATH=".escapeshellarg($probe).":\$PATH bash ".escapeshellarg(dirname(__DIR__, 4).'/docker/healthcheck.sh')." >/dev/null 2>&1 || status=\$?\n    echo \"the health check during the warmup ended with \$status\" >> \"\$CALLS.during-warmup\"\nfi\nexec ".escapeshellarg($this->stubPrograms().'/php')." \"\$@\"\n");
+        $filesystem->chmod([$probe.'/php', $probe.'/curl', $folder.'/php'], 0755);
 
         return $folder;
     }
 
-    // A stand-in mv that fails as GNU mv does when a rename crosses the image's layers (EXDEV): it copies the folder, deletes the live one's entries, lets a separate writer compile into the live folder before the folder itself is removed, and then fails because the folder is not empty.
-    private function crossLayerMove(): string
+    private function healthChecksDuringTheWarmup(): string
     {
-        $folder = $this->directory.'/crosslayer';
-        $finder = new ExecutableFinder();
-        $mv = $finder->find('mv');
-        $find = $finder->find('find');
-        $rmdir = $finder->find('rmdir');
-        self::assertNotNull($mv);
-        self::assertNotNull($find);
-        self::assertNotNull($rmdir);
-        new Filesystem()->dumpFile($folder.'/mv', "#!/bin/bash\nif [[ \$1 == -T && -d \$2 ]]; then\n    cp -a \"\$2/.\" \"\$3/\"\n    ".escapeshellarg($find)." \"\$2\" -mindepth 1 -delete\n    ( mkdir -p \"\$LIVE_CACHE/pools\" && touch \"\$LIVE_CACHE/pools/written-during-the-sweep\" ) &\n    wait \$!\n    ".escapeshellarg($rmdir)." \"\$2\"\n    exit 1\nfi\nexec ".escapeshellarg($mv)." \"\$@\"\n");
-        new Filesystem()->chmod($folder.'/mv', 0755);
+        $checks = @file_get_contents($this->callsFile().'.during-warmup');
 
-        return $folder;
+        return is_string($checks) ? $checks : '';
     }
 
     // A stand-in sleep that notes each of the poll's one-second pauses and then pauses as the real one does, so a test can count the poll's passes.

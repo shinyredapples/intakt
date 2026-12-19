@@ -10,13 +10,7 @@ Plan task T22, part 1. `Dockerfile` (multi-stage) builds on `dunglas/frankenphp:
 
 It runs `doctrine:migrations:migrate`, then, on every start that is not the demo's (which rebuilds around its seed), rebuilds the container: it removes the kernel's cache folder (`var/cache/<environment>`, or `$APP_CACHE_DIR/<environment>` when that is set, a relative one under `/app`) and, when `APP_BUILD_DIR` is set, `$APP_BUILD_DIR/<environment>`, where the kernel then compiles the container, then runs `cache:warmup` in a new process.
 
-Each folder is moved aside to a new sibling (`mktemp -d "<folder>.old.XXXXXX"`, then `mv -T`) before `rm -rf` removes it, because a console that boots during the removal (a health check, a `docker exec`) compiles into the folder by its name, and `rm` then stopped the start with "Directory not empty" (#5285); that boot now fills a new folder.
-
-When the move fails (overlayfs answers a rename across image layers with EXDEV, and `mv` then copies and deletes the live folder), the sweep removes only what the folder held before the move (files first, then folders that are empty), so what a console compiled meanwhile survives, and removes the copy; the `var/booting` mark keeps the health check out meanwhile.
-
-A symbolic link at the folder's path (also one whose target is gone) is removed as itself and its target is left alone.
-
-The entrypoint also writes `var/booting` before the migrations and removes it after the last rebuild (in the demo, after the seed's mark), and the health check fails without booting the console while it exists. `EntrypointSampleSeedTest` forces the order with a stand-in `rm` that writes into the live cache folder between emptying a folder and removing it.
+The entrypoint writes the start mark `var/booting` (`touch`) before the migrations and removes it after the last rebuild (in the demo, after the seed's mark), and the health check fails without booting the console while it exists. A health check that booted the console during the removal compiled a container into the folder `rm -rf` was emptying, and `rm` stopped the start with "Directory not empty" (#5285). A start that fails leaves the mark, so the container stays unhealthy; a removal that fails still stops the start with `rm`'s error. `EntrypointSampleSeedTest` forces the order with a stand-in `php` that runs the real health check at each `cache:warmup`: it exits 1 and runs neither `php` nor `curl`, and the start still completes.
 
 The environment, both folders and `INTAKT_CONTAINER_ENGINE` are read with an inline `php -r` that boots Symfony Runtime's `SymfonyRuntime` with the runtime options `bin/console` gets (`APP_RUNTIME_OPTIONS`, so a `dotenv_path` is followed), the working folder as the project folder: a value in the environment wins, and a value named in a dotenv file (such as `.env.prod.local`) counts too.
 
