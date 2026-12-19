@@ -307,11 +307,6 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
     }
 
-    private function assertOnlyTheRoundsOwnRowsWereFetched(ReadCountingLedger $counting): void
-    {
-        self::assertSame(['whole kind reads' => 0, 'rows' => self::OWN_ROWS], ['whole kind reads' => $counting->wholeKindReads, 'rows' => $counting->rows]);
-    }
-
     public function testARoundWithoutCallsIsPricedWithoutLookingUpAnyCall(): void
     {
         $this->recordCall('c1', self::OTHER_ROUND, 'settled');
@@ -804,6 +799,11 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $this->recordCallIn($ledger, 'target-two', self::ROUND);
 
         return $ledger;
+    }
+
+    private function assertOnlyTheRoundsOwnRowsWereFetched(ReadCountingLedger $counting): void
+    {
+        self::assertSame(['whole kind reads' => 0, 'rows' => self::OWN_ROWS], ['whole kind reads' => $counting->wholeKindReads, 'rows' => $counting->rows]);
     }
 
     // In a ledger of its own, because thousands of rows written to the database would make the memory test slow.
