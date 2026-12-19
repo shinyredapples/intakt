@@ -226,7 +226,7 @@ It also kills a forked process that places an owner's drain after the drain land
 
 ### A deploy runs its command in a process group of its own
 
-Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started), the process group's id and the marker. Its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
+Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started), the process group's id and the marker. Its caller is `intakt:drain` ([below](#a-deploy-runs-its-command-in-a-process-group-of-its-own)); the wait for idle builds (`intakt:drain --wait`) is planned (#4970).
 
 **Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
 
