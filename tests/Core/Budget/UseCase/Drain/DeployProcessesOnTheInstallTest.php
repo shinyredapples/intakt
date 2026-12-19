@@ -34,7 +34,10 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'report']);
 
         [$end, $group, $marker] = $this->deployed($deploy);
-        self::assertSame(1, preg_match('/^report (\d+) (\d+) (\d+) (\S+) (\S+)$/m', $deploy->getOutput(), $seen), $deploy->getOutput());
+        if (1 !== preg_match('/^report (\d+) (\d+) (\d+) (\S+) (\S+)$/m', $deploy->getOutput(), $seen)) {
+            self::fail($deploy->getOutput());
+        }
+
         self::assertSame(DeployEnd::Succeeded->value, $end);
         self::assertSame([$group, $group, $group], [(int) $seen[1], (int) $seen[2], (int) $seen[3]], 'The command should lead its own session and group.');
         self::assertNotSame(posix_getsid(0), (int) $seen[2]);
@@ -47,7 +50,10 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child']);
 
         [$end, $group] = $this->deployed($deploy);
-        self::assertSame(1, preg_match('/^child (\d+)$/m', $deploy->getOutput(), $child), $deploy->getOutput());
+        if (1 !== preg_match('/^child (\d+)$/m', $deploy->getOutput(), $child)) {
+            self::fail($deploy->getOutput());
+        }
+
         $this->child = (int) $child[1];
         self::assertSame(DeployEnd::Succeeded->value, $end);
         self::assertFalse(posix_kill($group, 0), 'The leader should have exited.');
@@ -98,6 +104,14 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
+    private function php(): string
+    {
+        $php = new PhpExecutableFinder()->find();
+        self::assertNotFalse($php);
+
+        return $php;
+    }
+
     /**
      * @param non-empty-list<string> $command
      * @param array<string, string>  $environment
@@ -116,7 +130,9 @@ final class DeployProcessesOnTheInstallTest extends TestCase
      */
     private function deployed(Process $deploy): array
     {
-        self::assertSame(1, preg_match(self::DEPLOYED, $deploy->getOutput(), $deployed), $deploy->getOutput());
+        if (1 !== preg_match(self::DEPLOYED, $deploy->getOutput(), $deployed)) {
+            self::fail($deploy->getOutput());
+        }
 
         return [$deployed[1], (int) $deployed[2], $deployed[3]];
     }
@@ -131,14 +147,6 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         $process->run();
 
         return $process;
-    }
-
-    private function php(): string
-    {
-        $php = new PhpExecutableFinder()->find();
-        self::assertNotFalse($php);
-
-        return $php;
     }
 
     /**

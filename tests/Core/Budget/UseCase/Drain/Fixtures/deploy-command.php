@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// A local stand-in for a deploy command, for DeployProcessesOnTheInstallTest: "report" prints its pid, session, group, deploy marker and APP_ENV; "fail <code>" exits with that code; "leave-a-child" starts a child in the leader's group, waits until that child reports, prints "child <pid>" and exits at once, while the child sleeps until the test kills it.
+// A local stand-in for a deploy command, so DeployProcessesOnTheInstallTest sees from inside the deploy what the supervisor gave it: "report" prints its pid, session, group, deploy marker and APP_ENV; "fail <code>" exits with that code; "leave-a-child" starts a child in the leader's group, waits until that child reports, prints "child <pid>" and exits at once, while the child sleeps until the test kills it.
 $mode = $argv[1] ?? '';
 
 if ('report' === $mode) {

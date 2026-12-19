@@ -19,7 +19,7 @@ final readonly class DeployProcesses
 
     /**
      * @param non-empty-list<string>        $command
-     * @param Closure(string, string): void $output  called with the stream's type and each piece of the command's output
+     * @param Closure(string, string): void $output
      */
     #[NoDiscard]
     public function run(array $command, Closure $output): DeployRun

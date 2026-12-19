@@ -36,7 +36,9 @@ $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
 $options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy'], $rest);
 assert(false !== $options);
-$command = array_slice($argv, $rest);
+$arguments = $_SERVER['argv'] ?? [];
+assert(is_array($arguments));
+$command = array_values(array_filter(array_slice($arguments, $rest), is_string(...)));
 
 // Told to end through a line on stdin, so the test decides when the claim is given back.
 $holdTheClaim = static function () use ($options): void {
