@@ -87,6 +87,17 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame(DeployEnd::Failed->value, $this->deployed($deploy)[0]);
     }
 
+    public function testALeaderEndedByASignalEndsTheDeployAsFailedAndKeepsItsGroup(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'signal']);
+
+        [$end, $group, $marker] = $this->deployed($deploy);
+
+        self::assertSame(DeployEnd::Failed->value, $end);
+        self::assertGreaterThan(0, $group);
+        self::assertNotSame('', $marker);
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-deploy-processes-'.bin2hex(random_bytes(6));

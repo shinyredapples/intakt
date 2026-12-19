@@ -14,6 +14,7 @@ use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use RuntimeException;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -27,11 +28,16 @@ final readonly class DrainCommand
         private DeployReviewAdmissionMark $admission,
         private OwnerHoldEnd $ends,
         private DeployOwnership $deploys,
+        private DeployIdle $idle,
+        private DeployProcesses $processes,
     ) {
     }
 
     // The end is required, because every owner control carries an expiry; undrain ends it early.
-    public function __invoke(SymfonyStyle $io, #[Argument('When the drain ends by itself: a UTC time such as 2026-12-09T08:00, or a span from now such as "+2 hours"')] string $until): int
+    /**
+     * @param list<string> $deploy
+     */
+    public function __invoke(SymfonyStyle $io, #[Argument('When the drain ends by itself: a UTC time such as 2026-12-09T08:00, or a span from now such as "+2 hours"')] string $until, #[Argument('A deploy command to run once the drain is placed and no build runs, after "--": it runs in a process group of its own while the deploy lock is held')] array $deploy = []): int
     {
         try {
             $end = $this->ends->read(SharedHold::Drain, $until);
@@ -42,14 +48,41 @@ final readonly class DrainCommand
         }
 
         // The deploy lock is held through the write, so a running deploy's drain is never replaced by this write; it is placed through the deploy's mark, so the owner's drain no longer counts as an earlier deploy's own.
+        $run = null;
+        $busy = false;
+
         try {
-            $refused = $this->deploys->whileOwned(fn (): ?DeployMarkUnusable => $this->placeTheDrain($end));
+            $refused = $this->deploys->whileOwned(function () use ($end, $deploy, $io, &$run, &$busy): ?DeployMarkUnusable {
+                $unusable = $this->placeTheDrain($end);
+
+                if ($unusable instanceof DeployMarkUnusable || [] === $deploy) {
+                    return $unusable;
+                }
+
+                // Refused instead of waited for: waiting for the builds is the deploy command's job (#4970).
+                $busy = !$this->idle->isIdle();
+                $run = $busy ? null : $this->processes->run(array_values($deploy), static fn (string $type, string $data) => $io->write($data, false, OutputInterface::OUTPUT_RAW));
+
+                return null;
+            });
         } catch (DeployInProgress|DeployLockUnreadable $busy) {
             $refused = $busy;
         }
 
         if ($refused instanceof RuntimeException) {
             $io->error(OutputFormatter::escape($refused->getMessage()));
+
+            return Command::FAILURE;
+        }
+
+        if ($busy) {
+            $io->error('A build is running, so the deploy command was not started. The drain stays until its end; run the command again once the build ends.');
+
+            return Command::FAILURE;
+        }
+
+        if ($run instanceof DeployRun && DeployEnd::Failed === $run->end) {
+            $io->error('The deploy command failed. The drain stays until its end.');
 
             return Command::FAILURE;
         }

@@ -6,10 +6,11 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Closure;
 use NoDiscard;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
-// Started through setsid, so the command and every process it starts share one new session and process group that outlive the leader, and each one inherits the marker in its environment. A descendant that both starts a session of its own and clears its environment carries neither, so the drain cannot find it: a known limit, documented in docs/architecture/lanes.md, not one code can close.
+// Started through setsid, so the command and every process it starts share one new session and process group that outlive the leader, and each one inherits the marker in its environment. A descendant that leaves the group (a session of its own, or setpgid() within the same session) and also clears its environment carries neither, so the drain cannot find it: a known limit, documented in docs/architecture/lanes.md, not one code can close.
 final readonly class DeployProcesses
 {
     public const string MARKER = 'INTAKT_DEPLOY_MARKER';
@@ -38,6 +39,13 @@ final readonly class DeployProcesses
         $go->write("\n");
         $go->close();
 
-        return new DeployRun(0 === $launcher->wait() ? DeployEnd::Succeeded : DeployEnd::Failed, $group, $marker);
+        // A leader ended by a signal is a failed deploy, and its group and marker are kept, because its descendants may still run.
+        try {
+            $end = 0 === $launcher->wait() ? DeployEnd::Succeeded : DeployEnd::Failed;
+        } catch (ProcessSignaledException) {
+            $end = DeployEnd::Failed;
+        }
+
+        return new DeployRun($end, $group, $marker);
     }
 }

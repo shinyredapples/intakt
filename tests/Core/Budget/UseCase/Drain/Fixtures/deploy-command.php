@@ -2,13 +2,18 @@
 
 declare(strict_types=1);
 
-// A local stand-in for a deploy command, so DeployProcessesOnTheInstallTest sees from inside the deploy what the supervisor gave it: "report" prints its pid, session, group, deploy marker and APP_ENV; "fail <code>" exits with that code; "leave-a-child" starts a child in the leader's group, waits until that child reports, prints "child <pid>" and exits at once, while the child sleeps until the test kills it.
+// A local stand-in for a deploy command, so DeployProcessesOnTheInstallTest sees from inside the deploy what the supervisor gave it: each mode reports before it exits, so the test reads what it saw instead of racing it.
 $mode = $argv[1] ?? '';
 
 if ('report' === $mode) {
     echo 'report ', getmypid(), ' ', posix_getsid(0), ' ', posix_getpgid(0), ' ', getenv('INTAKT_DEPLOY_MARKER'), ' ', getenv('APP_ENV'), "\n";
 
     exit(0);
+}
+
+if ('signal' === $mode) {
+    posix_kill(getmypid(), 9);
+    sleep(60);
 }
 
 if ('fail' === $mode) {

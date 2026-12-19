@@ -231,6 +231,23 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         }
     }
 
+    public function testTheDrainCommandRunsTheDeployCommandOnceTheDrainIsPlaced(): void
+    {
+        $tester = $this->console('intakt:drain', ['until' => '+2 hours', 'deploy' => [PHP_BINARY, '-r', 'echo "deploy ran\n";']]);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('deploy ran', $tester->getDisplay());
+        self::assertSame(StartDecision::Draining, $this->decide());
+    }
+
+    public function testTheDrainCommandFailsWhenTheDeployCommandFails(): void
+    {
+        $tester = $this->console('intakt:drain', ['until' => '+2 hours', 'deploy' => [PHP_BINARY, '-r', 'exit(3);']]);
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('deploy command failed', $tester->getDisplay());
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -258,7 +275,7 @@ final class OwnerDrainCommandsTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $input
+     * @param array<string, string|list<string>> $input
      */
     private function console(string $command, array $input): CommandTester
     {
