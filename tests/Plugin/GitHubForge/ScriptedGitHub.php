@@ -304,15 +304,23 @@ final class ScriptedGitHub
             $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
         }
 
-        if (1 === preg_match('~/statuses/([0-9a-f]{40})$~', $url, $head)) {
-            $this->statuses[$head[1]][is_string($payload['context'] ?? null) ? $payload['context'] : ''] = $payload;
-        }
+        $this->keepStatus($url, $payload);
 
         if ('PATCH' === $method && isset($payload['body'])) {
             $this->patched($payload['body']);
         }
 
         return $this->created($method, $url);
+    }
+
+    /**
+     * @param array<mixed> $payload
+     */
+    private function keepStatus(string $url, array $payload): void
+    {
+        if (1 === preg_match('~/statuses/([0-9a-f]{40})$~', $url, $head)) {
+            $this->statuses[$head[1]][is_string($payload['context'] ?? null) ? $payload['context'] : ''] = $payload;
+        }
     }
 
     private function patched(mixed $body): void
