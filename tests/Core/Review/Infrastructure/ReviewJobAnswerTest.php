@@ -189,6 +189,10 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'the code quoted in another message' => ['The reviewer said: unexpected status 401 Unauthorized: {"error":{"code":"token_expired"}}'];
         yield 'a refused refresh' => ['Your access token could not be refreshed because your refresh token has expired.'];
         yield 'the code as plain words' => ['unexpected status 401 Unauthorized: token_expired'];
+        yield 'the code nested under another code' => ['unexpected status 401 Unauthorized: {"error":{"code":"invalid_api_key","details":{"code":"token_expired"}}}'];
+        yield 'the code outside the error object' => ['unexpected status 401 Unauthorized: {"code":"token_expired","error":{"code":"invalid_api_key"}}'];
+        yield 'a body that is no JSON' => ['unexpected status 401 Unauthorized: {"error":{"code":"token_expired"}'];
+        yield 'words after the body' => ['unexpected status 401 Unauthorized: {"error":{"code":"token_expired"}} and more'];
     }
 
     #[DataProvider('errorsThatAreNoExpiredToken')]

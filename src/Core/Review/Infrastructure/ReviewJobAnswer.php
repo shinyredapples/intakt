@@ -20,8 +20,8 @@ final readonly class ReviewJobAnswer
     // Exactly the whitespace JSON allows inside a line, because trim() on its own also drops NUL and the vertical tab, and a line of those is no line of the CLI's.
     private const string BLANK = " \t\r";
 
-    // Anchored at the start like the CLI's other account errors, so a message that only quotes the code elsewhere is no expiry.
-    private const string TOKEN_EXPIRED = '/^unexpected status 401 Unauthorized\b.*"code"\s*:\s*"token_expired"/su';
+    // Anchored at the start like the CLI's other account errors, so a message that only quotes the code elsewhere is no expiry; the rest must be the backend's JSON body, whose own error code is then read.
+    private const string UNAUTHORIZED = '/^unexpected status 401 Unauthorized:\s*(\{.*\})\s*$/su';
 
     /**
      * @param list<string>              $readFiles
@@ -115,7 +115,20 @@ final readonly class ReviewJobAnswer
      */
     public static function anExpiredCodexTokenAmong(#[SensitiveParameter] array $errors): bool
     {
-        return [] !== array_filter($errors, static fn (string $error): bool => 1 === preg_match(self::TOKEN_EXPIRED, $error));
+        return [] !== array_filter($errors, self::isAnExpiredCodexToken(...));
+    }
+
+    // The body's error code alone, because the same code nested deeper or in a body that is no JSON object says nothing of this 401.
+    private static function isAnExpiredCodexToken(#[SensitiveParameter] string $error): bool
+    {
+        if (1 !== preg_match(self::UNAUTHORIZED, $error, $match)) {
+            return false;
+        }
+
+        $body = json_decode($match[1], true);
+        $code = is_array($body) && is_array($body['error'] ?? null) ? $body['error']['code'] ?? null : null;
+
+        return 'token_expired' === $code;
     }
 
     /**
