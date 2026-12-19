@@ -537,7 +537,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testTheBuildJobOfAHeadSentBackWithAnExcerptGetsItOnceInsideTheCiLogFence(): void
     {
         $this->openedHere();
-        $this->sentBackForRedCi(self::HEAD, 2, excerpt: new RedactedCiExcerpt('Run tests', "Error: a test failed\nAuthorization: [REDACTED]"));
+        $this->sentBackWithExcerpt(self::HEAD, 2, new RedactedCiExcerpt('Run tests', "Error: a test failed\nAuthorization: [REDACTED]"));
 
         $this->rework();
 
@@ -549,7 +549,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testTheBuildJobGetsNoExcerptTheLaneRecordedForAnOlderHead(): void
     {
         $this->openedHere();
-        $this->sentBackForRedCi('0000000000000000000000000000000000000000', 5, excerpt: new RedactedCiExcerpt('Run tests', 'Error: an older head failed'));
+        $this->sentBackWithExcerpt('0000000000000000000000000000000000000000', 5, new RedactedCiExcerpt('Run tests', 'Error: an older head failed'));
         $this->sentBackForRedCi(self::HEAD, 2);
 
         $this->rework();
@@ -561,7 +561,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testANewerCountOnlySendBackOfTheSameHeadSupersedesItsEarlierExcerpt(): void
     {
         $this->openedHere();
-        $this->sentBackForRedCi(self::HEAD, 1, excerpt: new RedactedCiExcerpt('Run tests', 'Error: the earlier run failed'));
+        $this->sentBackWithExcerpt(self::HEAD, 1, new RedactedCiExcerpt('Run tests', 'Error: the earlier run failed'));
         $this->sentBackForRedCi(self::HEAD, 3);
 
         $this->rework();
@@ -1414,10 +1414,20 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     }
 
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
-    private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed, ?RedactedCiExcerpt $excerpt = null): void
+    private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed): void
     {
-        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $cause, $excerpt), JsonEncoder::FORMAT);
+        $this->recordSentBack(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $cause));
+    }
+
+    private function recordSentBack(RedCiSentBack $sentBack): void
+    {
+        $payload = StoredSerializerFactory::create()->serialize($sentBack, JsonEncoder::FORMAT);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
+    }
+
+    private function sentBackWithExcerpt(string $head, int $failedJobs, RedactedCiExcerpt $excerpt): void
+    {
+        $this->recordSentBack(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, RedCiCause::CiFailed, $excerpt));
     }
 
     // Shaped as PushRecords records an opening, because the opening check reads only those rows.

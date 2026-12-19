@@ -28,7 +28,7 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 
-// Red CI goes back to the builder before any reviewer with the number of failed jobs, and with the redacted excerpt only when the forge's workflow scan cleared the head: see docs/plan.md, T57.
+// The excerpt rides along only when the forge's workflow scan cleared the head, because a Developer controls its branch's workflow and could make a job print what it reaches: docs/design/05-architecture/14-threat-model.md#ci-log-excerpts
 final readonly class SendBackRedCi
 {
     public function __construct(
