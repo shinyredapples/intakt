@@ -281,6 +281,19 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
     }
 
+    public function testAMoveThatFallsBackToCopyAndDeleteWhileABootWritesStillLetsTheStartFinish(): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/var/cache/test/old-container', 'old');
+        $this->startEntrypoint(['PATH' => $this->crossLayerMove().':'.$this->stubPrograms().':'.getenv('PATH'), 'LIVE_CACHE' => $this->directory.'/var/cache/test']);
+
+        $this->waitForTheServer();
+
+        self::assertFileDoesNotExist($this->directory.'/var/cache/test/old-container', 'the old container survived the sweep');
+        self::assertFileDoesNotExist($this->directory.'/var/cache/test/pools/written-during-the-sweep', 'the file written during the failed move was left in the swept folder');
+        self::assertSame([], glob($this->directory.'/var/cache/test.*'), 'the copy of the folder was left behind');
+        self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
+    }
+
     public function testTheStartIsMarkedAsBuildingTheContainerUntilItsWarmupIsDone(): void
     {
         $this->startEntrypoint(['WARMUP_STATUS' => '1']);
@@ -1133,6 +1146,23 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertNotNull($find);
         new Filesystem()->dumpFile($folder.'/rm', "#!/bin/bash\nif [[ \$1 == -rf && -d \$2 ]]; then\n    ".escapeshellarg($find)." \"\$2\" -mindepth 1 -delete\n    ( mkdir -p \"\$LIVE_CACHE/pools\" && touch \"\$LIVE_CACHE/pools/written-during-the-sweep\" ) &\n    wait \$!\n    exec ".escapeshellarg($rmdir)." \"\$2\"\nfi\nexec ".escapeshellarg($rm)." \"\$@\"\n");
         new Filesystem()->chmod($folder.'/rm', 0755);
+
+        return $folder;
+    }
+
+    // A stand-in mv that fails as GNU mv does when a rename crosses the image's layers (EXDEV): it copies the folder, deletes the live one's entries, lets a separate writer compile into the live folder before the folder itself is removed, and then fails because the folder is not empty.
+    private function crossLayerMove(): string
+    {
+        $folder = $this->directory.'/crosslayer';
+        $finder = new ExecutableFinder();
+        $mv = $finder->find('mv');
+        $find = $finder->find('find');
+        $rmdir = $finder->find('rmdir');
+        self::assertNotNull($mv);
+        self::assertNotNull($find);
+        self::assertNotNull($rmdir);
+        new Filesystem()->dumpFile($folder.'/mv', "#!/bin/bash\nif [[ \$1 == -T && -d \$2 ]]; then\n    cp -a \"\$2/.\" \"\$3/\"\n    ".escapeshellarg($find)." \"\$2\" -mindepth 1 -delete\n    ( mkdir -p \"\$LIVE_CACHE/pools\" && touch \"\$LIVE_CACHE/pools/written-during-the-sweep\" ) &\n    wait \$!\n    ".escapeshellarg($rmdir)." \"\$2\"\n    exit 1\nfi\nexec ".escapeshellarg($mv)." \"\$@\"\n");
+        new Filesystem()->chmod($folder.'/mv', 0755);
 
         return $folder;
     }

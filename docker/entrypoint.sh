@@ -111,7 +111,20 @@ sweep() {
     local aside
     [[ -e $1 ]] || return 0
     aside=$(mktemp -d "$1.old.XXXXXX")
-    mv -T "$1" "$aside"
+    if mv -T "$1" "$aside"; then
+        rm -rf "$aside"
+        return 0
+    fi
+    # A rename across layers of the image's filesystem (EXDEV) makes mv copy and then delete the live folder, which a concurrent boot can fill again; the copy is useless here, and the folder is removed again until nothing writes into it.
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        if rm -rf "$1"; then
+            rm -rf "$aside"
+            return 0
+        fi
+        sleep 1
+    done
+    rm -rf "$1"
     rm -rf "$aside"
 }
 
