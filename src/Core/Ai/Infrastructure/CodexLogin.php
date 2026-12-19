@@ -49,6 +49,12 @@ final readonly class CodexLogin
         return $this->lastRefresh <= $now->modify(self::REFRESH_AFTER);
     }
 
+    // In constant time, because the tokens are secrets.
+    public function hasTheAccessTokenOf(self $other): bool
+    {
+        return hash_equals($this->tokens['access_token'], $other->tokens['access_token']);
+    }
+
     public function refreshToken(): string
     {
         return $this->tokens['refresh_token'];

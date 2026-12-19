@@ -19,6 +19,7 @@ interface ForgeWrites
      * @throws ReviewTextHoldsSecret
      * @throws ChangeNotFound
      * @throws ForgeWriteFailed
+     * @throws ForgeReadFailed
      */
     public function publishVerdict(string $project, ChangeId $change, PublishedVerdict $verdict): bool;
 }

@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeTarget;
 use Intakt\Core\Review\Domain\ReviewerState;
@@ -118,6 +119,39 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         $vendor = $this->reviewedOn(new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker')));
 
         self::assertNull($vendor->jobs[0]?->probes->target);
+    }
+
+    public function testEachReviewerOfARoundSpendsABudgetOfItsOwn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $fixture->start(2);
+        $vendor = new VerdictPerRole();
+
+        $fixture->deliver($fixture->bus->messages[0], $vendor);
+        $fixture->deliver($fixture->bus->messages[1], $vendor);
+
+        self::assertCount(2, $vendor->jobs);
+        self::assertNotSame($vendor->jobs[0]?->probes, $vendor->jobs[1]?->probes);
+    }
+
+    // By the reviewer's id, never its role, because a rule may add a second reviewer of a role the panel has.
+    public function testEachReviewerKeepsItsBudgetUnderItsOwnId(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $fixture->start(2);
+        $vendor = new VerdictPerRole();
+
+        $fixture->deliver($fixture->bus->messages[0], $vendor);
+        $fixture->deliver($fixture->bus->messages[1], $vendor);
+
+        self::assertSame([$fixture->bus->messages[0]->reviewerId, $fixture->bus->messages[1]->reviewerId], [$vendor->jobs[0]?->probes->review, $vendor->jobs[1]?->probes->review]);
+    }
+
+    public function testARetryOfAJobReviewWithLessTimeSpendsWhatIsLeftOfTheSameBudget(): void
+    {
+        $job = new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', self::createStub(JobReviewer::class));
+
+        self::assertSame($job->probes, $job->within(60)->probes);
     }
 
     public function testAnEngineIntaktDoesNotKnowRecordsTheReviewerAsFailed(): void
