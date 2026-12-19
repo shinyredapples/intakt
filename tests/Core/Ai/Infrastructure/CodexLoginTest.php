@@ -32,6 +32,15 @@ final class CodexLoginTest extends TestCase
         self::assertTrue($login->isDueAt($this->moment('2026-11-02T12:00:00Z')));
     }
 
+    public function testALoginHasTheAccessTokenOfItsCopyAndNotOfItsRefreshedSuccessor(): void
+    {
+        $login = CodexLogin::fromJson(self::json('2026-10-26T12:00:00Z'));
+        $refreshed = $login->refreshed(['access_token' => 'access-2'], $this->moment('2026-11-02T12:00:00Z'));
+
+        self::assertTrue($login->hasTheAccessTokenOf(CodexLogin::fromJson($login->json())));
+        self::assertFalse($refreshed->hasTheAccessTokenOf($login));
+    }
+
     public function testARefreshReplacesTheTokensItGotAndKeepsTheRest(): void
     {
         $login = CodexLogin::fromJson(self::json('2026-10-01T00:00:00Z'));

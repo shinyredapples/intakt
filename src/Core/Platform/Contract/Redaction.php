@@ -14,6 +14,9 @@ final readonly class Redaction
 
     public const string MASK = "\0";
 
+    // The bytes a cut probe output keeps before its cut, so a held value spelled within them is found whole across it.
+    public const int LONGEST_HELD = 16384;
+
     // Shared with code that follows key blocks line by line, because a block it misses by its begin line is one this redaction would find.
     public const string PRIVATE_KEY_BEGIN = '-----BEGIN [A-Z ]*PRIVATE KEY-----';
 
@@ -41,7 +44,12 @@ final readonly class Redaction
             return self::MARKER;
         }
 
-        foreach (array_unique([$text, $spans->maskedKeepingLineBreaksIn($text)]) as $view) {
+        $views = array_unique([$text, $spans->maskedKeepingLineBreaksIn($text)]);
+        // Key blocks on the original text after the views, because a header value would mask a begin line.
+        if (!new SecretShape(self::SECRET_SHAPES[0])->addFoundIn($text, $spans)) {
+            return self::MARKER;
+        }
+        foreach ($views as $view) {
             $found = $this->structuredSpans($view);
             if (!$found instanceof RedactedSpans) {
                 return self::MARKER;

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexLogin;
 use Intakt\Core\Ai\Infrastructure\CodexLoginUnusable;
@@ -58,6 +60,17 @@ final class CodexTokenRefreshTest extends TestCase
 
         self::assertNull($refreshed);
         self::assertSame(0, $http->getRequestsCount());
+    }
+
+    public function testALoginThatIsNotDueIsRefreshedWhenItsAccessTokenExpired(): void
+    {
+        $http = new MockHttpClient(new JsonMockResponse(['access_token' => 'access-2']));
+
+        $refreshed = new CodexTokenRefresh($http, new MockClock('2026-11-02 12:00:00', 'UTC'))->refreshed(CodexLogin::fromJson(CodexLoginTest::json('2026-11-01T00:00:00Z')));
+
+        self::assertSame(1, $http->getRequestsCount());
+        self::assertStringContainsString('access-2', $refreshed->json());
+        self::assertFalse($refreshed->isDueAt(new DateTimeImmutable('2026-11-08 12:00:00', new DateTimeZone('UTC'))));
     }
 
     /**

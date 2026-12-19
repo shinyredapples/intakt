@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -11,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
+use Intakt\Core\Dashboard\Infrastructure\BoardLedgerRead;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
@@ -31,6 +33,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Kernel;
+use Intakt\Tests\Support\DiffRead;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Dotenv\Dotenv;
@@ -61,6 +64,10 @@ const BUILD_TASKS = 25;
 const OLD_BUILD_RUNS = [1, 40];
 // Five boot lines each, so the boot banner is measured over 10,000 lines of main's boot history on top of the board's own ledger.
 const BOOT_CYCLES = 2000;
+// Above the default changes and the watcher history's pull requests, because an older review sharing a number with one of them would join its review and change the cards shown (#5268).
+const OLDER_CHANGES_FROM = 10001;
+// The rows the default history writes (a start, three rows a reviewer and two a call per round, and a judge call for each round but the unjudged last round of every tenth change), so --double-history doubles them.
+const DEFAULT_ROWS = CHANGES * ROUNDS_PER_CHANGE * (2 + 3 * REVIEWERS + 2 * CALLS_PER_ROUND) - CHANGES / 10;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -69,12 +76,25 @@ $kernel->boot();
 $container = $kernel->getContainer();
 $connection = $container->get('doctrine')->getConnection();
 assert($connection instanceof Connection);
+// SQLite only, because the opt-in modes roll back in an outer transaction, which the board refuses elsewhere (#5085).
+if ([] !== array_filter((array) ($_SERVER['argv'] ?? []), static fn (mixed $mode): bool => is_string($mode) && str_starts_with($mode, '--')) && !$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+    throw new RuntimeException('The opt-in modes run on SQLite only.');
+}
 $seed = new LedgerSeed($connection, str_repeat("+ a line of the change under review\n", intdiv(DIFF_BYTES, 36)));
 
 if (0 === $seed->number('SELECT COUNT(*) FROM ledger_event')) {
     // Seeding writes synthetic reviews, so it needs the caller to say the database is a scratch one.
     if ('1' !== ($_SERVER['MEASURE_BOARD_SEED'] ?? null)) {
         throw new RuntimeException('The ledger is empty. Set MEASURE_BOARD_SEED=1 to seed it, only on a scratch database (for example the one bin/instance creates).');
+    }
+
+    // Seeded first, so the older history holds the ledger's first positions as it would on an install that grew; older than every default round, so the board shows the same cards and the same reviews in progress (#5268). --double-history writes as many rows as the default history of work no card or banner shows (calls and account picks), so every column also keeps its count; --double-reviews writes as many judged reviews of other pull requests, which add cards to the later Done pages.
+    if (in_array('--double-history', (array) ($_SERVER['argv'] ?? []), true)) {
+        $seed->olderCalls();
+    }
+
+    if (in_array('--double-reviews', (array) ($_SERVER['argv'] ?? []), true)) {
+        $seed->olderReviews();
     }
 
     $seed->all();
@@ -90,6 +110,7 @@ if (!is_string($port) && !is_int($port)) {
 
 $times = [];
 $queries = [];
+$displayed = '';
 
 // The first request warms the container's caches, so it is left out of the times.
 for ($run = 0; $run <= RUNS; ++$run) {
@@ -102,34 +123,45 @@ for ($run = 0; $run <= RUNS; ++$run) {
     $elapsed = (hrtime(true) - $started) / 1e6;
     $kernel->terminate($request, $response);
 
+    // Refused, so no figure of an error page is reported as the board's.
+    if (!$response->isSuccessful()) {
+        throw new RuntimeException(sprintf('The board answered %d.', $response->getStatusCode()));
+    }
+
     if (0 < $run) {
         $times[] = $elapsed;
         $queries = queriesOf($container->get('profiler'), $response);
+        $displayed = displayedLoad($response);
         printf("run %d: status %d, %.0f ms\n", $run, $response->getStatusCode(), $elapsed);
     }
 }
 
 sort($times);
 printf("median %.0f ms over %d runs\n", $times[intdiv(count($times), 2)], count($times));
+printf("displayed: %s\n", $displayed);
 
 $review = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'review_round'));
-$diffs = array_filter($review, static fn (array $query): bool => 1 === preg_match('/\bdiff\b/', $query[0]));
-printf("queries %d, on review_round %d (%.1f ms), selecting diff %d\n", count($queries), count($review), array_sum(array_column($review, 1)), count($diffs));
+$diffs = array_filter($queries, static fn (array $query): bool => DiffRead::isMadeBy($query[0]));
+printf("queries %d, on review_round %d (%.1f ms), reading a diff %d\n", count($queries), count($review), array_sum(array_column($review, 1)), count($diffs));
 
 foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";
 }
 
-// Every ledger read of the request; one without a condition reads the whole ledger, which since #4859 only the banners and the project filter still do.
+// Every ledger read of the request; one without a condition reads the whole ledger, which no read of the board does since #5267, the project filter reading the review starts by kind and the shared read only the placing rows and the banners' lines (#5268).
 $ledgerReads = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'FROM ledger_event'));
 $wholeReads = array_filter($ledgerReads, static fn (array $query): bool => !str_contains($query[0], ' WHERE '));
 printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", count($ledgerReads), array_sum(array_column($ledgerReads, 1)), count($wholeReads));
 
 // Through the board controller's own collaborators, read by reflection, because they are private services a script cannot fetch, and the whole request hides the review read among the page's other reads.
 $controller = $container->get(ShowBoardController::class);
-$ledger = new ReflectionProperty($controller, 'ledger')->getValue($controller);
+$boardRead = new ReflectionProperty($controller, 'boardRead')->getValue($controller);
+assert($boardRead instanceof BoardLedgerRead);
+printf("shared read: %d rows, %.1f ms\n", count([...$boardRead->now()->events]), median($boardRead->now(...)));
+$ledger = new ReflectionProperty($boardRead, 'ledger')->getValue($boardRead);
+$buildTasks = new ReflectionProperty($boardRead, 'buildTasks')->getValue($boardRead);
 $pages = new ReflectionProperty($controller, 'reviewPages')->getValue($controller);
-assert($ledger instanceof Ledger && $pages instanceof LedgerReviewPages);
+assert($ledger instanceof Ledger && $buildTasks instanceof CurrentBuildTasks && $pages instanceof LedgerReviewPages);
 $events = $ledger->readInOrder();
 printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrder()));
 // The card read first, so a warmer process cannot favor it.
@@ -182,10 +214,7 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     try {
         $seed->headHistory();
         measureHeadBanners($controller, $ledger->readInOrder());
-        $request = Request::create('http://localhost:'.$port.'/?board');
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $response = $kernel->handle($request);
-        $kernel->terminate($request, $response);
+        $response = boardResponse($kernel, 'http://localhost:'.$port.'/?board');
         $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
         printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
     } finally {
@@ -203,9 +232,13 @@ if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
 
         try {
             $seed->buildHistory($oldRuns);
+            // Cleared, because SQLite gives these rows the positions of the workload rolled back before, and the entity manager would hand those back instead.
+            $container->get('doctrine')->getManager()->clear();
             printf("build history: %d older runs per task, events %d, build steps %d, stored rounds %d\n", $oldRuns, $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"), $seed->number('SELECT COUNT(*) FROM review_round'));
+            printf("  cold catch-up of the kept build state: %s\n", coldCatchUp($buildTasks));
             printf("  board render: %s\n", boardRender($kernel, 'http://localhost:'.$port.'/?board'));
-            printf("  build read: %s\n", buildRead($pages, $ledger->readInOrder()));
+            printf("  build read: %s\n", buildRead($buildTasks, $boardRead));
+            printf("  replayed build read, as before #5085: %s\n", replayedBuildRead($pages, $ledger->readOfKind(LedgerEventKind::BuildStepEnded)));
         } finally {
             $connection->rollBack();
         }
@@ -230,8 +263,10 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 
         try {
             $seed->buildHistory($oldRuns);
+            // Cleared, because SQLite gives these rows the positions of the workload rolled back before, and the entity manager would hand those back instead.
+            $container->get('doctrine')->getManager()->clear();
             printf("build history: %d older runs per task, build steps %d\n", $oldRuns, $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"));
-            $current = new CurrentBuildTasks($connection, new DoctrineLedgerProjections($connection), new CurrentBuildState($connection));
+            $current = new CurrentBuildTasks($connection, new DoctrineLedgerProjections($connection), new CurrentBuildState($connection), $ledger);
             printf("  backfilled: %s\n", buildState($pages, $ledger->readInOrder(), $current));
             // An ended task starts again through the ledger's own append, so the state the append's flush writes is compared too.
             $restarted = ['project' => 'widgets', 'task' => (string) (5000 + 2 * BUILD_TASKS), 'run' => Uuid::v7()->toRfc4122(), 'step' => BuildStep::Task->value, 'outcome' => BuildStepOutcome::Passed->value, 'failure' => null];
@@ -256,6 +291,31 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 
         printf("  rolled back, default fixture unchanged: %s\n", $after);
     }
+}
+
+// The cards the column pages show and the reviews in progress, with a digest of the shown cards' titles, so two runs can be compared at the same displayed load.
+function displayedLoad(Response $response): string
+{
+    $page = new Crawler((string) $response->getContent());
+    $cards = $page->filter('.col-cards > article:not([data-off-page])')->each(static fn (Crawler $card): string => $card->attr('data-project').' '.$card->filter('.title')->text());
+    $working = $page->filter('#working-now .w-count');
+
+    return sprintf('%d cards on the column pages (digest %s), %s working now', count($cards), hash('xxh128', implode("\n", $cards)), 0 === $working->count() ? '0' : $working->text());
+}
+
+// Refused unless the board answers, so no mode prints the figures of an error page.
+function boardResponse(Kernel $kernel, string $address): Response
+{
+    $request = Request::create($address);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $response = $kernel->handle($request);
+    $kernel->terminate($request, $response);
+
+    if (!$response->isSuccessful()) {
+        throw new RuntimeException(sprintf('The board at %s answered %d.', $address, $response->getStatusCode()));
+    }
+
+    return $response;
 }
 
 // The first read timed apart, because it applies every stored step, while the later reads find the state caught up and read it alone.
@@ -329,6 +389,10 @@ function boardRender(Kernel $kernel, string $address): string
         $elapsed = (hrtime(true) - $started) / 1e6;
         $kernel->terminate($request, $response);
 
+        if (!$response->isSuccessful()) {
+            throw new RuntimeException(sprintf('The board at %s answered %d.', $address, $response->getStatusCode()));
+        }
+
         if (0 < $run) {
             $times[] = $elapsed;
             $statuses[] = $response->getStatusCode();
@@ -340,20 +404,47 @@ function boardRender(Kernel $kernel, string $address): string
     return sprintf('status %s, median %.0f ms over %d runs', implode(' ', array_unique($statuses)), $times[intdiv(count($times), 2)], count($times));
 }
 
-// Through the private tasks() by reflection, because it is the board's own build input (LedgerBuildSteps::in()), apart from the card read and the request's other reads.
-function buildRead(LedgerReviewPages $pages, RecordedEvents $events): string
+// Timed apart from the board, because the seeded steps are stored straight into the ledger, as rows from before the kept state, so only the first read applies them; a later read finds the state caught up.
+function coldCatchUp(CurrentBuildTasks $buildTasks): string
+{
+    $started = hrtime(true);
+    $buildTasks->catchUp();
+
+    return sprintf('%.1f ms', (hrtime(true) - $started) / 1e6);
+}
+
+// The board page's own build read since #5085: the kept state read in the board's snapshot, timed alone and with the snapshot's shared read of the cards' and banners' rows, which holds no build step.
+function buildRead(CurrentBuildTasks $buildTasks, BoardLedgerRead $boardRead): string
+{
+    $moment = $boardRead->now();
+    $steps = count(array_filter([...$moment->events], static fn (RecordedEvent $recorded): bool => LedgerEventKind::BuildStepEnded === $recorded->event->kind));
+
+    return sprintf('kept state: %s, median %.1f ms; board snapshot with %d rows, %d of them build steps, median %.1f ms', countedTasks($moment->tasks), median($buildTasks->current(...)), count([...$moment->events]), $steps, median($boardRead->now(...)));
+}
+
+// Through the private tasks() by reflection, because it is the replay the board read before #5085 (LedgerBuildSteps::in()), given only the build steps so it is timed apart from every other read.
+function replayedBuildRead(LedgerReviewPages $pages, RecordedEvents $steps): string
 {
     $tasks = new ReflectionMethod($pages, 'tasks');
-    $read = $tasks->invoke($pages, $events);
+    $read = $tasks->invoke($pages, $steps);
     assert(is_array($read));
-    $active = count(array_filter($read, static fn (mixed $task): bool => $task instanceof BuildTask && $task->inFlight));
-    $ended = count($read) - $active;
+
+    return sprintf('%s, median %.1f ms', countedTasks($read), median(static fn (): mixed => $tasks->invoke($pages, $steps)));
+}
+
+/**
+ * @param array<mixed> $tasks
+ */
+function countedTasks(array $tasks): string
+{
+    $active = count(array_filter($tasks, static fn (mixed $task): bool => $task instanceof BuildTask && $task->inFlight));
+    $ended = count($tasks) - $active;
 
     if (BUILD_TASKS !== $active || BUILD_TASKS !== $ended) {
         throw new RuntimeException(sprintf('Expected %d active and %d ended build tasks, read %d and %d.', BUILD_TASKS, BUILD_TASKS, $active, $ended));
     }
 
-    return sprintf('%d active and %d ended tasks, median %.1f ms', $active, $ended, median(static fn (): mixed => $tasks->invoke($pages, $events)));
+    return sprintf('%d active and %d ended tasks', $active, $ended);
 }
 
 // Opt-in and after the measurement: settled boot history of main and two projects whose main fails now, then the boot banner read over the whole ledger. Rolled back in its own transaction, so the head banner seed and the other measurements keep their baseline.
@@ -365,10 +456,7 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
         // Cleared, because SQLite gives these rows the positions of the head banner rows rolled back above, and the entity manager would hand those back instead.
         $container->get('doctrine')->getManager()->clear();
         measureMainBanners($controller, $ledger->readInOrder());
-        $request = Request::create('http://localhost:'.$port.'/?board');
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $response = $kernel->handle($request);
-        $kernel->terminate($request, $response);
+        $response = boardResponse($kernel, 'http://localhost:'.$port.'/?board');
         $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
         printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
     } finally {
@@ -425,10 +513,7 @@ function measureHeadBanners(ShowBoardController $controller, RecordedEvents $eve
 // Only the cards and links not marked off the page, because those are what the project filter shows for the linked project.
 function shownDoneColumn(Kernel $kernel, string $address): array
 {
-    $request = Request::create($address);
-    $request->setSession(new Session(new MockArraySessionStorage()));
-    $response = $kernel->handle($request);
-    $kernel->terminate($request, $response);
+    $response = boardResponse($kernel, $address);
     $column = new Crawler((string) $response->getContent())->filter('#col-done');
     $cards = $column->filter('.col-cards > article:not([data-off-page])')->each(static fn (Crawler $card): string => $card->attr('data-project').' '.$card->filter('.title')->text());
     $links = $column->filter('.col-cards > a.more-link:not([data-off-page])')->each(static fn (Crawler $link): array => [$link->text(), (string) $link->attr('href')]);
@@ -514,6 +599,40 @@ final class LedgerSeed
         }
 
         $this->connection->commit();
+    }
+
+    // Calls and account picks, because no card or banner shows them, so the board's displayed load stays the same while the history doubles (#5268); dated before the default history, as an install that grew holds them.
+    public function olderCalls(): void
+    {
+        $this->at = new DateTimeImmutable('2026-11-28 08:00:00', new DateTimeZone('UTC'));
+        $this->connection->beginTransaction();
+
+        for ($row = 0; $row < DEFAULT_ROWS; $row += 3) {
+            $this->at = $this->at->modify('+1 second');
+            $call = Uuid::v7()->toRfc4122();
+            $this->append('account_picked', ['account' => 'account-a', 'call' => $call]);
+            $this->append('usage_recorded', ['call' => $call, 'phase' => 'started', 'project' => 'widgets', 'tier' => 'standard', 'model' => 'model-a']);
+            $this->append('usage_recorded', ['call' => $call, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 4000, 'completion' => 600, 'total' => 4600]]]);
+        }
+
+        $this->connection->commit();
+        $this->at = new DateTimeImmutable('2026-12-01 08:00:00', new DateTimeZone('UTC'));
+    }
+
+    // As many judged reviews of other pull requests as the default history, three days before it and before the quieter project, so they fill only later Done pages.
+    public function olderReviews(): void
+    {
+        $this->at = new DateTimeImmutable('2026-11-28 08:00:00', new DateTimeZone('UTC'));
+        $this->connection->beginTransaction();
+
+        for ($change = OLDER_CHANGES_FROM; $change < OLDER_CHANGES_FROM + CHANGES; ++$change) {
+            for ($number = 1; $number <= ROUNDS_PER_CHANGE; ++$number) {
+                $this->round($change, $number);
+            }
+        }
+
+        $this->connection->commit();
+        $this->at = new DateTimeImmutable('2026-12-01 08:00:00', new DateTimeZone('UTC'));
     }
 
     // A day before the busy project's first round, so the first Done page across every project holds none of these.
@@ -633,11 +752,11 @@ final class LedgerSeed
         $this->buildRun($task, $started, BuildStep::BuildJob);
     }
 
-    // The last round of every tenth change stays unjudged, so In review holds cards too.
+    // The last round of every tenth change of the default history stays unjudged, so In review holds cards too; the older history is all judged.
     private function round(int $change, int $number): void
     {
         $this->at = $this->at->modify('+1 minute');
-        $judged = 0 !== $change % 10 || ROUNDS_PER_CHANGE !== $number;
+        $judged = $change >= OLDER_CHANGES_FROM || 0 !== $change % 10 || ROUNDS_PER_CHANGE !== $number;
         $round = Uuid::v7();
         $id = $round->toRfc4122();
         $address = 'https://github.com/acme/widgets/pull/'.$change;

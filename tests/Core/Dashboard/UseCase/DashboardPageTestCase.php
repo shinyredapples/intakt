@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Closure;
 use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -17,6 +18,7 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Server\Contract\ServerReading;
 use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
@@ -39,6 +41,10 @@ abstract class DashboardPageTestCase extends WebTestCase
 
     // None by default, as for a review never published, so each card is placed by its judge's call.
     protected ?ReviewStatus $publishedStatus = null;
+
+    // Answers in place of publishedStatus when set, so a test can tell a status read inside the board's snapshot from one read after it.
+    /** @var (Closure(): ?ReviewStatus)|null */
+    protected ?Closure $publishedStatusRead = null;
 
     private ReplayMarkBus $replayMarks;
 
@@ -136,10 +142,12 @@ abstract class DashboardPageTestCase extends WebTestCase
     private function serveTheSameFactsIn(TestContainer $container): void
     {
         $container->set(Ledger::class, $this->ledger);
+        // The kept build state is behind that ledger, so the board and the project filter read the build steps from it, as they do when a step commits after their catch-up.
+        $container->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($this->ledger));
         $container->set(ReplayMarks::class, new ReplayMarks($this->replayMarks));
         // The published status in memory too, for the same reason; read through a stub, because the container refuses a second replacement.
         $statuses = self::createStub(LatestRoundStatus::class);
-        $statuses->method('ofRound')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatus);
+        $statuses->method('ofRound')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatusRead instanceof Closure ? ($this->publishedStatusRead)() : $this->publishedStatus);
         $container->set(StoredLatestRoundStatus::class, $statuses);
         // Recorded answers, because the board reads the server status on every load and no test may reach a live admin API; read through a stub, because the container refuses a second replacement.
         $this->server = new RecordedAdminApi()->status();

@@ -370,6 +370,30 @@ final class BootGateTest extends KernelTestCase
         self::assertContains(['project' => 'alpha', 'change' => '7', 'head' => str_repeat('b', 40), 'reason' => $reason], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
+    public function testACanaryFailureCutInsideAKeyIsStoredWithheld(): void
+    {
+        $gate = $this->gate();
+        $tail = "...AAAA\n-----END RSA PRIVATE KEY-----";
+        $this->mainCanary = ProbeOutcome::pathBroken($tail)->cutAfter('x', $tail);
+        $gate->admit($this->project(), $this->green());
+        $this->headCanary = $this->mainCanary;
+        $gate->admit($this->project(), $this->green());
+
+        $stored = json_encode($this->linesOf(LedgerEventKind::ProbePathBroken), JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('withheld', $stored);
+        self::assertStringNotContainsString('AAAA', $stored);
+    }
+
+    public function testAPassingCanaryCutInsideAKeyStaysPassing(): void
+    {
+        $tail = "...AAAA\n-----END RSA PRIVATE KEY-----\n".ProbeCanary::KNOWN_LINE."\nexit code: 0\n";
+        $this->mainCanary = ProbeOutcome::ran(0, $tail, 1.0)->cutAfter('x', $tail);
+        $this->headCanary = $this->mainCanary;
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
     public function testAFailedHeadCanaryComparesWithMainsStoredCanaryInsteadOfRunningItAgain(): void
     {
         $gate = $this->gate();

@@ -104,6 +104,11 @@ final readonly class Finding
         return clone ($this, ['severity' => $severity]);
     }
 
+    public function withEvidence(?Evidence $evidence): self
+    {
+        return clone ($this, ['evidence' => $evidence]);
+    }
+
     // Not a repeat, so the ledger starts it under a new id instead of keeping the severity the open finding was first stored with.
     public function asNewFinding(): self
     {

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolver;
@@ -42,6 +44,7 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Server\Contract\EndpointDown;
 use Intakt\Core\Server\Contract\HubHealth;
 use Intakt\Core\Server\Contract\ServerMetrics;
@@ -57,6 +60,8 @@ use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
+use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
@@ -458,15 +463,47 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame([], $this->cardNumbersIn($page, 'Done'));
     }
 
-    // Forced in just before the banners' whole-ledger read, because the cards must be placed from that same read, so the banners and the cards never show two moments of the ledger.
+    // Forced in just before the shared read of the placing rows and the banners' lines, because the cards must be placed from that same read, so the banners and the cards never show two moments of the ledger.
     public function testTheCardsArePlacedFromTheSameLedgerReadAsTheBanners(): void
     {
         $this->ledger->startRoundOf('41', 'round-1', 1);
-        $this->ledger->beforeTheNextFullRead(static fn (DashboardLedger $ledger) => $ledger->startRoundOf('42', 'round-2', 1));
+        $this->ledger->beforeTheNextReadOfKinds(static fn (DashboardLedger $ledger) => $ledger->startRoundOf('42', 'round-2', 1));
 
         $page = $this->browser->request('GET', '/');
 
         self::assertSame(['#41', '#42'], $this->cardNumbersIn($page, 'In review'));
+    }
+
+    // Approved after the shared read, because only a read in its transaction reaches its savepoint and sees With builder (decision 2 of #5085).
+    public function testTheCardsArePlacedInsideTheSnapshotOfTheSharedRead(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $connection = $registry->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+        $native = $connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $native);
+        $this->ledger->beforeTheNextReadOfKinds(static function (DashboardLedger $ledger) use ($native): void {
+            $native->exec('SAVEPOINT board_snapshot');
+            $ledger->failHead('alpha', '7', 1);
+        });
+        $this->publishedStatusRead = static function () use ($native): ReviewStatus {
+            try {
+                $native->exec('ROLLBACK TO board_snapshot');
+
+                return ReviewStatus::WithBuilder;
+            } catch (PDOException) {
+                return ReviewStatus::Approved;
+            }
+        };
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertSame('Pull request 7 of alpha failed', $page->filter('.banner .banner-toggle span')->text());
+        self::assertSame(['#42'], $this->cardNumbersIn($page, 'In review'));
+        self::assertSame([], $this->cardNumbersIn($page, 'Done'));
     }
 
     public function testAReviewWhoseLatestRoundIsJudgedIsACardInDone(): void

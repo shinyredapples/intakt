@@ -46,6 +46,10 @@ final class StartedRound
     #[ORM\Column(name: 'round_ended', options: ['default' => false])]
     public private(set) bool $ended = false;
 
+    // Kept on the round, because the retry command only asks, and the watcher's next start of the head decides under the change's held publications whether the fresh round may replace this one.
+    #[ORM\Column(name: 'retry_requested', options: ['default' => false])]
+    private bool $retryRequested = false;
+
     // Kept on the round, because its verdicts are judged by the labels it started with; null on a round the release before this column stored, which started with none.
     /** @var ?list<string> */
     #[ORM\Column(type: Types::JSON, nullable: true)]
@@ -97,6 +101,22 @@ final class StartedRound
         return $this->stale;
     }
 
+    public function retryWasRequested(): bool
+    {
+        return $this->retryRequested;
+    }
+
+    // Only once its queued line is recorded, so the fresh round never takes the place of a line still owed.
+    public function isReplaceable(): bool
+    {
+        return $this->needsReplacement() && $this->queuedRecorded;
+    }
+
+    public function awaitsReplacement(): bool
+    {
+        return $this->needsReplacement() && !$this->queuedRecorded;
+    }
+
     public function owesQueuedLine(): bool
     {
         return !$this->queuedRecorded;
@@ -115,5 +135,11 @@ final class StartedRound
     public function withdrawalCause(): WithdrawalCause
     {
         return $this->withdrawalCause;
+    }
+
+    // A round asked to retry counts only once it has ended, because a running round still holds its review slot and may still publish.
+    private function needsReplacement(): bool
+    {
+        return $this->stale || ($this->retryRequested && $this->ended);
     }
 }

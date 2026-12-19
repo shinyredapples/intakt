@@ -213,6 +213,34 @@ final class DeveloperPromptTest extends TestCase
         }
     }
 
+    public function testAFirstBuildAndAReworkAreToldToTargetAtMost120000CharactersBelowTheReviewSizeLimit(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+
+            self::assertStringContainsString('Aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size.', $prompt);
+            self::assertStringContainsString('The review size limit (200000 characters unless the project sets another) stays the hard ceiling; the target is advice below it, and a lower project limit still applies.', $prompt);
+        }
+    }
+
+    public function testAFirstBuildAndAReworkAreToldThatALargerChangeIsSplitWhenItsIssueIsWrittenNotDuringReview(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+
+            self::assertStringContainsString('A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues.', $prompt);
+        }
+    }
+
+    public function testTheSizeTargetComesBeforeTheTaskOutsideEveryFence(): void
+    {
+        $prompt = $this->promptFor($this->rework());
+
+        $target = (int) strpos($prompt, 'Aim for a change of at most');
+        self::assertGreaterThan(0, $target);
+        self::assertLessThan(strpos($prompt, "The task:\n\n<<<UNTRUSTED task"), $target);
+    }
+
     public function testTheCheckInstructionComesBeforeTheSelfCheckOutsideEveryFence(): void
     {
         $prompt = $this->promptFor($this->rework());

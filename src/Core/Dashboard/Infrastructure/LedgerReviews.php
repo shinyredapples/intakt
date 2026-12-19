@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewSummary;
 
@@ -11,6 +12,7 @@ final readonly class LedgerReviews
 {
     public function __construct(
         private LedgerReviewPages $pages,
+        private CurrentBuildTasks $buildTasks,
     ) {
     }
 
@@ -24,10 +26,19 @@ final readonly class LedgerReviews
     }
 
     /**
+     * @return list<ReviewedRound>
+     */
+    public function firstRoundOfEachProject(): array
+    {
+        return $this->pages->firstRoundOfEachProject();
+    }
+
+    // Every task the board shows, active or ended, from the kept build state, because the filter on every page would otherwise replay each build step the ledger holds.
+    /**
      * @return list<string>
      */
     public function builtProjects(): array
     {
-        return $this->pages->builtProjects();
+        return array_values(array_unique(array_map(static fn (BuildTask $task): string => $task->project, $this->buildTasks->all())));
     }
 }

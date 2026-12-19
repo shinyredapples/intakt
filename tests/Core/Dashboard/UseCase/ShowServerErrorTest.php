@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\DashboardHost;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\UseCase\ShowError\ShowErrorController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -63,7 +65,7 @@ final class ShowServerErrorTest extends WebTestCase
         $failing = self::createStub(Ledger::class);
         $failing->method('readInOrder')->willThrowException(new RuntimeException('the ledger is gone'));
         $failing->method('readOfKinds')->willThrowException(new RuntimeException('the ledger is gone'));
-        self::getContainer()->set(Ledger::class, $failing);
+        $this->serve($failing);
 
         $crawler = $this->browser->request('GET', '/');
 
@@ -81,7 +83,8 @@ final class ShowServerErrorTest extends WebTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willReturn(new RecordedEvents([]));
         $ledger->method('readOfKinds')->willReturn(new RecordedEvents([]));
-        self::getContainer()->set(Ledger::class, $ledger);
+        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
+        $this->serve($ledger);
         $twig = self::createStub(Environment::class);
         $twig->method('render')->willThrowException(new RuntimeException('the templates are gone'));
         self::getContainer()->set('twig', $twig);
@@ -100,7 +103,7 @@ final class ShowServerErrorTest extends WebTestCase
     {
         $ledger = $this->createMock(Ledger::class);
         $ledger->expects(self::never())->method('readInOrder');
-        self::getContainer()->set(Ledger::class, $ledger);
+        $this->serve($ledger);
 
         $this->browser->request('GET', '/does-not-exist', server: ['HTTP_HOST' => 'attacker.example:7780']);
 
@@ -127,7 +130,15 @@ final class ShowServerErrorTest extends WebTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willReturnCallback($read);
         $ledger->method('readOfKinds')->willReturnCallback($read);
+        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
+        $this->serve($ledger);
+    }
+
+    // The board's build tasks read from the same ledger, because the board catches its kept build state up before it reads the ledger, and a fresh database has no table for it (#5085).
+    private function serve(Ledger $ledger): void
+    {
         self::getContainer()->set(Ledger::class, $ledger);
+        self::getContainer()->set(CurrentBuildTasks::class, BehindLedgerProjections::buildTasksOver($ledger));
     }
 
     private function takeServerErrorLogs(Crawler $crawler): void

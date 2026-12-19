@@ -70,7 +70,9 @@ First builds and reworks use the labels' tier; no setback or escalation raises i
 
 ## Answering a question
 
-When a Developer needs a decision the task doesn't cover, it doesn't guess: it ends its build with a question, the choices and its recommendation, and Intakt checks that the question is well formed. Today you can read that question on the task's page and in the status; it isn't posted on the issue yet. (Planned:) Intakt posts it on the issue and moves on to other work. Answer on the issue, from any device. Your answer is written into the task as a decision, and the task starts again from there.
+When a Developer needs a decision the task doesn't cover, it doesn't guess: it ends its build with a question, choices and a recommendation, which Intakt checks. Read it on the task's page or in the status. (Planned:) Intakt posts it on the issue, and your answer there becomes a decision in the task, which starts again.
+
+A question from a rework of a sent-back pull request is stored with that pull request and the version (head) being fixed; a later rework whose build job succeeds clears it before pushing ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 ## Changing course
 
@@ -108,7 +110,7 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: a protected head awaits your approval, or a finding only you can settle is open on the current version. Your `approve <sha>` comment after Intakt's review moves both the label and its board card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass. Otherwise it is `status:in-review`. The label is read-only.
+A reviewed pull request has one status label. `status:waiting-on-you` means its newest version needs you: approve a protected head or a finding only you can settle, or answer its rework's question. Your `approve <sha>` after Intakt's review moves the label and its card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass; a question waits until a newer build clears it. Otherwise it is `status:in-review`. It's read-only.
 
 Intakt tries to write the label when a worker picks up the round's start message, and again right after publishing a verdict. If you change it, the first watcher pass that starts online and writes it puts it back; one that starts offline reconciles nothing.
 

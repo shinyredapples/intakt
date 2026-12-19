@@ -37,7 +37,7 @@ final readonly class PoolPace
         $peers = [];
         foreach ($this->othersThan($account) as $peer) {
             $use = $this->measured->of($peer, UsageWindow::Weekly, $at);
-            if (true === $use?->pacesAt($at)) {
+            if ($use instanceof WindowUse && $use->pacesAt($at)) {
                 $peers[$peer->key()] = ['use' => $use, 'overrides' => $this->overrides->activeFor($peer, $at)];
             }
         }

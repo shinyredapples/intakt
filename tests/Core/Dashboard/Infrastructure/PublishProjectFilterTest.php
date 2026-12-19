@@ -13,6 +13,7 @@ use Intakt\Core\Dashboard\Domain\ProjectSummary;
 use Intakt\Core\Dashboard\Domain\ReviewSummary;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\ConfiguredProjects;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
@@ -49,6 +50,7 @@ use Twig\Loader\FilesystemLoader;
 #[UsesClass(FilterProjects::class)]
 #[UsesClass(ConfiguredProjects::class)]
 #[UsesClass(LedgerReviews::class)]
+#[UsesClass(CurrentBuildTasks::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(RoundPayloads::class)]
@@ -139,7 +141,7 @@ final class PublishProjectFilterTest extends TestCase
     public function testALedgerThatCannotBeReadPublishesNothingAndIsLoggedWithTheRoundAndItsProject(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willThrowException(new RuntimeException('database is locked'));
+        $ledger->method('readOfKind')->willThrowException(new RuntimeException('database is locked'));
 
         $this->publisher($this->hubThatAccepts(), $ledger)(new RoundOpened('r1', 'alpha'));
 
@@ -153,8 +155,12 @@ final class PublishProjectFilterTest extends TestCase
         $locks = new LockFactory(new InMemoryStore());
         $reads = 0;
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturnCallback(function () use (&$reads): RecordedEvents {
-            // On the second read, because the first one only decides that alpha's round is its first, and the second is the filter's read under the lock.
+        $ledger->method('readOfKind')->willReturnCallback(function (LedgerEventKind $kind) use (&$reads): RecordedEvents {
+            if (LedgerEventKind::ReviewStarted !== $kind) {
+                return new RecordedEvents([]);
+            }
+
+            // On the second read of the starts, because the first one only decides that alpha's round is its first, and the second is the filter's read under the lock.
             if (2 === ++$reads) {
                 ($this->secondWorker ?? throw new LogicException('No second worker.'))(new RoundOpened('r2', 'beta'));
 
@@ -234,7 +240,8 @@ final class PublishProjectFilterTest extends TestCase
     private function ledgerOf(string ...$projects): Ledger
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturn($this->eventsOf(...$projects));
+        $starts = $this->eventsOf(...$projects);
+        $ledger->method('readOfKind')->willReturnCallback(static fn (LedgerEventKind $kind): RecordedEvents => LedgerEventKind::ReviewStarted === $kind ? $starts : new RecordedEvents([]));
 
         return $ledger;
     }

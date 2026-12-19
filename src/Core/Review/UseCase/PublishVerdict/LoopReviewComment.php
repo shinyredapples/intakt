@@ -40,6 +40,12 @@ final readonly class LoopReviewComment
     ) {
     }
 
+    // Shared with the hand-over at the review cycle limit, so the loop finds Intakt's answer for a head by one heading.
+    public static function headingOf(CommitId $head): string
+    {
+        return sprintf(self::HEADING, substr($head->hash, 0, self::SHORT_HEAD));
+    }
+
     // Through ChangeDecision::published(), so the status follows the verdict the round budget counted.
     public function verdict(): Decision
     {
@@ -49,7 +55,7 @@ final readonly class LoopReviewComment
     public function text(): string
     {
         $verdict = $this->verdict();
-        $lines = [sprintf(self::HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), ''];
+        $lines = [self::headingOf($this->head), ''];
         if ([] !== $this->findings) {
             // Filed as follow-ups under an approval, because the loop reads a P2 above that line as changes.
             $listed = array_map($this->lineOf(...), $this->findings);

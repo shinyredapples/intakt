@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\Infrastructure;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Logging\Middleware;
+use Doctrine\DBAL\Types\TypeRegistry;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedTask;
@@ -21,6 +25,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use Stringable;
 
 #[CoversClass(StoredParkedQuestions::class)]
 #[CoversClass(ParkedQuestion::class)]
@@ -106,6 +112,46 @@ final class StoredParkedQuestionsTest extends TestCase
         }
 
         self::assertEquals([new ParkedTask(4), new ParkedTask(12)], new StoredParkedQuestions($this->connection)->tasksOf('alpha'));
+    }
+
+    public function testTheHeadsParkedInAProjectComeInOneQueryWhateverTheNumberOfParkedTasks(): void
+    {
+        $logger = new class extends AbstractLogger {
+            public int $queries = 0;
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                if (isset($context['sql'])) {
+                    ++$this->queries;
+                }
+            }
+        };
+        $configuration = new Configuration()->setTypeProvider(new TypeRegistry(['utc_datetime_immutable' => UtcDateTimeImmutableType::class]))->setMiddlewares([new Middleware($logger)]);
+        $counted = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
+
+        foreach ($this->connection->createSchemaManager()->introspectTables() as $table) {
+            $counted->createSchemaManager()->createTable($table);
+        }
+
+        foreach ([7, 8, 9] as $task) {
+            $head = new PullRequestHead(new ChangeId('https://github.com/acme/widgets/pull/'.$task), new CommitId(self::HEAD));
+            $counted->insert(ParkedTaskRecord::TABLE, new ParkedTaskRecord('alpha', $task, BuildQuestion::fromHandedBack('{"question":"Keep?","choices":["a","b"],"recommendation":"a"}'), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN, $head)->row(), ParkedTaskRecord::rowTypes());
+        }
+
+        $logger->queries = 0;
+        $heads = new StoredParkedQuestions($counted)->headsOf('alpha');
+
+        self::assertSame([3, 1], [count($heads), $logger->queries]);
+    }
+
+    public function testARowWithoutAHeadOrOutsideTheShapeNamesNoHeadAndAnotherProjectsRowIsLeftOut(): void
+    {
+        $this->parkOnTheHead();
+        $this->park('alpha', 8, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
+        $this->connection->update(ParkedTaskRecord::TABLE, ['head_hash' => 'abc'], ['project' => 'alpha', 'task' => 8]);
+        $this->park('beta', 9, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
+
+        self::assertEquals([new PullRequestHead(new ChangeId(self::CHANGE), new CommitId(self::HEAD))], new StoredParkedQuestions($this->connection)->headsOf('alpha'));
     }
 
     /**

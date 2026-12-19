@@ -15,10 +15,14 @@ use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
 use Symfony\Component\Uid\Uuid;
 
-// Counts every read, so a test can tell whether a reader scans the ledger once per round or once per reviewer.
+// Counts every read and the rows it returned, so a test can tell whether a reader scans the ledger once per round or once per reviewer, and whether it fetched more than the round's own rows.
 final class ReadCountingLedger implements Ledger
 {
     public int $reads = 0;
+
+    public int $rows = 0;
+
+    public int $wholeKindReads = 0;
 
     public function __construct(private readonly Ledger $ledger)
     {
@@ -33,25 +37,23 @@ final class ReadCountingLedger implements Ledger
     #[Override]
     public function readInOrder(): RecordedEvents
     {
-        ++$this->reads;
+        ++$this->wholeKindReads;
 
-        return $this->ledger->readInOrder();
+        return $this->counted($this->ledger->readInOrder());
     }
 
     #[Override]
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
     {
-        ++$this->reads;
+        ++$this->wholeKindReads;
 
-        return $this->ledger->readOfKind($kind);
+        return $this->counted($this->ledger->readOfKind($kind));
     }
 
     #[Override]
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
     {
-        ++$this->reads;
-
-        return $this->ledger->readOfKindAbout($kind, $subject);
+        return $this->counted($this->ledger->readOfKindAbout($kind, $subject));
     }
 
     #[Override]
@@ -73,40 +75,41 @@ final class ReadCountingLedger implements Ledger
     #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
-        ++$this->reads;
-
-        return $this->ledger->readOfKindWithoutSubject($kind);
+        return $this->counted($this->ledger->readOfKindWithoutSubject($kind));
     }
 
     #[Override]
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
-        ++$this->reads;
+        ++$this->wholeKindReads;
 
-        return $this->ledger->readOfKinds(...$kinds);
+        return $this->counted($this->ledger->readOfKinds(...$kinds));
     }
 
     #[Override]
     public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
-        ++$this->reads;
-
-        return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
+        return $this->counted($this->ledger->readOfKindsFrom($first, $subjects, ...$kinds));
     }
 
     #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
-        ++$this->reads;
-
-        return $this->ledger->readMentioning($texts);
+        return $this->counted($this->ledger->readMentioning($texts));
     }
 
     #[Override]
     public function readOfKindsMentioning(Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents
     {
-        ++$this->reads;
+        return $this->counted($this->ledger->readOfKindsMentioning($texts, ...$kinds));
+    }
 
-        return $this->ledger->readOfKindsMentioning($texts, ...$kinds);
+    private function counted(RecordedEvents $read): RecordedEvents
+    {
+        $events = iterator_to_array($read, false);
+        ++$this->reads;
+        $this->rows += count($events);
+
+        return new RecordedEvents($events);
     }
 }

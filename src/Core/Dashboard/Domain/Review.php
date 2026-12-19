@@ -60,9 +60,9 @@ final readonly class Review
             return BoardColumn::Done;
         }
 
-        // Whatever the status says, because a round is published only after it is judged, so a status read after the ledger snapshot can belong to a publication the snapshot does not show yet.
+        // Waiting on you as the label says, because a question to the owner parked on the listed head stops the head before any round is judged; an owner ask published after the ledger snapshot shows here early, as the status is read after it.
         if (!$this->latest()->isChecked()) {
-            return BoardColumn::InReview;
+            return ChangeState::Open === $this->pullRequest && ReviewStatus::WaitingOnYou === $this->status ? BoardColumn::WaitingOnYou : BoardColumn::InReview;
         }
 
         return match ($this->status) {
