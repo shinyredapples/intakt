@@ -48,7 +48,7 @@ A project never names a model per reviewer. It maps three tiers to a provider an
 - **standard,** a mid-range model,
 - **light,** a small model; the owl runs on it.
 
-Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use the newest model of each maker for reviews; the example configuration names the ones the project recommends today. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel) says which file that is).
+Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use the newest model of each maker for reviews; the example configuration names the ones the project recommends today. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
 
 ## When a build runs long
 
@@ -85,7 +85,7 @@ The ledger names a fallback's model and the one it stood in for ([details](../re
 
 ## Reading the cost
 
-Every review page shows the tokens and the cost of each round. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
+Every review page shows the tokens and the cost of each round. It counts only that round's calls, however long your install has run. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
 
 1. Open the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
 2. Under `budget.prices`, add each model with its `input` and `output` price.
@@ -94,7 +94,7 @@ Every review page shows the tokens and the cost of each round. The cost is an es
 
 The tokens table splits the prompt's cache tokens. **Cache read** and **Cache write** are the ones the provider named as such; **Cached** is the rest it did not tell apart. Optional `cache_read` and `cache_write` prices apply to the first two, and the cached figure costs the `input` price.
 
-The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. A call still running or cut off counts the same way: with no price for its model the round's cost is unknown, otherwise it adds nothing. The demo brings its own list prices, dated 2026-11-13, the earliest day any of them was read.
+The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. A call still running or cut off counts the same way: with no price for its model the round's cost is unknown, otherwise it adds nothing. The demo brings its own list prices, dated 2026-11-13.
 
 ## Checking what is in force
 
@@ -110,7 +110,9 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-Each start checks each tier's tool (in Intakt for the owl, sizing and escalation review; in the review image for a tier only job reviewers use) and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
+Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
+
+A job reviewer whose Codex login ends early gets a fresh one and tries once more.
 
 A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude or job reviewer is asked again first.
 

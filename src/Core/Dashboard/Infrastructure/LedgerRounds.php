@@ -84,6 +84,10 @@ final class LedgerRounds
     /** @var array<string, Uuid> */
     private array $startRows = [];
 
+    // The rounds of each review in start order, keyed when a start is added, because comparing every round with every other made placing the board's cards grow with the square of its rounds (#5268).
+    /** @var array<string, list<string>> */
+    private array $reviewRounds = [];
+
     private readonly LedgerClosedChanges $closed;
 
     public function __construct(
@@ -168,6 +172,21 @@ final class LedgerRounds
         $first = array_first($this->started);
 
         return $first instanceof ReviewedRound ? array_first($this->roundsOfTheReviewOf($first->round)) : null;
+    }
+
+    // In the ledger order of each round's first readable start, as on the review list, so a project's first entry is the round the list shows last for it; known from the starts alone, without deciding any round.
+    /**
+     * @return list<ReviewedRound>
+     */
+    public function firstOfEachProject(): array
+    {
+        $first = [];
+
+        foreach ($this->started as $started) {
+            $first[$started->project] ??= $started;
+        }
+
+        return array_values($first);
     }
 
     /**
@@ -297,9 +316,9 @@ final class LedgerRounds
      */
     private function sameReviewAs(ReviewedRound $chosen): array
     {
-        $others = array_filter($this->started, static fn (ReviewedRound $other): bool => $other !== $chosen && $chosen->isOfTheSameReviewAs($other));
+        $others = array_filter($this->reviewRounds[$chosen->reviewKey()] ?? [], static fn (string $round): bool => $round !== $chosen->round);
 
-        return [$chosen, ...array_values($others)];
+        return [$chosen, ...array_map(fn (string $round): ReviewedRound => $this->started[$round], array_values($others))];
     }
 
     // A round number twice among the spellings of one pull request means two spellings were stored apart before the migration to the canonical address (Version20261122100000), each with a numbering of its own; only the chosen round's spelling is then its review, because mixing two numberings would make a legacy round the latest and offer a round number storage does not expect.
@@ -358,8 +377,9 @@ final class LedgerRounds
     {
         $started = $this->payloads->startOf($recorded);
 
-        if ($started instanceof ReviewedRound) {
-            $this->started += [$started->round => $started];
+        if ($started instanceof ReviewedRound && !isset($this->started[$started->round])) {
+            $this->started[$started->round] = $started;
+            $this->reviewRounds[$started->reviewKey()][] = $started->round;
             $this->startedAs += [$started->round => $this->added];
             $this->startRows += [$started->round => $recorded->id];
         }
