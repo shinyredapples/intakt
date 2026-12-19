@@ -54,35 +54,19 @@ final readonly class GitHubCiJobs
         return $this->runsOf($repository, $head, []);
     }
 
-    // This pull request's runs and the runs that list none (a push, the nightly, a manual run), because the head's CI verdict counts those too; a run listing only other pull requests is theirs.
-    /**
-     * @param list<array<mixed>> $runs
-     *
-     * @return list<array<mixed>>
-     *
-     * @throws ChangeNotFound
-     * @throws ForgeReadFailed
-     */
-    public function countedForChange(RepositoryAddress $repository, ChangeId $change, array $runs): array
-    {
-        $number = $this->pullRequestNumberIn($repository, $change);
-
-        return array_values(array_filter($runs, fn (array $run): bool => [] === $this->pullRequestsOf($run) || in_array($number, $this->pullRequestsOf($run), true)));
-    }
-
-    // A suite no run at the head links is another app's check, and its failure (a cancel or a stale suite too) is one the gate summaries cannot name. Linked through every run at the head, because a suite of a run that belongs to another pull request with the same head is that run's, not another app's.
+    // A failed suite is explained only by a failed run at the head that links it, because that run's own failure is what the gate summaries read. A suite no run links is another app's check, and a failed suite whose run passed or still runs disagrees with its run; neither failure can be named (a cancel or a stale suite too). Linked through every run at the head, because the suites at a commit are shared by every pull request with that head.
     /**
      * @param list<array<mixed>> $runsAtHead
      *
      * @throws ForgeReadFailed
      */
-    public function hasFailedSuiteOutside(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
+    public function hasFailedSuiteNoFailedRunExplains(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
     {
-        $linked = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, $runsAtHead);
+        $explained = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, $this->failed(...)));
         $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
 
         return array_any($suites, fn (array $suite): bool => strtolower($this->text($suite, 'head_sha')) === $head->hash
-            && !in_array($this->positive($suite, 'id'), $linked, true)
+            && !in_array($this->positive($suite, 'id'), $explained, true)
             && 'completed' === $this->text($suite, 'status')
             && !in_array($this->text($suite, 'conclusion'), self::NO_FAILURE, true));
     }

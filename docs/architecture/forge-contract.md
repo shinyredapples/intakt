@@ -232,9 +232,9 @@ A pass is the step's own conclusion, not a log line, and only `ci.yml` can give 
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
-For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null: the audit beside the tests, another workflow failed or cancelled, a failed push run listing no pull request (also with a newer pass of its workflow, on the same branch or another), an older `ci.yml` run that failed the tests or was cancelled, another app's failed check suite, a cancelled job, a step failing after the gate step, a job without a vouched summary.
+For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null: the audit beside the tests, another workflow failed or cancelled, a failed push run listing no pull request (also with a newer pass of its workflow, on the same branch or another), an older `ci.yml` run that failed the tests or was cancelled, any other failed run at the head, also one listing only another pull request, another app's failed check suite, a failed suite whose linked run passed or still runs, a cancelled job, a step failing after the gate step, two failed gate steps in one job, a job without a vouched summary.
 
-  The answer stays with another workflow that passed or still runs, an older `ci.yml` run that also failed only the audit, a failed run listing only another pull request, a failed suite the gate run links, or the failed suite of a run that lists only another pull request at the same head. A passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
+  Every run at the head counts, whichever pull request it lists, because the head's CI verdict counts them all. The answer stays with another workflow that passed or still runs, an older `ci.yml` run that also failed only the audit, a `ci.yml` run of another pull request that failed only the audit, or a failed suite whose linked run failed only the audit. A passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
 
 <a id="check-durations-of-main"></a>
 ### Check durations of main

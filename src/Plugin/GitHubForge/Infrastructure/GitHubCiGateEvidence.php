@@ -73,8 +73,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $repository = $this->repositories->addressOf($project);
         $runsAtHead = $this->ci->runsAt($repository, $head);
         $gates = [];
-        // Every run, not the newest of each workflow, because the head's CI verdict keeps counting a failed run after a newer run of its workflow passed.
-        foreach ($this->ci->countedForChange($repository, $change, $runsAtHead) as $run) {
+        // Every run at the head, not the newest of each workflow and not only this pull request's, because the head's CI verdict counts every run at the commit, also one that lists only another pull request, and keeps counting a failed run after a newer run of its workflow passed.
+        foreach ($runsAtHead as $run) {
             $failed = $this->gatesThatAloneFailed($repository, $run);
             if (null === $failed) {
                 return null;
@@ -85,7 +85,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $named = array_values(array_unique($gates));
 
         // The suites last, because most red heads are settled by their runs and need no further read.
-        return 1 === count($named) && !$this->ci->hasFailedSuiteOutside($repository, $head, $runsAtHead) ? $named[0] : null;
+        return 1 === count($named) && !$this->ci->hasFailedSuiteNoFailedRunExplains($repository, $head, $runsAtHead) ? $named[0] : null;
     }
 
     /**
@@ -279,6 +279,10 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         }
 
         $steps = $this->stepsOf($job);
+        // More than one failed gate step leaves the later ones unread, because the gate's summary is read for one step only.
+        if (count(array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && self::FAILED === ($step['conclusion'] ?? null))) > 1) {
+            return null;
+        }
         $otherStepFailed = array_any($steps, static fn (array $step): bool => self::GATE_STEP !== $step['name'] && !in_array($step['conclusion'] ?? null, [null, ...GitHubCiJobs::NO_FAILURE], true));
         $gateStep = self::FAILED === $conclusion && !$otherStepFailed ? $this->failedGateStepOf($job) : null;
         $gates = $gateStep instanceof GateStepWindow ? $this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep) : [];
