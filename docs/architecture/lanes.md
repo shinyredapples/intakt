@@ -763,7 +763,9 @@ A recorded limit below 1 writes nothing too, with its own warning, since a recor
 
 It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
 
-The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, so a redelivery finds the posted comment, one the previous release posted included, and never posts a second one. A retry after a newer claim changed the limit (a status refused at 4, then a claim at 7) finds the comment at 4 and writes only the status at 7; making that comment match the newer claim is issue #5293.
+The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, so a redelivery finds the posted comment, one the previous release posted included, and never posts a second one.
+
+A retry after a newer claim changed the limit (a status refused at 4, then a claim at 7) finds the comment at 4 and writes only the status at 7; making that comment match the newer claim is issue #5293.
 
 Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
 
