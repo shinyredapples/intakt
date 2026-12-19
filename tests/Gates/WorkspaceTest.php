@@ -157,7 +157,7 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame([], self::exceptionsWithoutTheirLine(dirname(__DIR__, 2)));
     }
 
-    // Because deleting or renaming an excused script skips the pass, the check of the exceptions may not depend on the script: it would fail only on the next full run.
+    // Because an exception excuses a line, not a script (the line names it in a workflow command and never reads the repository's copy), the check follows the line alone, whether or not the script exists (the sandbox holds none); adding, deleting or renaming the script runs the pass but never decides it.
     public function testAnExceptionIsHeldByItsLineAndNotByItsScript(): void
     {
         $sandbox = $this->emptySandbox();
