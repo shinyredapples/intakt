@@ -106,6 +106,17 @@ final class StartedRound
         return $this->retryRequested;
     }
 
+    // A round asked to retry is replaceable like a stale one, and like one only once its queued line is recorded, so the fresh round never takes the place of a line still owed.
+    public function isReplaceable(): bool
+    {
+        return ($this->stale || $this->retryRequested) && $this->queuedRecorded;
+    }
+
+    public function awaitsReplacement(): bool
+    {
+        return ($this->stale || $this->retryRequested) && !$this->queuedRecorded;
+    }
+
     public function owesQueuedLine(): bool
     {
         return !$this->queuedRecorded;

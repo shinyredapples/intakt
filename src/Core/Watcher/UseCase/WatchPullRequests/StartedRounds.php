@@ -22,7 +22,7 @@ use Throwable;
 
 final readonly class StartedRounds
 {
-    // Without the retries a round asked to retry stays started, the side that never starts a round a verdict on the forge refuses.
+    // Optional, so a caller without the retries keeps a round asked to retry started, because that side never starts a round a standing verdict refuses.
     public function __construct(
         private EntityManagerInterface $entities,
         private PendingHeads $pending,
@@ -283,7 +283,7 @@ final readonly class StartedRounds
     // Decided from the same read as the start, because another tick records the owed line without the change lock: a second read could find the line taken and forget the head whose start was just suppressed. The head then stays due, so a later tick starts its fresh round.
     private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored): void
     {
-        if ($stored instanceof StartedRound && $this->awaitsReplacement($stored)) {
+        if (true === $stored?->awaitsReplacement()) {
             return;
         }
 
@@ -300,18 +300,7 @@ final readonly class StartedRounds
     // A stale round whose queued line is still owed keeps the head started, so the line is recorded before a returning head replaces the row.
     private function isStarted(?StartedRound $stored): bool
     {
-        return $stored instanceof StartedRound && !$this->isReplaceable($stored);
-    }
-
-    private function awaitsReplacement(StartedRound $round): bool
-    {
-        return ($round->isStale() || $round->retryWasRequested()) && $round->owesQueuedLine();
-    }
-
-    // A round asked to retry is replaceable like a stale one, and like one only once its queued line is recorded, so the fresh round never takes the place of a line still owed.
-    private function isReplaceable(StartedRound $round): bool
-    {
-        return ($round->isStale() || $round->retryWasRequested()) && !$round->owesQueuedLine();
+        return false === $stored?->isReplaceable();
     }
 
     // The key holds one row per head, and the verdicts of a stale round no longer count, so a head that returns or is retried gets a fresh round in the place of the old row; inside the start transaction a failed start restores it.

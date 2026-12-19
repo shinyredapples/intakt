@@ -144,7 +144,7 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertSame([$this->first, 1], [$this->roundOfTheHead(), $this->storedRounds()]);
     }
 
-    // Forced order: the verdict is published after the command read the head as unpublished and before the tick starts the fresh round.
+    // Forced order, because the verdict must land after the command read the head as unpublished and before the tick starts the fresh round.
     public function testAVerdictPublishedAfterTheAskKeepsItsRoundAndStartsNone(): void
     {
         $retry = $this->retryReviewPublishingBeforeTheTick(HeadStatus::Success);
@@ -159,7 +159,7 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertSame([$this->first, 1, false], [$this->roundOfTheHead(), $this->storedRounds(), $this->storedRound()->retryWasRequested()]);
     }
 
-    // Forced order with an error published meanwhile, the other side of the same guard: an error still lets the fresh round start.
+    // Forced order with an error published meanwhile, because the same guard must still let the fresh round start then.
     public function testAnErrorPublishedAfterTheAskStillLetsTheFreshRoundStart(): void
     {
         $retried = $this->retryReviewPublishingBeforeTheTick(HeadStatus::Error)->retry(self::CHANGE, null);
@@ -286,12 +286,10 @@ final class RetryReviewCommandTest extends KernelTestCase
 
     private function storedRounds(): int
     {
-        return (int) $this->entities()->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round');
-    }
+        $count = $this->entities()->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round');
+        self::assertIsNumeric($count);
 
-    private function entities(): EntityManagerInterface
-    {
-        return $this->service(EntityManagerInterface::class);
+        return (int) $count;
     }
 
     /**
@@ -307,5 +305,10 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertInstanceOf($id, $service);
 
         return $service;
+    }
+
+    private function entities(): EntityManagerInterface
+    {
+        return $this->service(EntityManagerInterface::class);
     }
 }
