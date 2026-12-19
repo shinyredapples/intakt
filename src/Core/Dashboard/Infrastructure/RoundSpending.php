@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Dashboard\Infrastructure;
+
+use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\RoundCosts;
+use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
+use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
+
+// The tokens and cost of many rounds from the usage rows read one page at a time, because they are most of a busy ledger and a project card sums every round its project ran (#5270). A call is counted once its ending row is read, priced and counted by the same rules as a whole read, with its start row held until then, because the vendor appends a call's start before its ending and only the start names the round; a call still open after the last page is priced as one without an ending.
+final readonly class RoundSpending
+{
+    // Small enough that a page and the calls still open stay far below the memory limit, large enough that a ledger of fifty thousand events takes a hundred queries.
+    private const int PAGE = 500;
+
+    // The phases of the rows that end a call, as the vendor writes them.
+    private const array ENDINGS = ['settled', 'unsettled'];
+
+    public function __construct(
+        private Ledger $ledger,
+        private RoundCosts $costs,
+        private RoundPayloads $payloads,
+    ) {
+    }
+
+    /**
+     * @param list<string> $rounds
+     *
+     * @return array<string, array{TokenFigures, Cost}>
+     */
+    public function of(array $rounds): array
+    {
+        $asked = array_fill_keys($rounds, true);
+        $spent = [];
+        $open = [];
+        $after = null;
+
+        do {
+            $page = iterator_to_array($this->ledger->readOfKindAfter(LedgerEventKind::UsageRecorded, $after, self::PAGE), false);
+            [$open, $ended] = $this->sorted($page, $asked, $open);
+            $spent = $this->added($spent, $ended);
+            $after = array_last($page)?->id;
+        } while (self::PAGE === count($page));
+
+        return $this->added($spent, array_merge([], ...array_values($open)));
+    }
+
+    // The page's starts of asked rounds join the open calls, and each call the page ends leaves them with its start and ending rows, in the ledger's order, ready to be counted.
+    /**
+     * @param list<RecordedEvent>                $page
+     * @param array<string, true>                $asked
+     * @param array<string, list<RecordedEvent>> $open
+     *
+     * @return array{array<string, list<RecordedEvent>>, list<RecordedEvent>}
+     */
+    private function sorted(array $page, array $asked, array $open): array
+    {
+        $ended = [];
+
+        foreach ($page as $row) {
+            [$phase, $round, $call] = $this->namesOf($row);
+
+            if (null === $call) {
+                continue;
+            }
+
+            if ('started' === $phase) {
+                if (null !== $round && isset($asked[$round])) {
+                    $open[$call][] = $row;
+                }
+
+                continue;
+            }
+
+            if (isset($open[$call]) && in_array($phase, self::ENDINGS, true)) {
+                array_push($ended, ...$open[$call]);
+                $ended[] = $row;
+                unset($open[$call]);
+            }
+        }
+
+        return [$open, $ended];
+    }
+
+    // Decoded as plain JSON for the three names alone, because turning every other round's row into its payload class cost more than the counting it spares, as in BoardCardRows; a kept row is still read through RoundPayloads, which skips one that does not deserialize.
+    /**
+     * @return array{?string, ?string, ?string}
+     */
+    private function namesOf(RecordedEvent $row): array
+    {
+        $payload = json_decode($row->event->payload, true);
+
+        if (!is_array($payload)) {
+            return [null, null, null];
+        }
+
+        $text = static fn (string $name): ?string => is_string($payload[$name] ?? null) ? $payload[$name] : null;
+
+        return [$text('phase'), $text('round'), $text('call')];
+    }
+
+    /**
+     * @param array<string, array{TokenFigures, Cost}> $spent
+     * @param list<RecordedEvent>                      $rows
+     *
+     * @return array<string, array{TokenFigures, Cost}>
+     */
+    private function added(array $spent, array $rows): array
+    {
+        $tokens = new LedgerTokens();
+        $rounds = [];
+
+        foreach ($rows as $row) {
+            $usage = $this->payloads->usageOf($row);
+
+            if (null !== $usage) {
+                $tokens->add($usage);
+            }
+
+            if ($usage instanceof UsageStarted && null !== $usage->round) {
+                $rounds[$usage->round] = true;
+            }
+        }
+
+        $rounds = array_map(strval(...), array_keys($rounds));
+        $costs = $this->costs->costsIn(new RecordedEvents($rows), ...$rounds);
+
+        foreach ($rounds as $round) {
+            [$tokensSoFar, $costSoFar] = $spent[$round] ?? [TokenFigures::none(), Cost::none()];
+            $spent[$round] = [$tokensSoFar->plus($tokens->ofRound($round)), $costSoFar->plus($costs->of($round))];
+        }
+
+        return $spent;
+    }
+}

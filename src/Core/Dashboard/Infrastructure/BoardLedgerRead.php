@@ -39,8 +39,20 @@ final readonly class BoardLedgerRead
     public function placedNow(Closure $place): mixed
     {
         $this->buildTasks->catchUp();
-        $read = fn (): mixed => $place($this->read());
 
+        return $this->atOneMoment(fn (): mixed => $place($this->read()));
+    }
+
+    // Every read the closure makes sees one state of the ledger, as the board's own read does, so a reader that reads by several kinds or page by page never mixes two moments.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $read
+     *
+     * @return T
+     */
+    public function atOneMoment(Closure $read): mixed
+    {
         if ($this->connection->isTransactionActive()) {
             return $this->connection->transactional(fn (): mixed => $this->insideAnOpenTransaction($read));
         }
