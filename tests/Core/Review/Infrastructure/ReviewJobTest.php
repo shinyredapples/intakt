@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -78,6 +79,7 @@ use Throwable;
 #[UsesClass(JobRefused::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountLogin::class)]
+#[UsesClass(EgressRefusal::class)]
 final class ReviewJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -91,6 +93,11 @@ final class ReviewJobTest extends TestCase
     private const string CODEX_ANSWER = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
 
     private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
+
+    private const string REFRESH_TARGET = 'auth.example:443';
+
+    // How the CLI reports a refresh it could not make, which reads as a lost login by itself.
+    private const string REFRESH_NOT_REACHED = 'Your access token could not be refreshed because the token endpoint could not be reached.';
 
     private string $folder = '';
 
@@ -235,6 +242,76 @@ final class ReviewJobTest extends TestCase
         $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry($expired);
 
         self::assertSame($failure, $given);
+    }
+
+    // The CLI's message after its refused refresh reads as a lost login, which would take the account out, so the refusal decides first (#5272).
+    public function testACodexJobWhoseRefreshTheEgressRefusedAsksForARefreshAndCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(self::REFRESH_TARGET);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $request = $this->requestWithCodexLogin();
+
+        try {
+            (void) $this->reviews($this->codexJobRefusedOn(new EgressRefusal('CONNECT', self::REFRESH_TARGET)))->run($request);
+            self::fail('A job whose refresh the egress refused was taken as an answer.');
+        } catch (CodexTokenExpired $expired) {
+            self::assertSame([$request->login, [self::REFRESH_NOT_REACHED]], [$expired->login, $expired->errors]);
+            self::assertSame('The reviewer\'s CLI codex exited with 1.', $expired->failure->getMessage());
+        }
+    }
+
+    public function testARefusedRefreshIsRecognizedWhateverTheCaseOfItsHost(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(self::REFRESH_TARGET);
+
+        $this->expectException(CodexTokenExpired::class);
+
+        (void) $this->reviews($this->codexJobRefusedOn(new EgressRefusal('CONNECT', strtoupper(self::REFRESH_TARGET))))->run($this->requestWithCodexLogin());
+    }
+
+    /**
+     * @return iterable<string, array{EgressRefusal}>
+     */
+    public static function refusalsOfNoRefresh(): iterable
+    {
+        yield 'another host' => [new EgressRefusal('CONNECT', 'outside.example:443')];
+        yield 'another port' => [new EgressRefusal('CONNECT', 'auth.example:80')];
+        yield 'a plain request' => [new EgressRefusal('GET', 'auth.example:443')];
+    }
+
+    #[DataProvider('refusalsOfNoRefresh')]
+    public function testACodexJobWhoseEgressRefusedAnythingElseCoolsTheAccountDownAsBefore(EgressRefusal $refusal): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(self::REFRESH_TARGET);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), self::REFRESH_NOT_REACHED)->willReturn(true);
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews($this->codexJobRefusedOn($refusal))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACodexJobWithoutALoginWhoseEgressRefusedTheRefreshFailsAsBefore(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(self::REFRESH_TARGET);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews($this->codexJobRefusedOn(new EgressRefusal('CONNECT', self::REFRESH_TARGET)))->run($this->request(new ResolvedModel(Provider::Codex, 'gpt-5.5')));
+    }
+
+    public function testAClaudeCodeJobWhoseEgressRefusedTheCodexRefreshFailsAsBefore(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(self::REFRESH_TARGET);
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::LOG => "claude_code started\nclaude_code exited with 1\n"]), [], [new EgressRefusal('CONNECT', self::REFRESH_TARGET)]))->run($this->requestWithLogin());
     }
 
     // Only the CLI's own error events count, so a reviewer that writes an account error's text takes no account out.
@@ -973,6 +1050,13 @@ final class ReviewJobTest extends TestCase
         $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => ReviewJobAnswerTest::EXPIRED], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => ReviewJobAnswerTest::EXPIRED]], JSON_THROW_ON_ERROR)];
 
         return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"]));
+    }
+
+    private function codexJobRefusedOn(EgressRefusal $refusal): JobResult
+    {
+        $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => self::REFRESH_NOT_REACHED], JSON_THROW_ON_ERROR)];
+
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"]), [], [$refusal]);
     }
 
     private function answered(string $answer, string $provider = 'claude_code'): JobResult

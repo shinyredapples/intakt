@@ -51,7 +51,7 @@ use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxy;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
-use Intakt\Core\Job\Infrastructure\EgressRefusal;
+use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Infrastructure\EgressRoute;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\InstallLabels;
@@ -1035,6 +1035,22 @@ final class ContainerJobRunnerTest extends TestCase
 
         self::assertSame([LedgerEventKind::JobEgressRefused, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame(['job' => 'build-1', 'method' => 'CONNECT', 'target' => 'outside.example:443'], $this->ledger->payloads()[0]);
+    }
+
+    public function testTheRefusalsTheProxyLoggedReachTheJobsResultAsWellAsTheLedger(): void
+    {
+        $this->engine->proxyLogs('build-1', self::REFUSED_TUNNEL);
+
+        $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertEquals([new EgressRefusal('CONNECT', 'outside.example:443')], $result->egressRefusals);
+    }
+
+    public function testAJobWithoutEgressHasNoRefusalsInItsResult(): void
+    {
+        $result = $this->whenJobRuns($this->spec('build-1'));
+
+        self::assertSame([], $result->egressRefusals);
     }
 
     public function testTheProxyAndTheNetworkAreRemovedAfterTheJob(): void

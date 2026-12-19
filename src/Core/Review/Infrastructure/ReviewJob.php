@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -298,7 +299,7 @@ final readonly class ReviewJob
                 JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
             };
         } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
-            throw $this->afterAnAccountError($request, $result->output, $failure);
+            throw $this->afterAnAccountError($request, $result, $failure);
         }
     }
 
@@ -372,17 +373,32 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more.
-    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more; the CLI's refresh refused by the job's egress counts as that expiry before any message, because only the orchestrator may refresh.
+    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobResult $result, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
     {
         $login = $request->login;
         if (Provider::Codex !== $request->model->provider || !$login instanceof AccountLogin) {
             return $failure;
         }
 
-        $errors = ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+        $errors = ReviewJobAnswer::codexErrorsIn($result->output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+
+        if ($this->refusedTheRefresh($result->egressRefusals)) {
+            return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
+        }
 
         return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
+    }
+
+    // A tunnel only, because the CLI reaches the refresh endpoint over TLS; the host is compared without case, as a proxy matches it.
+    /**
+     * @param list<EgressRefusal> $refusals
+     */
+    private function refusedTheRefresh(array $refusals): bool
+    {
+        $target = $this->accountErrors->refreshTarget();
+
+        return array_any($refusals, static fn (EgressRefusal $refusal): bool => 'CONNECT' === $refusal->method && 0 === strcasecmp($target, $refusal->target));
     }
 
     // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.

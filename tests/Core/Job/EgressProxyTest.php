@@ -12,7 +12,7 @@ use Intakt\Core\Job\Contract\JobLimits;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
-use Intakt\Core\Job\Infrastructure\EgressRefusal;
+use Intakt\Core\Job\Contract\EgressRefusal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Intakt\Core\Job\Contract\EgressRefusal;
+
 // Reads Squid's native access log format (https://wiki.squid-cache.org/Features/LogFormat), because that is what the proxy writes.
 final readonly class EgressLog
 {
