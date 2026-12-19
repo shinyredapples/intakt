@@ -178,16 +178,16 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame(self::lines($ofTheFile), self::exceptionsWithoutTheirLine($sandbox->root));
     }
 
-    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a path built from a root folder by concatenation or interpolation, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
+    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a path built from a root folder by concatenation or interpolation, a script in a folder of bin/, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
     public function testTheScanReportsEveryUnlistedRead(): void
     {
         $sandbox = $this->emptySandbox();
         $excused = self::SCRIPTS_NAMED_BUT_NOT_USED[0];
         $delimited = implode(': ', ['bin/check', 'report']);
-        foreach (['bin/stand-in', 'bin/stand-in.sh', 'bin/stand-in-two', 'bin/stand-in+csv', 'bin/.stand-in', 'bin/sh', $delimited, $excused[1]] as $script) {
+        foreach (['bin/stand-in', 'bin/stand-in.sh', 'bin/stand-in-two', 'bin/stand-in+csv', 'bin/.stand-in', 'bin/sh', 'bin/tools/stand-in', $delimited, $excused[1]] as $script) {
             $sandbox->write($script, "#!/bin/sh\n");
         }
-        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\nrequire 'bin/stand-in+csv';\nrequire 'bin/.stand-in';\n#!/bin/sh\nexec('/usr/bin/sh');\nexec('/bin/sh');\nexec('/workspace/bin/sh');\nrequire '{$delimited}';\n".<<<'PHP'
+        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\nrequire 'bin/stand-in+csv';\nrequire 'bin/.stand-in';\n#!/bin/sh\nexec('/usr/bin/sh');\nexec('/bin/sh');\nexec('/workspace/bin/sh');\nrequire '{$delimited}';\nrequire 'bin/tools/stand-in';\n".<<<'PHP'
             exec($root.'/bin/stand-in');
             exec($this->workspace->root . '/bin/stand-in');
             exec($this->home.'/bin/stand-in-two');
@@ -209,6 +209,7 @@ final class WorkspaceTest extends SandboxTestCase
             'config/gates/read.php: bin/stand-in: exec("{$root}/bin/stand-in");',
             'config/gates/read.php: bin/stand-in: exec($root.\'/bin/stand-in\');',
             'config/gates/read.php: bin/stand-in: exec($this->workspace->root . \'/bin/stand-in\');',
+            "config/gates/read.php: bin/tools/stand-in: require 'bin/tools/stand-in';",
             $excused[0].': '.$excused[1].': '.$excused[2],
             $excused[0].": bin/stand-in: require 'bin/stand-in';",
             self::GUARD.": bin/stand-in: require 'bin/stand-in';",
@@ -357,8 +358,9 @@ final class WorkspaceTest extends SandboxTestCase
     private static function scriptsIn(string $home): array
     {
         $scripts = [];
-        foreach (new Finder()->files()->in($home.'/bin')->depth(0)->ignoreDotFiles(false) as $executable) {
-            $scripts[] = 'bin/'.$executable->getFilename();
+        // Because a script may sit in a folder of bin/, every level is listed, each script by its path from the repository (decision 2 of round 4).
+        foreach (new Finder()->files()->in($home.'/bin')->ignoreDotFiles(false) as $executable) {
+            $scripts[] = self::SCRIPTS.$executable->getRelativePathname();
         }
 
         return $scripts;
