@@ -284,6 +284,58 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first, new Subjects('r-1'))));
     }
 
+    public function testAFirstPageOfAKindHoldsAtMostTheLimitOfItsRowsInAppendOrder(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+
+        foreach ([[LedgerEventKind::UsageRecorded, 'one'], [LedgerEventKind::ReviewStarted, 'other kind'], [LedgerEventKind::UsageRecorded, 'two'], [LedgerEventKind::UsageRecorded, 'three']] as [$kind, $payload]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
+        }
+
+        self::assertSame(['one', 'two'], $this->payloadsOf($ledger->readOfKindAfter(LedgerEventKind::UsageRecorded, null, 2)));
+    }
+
+    public function testAPageAfterAnEventHoldsOnlyTheLaterRowsOfTheKindUpToTheLimit(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $after = $ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'read before'))->id;
+        self::assertInstanceOf(Uuid::class, $after);
+
+        foreach ([[LedgerEventKind::JudgeDone, 'other kind'], [LedgerEventKind::UsageRecorded, 'next'], [LedgerEventKind::UsageRecorded, 'last on the page'], [LedgerEventKind::UsageRecorded, 'next page']] as [$kind, $payload]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
+        }
+
+        self::assertSame(['next', 'last on the page'], $this->payloadsOf($ledger->readOfKindAfter(LedgerEventKind::UsageRecorded, $after, 2)));
+    }
+
+    public function testAPageAfterTheLastRowOfAKindIsEmpty(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $last = $ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'only'))->id;
+        self::assertInstanceOf(Uuid::class, $last);
+
+        self::assertSame([], $this->payloadsOf($ledger->readOfKindAfter(LedgerEventKind::UsageRecorded, $last, 2)));
+    }
+
+    public function testAPageAfterAnIdTheLedgerDoesNotHoldReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'kept'))->succeeded());
+
+        self::assertSame([], $this->payloadsOf($ledger->readOfKindAfter(LedgerEventKind::UsageRecorded, Uuid::v7(), 2)));
+    }
+
+    // Because a worker going through a whole kind page by page would otherwise hold every page in the entity manager until it is cleared.
+    public function testTheRowsOfAPageAreNotKeptByTheEntityManager(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'paged'))->succeeded());
+        $this->entityManager()->clear();
+
+        self::assertCount(1, $this->payloadsOf($ledger->readOfKindAfter(LedgerEventKind::UsageRecorded, null, 2)));
+        self::assertSame(0, $this->entityManager()->getUnitOfWork()->size());
+    }
+
     public function testAReadByTextReturnsTheEventsWhosePayloadNamesAnyOfTheTextsInTheOrderTheyWereAppended(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
@@ -640,6 +692,14 @@ final class DoctrineLedgerTest extends KernelTestCase
     private function ledger(string $now, string $timezone): DoctrineLedger
     {
         return new DoctrineLedger($this->registry, new MockClock($now, $timezone));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function payloadsOf(RecordedEvents $events): array
+    {
+        return array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($events, false));
     }
 
     private function createSchema(): void

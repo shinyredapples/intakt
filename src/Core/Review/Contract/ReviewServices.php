@@ -22,4 +22,6 @@ final readonly class ReviewServices
     public const string PROBE_BUDGETS = 'intakt.review.probe_budgets';
 
     public const string CONVERSATION_DAYS = 'intakt.review.conversation_days';
+
+    public const string VERIFIED_CYCLE_LIMITS = 'intakt.review.verified_cycle_limits';
 }

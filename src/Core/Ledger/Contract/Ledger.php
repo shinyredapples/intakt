@@ -22,6 +22,9 @@ interface Ledger
     // From the event with that id on, so a caller that needs only the rows of recent events reads them by the kind and place index instead of comparing the text of every older row; only the rows appended about one of the subjects or without one, so a later row about another subject is never loaded; one query, so the rows come from one state of the ledger in its order; no kind, or an id the ledger does not hold, reads nothing.
     public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents;
 
+    // At most limit rows of the kind appended after the event with that id, or from the first when it is null, in append order, so a caller that must go through a whole kind holds one page at a time instead of the kind; an id the ledger does not hold reads nothing.
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents;
+
     // Matched on the subject the event was appended with, exactly, so an event appended without one is never read here.
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents;
 

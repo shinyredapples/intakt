@@ -48,6 +48,23 @@ final class BoardCardRows
      */
     public function readHistoryOf(array $cards): void
     {
+        $this->readOf($cards, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS);
+    }
+
+    // As readHistoryOf() without the usage rows, because a project card counts its tokens and cost apart, page by page, and only needs its shown cards' reviewers: an idle project's last outcome may lie behind most of the ledger's usage rows.
+    /**
+     * @param list<Review> $cards
+     */
+    public function readReviewersOf(array $cards): void
+    {
+        $this->readOf($cards, ...RoundPayloads::REVIEWER_ROWS);
+    }
+
+    /**
+     * @param list<Review> $cards
+     */
+    private function readOf(array $cards, LedgerEventKind ...$kinds): void
+    {
         $rounds = $this->roundsOf($cards);
         $first = $this->rounds->firstStartRowOf($rounds);
 
@@ -56,7 +73,7 @@ final class BoardCardRows
             return;
         }
 
-        $history = $this->ledger->readOfKindsFrom($first, new Subjects(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS);
+        $history = $this->ledger->readOfKindsFrom($first, new Subjects(...$rounds), ...$kinds);
 
         foreach ($this->kept($history, array_fill_keys($rounds, true)) as $recorded) {
             $this->addOnce($recorded);

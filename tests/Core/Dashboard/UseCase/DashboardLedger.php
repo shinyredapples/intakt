@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
+use Intakt\Tests\Support\EventsReadAfter;
 use Intakt\Tests\Support\EventsReadFrom;
 use Symfony\Component\Uid\Uuid;
 
@@ -143,6 +144,12 @@ final class DashboardLedger implements Ledger
         }
 
         return new EventsReadFrom($this->recorded)->read($first, $subjects, ...$kinds);
+    }
+
+    // Not counted as a read of the kind, because a page holds at most its limit of rows.
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return new EventsReadAfter(new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind))))->read($after, $limit);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents
