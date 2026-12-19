@@ -54,19 +54,22 @@ final readonly class GitHubCiJobs
         return $this->runsOf($repository, $head, []);
     }
 
-    // A failed suite is explained only when it is itself the failure of a failed run at the head that links it, because that run's own failure is what the gate summaries read. A suite no run links is another app's check, and a linked suite that disagrees with its failed run (passed, cancelled, timed out or still going) is a result of its own; neither can be named. Linked through every run at the head, because the suites at a commit are shared by every pull request with that head.
+    // Each suite at the head with its conclusion (null while it still goes), because the suites at a commit are shared by every pull request with that head and the caller decides which run explains each.
     /**
-     * @param list<array<mixed>> $runsAtHead
+     * @return array<int, ?string>
      *
      * @throws ForgeReadFailed
      */
-    public function hasFailedSuiteNoFailedRunExplains(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
+    public function suiteConclusionsAt(RepositoryAddress $repository, CommitId $head): array
     {
-        $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
-        $ofFailedRuns = array_values(array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, $this->failed(...))));
+        $conclusions = [];
+        foreach ($this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites') as $suite) {
+            if (strtolower($this->text($suite, 'head_sha')) === $head->hash) {
+                $conclusions[$this->positive($suite, 'id')] = 'completed' === $this->text($suite, 'status') ? $this->text($suite, 'conclusion') : null;
+            }
+        }
 
-        return array_any($suites, fn (array $suite): bool => strtolower($this->text($suite, 'head_sha')) === $head->hash
-            && self::disagreesWithItsRun('completed' === $this->text($suite, 'status') ? $this->text($suite, 'conclusion') : null, in_array($this->positive($suite, 'id'), $ofFailedRuns, true)));
+        return $conclusions;
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
@@ -422,9 +425,4 @@ final readonly class GitHubCiJobs
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
     }
 
-    // A suite of a failed run agrees only by failing too, because that failure is the run's own; any other suite agrees by passing or still going (null), because only a finished failure is one of its own.
-    private static function disagreesWithItsRun(?string $conclusion, bool $ofAFailedRun): bool
-    {
-        return $ofAFailedRun ? 'failure' !== $conclusion : !in_array($conclusion, [null, ...self::NO_FAILURE], true);
-    }
 }
