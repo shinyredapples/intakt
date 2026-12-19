@@ -745,7 +745,9 @@ It is routed to the `async` transport (`config/packages/messenger.yaml`), so it 
 
 A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
 
-A row from before #5292 has no `limit`: it publishes the limit an operator confirmed for its ledger event id in the container parameter `intakt.review.verified_cycle_limits` (`ReviewServices::VERIFIED_CYCLE_LIMITS`, empty by default). Without one, or with a confirmed value that is not an integer of at least 1 (a quoted `'4'` included), it writes nothing and logs a warning naming the event id and hand-over time to confirm. A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, so only a later delivery for the head picks up a limit confirmed afterwards.
+A row from before #5292 has no `limit`: it publishes the limit an operator confirmed for its ledger event id in the container parameter `intakt.review.verified_cycle_limits` (`ReviewServices::VERIFIED_CYCLE_LIMITS`, empty by default). Without one, or with a confirmed value that is not an integer of at least 1 (a quoted `'4'` included), it writes nothing and logs a warning naming the event id and hand-over time to confirm.
+
+A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, so only a later delivery for the head picks up a limit confirmed afterwards.
 
 It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
 
