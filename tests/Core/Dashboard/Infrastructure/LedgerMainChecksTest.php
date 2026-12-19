@@ -93,7 +93,7 @@ final class LedgerMainChecksTest extends TestCase
 
     public function testLinesOfOtherKindsAreIgnored(): void
     {
-        $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadPending, (string) json_encode(['project' => 'alpha', 'run' => 1, 'attempt' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 900])))->succeeded();
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::HeadPending, (string) json_encode(['project' => 'alpha', 'run' => 1, 'attempt' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 900])))->succeeded());
 
         self::assertSame([], new LedgerMainChecks()->in($this->ledger->readInOrder()));
     }
