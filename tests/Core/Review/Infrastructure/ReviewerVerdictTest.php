@@ -316,7 +316,7 @@ final class ReviewerVerdictTest extends WebTestCase
 
         $system = $this->run->conversations->load($this->run->conversation)->getSystemMessage()?->getContent();
         self::assertIsString($system);
-        self::assertStringContainsString('"fixable_by" set to "owner" and a requirement that starts with "'.Finding::NEEDS_THE_OWNER.'"', $system);
+        self::assertStringContainsString('"fixable_by" set to "owner", severity P2 and a requirement that starts with "'.Finding::NEEDS_THE_OWNER.'"', $system);
     }
 
     public function testTheRoundTwoPromptCarriesEveryOpenFindingFencedAfterTheTask(): void
