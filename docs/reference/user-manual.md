@@ -3442,6 +3442,16 @@ No result text, argument or path leaves the job. The file is the Developer's to 
 
 It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). The container does not get your Claude login yet, so a real build cannot sign in; running one is not possible until that part is built.
 
+## Landing approved heads
+
+Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). The landing step itself is a stub for now: it records the hand-off in the ledger and gives the slot to the next head, without merging anything yet.
+
+- `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
+- `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
+- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`.
+
+Intakt also gives the slot back by itself: a push to the pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`).
+
 ## Checking what a build hands back
 
 A build returns its commits as a git bundle, and the text of its pull request. `php bin/console intakt:hand-back:check <repository> <branch> <bundle> <pull-request-text> [--merge-main] [--credential-env=<variable>]...` checks both before anything trusts them. `<repository>` is a bare repository whose `HEAD` names main, such as the project's mirror; `<branch>` is the task's branch; `<pull-request-text>` is a file holding the pull request text (one that cannot be read is an error and exits with 1). A mirror that holds an `info/attributes` file is also an error with exit 1: the message names the file, and you remove it before the repository is read. The bundle is refused when:
