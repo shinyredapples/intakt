@@ -148,7 +148,7 @@ The counts and Working now still include every card, also those on a later page;
 
 Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
 
-The banners still read the whole history except the build steps, and the project filter's reviews still read the whole history. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
+The banners still read the whole history except the build steps. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 
@@ -1593,6 +1593,8 @@ codex: { model: gpt-6.3-astra, effort: high }
 ```
 
 The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything else stops Intakt from starting. Before each call Intakt refreshes the login when it was last refreshed seven days ago or more (the `codex` tool would do so itself after eight), writes the new login back to the same file, and then gives the call a read-only copy in the account's own folder `var/codex/homes/<account>/`, which is also the tool's home and working folder. Whatever the call writes there never reaches the kept login, and the next call gets a fresh copy. Like the Claude tool, it gets your `PATH`, its home folder (as `HOME` and `CODEX_HOME`) and, in a review with a round, the review server's credential (`INTAKT_REVIEW_SERVER_BEARER`); every other variable of Intakt's environment reaches it empty. A login that cannot be read or refreshed stops the call with a message saying so.
+
+The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`) gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual.
 
 Every call runs the tool with its shell, web search, browsers, computer use, apps, plugins, other agents, image tools and hooks switched off, in its read-only sandbox, without a saved session and without reading a settings or rules file from its folder. These limits are fixed: neither a project nor a reviewer can lift them. The tool refuses a feature name it does not know, so a `codex` release that renames one makes every call fail with that message instead of leaving the feature on.
 

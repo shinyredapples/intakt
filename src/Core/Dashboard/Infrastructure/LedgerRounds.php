@@ -170,6 +170,21 @@ final class LedgerRounds
         return $first instanceof ReviewedRound ? array_first($this->roundsOfTheReviewOf($first->round)) : null;
     }
 
+    // In the ledger order of each round's first readable start, as on the review list, so a project's first entry is the round the list shows last for it; known from the starts alone, without deciding any round.
+    /**
+     * @return list<ReviewedRound>
+     */
+    public function firstOfEachProject(): array
+    {
+        $first = [];
+
+        foreach ($this->started as $started) {
+            $first[$started->project] ??= $started;
+        }
+
+        return array_values($first);
+    }
+
     /**
      * @param list<string> $rounds
      *

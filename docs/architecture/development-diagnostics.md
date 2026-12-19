@@ -13,9 +13,9 @@ FrameworkBundle's profiler (`framework.profiler` in `config/packages/framework.y
 
   Two tests in the `persistence` group measure a request this way, on the SQLite ledger and the container's own buses. Both reset the `profiler` service before the measured request, because a client that does not reboot its kernel would otherwise also count what the test's setup ran.
 
-  `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 11 queries, the same as for one round.
+  `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 10 queries, the same as for one round.
 
-  Seven read `ledger_event`: the endings of the unjudged rounds come from one `RoundEndingLookup` per page read, not one read per round, the controller hands the project names it read to the shell as `project_names`, one read finds the handed-over tasks for the You count, and the project filter's built projects seek only the newest build step (#5085).
+  Six read `ledger_event`: the endings of the unjudged rounds come from one `RoundEndingLookup` per page read, not one read per round, the controller hands the project names it read to the shell as `project_names`, one read finds the handed-over tasks for the You count, the project filter's built projects seek only the newest build step (#5085), and the filter's reviewed projects come from one read of the `review_started` rows alone.
 
   Two more read the outage notices and the drains in effect (#4632) for the You count, and the last two the kept build state's position and its tasks (`CurrentBuildTasks::all()`).
 

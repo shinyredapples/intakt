@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Domain\ProjectOrder;
-use Intakt\Core\Dashboard\Domain\ProjectSummary;
-use Intakt\Core\Dashboard\Domain\ReviewSummary;
+use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Twig\Attribute\AsTwigFunction;
 
 final readonly class FilterProjects
@@ -36,15 +35,13 @@ final readonly class FilterProjects
     {
         // A project with build work and no review yet is listed too, because the board shows its asleep octopus only while the filter shows that project (#2732), and a configured one, because its card on the Projects page links to the choice of it; in name order, because the order of first reviews means nothing to a reader looking for one project in a long list.
         return ProjectOrder::sorted([...array_map(
-            static fn (ProjectSummary $project): string => $project->name,
-            ProjectSummary::fromReviews($this->reviews->newestFirst()),
+            static fn (ReviewedRound $first): string => $first->project,
+            $this->reviews->firstRoundOfEachProject(),
         ), ...$this->reviews->builtProjects(), ...$this->configured->names(), ...$shown]);
     }
 
     public function isFirstRoundOf(string $round, string $project): bool
     {
-        $rounds = array_filter($this->reviews->newestFirst(), static fn (ReviewSummary $review): bool => $review->project === $project);
-
-        return $round === array_last($rounds)?->round;
+        return array_any($this->reviews->firstRoundOfEachProject(), static fn (ReviewedRound $first): bool => $first->project === $project && $first->round === $round);
     }
 }
