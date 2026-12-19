@@ -76,7 +76,7 @@ Intakt finds them in your project's config, your `compose.yaml`, the services yo
 
 ## Can reviewers use them?
 
-Planned, not built yet: today a reviewer reads the change and runs nothing. With a container engine set, the `probes:` line says whether Intakt's test probe runs. With `INTAKT_CONTAINER_ENGINE=docker`, each Claude Code or Codex reviewer works in its own review job, with a read-only copy of the commit under review, and reaches only its AI company.
+With `INTAKT_CONTAINER_ENGINE=docker`, each Claude Code or Codex reviewer works in its own review job, with a read-only copy of the commit and only its AI company to reach. It can hand a PHP probe to Intakt, which runs it offline within a budget and shows its output on the finding. The sidecars below are planned.
 
 Once built, a review job gets the same sidecars as the check job, so a reviewer can:
 - run the project's tests against a **real database**;
