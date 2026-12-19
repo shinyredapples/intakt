@@ -76,8 +76,9 @@ final readonly class PublishReviewCyclesHandOverHandler
             return;
         }
 
-        if ($this->publish($command)) {
-            $this->record($command);
+        $inForce = $this->atTheLimitOf($handedOver, $command);
+        if ($this->publish($inForce)) {
+            $this->record($inForce);
         }
     }
 
@@ -94,13 +95,23 @@ final readonly class PublishReviewCyclesHandOverHandler
 
     private function names(RecordedEvent $recorded, PublishReviewCyclesHandOver $command): bool
     {
+        $payload = $this->payloadOf($recorded);
+
+        return $command->project === ($payload['project'] ?? null) && $command->change === ($payload['change'] ?? null) && $command->head === ($payload['head'] ?? null);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function payloadOf(RecordedEvent $recorded): array
+    {
         try {
             $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            return false;
+            return [];
         }
 
-        return is_array($payload) && $command->project === ($payload['project'] ?? null) && $command->change === ($payload['change'] ?? null) && $command->head === ($payload['head'] ?? null);
+        return is_array($payload) ? $payload : [];
     }
 
     // Any spelling of the change, because a hand-over names the change as the lane queued it, and a verdict on its head after the hand-over is the newer answer.
@@ -109,6 +120,14 @@ final readonly class PublishReviewCyclesHandOverHandler
         $at = $handedOver->recordedAt;
 
         return array_any($this->rounds->ofEverySpelling($command->project, $command->change), static fn (ReviewRound $round): bool => $command->head === $round->headHash() && ($round->publishedAt() ?? $at) > $at);
+    }
+
+    // The limit of the head's newest hand-over row, because a command queued for an earlier hand-over of the head must not publish that one's numbers once the head was handed over again; a row written before hand-overs recorded their limit leaves the command's, which the catch-up took from the operator's confirmed value.
+    private function atTheLimitOf(RecordedEvent $handedOver, PublishReviewCyclesHandOver $command): PublishReviewCyclesHandOver
+    {
+        $limit = $this->payloadOf($handedOver)['limit'] ?? null;
+
+        return is_int($limit) && $limit >= 1 ? new PublishReviewCyclesHandOver($command->project, $command->change, $command->head, $limit) : $command;
     }
 
     private function publish(PublishReviewCyclesHandOver $command): bool

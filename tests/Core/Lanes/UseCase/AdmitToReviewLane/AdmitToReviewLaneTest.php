@@ -457,6 +457,35 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame(['Review cycles used up (4 of 4); handed over to the Maintainer'], array_values(array_filter(array_map(static fn (array $write): mixed => $write[1]['description'] ?? null, $github->writes), static fn (mixed $description): bool => null !== $description)));
     }
 
+    public function testAHeadPutBackAndHandedOverAgainUnderFiveShowsFiveInItsCommentItsStatusAndItsRecord(): void
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        $this->recordsTo = $ledger;
+        $this->limit = 4;
+        $this->queueChange('spent', self::PULL, self::HEAD);
+        $this->cyclesCompleted(['spent' => 6]);
+        $github = $this->openOnTheHead();
+        $this->admit(['spent' => self::GREEN], 1);
+        $this->deliverHandOversTo($github, $ledger);
+        $this->handOvers->queued = [];
+        self::assertTrue($this->heads()->returnHandedOver('spent', new ChangeId(self::PULL), $this->clock->now()));
+        $this->limit = 5;
+
+        $this->admit(['spent' => self::GREEN], 1);
+        $caughtUp = new QueuedCycleHandOvers();
+        new CatchUpCycleHandOvers($this->heads(), $ledger, $caughtUp, new NullLogger(), 0)->catchUpIn('spent');
+        $this->deliverHandOversTo($github, $ledger);
+
+        $five = 'Review cycles used up (5 of 5); handed over to the Maintainer';
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
+        self::assertSame([
+            ['PATCH '.self::API.'/issues/comments/1', ['body' => '**Review by Intakt** (head 111111111111) '.$five."\n\n".$marker]],
+            ['POST '.self::API.'/statuses/'.self::HEAD, ['state' => 'error', 'context' => 'intakt/review', 'description' => $five]],
+        ], array_slice($github->writes, 2));
+        self::assertSame(['project' => 'spent', 'change' => self::PULL, 'head' => self::HEAD, 'limit' => 5], json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandoverPublished)?->event->payload, true, flags: JSON_THROW_ON_ERROR));
+        self::assertCount(1, $caughtUp->queued);
+    }
+
     public function testAHeadAtTheLimitQueuesOneHandOverPublicationWithTheConfiguredLimitThoughMoreCyclesWereCompleted(): void
     {
         $this->queue('spent');

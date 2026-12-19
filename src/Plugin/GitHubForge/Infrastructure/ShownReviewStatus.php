@@ -10,6 +10,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\VerdictPublication;
 use JsonException;
+use stdClass;
 
 // Read from the commit's combined status, which holds the newest status of each context, because a hand-over caught up on every pass must find the status an earlier pass wrote and write none again.
 final readonly class ShownReviewStatus
@@ -46,10 +47,9 @@ final readonly class ShownReviewStatus
     {
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             [$statuses, $hasNextPage] = $this->statusesAt($address, $verdict, $page);
-            if (array_any($statuses, static fn (mixed $status): bool => is_array($status)
-                && GitHubForge::STATUS_CONTEXT === ($status['context'] ?? null)
-                && $verdict->status->value === ($status['state'] ?? null)
-                && $verdict->description === ($status['description'] ?? null))) {
+            if (array_any($statuses, static fn (stdClass $status): bool => GitHubForge::STATUS_CONTEXT === ($status->context ?? null)
+                && $verdict->status->value === ($status->state ?? null)
+                && $verdict->description === ($status->description ?? null))) {
                 return true;
             }
 
@@ -61,8 +61,9 @@ final readonly class ShownReviewStatus
         throw new ForgeWriteFailed(sprintf('GitHub listed the head\'s statuses on more than %d pages.', self::MAX_PAGES));
     }
 
+    // Decoded keeping objects, because an associative decode turns `{}` and `[]` into the same empty array and would take an object in place of the list for a list without Intakt's status.
     /**
-     * @return array{array<mixed>, bool}
+     * @return array{list<stdClass>, bool}
      *
      * @throws ForgeWriteFailed
      */
@@ -70,13 +71,27 @@ final readonly class ShownReviewStatus
     {
         try {
             $read = $this->calls->readInPlace($address->repositoryPath().'/commits/'.$verdict->head->hash.'/status', ['per_page' => self::PAGE_SIZE, 'page' => $page]);
-            $combined = json_decode($read->body, true, flags: JSON_THROW_ON_ERROR);
+            $combined = json_decode($read->body, false, flags: JSON_THROW_ON_ERROR);
+
+            return [$this->listedIn($combined), $read->hasNextPage];
         } catch (ForgeReadFailed|JsonException $failure) {
             throw new ForgeWriteFailed('The head\'s statuses could not be read before the hand-over: '.$failure->getMessage(), 0, $failure);
         }
+    }
 
-        $statuses = is_array($combined) ? ($combined['statuses'] ?? null) : null;
+    // Every row an object, because a row that cannot be read might be Intakt's status, so a listing with one is no proof the status is missing.
+    /**
+     * @return list<stdClass>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function listedIn(mixed $combined): array
+    {
+        $statuses = $combined instanceof stdClass ? ($combined->statuses ?? null) : null;
+        if (!is_array($statuses) || !array_is_list($statuses)) {
+            throw new ForgeReadFailed('GitHub answered the read of the head\'s statuses without a list of statuses.');
+        }
 
-        return is_array($statuses) ? [$statuses, $read->hasNextPage] : throw new ForgeWriteFailed('GitHub answered the read of the head\'s statuses without a list of statuses.');
+        return array_map(static fn (mixed $status): stdClass => $status instanceof stdClass ? $status : throw new ForgeReadFailed('GitHub listed a status of the head that is not an object.'), $statuses);
     }
 }

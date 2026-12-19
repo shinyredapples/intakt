@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\HandOverComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
@@ -53,17 +54,20 @@ final readonly class GitHubForges
 
     public function over(GitHubCalls $calls, CheckedInstallationTokens $checked): GitHubForge
     {
+        $comments = new PostedComments($calls, $checked, self::APP_ID);
+
         return new GitHubForge(
             $calls,
             $checked,
             new SecretScan(dirname(__DIR__, 3), 'gitleaks'),
-            new PostedComments($calls, $checked, self::APP_ID),
+            $comments,
             new VerdictLocks($this->locks),
             $this->app,
             new PullRequestOpenFindings($calls, $checked),
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
             new WatchedRepositories([]),
             new ShownReviewStatus(new PartIssueCalls($calls, $checked, new NextLinks())),
+            new HandOverComments($comments, new PartIssueCalls($calls, $checked, new NextLinks())),
         );
     }
 }

@@ -47,11 +47,42 @@ final readonly class PostedComments
         $bodies = [];
         foreach ($byMarker as $marker => $comments) {
             foreach ($this->notYetPosted($address, $marker, $comments) as $comment) {
-                $bodies[] = $comment."\n\n".$marker;
+                $bodies[] = self::marked($comment, $marker);
             }
         }
 
         return $bodies;
+    }
+
+    // One home for the posted form, because a hand-over compares the comment it finds with the one it would post.
+    public static function marked(string $comment, string $marker): string
+    {
+        return $comment."\n\n".$marker;
+    }
+
+    // The ids of this App's comments that end in the marker and say something else, so a hand-over can bring them to its own line; a comment GitHub lists without an id fails the write, because it cannot be edited and must not stay.
+    /**
+     * @return list<int>
+     *
+     * @throws ForgeWriteFailed
+     */
+    public function postedWithAnotherText(PullRequestAddress $address, string $marker, string $comment): array
+    {
+        $ids = [];
+        for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
+            $comments = $this->page($address, $page);
+            foreach ($comments as $posted) {
+                if ($this->isOwnCommentWith($posted, $marker) && !$this->reads($posted, self::marked($comment, $marker))) {
+                    $ids[] = $this->idOf($posted);
+                }
+            }
+
+            if (count($comments) < self::PAGE_SIZE) {
+                return $ids;
+            }
+        }
+
+        throw new ForgeWriteFailed('The pull request holds more comments than this forge reads before a post.');
     }
 
     private function holdsMarker(PullRequestAddress $address, string $marker): bool
@@ -133,5 +164,20 @@ final readonly class PostedComments
 
         // `{}` decodes to the same empty array as `[]`, so only the answer's first character tells an empty object from an empty list.
         return is_array($comments) && array_is_list($comments) && str_starts_with(ltrim($body), '[') ? $comments : throw new ForgeWriteFailed('GitHub answered a comment listing that is not a list.');
+    }
+
+    // Line endings and outer whitespace aside, because GitHub may store them differently than they were sent, and that is no other text.
+    private function reads(mixed $posted, string $body): bool
+    {
+        $text = is_array($posted) && is_string($posted['body'] ?? null) ? $posted['body'] : '';
+
+        return trim(str_replace("\r\n", "\n", $text)) === trim($body);
+    }
+
+    private function idOf(mixed $posted): int
+    {
+        $id = is_array($posted) ? ($posted['id'] ?? null) : null;
+
+        return is_int($id) ? $id : throw new ForgeWriteFailed('GitHub listed a hand-over comment without an id, so it cannot be brought to the current text.');
     }
 }

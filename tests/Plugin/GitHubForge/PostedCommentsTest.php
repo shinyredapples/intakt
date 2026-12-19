@@ -66,6 +66,36 @@ final class PostedCommentsTest extends TestCase
         self::assertSame([], $this->toPost($this->comments($this->listing([1 => [$posted]]))));
     }
 
+    public function testTheAppsMarkedCommentWithAnotherTextIsNamedByItsId(): void
+    {
+        $older = ['id' => 41, 'body' => "An older text.\n\n".self::MARKER, 'performed_via_github_app' => ['id' => self::APP_ID]];
+        $pages = [1 => $this->others(100), 2 => [$older, $this->postedBy(54321)]];
+
+        self::assertSame([41], $this->comments($this->listing($pages))->postedWithAnotherText($this->address(), self::MARKER, self::COMMENT));
+    }
+
+    public function testTheAppsMarkedCommentWithTheSameTextInOtherLineEndingsIsNotNamed(): void
+    {
+        $posted = ['id' => 41, 'body' => self::COMMENT."\r\n\r\n".self::MARKER."\n", 'performed_via_github_app' => ['id' => self::APP_ID]];
+
+        self::assertSame([], $this->comments($this->listing([1 => [$posted]]))->postedWithAnotherText($this->address(), self::MARKER, self::COMMENT));
+    }
+
+    public function testAMarkedCommentWithAnotherTextListedWithoutAnIdFailsTheWrite(): void
+    {
+        $older = ['body' => "An older text.\n\n".self::MARKER, 'performed_via_github_app' => ['id' => self::APP_ID]];
+
+        $this->expectException(ForgeWriteFailed::class);
+        $this->expectExceptionMessage('without an id');
+        $this->comments($this->listing([1 => [$older]]))->postedWithAnotherText($this->address(), self::MARKER, self::COMMENT);
+    }
+
+    public function testThirtyFullPagesFailTheSearchForACommentWithAnotherText(): void
+    {
+        $this->expectException(ForgeWriteFailed::class);
+        $this->comments($this->listing(array_fill(1, 30, $this->others(100))))->postedWithAnotherText($this->address(), self::MARKER, self::COMMENT);
+    }
+
     public function testNoCommentToPostReadsNothing(): void
     {
         $comments = $this->comments(static fn (): ResponseInterface => throw new LogicException('No comment, no read.'));

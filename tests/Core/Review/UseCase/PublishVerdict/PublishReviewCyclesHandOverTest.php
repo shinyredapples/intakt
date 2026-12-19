@@ -23,6 +23,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\VerdictPublication;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\HandOverComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\ShownReviewStatus;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -30,6 +31,7 @@ use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
@@ -39,6 +41,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(PublishReviewCyclesHandOverHandler::class)]
 #[CoversClass(PublishReviewCyclesHandOver::class)]
 #[CoversClass(ShownReviewStatus::class)]
+#[CoversClass(HandOverComments::class)]
 #[CoversClass(VerdictsWhileOpen::class)]
 #[CoversClass(VerdictPublication::class)]
 #[UsesClass(LoopReviewComment::class)]
@@ -53,6 +56,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
     private const string API = 'https://api.github.com/repos/acme/widgets';
     private const string HEAD = 'abcdef0123456789abcdef0123456789abcdef01';
     private const string LINE = 'Review cycles used up (4 of 4); handed over to the Maintainer';
+    private const string SEVEN = 'Review cycles used up (7 of 7); handed over to the Maintainer';
     private const string STATUS = 'POST '.self::API.'/statuses/'.self::HEAD;
     private const string COMMENT = 'POST '.self::API.'/issues/7/comments';
 
@@ -164,11 +168,151 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         }
     }
 
+    #[DataProvider('statusListsThatAreNoListOfObjects')]
+    public function testAStatusListThatIsNoListOfObjectsFailsThePublicationWithoutWritingAStatus(string $list): void
+    {
+        $this->github->statusList = $list;
+
+        $this->expectException(ForgeWriteFailed::class);
+        try {
+            $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+        } finally {
+            self::assertSame([self::COMMENT], array_column($this->github->writes, 0));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function statusListsThatAreNoListOfObjects(): iterable
+    {
+        yield 'a null row' => ['[null]'];
+        yield 'a null row after a status' => ['[{"context":"ci/other","state":"success"},null]'];
+        yield 'a row that is a list' => ['[[]]'];
+        yield 'an empty object in place of the list' => ['{}'];
+        yield 'an object of statuses in place of the list' => ['{"0":{"context":"ci/other"}}'];
+        yield 'no list at all' => ['null'];
+    }
+
+    public function testAnEmptyStatusListLeavesTheStatusToBeWritten(): void
+    {
+        $this->github->statusList = '[]';
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
     public function testTheDescriptionNamesTheLimitTheHandOverCarriesInBothPlaces(): void
     {
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(7);
+
         $this->handler(['alpha' => 'reviewer-for-loop'])(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
 
         self::assertSame('Review cycles used up (7 of 7); handed over to the Maintainer', $this->github->writes[1][1]['description'] ?? null);
+    }
+
+    public function testACommandQueuedAtAnEarlierLimitPublishesAndRecordsTheLimitOfTheNewestHandOver(): void
+    {
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(7);
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.self::SEVEN."\n\n".$this->marker()]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::SEVEN]],
+        ], $this->github->writes);
+        self::assertSame([7], $this->recordedLimits());
+    }
+
+    public function testAHandOverRowWithoutALimitLeavesTheLimitTheCommandCarries(): void
+    {
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverWith(['cycles' => 5]);
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([self::LINE, [4]], [$this->github->writes[1][1]['description'] ?? null, $this->recordedLimits()]);
+    }
+
+    public function testASecondHandOverOfTheHeadAtAnotherLimitRewritesTheCommentBeforeTheStatusAndTheRecord(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $handler($this->handOver());
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(7);
+
+        $handler(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
+
+        self::assertSame([
+            ['PATCH '.self::API.'/issues/comments/1', ['body' => '**Review by Intakt** (head abcdef012345) '.self::SEVEN."\n\n".$this->marker()]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::SEVEN]],
+        ], array_slice($this->github->writes, 2));
+        self::assertSame([4, 7], $this->recordedLimits());
+    }
+
+    public function testASecondHandOverOfTheHeadAtTheSameLimitWritesNeitherACommentNorAStatus(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $handler($this->handOver());
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(4);
+
+        $handler($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
+    public function testARefusedRewriteOfTheCommentFailsThePublicationBeforeTheStatusAndTheRecord(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $handler($this->handOver());
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(7);
+        $this->github->refuseOnce('/issues/comments/1', 502);
+
+        try {
+            $handler(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
+            self::fail('A refused rewrite must fail the publication for Messenger to retry.');
+        } catch (ForgeWriteFailed) {
+        }
+
+        self::assertSame([[self::COMMENT, self::STATUS, 'PATCH '.self::API.'/issues/comments/1'], [4]], [array_column($this->github->writes, 0), $this->recordedLimits()]);
+    }
+
+    public function testARewriteCutOffBeforeItsStatusGetsOnlyTheStatusOnTheRedelivery(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $handler($this->handOver());
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(7);
+        $this->github->refuseOnce('/statuses/'.self::HEAD, 502);
+        try {
+            $handler(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
+            self::fail('A refused status must fail the publication for Messenger to retry.');
+        } catch (ForgeWriteFailed) {
+        }
+
+        $handler(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
+
+        self::assertSame([self::STATUS], array_slice(array_column($this->github->writes, 0), 4));
+        self::assertSame([4, 7], $this->recordedLimits());
+    }
+
+    public function testASecondHandOverOfAHeadThatMovedOnLeavesTheEarlierCommentAsItIs(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $handler($this->handOver());
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOverAt(7);
+        $this->github->pull = ['head' => ['sha' => str_repeat('b', 40)]];
+
+        $handler(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
+
+        self::assertSame([[self::COMMENT, self::STATUS], [4]], [array_column($this->github->writes, 0), $this->recordedLimits()]);
+        self::assertSame(['info'], array_column($this->github->log->cleanLogs(), 0));
     }
 
     public function testAPublishedHandOverIsRecordedWithItsLimit(): void
@@ -327,6 +471,34 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
     {
         $payload = json_encode(['project' => 'alpha', 'change' => $change, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 4, 'limit' => 4], JSON_THROW_ON_ERROR);
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, 'alpha'))->succeeded());
+    }
+
+    // Seven cycles completed, so the same count is out of cycles under each limit a test hands the head over at.
+    private function recordHandOverAt(int $limit): void
+    {
+        $this->recordHandOverWith(['cycles' => 7, 'limit' => $limit]);
+    }
+
+    /**
+     * @param array<string, int> $numbers
+     */
+    private function recordHandOverWith(array $numbers): void
+    {
+        $payload = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', ...$numbers], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, 'alpha'))->succeeded());
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function recordedLimits(): array
+    {
+        $limits = [];
+        foreach ($this->fixture->ledger()->readOfKindAbout(LedgerEventKind::ReviewCyclesHandoverPublished, 'alpha') as $recorded) {
+            $limits[] = ((array) json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR))['limit'] ?? null;
+        }
+
+        return $limits;
     }
 
     private function recordMissedCiStart(): void

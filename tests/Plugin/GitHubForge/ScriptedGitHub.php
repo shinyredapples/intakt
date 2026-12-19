@@ -85,6 +85,9 @@ final class ScriptedGitHub
     // Contexts of other checks listed before Intakt's on every commit, so a test can push Intakt's status past the first page of a combined status.
     public int $otherStatusContexts = 0;
 
+    // Raw JSON answered as the `statuses` of every combined status, because a listing that is no list of objects must fail the read.
+    public ?string $statusList = null;
+
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
 
@@ -260,6 +263,10 @@ final class ScriptedGitHub
             return new MockResponse('{"message":"Bad gateway"}', ['http_code' => 502]);
         }
 
+        if (null !== $this->statusList) {
+            return new MockResponse('{"statuses":'.$this->statusList.'}', ['http_code' => 200]);
+        }
+
         $newest = [];
         for ($other = 1; $other <= $this->otherStatusContexts; ++$other) {
             $newest['ci/other-'.$other] = ['context' => 'ci/other-'.$other, 'state' => 'success', 'description' => 'Passed'];
@@ -297,7 +304,14 @@ final class ScriptedGitHub
 
         // Stamped with the App's id, because GitHub stamps a comment posted with an installation token so, and a retry counts only such a comment as its own.
         if (str_ends_with($url, '/comments')) {
-            $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
+            $this->comments[] = [...$payload, 'id' => count($this->comments) + 1, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
+        }
+
+        // Before the pull request's own PATCH below, because an edited comment leaves the pull request's text alone.
+        if ('PATCH' === $method && 1 === preg_match('~/issues/comments/(\d+)$~', $url, $comment)) {
+            $this->comments[(int) $comment[1] - 1]['body'] = $payload['body'] ?? null;
+
+            return $this->created($method, $url);
         }
 
         if (1 === preg_match('~/statuses/([0-9a-f]+)$~', $url, $commit)) {
