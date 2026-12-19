@@ -186,7 +186,8 @@ final class BoardPageQueriesTest extends WebTestCase
         $row += ['id' => $round, 'project' => 'widgets', 'checkout_root' => '/checkouts/widgets', 'task' => 'Task', 'diff' => str_repeat(self::DIFF, 100)];
 
         foreach ($this->connection->createSchemaManager()->introspectTableColumnsByUnquotedName('review_round') as $column) {
-            $name = $column->getObjectName()->toString();
+            // The identifier's value, because toString() quotes a keyword such as state, which would then be added a second time.
+            $name = $column->getObjectName()->getIdentifier()->getValue();
 
             if (!array_key_exists($name, $row) && $column->getNotnull() && null === $column->getDefault()) {
                 $row[$name] = in_array($column->getTypeName(), ['integer', 'smallint', 'bigint', 'boolean'], true) ? 0 : '';
