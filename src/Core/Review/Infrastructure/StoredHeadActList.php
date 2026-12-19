@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\HeadActList;
+use Intakt\Core\Review\Domain\BuilderFeedback;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -28,6 +29,6 @@ final readonly class StoredHeadActList implements HeadActList
             return [];
         }
 
-        return $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122()));
+        return new BuilderFeedback()->actListOf($this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122())));
     }
 }

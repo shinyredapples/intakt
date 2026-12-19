@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Domain\OwnerEvidence;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\TrackedFinding;
@@ -40,6 +41,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[UsesClass(DocsPartOfDiff::class)]
 #[UsesClass(OwnerProposals::class)]
+#[UsesClass(OwnerEvidence::class)]
 #[UsesClass(Panel::class)]
 #[UsesClass(PanelReviewer::class)]
 final class TechnicalWriterLaneTest extends KernelTestCase
@@ -160,6 +162,23 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split it now.', FixableBy::Builder, true, 'SOLID', null)], [], []));
 
         self::assertSame([[Severity::P3, FixableBy::Owner, true]], array_map(static fn (TrackedFinding $tracked): array => [$tracked->latest->severity, $tracked->latest->fixable_by, $tracked->latest->proposesToOwner()], $this->fixture->storedFindings(RoundFixture::CHANGE)));
+    }
+
+    public function testACodeReviewersFindingThatNeedsTheOwnerIsRecordedAsTheOwnersWithItsSeverity(): void
+    {
+        $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [new Finding('X', Severity::P2, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Builder, false, 'Needs the owner: E2', null)], [], []));
+
+        self::assertSame([[Severity::P2, FixableBy::Owner]], array_map(static fn (TrackedFinding $tracked): array => [$tracked->latest->severity, $tracked->latest->fixable_by], $this->fixture->storedFindings(RoundFixture::CHANGE)));
+    }
+
+    public function testARepeatOfOpenOwnerEvidenceThatDropsTheMarkerStaysTheOwners(): void
+    {
+        $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [new Finding('X', Severity::P2, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Builder, false, 'Needs the owner: E2', null)], [], []));
+        $this->startRound();
+
+        $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'PR.md', 1, null, 'E2 is still not proved.', FixableBy::Builder, true, 'Evidence', null)], [], []));
+
+        self::assertSame([[FixableBy::Owner, true]], array_map(static fn (TrackedFinding $tracked): array => [$tracked->latest->fixable_by, $tracked->latest->asksTheOwnerForEvidence()], $this->fixture->storedFindings(RoundFixture::CHANGE)));
     }
 
     public function testAFindingOfTheTechnicalWriterOnAPageIsStored(): void

@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\GoalpostRule;
+use Intakt\Core\Review\Domain\OwnerEvidence;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -57,6 +58,7 @@ final readonly class ReviewWithReviewerHandler
         private HeadCheckOfRound $checks,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
+        private OwnerEvidence $ownerEvidence = new OwnerEvidence(),
         private DocsPages $pages = new DocsPages(),
         private OpenFindingIds $ids = new OpenFindingIds(),
         private ReviewerLimits $limits = new ReviewerLimits(),
@@ -262,7 +264,7 @@ final readonly class ReviewWithReviewerHandler
 
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
-        $verdict = $this->ownerRoutingKept($counted, $brief->open);
+        $verdict = $this->ownerEvidence->applyToVerdict($this->ownerRoutingKept($counted, $brief->open));
         if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor))) {
             $this->progress->publishStopOf($reviewer);
         }
@@ -304,10 +306,10 @@ final readonly class ReviewWithReviewerHandler
      */
     private function ownerRoutingKept(Verdict $verdict, array $open): Verdict
     {
-        $proposals = $this->openProposals($open);
+        $owners = [...$this->openProposals($open), ...$this->openOwnerEvidence($open)];
 
         return $verdict->withFindings(array_map(
-            static fn (Finding $finding): Finding => $finding->repeat && isset($proposals[$finding->id]) ? $finding->withRoutingOf($proposals[$finding->id]) : $finding,
+            static fn (Finding $finding): Finding => $finding->repeat && isset($owners[$finding->id]) ? $finding->withRoutingOf($owners[$finding->id]) : $finding,
             $verdict->findings,
         ));
     }
@@ -327,5 +329,23 @@ final readonly class ReviewWithReviewerHandler
         }
 
         return $proposals;
+    }
+
+    // Kept like a proposal's routing, because a repeat that drops the marker must not hand the owner's evidence to the builder.
+    /**
+     * @param list<Finding> $open
+     *
+     * @return array<string, Finding>
+     */
+    private function openOwnerEvidence(array $open): array
+    {
+        $asked = [];
+        foreach ($open as $finding) {
+            if ($finding->asksTheOwnerForEvidence()) {
+                $asked[$finding->id] = $finding;
+            }
+        }
+
+        return $asked;
     }
 }
