@@ -268,6 +268,45 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container compiled with the removed project file survived');
     }
 
+    public function testAContainerCompiledWhileTheSweepRemovesTheCacheNeitherStopsTheStartNorIsRemoved(): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/var/cache/test/old-container', 'old');
+        $this->startEntrypoint(['PATH' => $this->interleavingRemoval().':'.$this->stubPrograms().':'.getenv('PATH'), 'LIVE_CACHE' => $this->directory.'/var/cache/test']);
+
+        $this->waitForTheServer();
+
+        self::assertFileExists($this->directory.'/var/cache/test/pools/written-during-the-sweep', 'the boot during the sweep lost what it compiled');
+        self::assertFileDoesNotExist($this->directory.'/var/cache/test/old-container', 'the old container survived the sweep');
+        self::assertSame([], glob($this->directory.'/var/cache/test.*'), 'the folder moved aside was left behind');
+        self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
+    }
+
+    public function testTheStartIsMarkedAsBuildingTheContainerUntilItsWarmupIsDone(): void
+    {
+        $this->startEntrypoint(['WARMUP_STATUS' => '1']);
+
+        $this->entrypoint->wait();
+
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertFileExists($this->directory.'/var/booting', 'the health check could boot the console during the rebuild');
+    }
+
+    public function testTheMarkOfTheRebuildIsGoneOnceTheStartHasBuiltTheContainer(): void
+    {
+        $this->startEntrypoint([]);
+
+        $this->waitForTheServer();
+
+        self::assertFileDoesNotExist($this->directory.'/var/booting');
+    }
+
+    public function testTheMarkOfTheRebuildIsGoneOnceTheDemoHasBuiltTheContainerAfterTheSeed(): void
+    {
+        $this->runTheDefaultDemo();
+
+        self::assertFileDoesNotExist($this->directory.'/var/booting');
+    }
+
     public function testAStartRemovesTheContainerCompiledIntoTheBuildDirectory(): void
     {
         new Filesystem()->dumpFile($this->directory.'/build/test/old-container', 'old');
@@ -1077,6 +1116,23 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertNotNull($sleep);
         new Filesystem()->dumpFile($folder.'/sleep', "#!/bin/bash\ncase \$1 in 0.1) set -- 0.3;; 1) echo 'the poll sleeps' >> \"\$CALLS\"; set -- ".self::SECONDS_TO_HOLD.";; esac\nexec ".escapeshellarg($sleep)." \"\$@\"\n");
         new Filesystem()->chmod($folder.'/sleep', 0755);
+
+        return $folder;
+    }
+
+    // A stand-in rm that takes a folder apart as rm -rf does (the entries first, then the folder), and lets a separate writer compile into the live cache folder LIVE_CACHE between the two, as a console that boots during the sweep does; the real rmdir then fails with "Directory not empty" when the folder emptied is the live one, so the test forces the order that stopped a start (#5285).
+    private function interleavingRemoval(): string
+    {
+        $folder = $this->directory.'/interleaving';
+        $finder = new ExecutableFinder();
+        $rm = $finder->find('rm');
+        $rmdir = $finder->find('rmdir');
+        $find = $finder->find('find');
+        self::assertNotNull($rm);
+        self::assertNotNull($rmdir);
+        self::assertNotNull($find);
+        new Filesystem()->dumpFile($folder.'/rm', "#!/bin/bash\nif [[ \$1 == -rf && -d \$2 ]]; then\n    ".escapeshellarg($find)." \"\$2\" -mindepth 1 -delete\n    ( mkdir -p \"\$LIVE_CACHE/pools\" && touch \"\$LIVE_CACHE/pools/written-during-the-sweep\" ) &\n    wait \$!\n    exec ".escapeshellarg($rmdir)." \"\$2\"\nfi\nexec ".escapeshellarg($rm)." \"\$@\"\n");
+        new Filesystem()->chmod($folder.'/rm', 0755);
 
         return $folder;
     }

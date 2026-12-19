@@ -41,7 +41,7 @@ The two secrets use the same mechanism (`kept_secret`, shared with the token) be
 
 The seed prints no review command, and neither does the start. In the demo branch the entrypoint removes `var/sample-ready` before anything else and touches it after the second container rebuild and the provider notes, so it exists only once the seed has run in this start.
 
-`docker/healthcheck.sh` (the image's `HEALTHCHECK` and compose's `healthcheck`) fails until `intakt:server:health` passes (see [Server status](server-status.md)) and the dashboard and that mark all answer, and without `INTAKT_SAMPLE_REPOSITORY` it needs the first two only. It asks for the dashboard under the host of `MERCURE_PUBLIC_URL` (a loopback name with `DASHBOARD_PORT`; see [Container image](container-image.md)).
+`docker/healthcheck.sh` (the image's `HEALTHCHECK` and compose's `healthcheck`) fails until that mark exists, `var/booting` is gone, `intakt:server:health` passes (see [Server status](server-status.md)) and the dashboard answers, and without `INTAKT_SAMPLE_REPOSITORY` it needs the last three only. It checks both marks first, so no health check boots the console while the entrypoint rebuilds the container. It asks for the dashboard under the host of `MERCURE_PUBLIC_URL` (a loopback name with `DASHBOARD_PORT`; see [Container image](container-image.md)).
 
 Once the web server and the workers are started, the entrypoint's one-second poll (the one that restarts ended consumers) also runs the health-command probe described in the next paragraph, until it passes or its attempts are used up. Asking from the poll instead of waiting before it keeps crashed consumers restarting while the server comes up. A start without `INTAKT_SAMPLE_REPOSITORY` never asks.
 

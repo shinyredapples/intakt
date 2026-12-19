@@ -63,7 +63,10 @@ if [[ -n ${HF_TOKEN:-} && -z ${OPENAI_COMPATIBLE_BASE_URL:-} && -z ${OPENAI_COMP
 fi
 
 READY_MARK=var/sample-ready
+# Kept until the last container rebuild below is done, because the health check boots the console, which would compile a container into the cache folder this start is removing (#5285).
+BOOT_MARK=var/booting
 mkdir -p var
+touch "$BOOT_MARK"
 rm -f "$READY_MARK"
 
 php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
@@ -98,9 +101,18 @@ rebuild_container() {
         echo "intakt: could not read the kernel's environment, so its old container cannot be removed" >&2
         exit 1
     fi
-    if [[ -n $cache ]]; then rm -rf "$(kernel_dir "$cache" "$env")"; else rm -rf "var/cache/$env"; fi
-    [[ -z $build ]] || rm -rf "$(kernel_dir "$build" "$env")"
+    if [[ -n $cache ]]; then sweep "$(kernel_dir "$cache" "$env")"; else sweep "var/cache/$env"; fi
+    [[ -z $build ]] || sweep "$(kernel_dir "$build" "$env")"
     php bin/console cache:warmup --no-interaction
+}
+
+# Moved aside before it is removed, because a console that boots meanwhile (a docker exec, a health check) writes into the folder by its name, and rm stops with "Directory not empty" when a file appears in the folder it empties; the boot then fills a new folder instead. The aside name comes from mktemp, so a folder an interrupted start left cannot collide with it.
+sweep() {
+    local aside
+    [[ -e $1 ]] || return 0
+    aside=$(mktemp -d "$1.old.XXXXXX")
+    mv -T "$1" "$aside"
+    rm -rf "$aside"
 }
 
 # Prints APP_ENV, APP_CACHE_DIR, APP_BUILD_DIR and INTAKT_CONTAINER_ENGINE as NAME=value, one per line, as bin/console sees them: Symfony Runtime loads the dotenv files with the runtime options bin/console gets (a dotenv_path, an APP_ENV a dotenv file sets), and a value in the environment wins. The environment is APP_ENV also when an env_var_name option names another variable, because bin/console passes APP_ENV to the kernel. A value with a control character ends the read before anything is printed, because a line break would read as two values and bash drops a NUL byte, so either would name another folder. Built from the options here instead of through vendor/autoload_runtime.php, which takes the project folder from where vendor really lies; the project folder is the working folder, as for bin/console in the image.
@@ -178,6 +190,7 @@ else
     rebuild_container
     check_startup_clis
 fi
+rm -f "$BOOT_MARK"
 
 # Before any process starts, because a restart, an update or a host reboot ends workers without their cleanup, and the job containers, egress proxies and networks they left would hold their names until a sweep by hand; what a live job holds keeps its lock and stays. Only for the Docker engine, so an install without one (the demo) starts without a socket.
 if [[ $container_engine == docker ]] && ! php bin/console intakt:job:sweep --no-interaction; then
