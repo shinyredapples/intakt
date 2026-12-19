@@ -463,7 +463,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame([], $this->cardNumbersIn($page, 'Done'));
     }
 
-    // Forced in just before the banners' whole-ledger read, because the cards must be placed from that same read, so the banners and the cards never show two moments of the ledger.
+    // Forced in just before the shared read of the placing rows and the banners' lines, because the cards must be placed from that same read, so the banners and the cards never show two moments of the ledger.
     public function testTheCardsArePlacedFromTheSameLedgerReadAsTheBanners(): void
     {
         $this->ledger->startRoundOf('41', 'round-1', 1);

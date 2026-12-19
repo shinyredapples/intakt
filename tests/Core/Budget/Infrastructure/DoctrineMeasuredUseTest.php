@@ -75,6 +75,18 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(30, $this->measured->of($this->claude('main'), UsageWindow::FiveHour, $decided)?->ageInSeconds);
     }
 
+    public function testADecisionSeesTheLatestReadingTakenAtOrBeforeItAndNotALaterOne(): void
+    {
+        $account = $this->claude('main');
+        $this->entities->persist(new WindowReadingRecord($this->weekly(10.0, '2026-11-05T00:00:00Z'), new DateTimeImmutable('2026-11-01T07:50:00Z')));
+        $this->entities->persist(new WindowReadingRecord($this->weekly(20.0, '2026-11-05T00:00:00Z'), new DateTimeImmutable('2026-11-01T10:00:00Z')));
+        $this->entities->flush();
+
+        self::assertSame(10.0, $this->measured->of($account, UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
+        self::assertSame(20.0, $this->measured->of($account, UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T10:00:00Z'))?->usage->usedPercent);
+        self::assertNull($this->measured->of($account, UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T07:00:00Z')));
+    }
+
     public function testAWindowWithoutAReadingHasNoMeasuredUse(): void
     {
         self::assertNull($this->measured->of($this->claude('main'), UsageWindow::Weekly));
