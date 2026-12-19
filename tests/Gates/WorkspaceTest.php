@@ -178,7 +178,7 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame(self::lines($ofTheFile), self::exceptionsWithoutTheirLine($sandbox->root));
     }
 
-    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
+    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a path built from a root folder by concatenation or interpolation, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
     public function testTheScanReportsEveryUnlistedRead(): void
     {
         $sandbox = $this->emptySandbox();
@@ -187,7 +187,13 @@ final class WorkspaceTest extends SandboxTestCase
         foreach (['bin/stand-in', 'bin/stand-in.sh', 'bin/stand-in-two', 'bin/stand-in+csv', 'bin/.stand-in', 'bin/sh', $delimited, $excused[1]] as $script) {
             $sandbox->write($script, "#!/bin/sh\n");
         }
-        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\nrequire 'bin/stand-in+csv';\nrequire 'bin/.stand-in';\n#!/bin/sh\nexec('/usr/bin/sh');\nexec('/workspace/bin/sh');\nrequire '{$delimited}';\n");
+        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\nrequire 'bin/stand-in+csv';\nrequire 'bin/.stand-in';\n#!/bin/sh\nexec('/usr/bin/sh');\nexec('/bin/sh');\nexec('/workspace/bin/sh');\nrequire '{$delimited}';\n".<<<'PHP'
+            exec($root.'/bin/stand-in');
+            exec($this->workspace->root . '/bin/stand-in');
+            exec($this->home.'/bin/stand-in-two');
+            exec("{$root}/bin/stand-in");
+            exec("$root/bin/stand-in");
+            PHP);
         $sandbox->write(self::GUARD, "<?php\n    private const array SCRIPTS_NAMED_BUT_NOT_USED = [\n        'bin/stand-in-two',\n    ];\nrequire 'bin/stand-in';\n");
         $sandbox->write($excused[0], "<?php\n{$excused[2]}\n{$excused[2]}\nrequire 'bin/stand-in';\n");
 
@@ -197,7 +203,12 @@ final class WorkspaceTest extends SandboxTestCase
             "config/gates/read.php: bin/sh: exec('/workspace/bin/sh');",
             "config/gates/read.php: bin/stand-in+csv: require 'bin/stand-in+csv';",
             "config/gates/read.php: bin/stand-in-two: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
+            'config/gates/read.php: bin/stand-in-two: exec($this->home.\'/bin/stand-in-two\');',
             "config/gates/read.php: bin/stand-in.sh: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
+            'config/gates/read.php: bin/stand-in: exec("$root/bin/stand-in");',
+            'config/gates/read.php: bin/stand-in: exec("{$root}/bin/stand-in");',
+            'config/gates/read.php: bin/stand-in: exec($root.\'/bin/stand-in\');',
+            'config/gates/read.php: bin/stand-in: exec($this->workspace->root . \'/bin/stand-in\');',
             $excused[0].': '.$excused[1].': '.$excused[2],
             $excused[0].": bin/stand-in: require 'bin/stand-in';",
             self::GUARD.": bin/stand-in: require 'bin/stand-in';",
@@ -368,10 +379,10 @@ final class WorkspaceTest extends SandboxTestCase
     {
         // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
         $read = (string) preg_replace('~->write\(\'bin/[^\']+\'~', '', $line);
-        // Because only names of scripts the repository holds count, vendor/bin/ tools fall away, and so does a name right after a `/` with no path segment before it or after /usr/ (a shebang or system path, decision 2 of #5247). The names themselves are searched, the longest first, so any character a file name may hold is read and a name that begins another one is not taken for it; a sentence's closing dot ends a name.
+        // Because only names of scripts the repository holds count, vendor/bin/ tools fall away, and so does a name right after a `/` with no path segment before it or after /usr/ (a shebang or system path, decision 2 of #5247), unless a concatenation (`.'/bin/`) or an interpolation (`$root/bin/`, `{$root}/bin/`) leads into that `/`: the path is then built from a root folder and reaches the repository's script (decision 1 of round 4). The names themselves are searched, the longest first, so any character a file name may hold is read and a name that begins another one is not taken for it; a sentence's closing dot ends a name.
         usort($scripts, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
         $names = implode('|', array_map(static fn (string $script): string => preg_quote($script, '~'), $scripts));
-        preg_match_all('~(?<!vendor/)(?<!usr/)(?<![^\w.-]/)(?<!^/)\b(?:'.$names.')(?![\w-]|\.\w)~', $read, $references);
+        preg_match_all('~(?<!vendor/)(?<!usr/)(?:(?<!/)|(?<=[\w.}-]/)|(?<=\.[\'"]/)|(?<=\. [\'"]/))\b(?:'.$names.')(?![\w-]|\.\w)~', $read, $references);
 
         return array_values(array_unique($references[0]));
     }
