@@ -83,7 +83,7 @@ Known limit: the canary is not part of the boot job. It runs through the local p
 
 The reason is the probe step's reason, or `the canary probe ended with exit code <n> without its line: <output>`, scrubbed to UTF-8 and redacted as a log line is. A query that throws is a broken path named by the exception's class and message.
 
-A ledger line that cannot be written is logged as the error `The probe canary could not be recorded, so the review goes on without it.`; nothing the canary does stops the review or sends a head back. No reviewer has a probe tool yet, so `probes_unavailable` is a record for the owner, not yet a note in a reviewer's prompt.
+A ledger line that cannot be written is logged as the error `The probe canary could not be recorded, so the review goes on without it.`; nothing the canary does stops the review or sends a head back. A reviewer in a review job runs a canary of its own before its first probe ([Review job](review-job.md#the-probe-tool)), so `probes_unavailable` is a record for the owner, not a note in a reviewer's prompt.
 
 Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both sides) and `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php`:
 

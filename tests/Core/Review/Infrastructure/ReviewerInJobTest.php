@@ -222,6 +222,15 @@ final class ReviewerInJobTest extends TestCase
         self::assertEquals(new Evidence(self::PROBE, "total: 2\n"), $verdict->findings[0]->evidence);
     }
 
+    public function testTheJobsPromptTellsTheReviewerHowToRunAProbeAndCiteIt(): void
+    {
+        $this->reviewInJob($this->approving());
+
+        self::assertStringContainsString('run_probe takes a PHP probe you wrote', $this->seen['prompt']);
+        self::assertStringContainsString('{"probe": "<the run>", "output": ""}', $this->seen['prompt']);
+        self::assertStringContainsString('a probe that ran to its end and printed something names its run, such as run-1; any other run is no evidence.', $this->seen['prompt']);
+    }
+
     // Redacted, because the reviewer writes the probe and holds the job's login.
     public function testTheJobsLoginInARecordedProbeIsRedactedFromTheEvidence(): void
     {
@@ -992,6 +1001,18 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame([], $this->mounted);
         self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/clones'), ['.', '..'])));
+    }
+
+    public function testATechnicalWritersJobGetsNoProbeToolWithEitherCli(): void
+    {
+        $this->docsJobVerdictOf($this->approving());
+        $claude = $this->seen;
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Docs));
+
+        foreach ([$claude, $this->seen] as $seen) {
+            self::assertStringNotContainsString('run_probe', $seen['prompt']);
+            self::assertStringNotContainsString(ProbeFolder::MOUNTED_AT, $seen['command']);
+        }
     }
 
     protected function setUp(): void

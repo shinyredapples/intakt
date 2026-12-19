@@ -12,13 +12,14 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
 - **Reads:** `readFiles` (every successful read), `completelyReadFiles` (a read whose own result shows the whole file, uncut) and a `codex` job's whole diff reads through the diff reader (`showsAWholeDiffRead()`) come from the CLI's own events, never from the model's text.
+- **Probes:** every job but a Technical writer's gets the `run_probe` tool (the docs lane has no probe tool and no probe mount), which hands a probe to Intakt through the job's output; Intakt runs it in the no-network probe sandbox within the reviewer's per-review budget and answers through a read-only folder of that job alone ([The probe tool](#the-probe-tool), #4555). The job's network is unchanged.
 - **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no tool that reads a file of the checkout, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
 
 ## The job
 
 `Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words; `ReviewerInJob` turns an unreadable answer from a CLI that exited cleanly into a key-safe `VerdictUnreadable`, which the vendor tries again in a new job (see [Review flow](review-flow.md)).
 
-The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
+The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)), the review's probes (`ReviewJobRequest::$probes`, a `JobProbes`, [The probe tool](#the-probe-tool)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
 `ReviewerInJob` runs a `codex` reviewer (#4488), and `JobRoute::takes()` routes one to it (#3401). The job's Codex has its shell off and reads no file of the checkout; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`), and, when the prompt cut that diff, the whole diff as a file it reads through the [diff reader](#the-diff-reader-for-codex) (#4905).
 
@@ -26,7 +27,7 @@ Its events show no read of the checkout, so its prompt ends with the schema of `
 
 For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
 
-With a diff file (`JobPrompt::withTheDiffIn()`) the tools sentence instead names `read_diff` as its one tool, which returns the named file whole, the advice becomes to read the part of the diff left out with `read_diff`, and `CUT_APPROVAL_REFUSED` becomes a sentence that lifts the refusal after one `read_diff` call returned the whole file.
+With a diff file (`JobPrompt::withTheDiffIn()`) the tools sentence instead names `read_diff` as its one tool that reads the change (beside the [probe tool](#the-probe-tool), which reads nothing), which returns the named file whole, the advice becomes to read the part of the diff left out with `read_diff`, and `CUT_APPROVAL_REFUSED` becomes a sentence that lifts the refusal after one `read_diff` call returned the whole file.
 
 A `claude_code` job's prompt keeps both and replaces the sentence that refuses an approval of cut input (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that lifts the refusal for a cut diff after one whole read of the named file.
 
@@ -59,13 +60,19 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 3. **Checkout:** resolved with `realpath`; a path that is no folder is an `InvalidArgumentException`. It must be a clone with a `.git` folder of its own (a worktree's `.git` file is refused by the script), made read-only by the job's mount.
 4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails; a failed removal leaves it. Its mode is 0600, as the login file's, under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
 
-   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*` and `reader-*` files in `var/prompts/` that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`): the worker holds it until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
-5. **Job** (`JobRunner::run()`): the image; read-only inputs: `/input/checkout`, `/input/prompt.md`, `/input/login` for any request with a login, and the reader `/input/read-review-diff.mjs` only for a `codex` request with a diff file; the command `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model> [/input/login] [<diff file name> [/input/read-review-diff.mjs]]` ([The cut diff as a file](#the-cut-diff-as-a-file), [The diff reader for Codex](#the-diff-reader-for-codex)); the script's text, read from the project per job; the allowlist of step 1; 4 GiB of memory, 2 CPUs and the request's time limit.
+   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*` and `probes-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
+
+   The worker holds that lock until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
+
+5. **Job** (`JobRunner::run()`): the image; read-only inputs: `/input/checkout`, `/input/prompt.md`, `/input/login` for any request with a login, the reader `/input/read-review-diff.mjs` only for a `codex` request with a diff file, and the probe folder `/input/probes` for a request with probes. Then the script's text, read from the project per job; the allowlist of step 1, the same with probes as without; 4 GiB of memory, 2 CPUs and the request's time limit.
+
+   The command is `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model> [/input/login] [<diff file name> [/input/read-review-diff.mjs [/input/probes]]]`. A request with probes fills the login, diff file name and reader slots, each empty when it has none ([The cut diff as a file](#the-cut-diff-as-a-file), [The diff reader for Codex](#the-diff-reader-for-codex), [The probe tool](#the-probe-tool)).
    - The job id is `review-<first 40 hex digits of the SHA-256 of the length-prefixed project, head, reviewer and provider>`, so a second run of the same reviewer on the same head while one runs is refused as already running.
    - The time limit is at most 1800 seconds (`JobReview::LONGEST_SECONDS`, builder's choice until T60). `SymfonyAiVendor` lowers it to the time left in the reviewer's hold (`ReviewCeiling::SECONDS` since the start of `review()`) minus a setup margin of 300 seconds for the clone and the work around the job, and starts no retry once only the margin is left.
    - The first attempt reads the time left once, before it reserves its usage. A retry checks it before its reservation and reads it again after it: that reading is the job's limit, and at 0 or less no job starts, the reservation is settled with no usage and the first failure stands.
    - The 300-second margin bounds nothing: the clone and checkout commands have time limits of their own and can take longer.
    - A job with a login has the login as a third read-only input, at `/input/login`, which is also the script's last argument.
+
 6. **Outcome**, read from the job's output only:
    - `The review job ran out of memory.` or `ran out of time.` when the engine stopped it, and `left an output the runner refuses to read.` for `JobOutputRefused`, whatever the output says. A stopped job's `ReviewJobFailure::$stage` is `before_the_cli` only when there is a `review.log` and nothing shows the CLI (the script's `<provider> started` or `<provider> exited with <status>` line, or anything in `answer`, which only the CLI writes to), and `after_the_cli` otherwise;
    - a stopped job without a log and a refused output are `after_the_cli`, because nothing shows whether the CLI ran, and a call taken as free could have been paid (a refused output is never read, so a refusal in its log is not reported);
@@ -116,13 +123,13 @@ As in the app's own process, a line of the answer that is no event is skipped, a
 
 ## In the container
 
-`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader>]]]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`, and `node` for a `codex` job given a diff file) runs as the job's command after the [start check](job-containers.md#start-check).
+`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder>]]]]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`, and `node` for a `codex` job given a diff file and for a job given a probe folder) runs as the job's command after the [start check](job-containers.md#start-check).
 
 It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`.
 
 Each of the script's lines starts after a line end of its own, because git or the CLI may have left its last error without one.
 
-Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status (with 1 when its exit line cannot be written), so the CLI can never end the job with the code of a refused checkout. Five to eight arguments are needed (`refused: usage: ...` otherwise).
+Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status (with 1 when its exit line cannot be written), so the CLI can never end the job with the code of a refused checkout. Five to nine arguments are needed (`refused: usage: ...` otherwise).
 
 When the log cannot be opened or the `<provider> started` line cannot be written, the script exits with 1 too and runs no CLI; the log then holds no reason.
 
@@ -161,13 +168,16 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
    - `ls-files --others --exclude-per-directory=.gitignore` must print nothing (`the checkout has untracked files`), or, with a diff file name, nothing but that name. It reads only the `.gitignore` files in the checkout, never `.git/info/exclude` or a global excludes file, so `*` in `info/exclude` hides nothing; a file the head's `.gitignore` ignores, such as `vendor/`, is allowed.
    - With a diff file name (see [The cut diff as a file](#the-cut-diff-as-a-file)), `<checkout>/<name>` must be a regular file and not a link (`the diff file is not a regular file`), and `ls-files --others -- <name>`, with no ignore rule at all, must print exactly the name (`the diff file is a path the head holds`), so a path the head tracks is refused also when the head's `.gitignore` hides the name.
    - A `.gitignore` the head does not hold could ignore itself and what it hides, so `ls-files --others --ignored --directory --exclude-per-directory=.gitignore` must list no `.gitignore` (`the checkout has a .gitignore the head does not hold`, or `the ignored files cannot be searched` when `grep` fails). An ignored folder such as `vendor/` is listed as one entry, so a package's own `.gitignore` in it is allowed.
+
 9. **The CLI** runs in the checkout (entered after the prompt is opened and the output folder's path is made absolute, so relative paths keep naming the same files) with the prompt file on its standard input:
-   - `claude_code`: `claude -p --model <model> --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk --allowedTools 'Read(//input/checkout/**)' --disallowedTools <rules> --setting-sources '' --strict-mcp-config --no-session-persistence`, with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: only reads of the checkout, and no user, project or local settings and no MCP server.
+   - `claude_code`: `claude -p --model <model> --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk --allowedTools 'Read(//input/checkout/**)' --disallowedTools <rules> --setting-sources '' --strict-mcp-config --no-session-persistence`, with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: only reads of the checkout, and no user, project or local settings and no MCP server but the probe tool when a probe folder is given (`--mcp-config` naming `intakt_probe` alone and a second allow rule, `mcp__intakt_probe__run_probe`, [The probe tool](#the-probe-tool)).
 
      A read rule covers `Grep` and `Glob` too, and `dontAsk` refuses what no rule allows, a committed link out of the checkout included. The `--disallowedTools` rules are `Read` rules for the login and prompt files, the output folder, `HOME`, `/proc`, `/dev` and `/sys`.
 
      `stream-json` with `--verbose` writes each event as a line, so the answer shows the CLI's `Read` calls and their results, and the usage of its final `result`.
-   - `codex`: `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable <feature>... --model <model> --config web_search="disabled" -`, the same features switched off as for the in-process Codex reviewer (`IsolatedCodexCli`): `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks`. With a diff file, four `--config` settings before the `-` add the diff reader as its one MCP server ([The diff reader for Codex](#the-diff-reader-for-codex)); without one it has no MCP server.
+   - `codex`: `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable <feature>... --model <model> --config web_search="disabled" -`, the same features switched off as for the in-process Codex reviewer (`IsolatedCodexCli`): `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks`.
+
+     With a diff file, four `--config` settings before the `-` add the diff reader as an MCP server ([The diff reader for Codex](#the-diff-reader-for-codex)); with a probe folder, five more add the probe tool ([The probe tool](#the-probe-tool)); with neither it has no MCP server.
 
 `HOME` and `TMPDIR` are the job's own tmpfs work area.
 
@@ -198,16 +208,90 @@ The job's Codex has no tool of its own that reads a file, so the script gives it
 1. **Mount.** For a `codex` request with `ReviewJobRequest::$diffFile`, `ReviewJob` copies the reader from beside `review.sh` into `var/prompts/reader-<random>.mjs` (mode 0600, removed after the job and by the same sweep as the prompt), mounts it read-only at `/input/read-review-diff.mjs` (`ReviewJob::DIFF_READER`) and passes that path as the script's eighth argument.
 
    A copy, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path. A `claude_code` request never gets it.
+
 2. **Refusals before the CLI.** Before the checkout checks:
    - a `codex` diff file without the eighth argument is `a diff file for codex needs the diff reader`;
    - an eighth argument for `claude_code` is `a diff reader is given to codex alone`;
    - a reader that is a link or no readable regular file is `the diff reader cannot be read`.
 
    After them, `command -v node` must give an absolute path (`the image has no node`). The paths of node, the reader and `<checkout>/<diff file>` (made absolute) become TOML strings, so a double quote, backslash or control character in one is refused (`the diff reader cannot be given a path with a quote, a backslash or a control character`).
+
 3. **Codex settings.** `mcp_servers.intakt_diff.command` (node's path), `args` (the reader and the diff file), `enabled_tools=["read_diff"]` and `required=true`, so a reader that cannot start fails the run. `tool_output_token_limit=262144`, because the CLI logs a tool result whole up to 1 MiB but cuts it in the model's context to its model's smaller default; at the CLI's four bytes a token, a result logged whole reaches the model whole. `--ignore-user-config` keeps any other server out, and every switched-off feature stays off.
 4. **The tool.** `read_diff` takes no argument (`additionalProperties` false) and returns the whole file as one text block. Another tool, or any argument, is the JSON-RPC error -32602. The reader opens the file once at its start with `O_NOFOLLOW`, checks that it is a regular file, and does not start on a missing file or a link. Each call reads that handle from position 0, never the path, so a rename, link or pipe at the path later changes nothing.
 
 The file holds what Intakt wrote into it, and the reader adds nothing. The proof of a read is the CLI's own event for the call, checked against that text ([The cut diff as a file](#the-cut-diff-as-a-file)). It lifts only the cut-diff refusal: a `codex` approval still counts only by its citation.
+
+## The probe tool
+
+A reviewer in a job can run a probe (#4555, part of T58). The job reaches only its vendor and has no channel to the app for review tools (Claude Code reads its checkout itself; Codex reads the diff in its prompt and, when the prompt cut it, the diff file through the diff reader, a server inside the job).
+
+So the tool uses the one way the app already sees the running job: its output folder, which `ContainerJobRunner` reads at each look of a `JobWatcher` (every 30 seconds). The job's network, proxy and allowlist are the same as without probes ([Threat model](../design/05-architecture/14-threat-model.md)).
+
+1. **Per review.** `JobReviews::of()` gives each reviewer's `JobReview` a `JobProbes` of its own: one `ProbeBudget::forOneReview()` (10 runs, 300 seconds), the canary's outcome once it ran, and the runs recorded. `JobReview::within()` keeps the same object, so a retry in a new job spends what is left.
+
+   Its `ProbeTarget` pins the round's head as `BootAt` and the round's base commit as the harness, as the canary after a boot runs with main's; the repository comes from the round's `review_started` (`ReviewStarted::$repository` and `$base`).
+
+   A round without one gets no target, and neither does a round whose head's author is not trusted (a trust check that throws counts as untrusted), because a probe runs the head's code as a boot does: a review job never probes an untrusted author's head. Every probe is then refused as unavailable.
+
+   An install without an engine has no `JobReview`, so its reviewers in the app's own process have no probe tool.
+
+2. **Mount.** For a request with probes, `ReviewJob` makes `var/prompts/probes-<random>` (held under its file lock while the job runs, as the other inputs). `ProbeFolder` makes the folder beside it, `probes-<random>.d` (mode 0700), and copies `docker/job/run-review-probe.mjs` into it; a copy that fails removes both and fails the review.
+
+   The folder is mounted read-only at `/input/probes` (`ProbeFolder::MOUNTED_AT`) and passed as the script's ninth argument, after the login, diff file and diff reader slots, which stay empty when unused. Both are removed after the job and by the sweep of step 4. A request without probes gets `ProbeFolder::none()`, which makes, mounts and passes nothing.
+
+3. **The script.** Before the checkout checks it refuses a folder that is a link or no folder, and a tool in it that is a link or no readable regular file (`the probe tool cannot be read`), and a diff reader without a diff file (`a diff reader needs a diff file`).
+
+   Then `command -v node` must give an absolute path (`the image has no node`) and the paths must be free of quotes, backslashes and control characters (`the probe tool cannot be given a path with a quote, a backslash or a control character`).
+
+   Claude Code gets `--mcp-config` with the one server `intakt_probe` (node, the tool, the folder and the output folder) and the allow rule `mcp__intakt_probe__run_probe`, under `--strict-mcp-config`, with `MCP_TOOL_TIMEOUT=1800000`. Codex gets `mcp_servers.intakt_probe.command`, `args`, `enabled_tools=["run_probe"]`, `required=true` and `tool_timeout_sec=1800`. Both limits are the job's longest time limit, because a probe waits for its install and run.
+
+4. **The tool.** `run_probe` takes exactly `name` (a file name `bin/probe` accepts) and `content` (at most 65,536 bytes); anything else, or another tool, is the JSON-RPC error -32602 and hands nothing over. A call writes `probe-<n>.json` into the job's output and waits for `answer-<n>.json` in the read-only folder, which it returns as text.
+
+   A job's tool takes at most 30 requests, a limit apart from the reviewer's ten-run budget: the 31st call is the JSON-RPC error -32602 and writes no file, where a spent budget is an answer that says no probe ran.
+
+   Requests and answers stay for the whole job, and the CLI may restart the server, so `<n>` is the lowest number above the server's last one for which neither `probe-<n>.json` nor `answer-<n>.json` exists. The request is written to a `.part` file of a fresh name, never through a part file left behind, and hard-linked into place, which fails on a taken name, so Intakt never reads half a request and no number is claimed twice.
+
+   A request that cannot be written is the JSON-RPC error -32603 `the probe could not be handed to Intakt, so no probe ran`; any other failure of a call is -32603 `the probe tool failed, so no probe ran`.
+
+   Either way the server keeps answering later calls.
+
+5. **The answer.** `ReviewJob` runs the job with `ProbeRequests` as its watcher, one per job. At each look it reads the `probe-<n>.json` files in number order and hands each number it has not handled yet, once, to `ReviewProbes::answer()`, after checking it again (a JSON object of exactly a name and a text content, the same byte limit, a `ProbeFile` name). One look answers one request after the other, so two calls never spend the same budget.
+
+   `ReviewProbes` refuses, without running anything: no target (`Probes are unavailable in this review: ...`), a spent budget (`The review's probe budget is spent ...`), no time left in the job, and a failed canary (`... Intakt's canary probe failed at this head, so the probe path is broken.`), which runs once per review with a budget of its own. Every refusal ends with `No probe ran, and there is no output.` (`ReviewProbes::NOTHING_RAN`); the spent-budget wording is `ProbeBudget::spent()`, shared with the sandbox.
+
+   A canary that fails is kept for the review (later jobs of it too) unless it did not finish (a state other than `Ran`) and was given fewer than 840 seconds, because then the job's own time limit may have cut it short.
+
+   A canary stopped at its own limit with that much time given is kept as a failure, and every later probe is refused with the failed-canary answer. A canary that is not kept is answered with `Intakt's canary probe was cut short by the job's time limit, so the next probe tries it again.`, and the next probe runs the canary again.
+
+   Otherwise it dispatches `RunProbe` on `query.bus` (the sandbox of [Instance and probes](instance-and-probes.md)), charges the outcome to the budget, records the run under a new identifier (`run-1`, `run-2`, ... across the review's jobs), and answers with the exit code, that identifier and the output fenced as an untrusted tool result. A query that throws is a broken path.
+
+   The job's seconds left are read before the canary and again after it, so a canary that used them up starts no probe (the no-time refusal). The canary and the probe each get `RunProbe::$withinSeconds` set to what is left minus a reserve of 60 seconds for the job's own end, so a job with 60 seconds or fewer left refuses with the no-time answer. The probe runs inside the look, so the job's own time limit is checked after it.
+
+   `ProbeRun` holds the install to the lesser of its own 600 seconds and what `withinSeconds` has left after reading the harness and exporting the commit, and the run to what the install left. If the harness read and the export took all of it, the probe is a broken path:
+
+   `The harness read and the export took all of the <n> seconds.` If the install then took all of it, the broken path is `The install took all of the <n> seconds the probe was given, so the probe did not run.`
+
+   The answer is written with `Filesystem::dumpFile()`.
+
+   One that cannot be written is kept and written again at each later look, without running or charging the probe again; while no write succeeds, the call waits until the job's time limit.
+
+6. **Evidence.** Each answer of a probe that ran to its end and printed something names its run (a stopped probe is no evidence, and an answer never repeats the probe's name), and the prompt (`JobPrompt::PROBE_TOOL`) tells the reviewer to name that run in a finding's evidence (`{"probe": "run-1", "output": ""}`).
+
+   `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for that run, if it ran to its end and printed something (`JobProbes::shownBy()`), and drops evidence that names no such run (also a probe's file name), so a finding never carries output the reviewer wrote itself, nor the output of another run of the same file.
+
+   Before a run is kept or answered, held credentials and the job's login are redacted. When `ProbeRun` cut the output to its last 8,192 bytes, it hands up to 16 KiB kept before the cut with the outcome, unshown (`ProbeOutcome::cutAfter()`).
+
+   `ProbeOutcome::redactedBy()` redacts the tail alone and the kept bytes together with the tail; it shows only the redacted tail, or, when a secret lies across the cut, only what follows that secret's redaction marker, so no byte kept before the cut and no part of a secret the cut fell in is shown.
+
+   A cut output is withheld whole, the marker and a fixed note in its place, when a held value or a secret of the job's login can be spelled past those 16 KiB (`Redaction::LONGEST_HELD`): longer than that, or holding a character JSON may escape, since any number of backslashes may spell it (`HeldCredentialSpans::spelledWithin()`). The job's login is a `Redactor` itself (`ReviewJobRequest::loginRedaction()`), so the secrets it redacts are the ones this check weighs.
+
+   A cut output is withheld too when the kept bytes and the tail together hold a private key's end line with no begin line before it, or cannot be matched, since a key cut before its begin line is no shape Redaction finds.
+
+   A watcher canary passes or fails on its raw outcome; only a failure's reason is redacted or withheld, so withholding never turns a passing canary into a failed one.
+
+   `Redaction` builds its views (the text, and the text with held credentials masked), then finds private-key blocks in the original text before it looks for headers in each view, so a header whose value starts a key cannot mask the begin line and leave the key's body.
+
+The probe runs in the sandbox's throwaway export of the head, so nothing it writes reaches the branch or the job's read-only checkout.
 
 ## Open
 
@@ -235,11 +319,37 @@ It covers the whole file read through `read_diff`, the four server settings and 
 
 The checkout checks refuse a missing, linked, tracked, misnamed or accompanied `codex` diff file before the reader starts, and the reader does not start on a link. These tests skip without `node`, which the tests gate fails.
 
+For the probe tool it runs the real `docker/job/run-review-probe.mjs` under the scripted `codex`: a call hands `probe-1.json` over and returns the answer Intakt wrote, a content of exactly 65,536 bytes is handed over, and a path as the name, a missing or extra field, a content one byte over and another tool are refused with nothing handed over.
+
+`tests/Core/Review/ReviewProbeToolTest.php` talks to the tool alone over its standard input and answers each request as Intakt does. A restarted server with `probe-1.json` and `answer-1.json` already there hands its call over as `probe-2.json` and returns that answer; a number with an answer but no request is skipped too; and an output folder that cannot be written gives -32603 while a later `ping` is still answered. The tests skip without `node`.
+
+It also covers Claude Code's `--mcp-config`, allow rules and `MCP_TOOL_TIMEOUT`, Codex's five settings, a diff file beside a probe folder, and the refusals of step 3 (a missing, empty or linked folder, a linked tool, a reader without a diff file, no `node`).
+
+`ProbeRequestsTest` covers the order of requests, a request never run twice, the second of two requests in one look refused once the first spent the last run, each refused request shape (also one byte over the limit, and exactly at it allowed), a file of another name ignored, no time left, and a canary that spends the job's last seconds.
+
+An answer that cannot be written is not run again at later looks, and is written at a later look once the folder is back (`ProbeRequestsTest`).
+
+`ProbeFolderTest` covers the folder's mount and tool copy, the arguments after the empty slots, a folder that cannot be made (the held file removed), the sweep's folder for a `probes-*` file alone, and a job without probes (no held file, no input, argument or watcher).
+
+`ProbeInReviewJobTest` runs the whole way through `ReviewerInJob` and `ReviewJob`: the real script and `run-review-probe.mjs` under the scripted `codex` (which writes the verdict in `agent-message.txt` of its record folder as its last message), a loop that looks at the job's output every 50 milliseconds in place of the container runner, and a stand-in for the sandbox's `RunProbe` handler.
+
+There the canary and the reviewer's probe run at the pinned head, the tool returns the answer, and the finding carries the probe and the output Intakt recorded, not the output the reviewer claimed. Over a spent budget the tool returns the refusal, nothing runs, and the finding carries no evidence.
+
+`ReviewProbesTest` covers the pinned head and harness, the fenced output and run identifier, one budget across runs with one canary, a spent budget, a failed canary (nothing run, nothing charged), no target, no time (and one second past the reserve still runs), the cap on seconds and `withinSeconds` for the canary and the probe, the seconds read again after the canary, a query that throws, a timed-out run and a run identifier never handed out.
+
+It also covers a canary the job's time limit cut short and one stopped at its own limit: only the first is not kept, so a later probe with time left runs the canary again and then runs; the second is kept as a failure and refuses every later probe.
+
+`ProbeRunTest` covers an install stopped at `withinSeconds` and an install that used it up, which runs no probe. `ReviewerInJobTest` covers evidence naming the first of two runs of one file, a broken run, and a file name instead of a run.
+
+`ReviewJobInContainerTest` runs a job with probes through the real runner: its allowlist and Squid configuration still name its vendor alone, the probe folder and the checkout are read-only mounts, and a request the running job writes reaches `RunProbe` and is answered in its folder, which is removed afterwards.
+
+`ReviewerInJobTest` covers evidence replaced by the recorded run and evidence naming no run that showed the head dropped; `ReviewInJobOrInProcessTest` covers the target from the round's repository, none without one, a budget per reviewer and the same budget after `within()`.
+
 `ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file.
 
-`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command names it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
-A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get no file. A `codex` reviewer over the ceiling gets the file, the diff reader as the command's last argument, and a prompt that names `read_diff`.
+A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get no file. A `codex` reviewer over the ceiling gets the file, the diff reader as the command's argument before the probe folder's, and a prompt that names `read_diff`.
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 
@@ -258,6 +368,8 @@ A `codex` job that approves uncited is asked once more, told to cite: a cited ap
 `EnvironmentAccountLoginsOfCodexTest` covers the pick and hand-over of a Codex login, `CodexLoginsTest` that the job gets the contents written under the lock though the call home changes afterwards. `CodexCliAccountErrorsTest` covers a spent plan, which waits for the plan's reset, and a lost login, which takes the account out.
 
 `tests/Core/Review/Infrastructure/ReviewJobTest.php` runs `ReviewJob` with a stubbed `JobRunner`, because the build sandbox has no Docker daemon: the inputs, command, image, allowlist per provider, job id (also that `ab`/`c` and `a`/`bc` give two ids), the prompt file's removal, and each failure above. `ReviewJobInContainerTest` runs `ReviewJob` through the real `ContainerJobRunner`, `DockerEngine` client and `EgressProxy` against the scripted engine `tests/Core/Job/FakeDockerEngine.php`: the checkout is a read-only bind mount under a read-only root, the job sits only on its internal network, its proxy's Squid configuration allows `api.anthropic.com` alone and denies the rest, and a refused tunnel to another host in the proxy's log is recorded as `JobEgressRefused`. `ReviewJobAnswerTest` covers each answer shape refused for both CLIs, `ReviewJobConfigurationTest` the configuration tree and the images, and `tests/Application/ProjectTiersTest.php` the `review_job` section through the booted container. No review job has run against a live engine yet.
+
+With probes, `ReviewJobInContainerTest` also shows that the proxy still allows the vendor alone and the probe folder is a read-only mount, and that a probe the running job writes is handed to the sandbox and answered in that folder.
 
 For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in the CLI's events cools the login's account down, also with a line that is no event beside it; an agent message quoting one, or a turn that completed after it, cools nothing; a cooldown that cannot be written is logged, and the job's failure keeps its usage and stage, also when the warning fails too. The lost login is covered by `CodexCliAccountErrorsTest`.
 

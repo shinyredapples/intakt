@@ -63,7 +63,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Penetration tester** (planned) | the Security engineer trying to get around a change to the project's rules before it is approved (formerly the attacker) | [safety](why-the-ai-cant-wreck-your-project.md#when-intakt-asks-you-and-why) |
 | **Plugin** | a swappable connection to a forge, an AI company or a notifier | [writing a plugin](writing-a-plugin.md) |
 | **Priority** | `urgent`, `high`, `normal` or `low`, set as a label | [steering](steering-intakt.md) |
-| **Probe** | a small test a reviewer writes and runs against the change (planned, not built yet) | [containers](containers-and-services.md#can-reviewers-use-them) |
+| **Probe** | a small test a reviewer writes and Intakt runs against the change offline | [containers](containers-and-services.md#can-reviewers-use-them) |
 | **Product owner** | you, the person, not a model: you decide what gets built and what only a person may (also just the owner) | [steering](steering-intakt.md) |
 | **Project memory** | the notebook of what was learned, kept per project | [project memory](project-memory.md) |
 | **Protected files** | the project's rules: the checks, the CI setup, the agents' instructions | [safety](why-the-ai-cant-wreck-your-project.md) |
