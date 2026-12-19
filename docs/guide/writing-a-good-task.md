@@ -82,7 +82,7 @@ What each part is for:
 |---|---|---|
 | **The first lines** | the outcome and the reason, in plain words | the Developer and the Code reviewers both judge against it |
 | **Acceptance** | results anyone can check: a command's output, a page that shows something, a test that passes | "it works" can't be checked; "prints the verdict as JSON" can |
-| **Evidence** | what the finished change must show, numbered E1, E2, ... | reviewers check each item one by one; missing evidence sends the work back, except an item marked `(owner provides)`, which you deliver yourself (see [Evidence the Developer can produce](#evidence-the-developer-can-produce)) |
+| **Evidence** | what the finished change must show, numbered E1, E2, ... | reviewers check each item one by one; missing evidence sends the work back, except an item marked `(owner provides)`, which waits on you (see [Evidence the Developer can produce](#evidence-the-developer-can-produce)) |
 | **Waits for #n** | another task this one needs first, or the pull request it needs (optional); name only the part you build on, never a whole bigger task split into parts | the task isn't started until that task is done, or until that pull request is merged into main (a pull request closed without merging keeps it waiting), so nothing is built on a missing base, and naming more than you need makes tasks wait in single file; write it outside any `<!-- external -->` block (planned, see below) |
 
 Planned: a `Waits for #n`, `Waits for release:` or `Replaces #n` line only counts in your own words: inside text you copied between `<!-- external -->` and `<!-- /external -->`, such a line records no wait and has no effect, so write it outside that block.
@@ -107,7 +107,7 @@ Evidence only you or Intakt itself can produce is marked `(owner provides)`. It 
 | a call against `MockPlatformFactory` with a `ScriptedResponse`, or a recorded `HttpCassette` | a run on your own install |
 | the diff, for a change to documentation only | |
 
-An item marked `(owner provides)` still belongs in the list: it tells reviewers what you check before the merge. When a reviewer finds such an item missing, the pull request waits on you (the Waiting on you column) instead of going back to the Developer.
+An item marked `(owner provides)` still belongs in the list: it tells reviewers what you check before the merge.
 
 Planned: when the Tech lead sizes a task, it also checks each evidence item against the [Definition of Ready](#definition-of-ready). If one is something the Developer can't produce and it isn't marked `(owner provides)`, the task comes back to you with one comment naming those items, before any build starts. Fix the item or add the mark, and the task goes on. A marked item is listed for you, and Intakt's reviewers never send the work back for it.
 
