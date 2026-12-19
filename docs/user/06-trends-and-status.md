@@ -105,6 +105,8 @@ Open **Projects** in the menu: every project you configured or that has had a re
 
 The cards and the project page update by themselves as reviews and pull requests change. If the live connection is down, reload.
 
+The cards keep working as your review history grows over months. Intakt adds up what each project used a slice at a time, and the watcher looks up only the pull requests it is checking, so neither runs out of memory on a large history.
+
 ## Status for scripts
 
 Your own scripts can ask the same question. The dashboard serves one JSON document at `/status`, for example <http://localhost:7781/status> on the demo. Inside the container, `php bin/console intakt:status --format=json` prints it too.
