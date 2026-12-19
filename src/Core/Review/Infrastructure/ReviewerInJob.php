@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -24,6 +25,7 @@ use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Exception\ValidationException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
@@ -73,7 +75,7 @@ final readonly class ReviewerInJob implements JobReviewer
             $probes = ReviewLane::Docs === $request->conversation->lane ? null : $job->probes;
             $prompt = $this->promptFor($request, $model, $diffFile);
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $probes);
-            $answer = $this->jobs->run($run);
+            [$run, $answer] = $this->answered($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (UnreadableJobAnswer $unreadable) {
             // An unreadable verdict, so the vendor settles its usage and tries again in a new job, as for an answer that is no verdict.
@@ -117,6 +119,51 @@ final readonly class ReviewerInJob implements JobReviewer
     private function formOf(ResolvedModel $model): string
     {
         return Provider::Codex === $model->provider ? CitingVerdict::class : ReviewerAnswer::class;
+    }
+
+    // With the run that answered, because the answer is redacted of that run's login. Run once more on an expired access token, because the backend can expire one days before the age rule refreshes it; the job stays the orchestrator's, so its egress never reaches the login's refresh endpoint.
+    /**
+     * @return array{ReviewJobRequest, ReviewJobAnswer}
+     *
+     * @throws ReviewJobFailure|UnreadableJobAnswer
+     */
+    private function answered(ReviewJobRequest $run): array
+    {
+        try {
+            return [$run, $this->jobs->run($run)];
+        } catch (CodexTokenExpired $expired) {
+            return $this->answeredWithARefreshedLogin($run, $expired);
+        }
+    }
+
+    // Once only, so a login whose fresh token the backend expires again fails the reviewer as any account error does.
+    /**
+     * @return array{ReviewJobRequest, ReviewJobAnswer}
+     *
+     * @throws ReviewJobFailure|UnreadableJobAnswer
+     */
+    private function answeredWithARefreshedLogin(ReviewJobRequest $run, CodexTokenExpired $expired): array
+    {
+        $retry = $run->withLogin($this->refreshed($expired));
+
+        try {
+            return [$retry, $this->jobs->run($retry)];
+        } catch (CodexTokenExpired $again) {
+            throw $this->jobs->failureAfterARepeatedExpiry($again);
+        }
+    }
+
+    // A refused refresh has taken the account out already, so the reviewer fails with what its expired job reported.
+    /**
+     * @throws ReviewJobFailure
+     */
+    private function refreshed(CodexTokenExpired $expired): AccountLogin
+    {
+        try {
+            return $this->logins->codexRefreshed($expired->login);
+        } catch (AuthenticationException) {
+            throw $expired->failure;
+        }
     }
 
     // Caught here, because a check that fails confirms no read and the job's usage still has to settle the call.

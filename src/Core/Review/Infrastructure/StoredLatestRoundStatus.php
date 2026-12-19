@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -24,6 +27,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         private ReviewRounds $rounds,
         private WatchedHeads $heads,
         private ListedHeads $listed,
+        private ParkedQuestions $questions,
     ) {
     }
 
@@ -45,17 +49,22 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return $this->statusOf($project, $change, $latest);
     }
 
-    // A judged round without a status the forge took with its latest publication (not published yet, published before migration Version20261212110000, or published again by the release before after a rollback) is in review, so the judge's call places it on the board until its next publication keeps the status.
+    // A parked question to the owner on the listed head waits on the owner whatever the round's state. A judged round without a status the forge took with its latest publication (not published yet, published before migration Version20261212110000, or published again by the release before after a rollback) is in review, so the judge's call places it on the board until its next publication keeps the status.
     /**
      * @param array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool} $latest
      */
     private function statusOf(string $project, string $change, array $latest): ReviewStatus
     {
+        // Before any round state, because the builder of the head stopped to ask the owner, so nobody else acts on that head until the question is gone, also before the first judged round.
+        if ($this->questionWaitsAtTheListedHead($project, $change)) {
+            return ReviewStatus::WaitingOnYou;
+        }
+
         if (RoundState::Judged !== $latest['state']) {
             return ReviewStatus::InReview;
         }
 
-        // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so every other card costs no read more.
+        // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so ownerWait() adds no listing read for a card without open owner findings.
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 
         if (null !== $waiting) {
@@ -73,6 +82,20 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Pending => $this->protectedStatusOf($project, $change),
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
+    }
+
+    // From Intakt's own record of the parked question, never a label or the question's text, and only at the head of the newest listing, because a replacement head ends the wait before CI says anything of it. The parked heads of the project come in one read and the listing is read only when a question names the pull request.
+    private function questionWaitsAtTheListedHead(string $project, string $change): bool
+    {
+        $asked = array_filter($this->questions->headsOf($project), static fn (PullRequestHead $head): bool => ChangeAddress::sameChange($head->change->value, $change));
+
+        if ([] === $asked) {
+            return false;
+        }
+
+        $listed = $this->listed->headOf($project, $change);
+
+        return null !== $listed && array_any($asked, static fn (PullRequestHead $head): bool => $head->head->hash === $listed);
     }
 
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.

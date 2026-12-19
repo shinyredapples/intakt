@@ -22,6 +22,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerProjection;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -119,6 +120,52 @@ final class BoardLedgerReadOnSqliteTest extends KernelTestCase
         self::assertSame([$start->toRfc4122()], array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]));
     }
 
+    public function testTheSharedReadHoldsTheRowsThatPlaceCardsAndTheBannersLinesInAppendOrder(): void
+    {
+        $start = $this->append(LedgerEventKind::ReviewStarted, ['round' => 'r1', 'project' => 'widgets']);
+        $red = $this->append(LedgerEventKind::HeadRed, ['project' => 'widgets', 'change' => '7']);
+        $boot = $this->append(LedgerEventKind::MainBootFailed, ['project' => 'widgets', 'main' => 'a']);
+        $judged = $this->append(LedgerEventKind::JudgeDone, ['round' => 'r1']);
+        $computed = $this->append(LedgerEventKind::BootResultComputed, ['project' => 'widgets', 'main' => 'b']);
+        $forgotten = $this->append(LedgerEventKind::HeadForgotten, ['project' => 'widgets', 'change' => '7']);
+        $reopened = $this->append(LedgerEventKind::HeadReopened, ['project' => 'widgets', 'change' => '7']);
+
+        $events = $this->boardRead()->now()->events;
+
+        self::assertSame(array_map(static fn (Uuid $id): string => $id->toRfc4122(), [$start, $red, $boot, $judged, $computed, $forgotten, $reopened]), $this->idsOf($events));
+    }
+
+    // Left out because the reviewer and usage rows are most of a busy ledger and only the shown cards read them, after the snapshot (#5268).
+    public function testTheSharedReadLeavesOutTheReviewerUsageAndOtherRows(): void
+    {
+        $start = $this->append(LedgerEventKind::ReviewStarted, ['round' => 'r1', 'project' => 'widgets']);
+        $this->append(LedgerEventKind::ReviewerStarted, ['round' => 'r1', 'reviewer' => 'a']);
+        $this->append(LedgerEventKind::VerdictReceived, ['round' => 'r1', 'reviewer' => 'a']);
+        $this->append(LedgerEventKind::ReviewerFindingsRecorded, ['round' => 'r1', 'reviewer' => 'a']);
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c1', 'round' => 'r1']);
+        $this->append(LedgerEventKind::AccountPicked, ['account' => 'a']);
+
+        $events = $this->boardRead()->now()->events;
+
+        self::assertSame([$start->toRfc4122()], $this->idsOf($events));
+    }
+
+    public function testAReviewABannerLineAndABuildCommittedAfterTheCatchUpAreShownTogether(): void
+    {
+        $ids = [];
+        $read = $this->boardReadAfterTheCatchUp(function () use (&$ids): void {
+            $this->step(['run' => self::NEWER, 'step' => 'task'], '2');
+            $ids[] = $this->append(LedgerEventKind::ReviewStarted, ['round' => 'r1', 'project' => 'widgets']);
+            $ids[] = $this->append(LedgerEventKind::HeadFailed, ['project' => 'widgets', 'change' => '7']);
+            $ids[] = $this->append(LedgerEventKind::MainBootFailed, ['project' => 'widgets', 'main' => 'a']);
+        });
+
+        $moment = $read->now();
+
+        self::assertEquals([new BuildTask('widgets', '2', true)], $moment->tasks);
+        self::assertSame(array_map(static fn (Uuid $id): string => $id->toRfc4122(), $ids), $this->idsOf($moment->events));
+    }
+
     // The kept row is changed straight in its table, so only a read of the kept state, never a replay of the steps, shows the build ended.
     public function testACaughtUpBoardShowsTheKeptStateInsteadOfReplayingTheSteps(): void
     {
@@ -207,6 +254,14 @@ final class BoardLedgerReadOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Uuid::class, $uuid);
 
         return $uuid;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function idsOf(RecordedEvents $events): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]);
     }
 
     private function boardRead(): BoardLedgerRead

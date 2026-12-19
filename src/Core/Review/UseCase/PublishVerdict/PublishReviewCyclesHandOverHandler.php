@@ -16,7 +16,7 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Psr\Log\LoggerInterface;
 
-// Published through the verdict's own path and lock, so a caller matching the review status and comment reads the hand-over as a final answer, and a retry finds the comment an earlier try posted; a failed write is left to Messenger's retries.
+// Published through the verdict's own path and lock, so a caller matching the review status and comment reads the hand-over as a final answer, and a retry finds the comment and the status an earlier try posted; a failed write or read is left to Messenger's retries.
 #[AsCommandHandler]
 final readonly class PublishReviewCyclesHandOverHandler
 {
@@ -44,7 +44,8 @@ final readonly class PublishReviewCyclesHandOverHandler
     {
         $head = new CommitId($command->head);
         $description = sprintf(self::DESCRIPTION, $command->limit);
-        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command));
+        // Without repeating its status, so a redelivery that finds both the comment and the status writes nothing, and one cut off after the comment writes only the status (issue #5291).
+        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command))->withoutRepeatingItsStatus();
 
         try {
             $this->forge->publishVerdict($command->project, new ChangeId($command->change), $verdict);
