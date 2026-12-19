@@ -191,7 +191,7 @@ final class CatchUpCycleHandOversTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), 'alpha'))->succeeded());
     }
 
-    // As part 1 published it, before the ledger kept a record of the publication.
+    // Through a ledger of its own, because part 1 published hand-overs before the ledger kept a record of the publication.
     private function publishedWithoutARecord(): void
     {
         $earlier = new InMemoryLedger();
@@ -199,7 +199,7 @@ final class CatchUpCycleHandOversTest extends KernelTestCase
         $this->handler($earlier)(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 4));
     }
 
-    // The comments and statuses this pass wrote, counted apart.
+    // Comments and statuses counted apart, because a pass must write neither again and one cut off owes only its status.
     /**
      * @return array{int, int}
      */

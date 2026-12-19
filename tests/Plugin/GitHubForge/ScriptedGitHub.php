@@ -238,7 +238,7 @@ final class ScriptedGitHub
         return array_slice($this->openPulls, ($page - 1) * $size, $size);
     }
 
-    // The newest status of each context, as GitHub's combined status lists them.
+    // Only the newest status of each context, because GitHub's combined status lists them so and a hand-over must judge by what a reader sees.
     private function combinedStatus(string $commit): ResponseInterface
     {
         if ($this->statusesUnreadable) {
