@@ -79,7 +79,7 @@ final readonly class ProjectStatuses
             'needs_you' => $sections['needs_you'][$name] ?? [],
             'last_outcomes' => $sections['last_outcomes'][$name] ?? [],
             'main_checks' => $sections['main_checks'][$name] ?? [],
-        ],$this->projectNames($sections));
+        ], $this->projectNames($sections));
     }
 
     /**

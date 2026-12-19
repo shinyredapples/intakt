@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
-use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
@@ -42,12 +41,6 @@ final class MainChecksTest extends TestCase
 
     /** @var list<int> */
     private array $reads = [];
-
-    protected function setUp(): void
-    {
-        $this->locks = new LockFactory(new InMemoryStore());
-        $this->logger = new RecordingLogger();
-    }
 
     public function testTheRunsAreListedOnTheProjectsBaseBranch(): void
     {
@@ -119,6 +112,12 @@ final class MainChecksTest extends TestCase
         $this->checks($this->durationsOf(new MainCiRun(30, 1)), new InMemoryLedger(0))->recordNewOf($this->project());
 
         self::assertSame([[30], [self::WARNING]], [$this->reads, array_column($this->logger->logged, 0)]);
+    }
+
+    protected function setUp(): void
+    {
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->logger = new RecordingLogger();
     }
 
     private function durationsOf(MainCiRun ...$runs): MainCheckDurations

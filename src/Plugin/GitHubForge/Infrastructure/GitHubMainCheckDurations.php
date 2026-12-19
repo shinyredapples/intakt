@@ -6,8 +6,8 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
-use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
+use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Override;
 
 // The runs of the workflow that holds the gates, on the branch's own events, because a pull request's run of main's name or another workflow's job of the same name says nothing about main's check.
