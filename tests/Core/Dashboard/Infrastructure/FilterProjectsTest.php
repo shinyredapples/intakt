@@ -143,6 +143,18 @@ final class FilterProjectsTest extends TestCase
         return $this->filterOn(array_map(fn (string $project, int $index): RecordedEvent => $this->start('r'.($index + 1), $project), $reviewed, array_keys($reviewed)), $built, $configured);
     }
 
+    private function unreadableStart(): RecordedEvent
+    {
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, '{"project": "broken"'), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
+    }
+
+    private function start(string $round, string $project): RecordedEvent
+    {
+        $payload = json_encode(['round' => $round, 'project' => $project, 'reviewers' => 1], JSON_THROW_ON_ERROR);
+
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, $payload), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
+    }
+
     /**
      * @param list<RecordedEvent> $starts
      * @param list<string>        $built
@@ -166,18 +178,6 @@ final class FilterProjectsTest extends TestCase
         }));
 
         return new FilterProjects(ListedReviews::on($ledger), $this->configured($configured));
-    }
-
-    private function start(string $round, string $project): RecordedEvent
-    {
-        $payload = json_encode(['round' => $round, 'project' => $project, 'reviewers' => 1], JSON_THROW_ON_ERROR);
-
-        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, $payload), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
-    }
-
-    private function unreadableStart(): RecordedEvent
-    {
-        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, '{"project": "broken"'), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
     }
 
     /**
