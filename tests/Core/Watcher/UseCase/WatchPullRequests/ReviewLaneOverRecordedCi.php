@@ -13,6 +13,7 @@ use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
@@ -45,7 +46,7 @@ final readonly class ReviewLaneOverRecordedCi
 
     public function queue(): QueuePushedHead
     {
-        return new QueuePushedHead($this->heads(), $this->clock, $this->logger);
+        return new QueuePushedHead($this->heads(), $this->clock, $this->logger, new NothingLands());
     }
 
     public function admission(): AdmitToReviewLane

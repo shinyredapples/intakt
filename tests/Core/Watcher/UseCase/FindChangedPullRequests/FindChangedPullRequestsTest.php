@@ -11,6 +11,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\Domain\ListingValidator;
 use Intakt\Core\Watcher\Domain\SeenChange;
@@ -247,8 +248,8 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $older = new SeenListings($this->entities, $this->locks);
         $newer = new SeenListings($newerEntities, $this->locks);
         $clock = new MockClock('2026-11-01 10:00:00');
-        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log);
-        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log);
+        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log, new NothingLands());
+        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log, new NothingLands());
         $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
         $b = RecordedForge::change('7', 'b', '2026-11-01T10:00:00Z');
         $this->recordWith($older, $a);

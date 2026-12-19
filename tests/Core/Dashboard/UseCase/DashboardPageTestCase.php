@@ -10,6 +10,8 @@ use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReplayMark;
@@ -38,6 +40,8 @@ abstract class DashboardPageTestCase extends WebTestCase
     protected KernelBrowser $browser;
 
     protected ServerStatus $server;
+
+    protected LandingSlots $landing;
 
     // None by default, as for a review never published, so each card is placed by its judge's call.
     protected ?ReviewStatus $publishedStatus = null;
@@ -158,5 +162,10 @@ abstract class DashboardPageTestCase extends WebTestCase
         $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $slots->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
         $container->set(BuildSlots::class, new BuildSlots($slots));
+        // The landing slots beside them, for the same reason: the project pages show the landing holder and queue.
+        $slots->executeStatement('CREATE TABLE landing_slot (project TEXT PRIMARY KEY, change_id TEXT, head TEXT, taken_at TEXT, job_started_at TEXT)');
+        $slots->executeStatement('CREATE TABLE landing_head (project TEXT, change_id TEXT, head TEXT, ready_at TEXT, PRIMARY KEY (project, change_id))');
+        $this->landing = new LandingSlots($slots);
+        $container->set(StoredLandingBoards::class, new StoredLandingBoards($this->landing));
     }
 }

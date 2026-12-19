@@ -14,6 +14,7 @@ use Intakt\Core\Lanes\Infrastructure\ClosedChangeHeads;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\ForgetClosedHeads\ForgetClosedHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -122,7 +123,7 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
             new WatcherLedger(new InMemoryLedger()),
             $entities->getConnection(),
             $handedToIntakt,
-            new QueuePushedHead(new ReviewLaneHeads($entities), $clock, $logger),
+            new QueuePushedHead(new ReviewLaneHeads($entities), $clock, $logger, new NothingLands()),
             new ForgetClosedHeads(new ClosedChangeHeads($entities), $logger),
             new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
         );

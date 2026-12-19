@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\Infrastructure\ClosedChangeHeads;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\ForgetClosedHeads\ForgetClosedHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -185,7 +186,7 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
             $this->watcherLedger(),
             $this->entities->getConnection(),
             $handedToIntakt,
-            new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $logger),
+            new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $logger, new NothingLands()),
             $cleanup ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger),
             new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
             $this->events,

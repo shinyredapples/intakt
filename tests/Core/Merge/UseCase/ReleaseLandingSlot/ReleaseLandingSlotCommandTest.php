@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Merge\UseCase\ReleaseLandingSlot;
+
+use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\UseCase\ReleaseLandingSlot\ReleaseLandingSlotCommand;
+use Intakt\Core\Merge\UseCase\ReleaseLandingSlot\ReleaseLandingSlotInput;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+#[CoversClass(ReleaseLandingSlotCommand::class)]
+#[CoversClass(ReleaseLandingSlotInput::class)]
+#[UsesClass(LandingRelease::class)]
+final class ReleaseLandingSlotCommandTest extends TestCase
+{
+    private BufferedOutput $output;
+
+    public function testAReleaseWithAKnownReasonReleasesTheChange(): void
+    {
+        $landing = $this->createMock(LandingQueue::class);
+        $landing->expects($this->once())->method('release')->with('alpha', new ChangeId('7'), LandingRelease::MergedHeadCiFailed)->willReturn(true);
+
+        self::assertSame(Command::SUCCESS, $this->release($landing, 'alpha', '7', 'merged_head_ci_failed'));
+        self::assertStringContainsString('Released pull request 7 of project alpha from landing (merged_head_ci_failed).', (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+    }
+
+    public function testAReleaseOfAChangeWithNothingWaitingSaysSo(): void
+    {
+        $landing = self::createStub(LandingQueue::class);
+        $landing->method('release')->willReturn(false);
+
+        self::assertSame(Command::SUCCESS, $this->release($landing, 'alpha', '7', 'job_died'));
+        self::assertStringContainsString('Pull request 7 of project alpha has no head waiting or landing.', $this->output->fetch());
+    }
+
+    #[TestWith(['alpha', '7', 'finished', '"finished" is no reason to release; use one of merged, merged_head_ci_failed, no_longer_ready, wait_ceiling, job_died.'], 'an unknown reason')]
+    #[TestWith(['alpha', '7', 'Merged', '"Merged" is no reason to release'], 'a reason in another case')]
+    #[TestWith(['unknown', '7', 'merged', 'No project named "unknown" is configured.'], 'an unknown project')]
+    #[TestWith(['alpha', '', 'merged', 'A change id is not empty.'], 'an empty change')]
+    public function testARefusedReleaseReleasesNothing(string $project, string $change, string $reason, string $why): void
+    {
+        $landing = $this->createMock(LandingQueue::class);
+        $landing->expects($this->never())->method('release');
+
+        self::assertSame(Command::FAILURE, $this->release($landing, $project, $change, $reason));
+        self::assertStringContainsString($why, (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+    }
+
+    private function release(LandingQueue $landing, string $project, string $change, string $reason): int
+    {
+        $this->output = new BufferedOutput();
+        $input = new ReleaseLandingSlotInput();
+        $input->project = $project;
+        $input->change = $change;
+        $input->reason = $reason;
+
+        return new ReleaseLandingSlotCommand($landing, ['alpha' => ['repository' => 'repos/alpha']])(new SymfonyStyle(new ArrayInput([]), $this->output), $input);
+    }
+}

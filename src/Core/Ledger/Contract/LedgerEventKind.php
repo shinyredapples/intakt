@@ -92,4 +92,7 @@ enum LedgerEventKind: string
     case HeadReopened = 'head_reopened';
     case OwnerFindingsPublished = 'owner_findings_published';
     case OwnerApprovedHead = 'owner_approved_head';
+    case LandingSlotTaken = 'landing_slot_taken';
+    case LandingHandedOff = 'landing_handed_off';
+    case LandingSlotReleased = 'landing_slot_released';
 }

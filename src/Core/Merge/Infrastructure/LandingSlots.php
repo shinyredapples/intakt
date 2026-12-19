@@ -1,0 +1,177 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Merge\Infrastructure;
+
+use Closure;
+use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Types\Types;
+use Intakt\Core\Merge\Domain\LandingSlot;
+use Intakt\Core\Merge\Domain\ReadyHead;
+
+// Plain conditional statements, because two workers that read the same free slot must not both take it: only the update that still finds the slot free changes its row, on every engine and isolation level.
+final readonly class LandingSlots
+{
+    private const string UTC_INSTANT = 'utc_datetime_immutable';
+
+    public function __construct(
+        private Connection $connection,
+    ) {
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return T
+     */
+    public function inOneTransaction(Closure $work): mixed
+    {
+        return $this->connection->transactional(static fn (): mixed => $work());
+    }
+
+    // The same head handed again keeps its place, so a repeated hand-off never sends a head to the back of the queue; a newer head of the change takes the older one's row with its own time.
+    public function queue(ReadyHead $ready): void
+    {
+        $queued = $this->connection->fetchOne('SELECT head FROM landing_head WHERE project = ? AND change_id = ?', [$ready->project, $ready->change]);
+        if ($queued === $ready->head) {
+            return;
+        }
+
+        if (false !== $queued) {
+            $this->connection->executeStatement(
+                'UPDATE landing_head SET head = ?, ready_at = ? WHERE project = ? AND change_id = ?',
+                [$ready->head, $ready->readyAt, $ready->project, $ready->change],
+                [Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
+            );
+
+            return;
+        }
+
+        $this->connection->insert(
+            'landing_head',
+            ['project' => $ready->project, 'change_id' => $ready->change, 'head' => $ready->head, 'ready_at' => $ready->readyAt],
+            ['project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'ready_at' => self::UTC_INSTANT],
+        );
+    }
+
+    // Rows appear on first use, so a new project needs no migration; a duplicate means another worker opened the slot first, which is what was wanted.
+    public function open(string $project): void
+    {
+        if (false !== $this->connection->fetchOne('SELECT 1 FROM landing_slot WHERE project = ?', [$project])) {
+            return;
+        }
+
+        try {
+            $this->connection->insert('landing_slot', ['project' => $project]);
+        } catch (UniqueConstraintViolationException) {
+            return;
+        }
+    }
+
+    // False when another head holds the slot, so a take that lost the race changes nothing.
+    public function take(ReadyHead $ready, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection->executeStatement(
+            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL WHERE project = ? AND change_id IS NULL',
+            [$ready->change, $ready->head, $at, $ready->project],
+            [Types::STRING, Types::STRING, self::UTC_INSTANT, Types::STRING],
+        );
+    }
+
+    // Matches the change, and the head when one is named, so a release delivered again after the slot moved on leaves the new holder in place.
+    public function free(string $project, string $change, ?string $head = null): bool
+    {
+        return 1 === $this->connection->executeStatement(
+            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = ? AND change_id = ? AND head = COALESCE(?, head)',
+            [$project, $change, $head],
+        );
+    }
+
+    public function forget(string $project, string $change, ?string $head = null): bool
+    {
+        return 0 < $this->connection->executeStatement(
+            'DELETE FROM landing_head WHERE project = ? AND change_id = ? AND head = COALESCE(?, head)',
+            [$project, $change, $head],
+        );
+    }
+
+    // Only while the slot still holds this head, so a landing job handed out again after its head gave the slot back starts nothing.
+    public function markJobStarted(string $project, string $change, string $head, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection->executeStatement(
+            'UPDATE landing_slot SET job_started_at = ? WHERE project = ? AND change_id = ? AND head = ?',
+            [$at, $project, $change, $head],
+            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+        );
+    }
+
+    public function holderOf(string $project): ?LandingSlot
+    {
+        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at FROM landing_slot WHERE project = ? AND change_id IS NOT NULL', [$project])));
+    }
+
+    /**
+     * @return list<LandingSlot>
+     */
+    public function held(): array
+    {
+        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
+    }
+
+    // By the time each head became ready, then by change, so two heads ready in the same second still take the slot in one stable order.
+    /**
+     * @return list<ReadyHead>
+     */
+    public function waiting(string $project): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT h.project, h.change_id, h.head, h.ready_at FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id',
+            [$project],
+        );
+
+        return array_map(fn (array $row): ReadyHead => new ReadyHead(
+            $this->text($row['project']),
+            $this->text($row['change_id']),
+            $this->text($row['head']),
+            $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'),
+        ), $rows);
+    }
+
+    public function readyAtOf(string $project, string $change): ?DateTimeImmutable
+    {
+        return $this->instant($this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ?', [$project, $change]));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return list<LandingSlot>
+     */
+    private function slotsOf(array $rows): array
+    {
+        return array_map(fn (array $row): LandingSlot => new LandingSlot(
+            $this->text($row['project']),
+            $this->text($row['change_id']),
+            $this->text($row['head']),
+            $this->instant($row['taken_at']),
+            $this->instant($row['job_started_at']),
+        ), $rows);
+    }
+
+    private function text(mixed $value): string
+    {
+        return is_scalar($value) ? (string) $value : '';
+    }
+
+    private function instant(mixed $value): ?DateTimeImmutable
+    {
+        $instant = $this->connection->convertToPHPValue($value, self::UTC_INSTANT);
+
+        return $instant instanceof DateTimeImmutable ? $instant : null;
+    }
+}
