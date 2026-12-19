@@ -30,6 +30,7 @@ final class ReviewJobFailureTest extends TestCase
         yield 'no CLI exit' => [ReviewJobFailure::withoutCliExit(Provider::ClaudeCode, []), 'the review job did not report how the reviewer\'s CLI exited'];
         yield 'ended' => [ReviewJobFailure::ended(Provider::ClaudeCode, 2, []), 'the review job failed after the reviewer\'s CLI may have run'];
         yield 'CLI failed' => [ReviewJobFailure::cliFailed(Provider::ClaudeCode, 1, []), 'the reviewer\'s CLI in the review job failed'];
+        yield 'token expired' => [ReviewJobFailure::tokenExpired(Provider::Codex, []), 'the reviewer\'s CLI in the review job was refused for an expired access token'];
     }
 
     #[DataProvider('failures')]

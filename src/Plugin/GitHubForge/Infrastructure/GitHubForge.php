@@ -44,7 +44,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     // Public, because GitHubOwnerApprovals counts only an owner's approval posted after the verdict comment this marker finds.
     public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
     private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
-    private const string STATUS_CONTEXT = 'intakt/review';
     private const string JSON = 'application/vnd.github+json';
     private const string DIFF = 'application/vnd.github.diff';
     private const string RAW = 'application/vnd.github.raw+json';
@@ -56,6 +55,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         private CheckedInstallationTokens $tokens,
         private SecretScan $secrets,
         private PostedComments $comments,
+        private PublishedStatuses $statuses,
         private VerdictLocks $verdictLocks,
         private GitHubAppSetting $app,
         private PullRequestOpenFindings $openFindings,
@@ -164,7 +164,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
         $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
 
-        // Held from the read of the comments and the pull request to the last post, because those reads decide whether anything is posted.
+        // Held from the read of the comments, the statuses and the pull request to the last post, because those reads decide whether anything is posted.
         return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
     }
 
@@ -181,7 +181,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }
 
-    // The comments are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
+    // The comments and the statuses are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
     /**
      * @param array<string, list<string>> $marked
      */
@@ -189,27 +189,25 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     {
         $address = PullRequestAddress::of($change);
         $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
+        // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
+        $statuses = $this->statuses->notYetPublished($address, $verdict);
 
-        return $this->whileOpen->postedWhileOpen($change, $verdict->head, fn () => $this->postVerdict($address, $verdict, $bodies));
+        return $this->whileOpen->postedWhileOpen($change, $verdict->head, function () use ($address, $verdict, $bodies, $statuses): void {
+            $this->postEach($address->issuePath().'/comments', array_map(static fn (string $body): array => ['body' => $body], $bodies));
+            // Before the status, so a head never shows the approval without the findings it leaves open.
+            $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
+            $this->postEach($address->repositoryPath().'/statuses/'.$verdict->head->hash, $statuses);
+        });
     }
 
     /**
-     * @param list<string> $bodies
+     * @param list<array<string, string>> $payloads
      */
-    private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $bodies): void
+    private function postEach(string $path, array $payloads): void
     {
-        foreach ($bodies as $body) {
-            $this->post($address->issuePath().'/comments', ['body' => $body]);
+        foreach ($payloads as $payload) {
+            $this->post($path, $payload);
         }
-
-        // Before the status, so a head never shows the approval without the findings it leaves open.
-        $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
-
-        $this->post($address->repositoryPath().'/statuses/'.$verdict->head->hash, [
-            'state' => $verdict->status->value,
-            'context' => self::STATUS_CONTEXT,
-            'description' => $verdict->description,
-        ]);
     }
 
     private function isStale(Change $change): bool

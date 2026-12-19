@@ -63,7 +63,10 @@ if [[ -n ${HF_TOKEN:-} && -z ${OPENAI_COMPATIBLE_BASE_URL:-} && -z ${OPENAI_COMP
 fi
 
 READY_MARK=var/sample-ready
+# Kept until the last container rebuild below is done, because the health check boots the console, which would compile a container into the cache folder this start is removing (#5285); while it exists the health check fails without booting the console. A failed start leaves it, so the container stays unhealthy.
+BOOT_MARK=var/booting
 mkdir -p var
+touch "$BOOT_MARK"
 rm -f "$READY_MARK"
 
 php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
@@ -98,6 +101,7 @@ rebuild_container() {
         echo "intakt: could not read the kernel's environment, so its old container cannot be removed" >&2
         exit 1
     fi
+    # No health check boots the console during the removal, because the start mark exists until the last rebuild is done; rm stopped with "Directory not empty" when one compiled into the folder meanwhile (#5285). A failed removal still stops the start with rm's error.
     if [[ -n $cache ]]; then rm -rf "$(kernel_dir "$cache" "$env")"; else rm -rf "var/cache/$env"; fi
     [[ -z $build ]] || rm -rf "$(kernel_dir "$build" "$env")"
     php bin/console cache:warmup --no-interaction
@@ -178,6 +182,7 @@ else
     rebuild_container
     check_startup_clis
 fi
+rm -f "$BOOT_MARK"
 
 # Before any process starts, because a restart, an update or a host reboot ends workers without their cleanup, and the job containers, egress proxies and networks they left would hold their names until a sweep by hand; what a live job holds keeps its lock and stays. Only for the Docker engine, so an install without one (the demo) starts without a socket.
 if [[ $container_engine == docker ]] && ! php bin/console intakt:job:sweep --no-interaction; then
