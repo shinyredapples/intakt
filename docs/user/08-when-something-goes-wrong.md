@@ -51,7 +51,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
-A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` to review it again ([details](../reference/user-manual.md#retrying-a-review)). It starts nothing on a head with a published approval or request for changes.
+A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` to review it again ([details](../reference/user-manual.md#retrying-a-review)). It starts nothing on a head with a published approval, request for changes or question waiting for the owner.
 
 ## A CI run was cancelled
 

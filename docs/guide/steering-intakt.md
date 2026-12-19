@@ -55,7 +55,7 @@ Ask which reviewers a change would get, without model cost. Run `php bin/console
 
 ## Reviewing a head again
 
-Intakt reviews each commit of a watched pull request once. When that review could not finish (the head shows an `error`, or never got a verdict), run `php bin/console intakt:review:retry <pull request address>` to review the same commit again. It refuses a commit that already has an approval or a request for changes, and it skips none of the usual checks, so it never approves anything by itself.
+Intakt reviews each commit of a watched pull request once. When that review could not finish (the head shows an `error`, or never got a verdict), run `php bin/console intakt:review:retry <pull request address>` to review the same commit again. It refuses a commit that already has an approval, a request for changes or a question waiting for the owner, and it skips none of the usual checks, so it never approves anything by itself.
 
 ## Checking which model tier a build would get
 
