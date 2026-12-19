@@ -35,7 +35,7 @@ final readonly class ShowLandingQueueCommand
         }
 
         $board = $this->boards->of($project);
-        $io->writeln(null === $board->holder ? 'Landing: nothing' : sprintf('Landing: %s, since %s UTC', $this->named($board->holder), $board->holder->holdsSlotSince?->format('Y-m-d H:i:s') ?? '-'));
+        $io->writeln($board->holder instanceof LandingHead ? sprintf('Landing: %s, since %s UTC', $this->named($board->holder), $board->holder->holdsSlotSince?->format('Y-m-d H:i:s') ?? '-') : 'Landing: nothing');
         $io->writeln([] === $board->waiting ? 'Waiting to land: none' : 'Waiting to land: '.implode('; ', array_map($this->named(...), $board->waiting)));
 
         return Command::SUCCESS;

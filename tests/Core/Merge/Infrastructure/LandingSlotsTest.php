@@ -40,7 +40,7 @@ final class LandingSlotsTest extends KernelTestCase
         $slots->open('alpha');
         $first = new ReadyHead('alpha', '7', self::FIRST, $this->rig->clock->now());
         $second = new ReadyHead('alpha', '8', self::SECOND, $this->rig->clock->now());
-        $bothSawItFree = null === $slots->holderOf('alpha');
+        $bothSawItFree = !$slots->holderOf('alpha') instanceof LandingSlot;
 
         $taken = [$slots->take($first, $this->rig->clock->now()), $slots->take($second, $this->rig->clock->now())];
 

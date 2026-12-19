@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Merge\UseCase\CheckLandingSlots;
 
+use DateTimeImmutable;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
@@ -49,7 +50,7 @@ final readonly class CheckLandingSlotsHandler
     // Only a job that started counts, because a landing job still queued behind other work holds no lock yet and has not died; a lock another worker holds is a job still running.
     private function releaseIfItsJobDied(LandingSlot $holder): void
     {
-        if (null === $holder->jobStartedAt) {
+        if (!$holder->jobStartedAt instanceof DateTimeImmutable) {
             return;
         }
 
