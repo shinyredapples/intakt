@@ -8,7 +8,7 @@ Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
 - The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** merges approved work into main, one piece at a time per project, whichever worker approved it. Each project has one **landing slot**: the oldest piece that is ready takes it, the others wait in line, and reviews and CI go on meanwhile. Today the step only notes the hand-off and frees the slot; the real merge is being built.
+- The **landing step** merges approved work into main, one piece at a time per project, whichever worker approved it.
 
 The benches work **independently**: while one task is being reviewed, the next one is already being built. They hand work to each other, like an assembly line.
 
@@ -36,8 +36,6 @@ To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one messag
 A pause or drain stops new slot assignments, urgent ones too; an occupied slot stays taken after its build.
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
-
-To hand a pull request whose head is ready to the landing step yourself, run `bin/console intakt:lanes:land <project> <pull request> <head>`; `bin/console intakt:merge:queue <project>` shows who holds the landing slot and who waits. A holder gives the slot back when it lands, when a newer push replaces it, after 20 minutes, or when its worker died; `bin/console intakt:merge:release <project> <pull request> <reason>` does it by hand.
 
 Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. A built task keeps its slot: freeing it after the build is not built yet.
 

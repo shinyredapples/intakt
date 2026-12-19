@@ -64,4 +64,6 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 ## Tests
 
-`tests/Core/Merge/` (group `persistence`, on the test database with the mapped schema and the real ledger): `HandReadyHeadTest` (two heads ready at once land one after the other with one hand-off each; each reason hands the slot to the oldest ready head; projects do not block each other), `LandHandlerTest` (a job handed out again records once; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job), `LandingSlotsTest` (two takes that both read a free slot; a release delivered again), and the command tests. `QueuePushedHeadTest` covers the push's release.
+`tests/Core/Merge/` (group `persistence`, on the test database with the mapped schema and the real ledger): `HandReadyHeadTest` (two heads ready at once land one after the other with one hand-off each; each reason hands the slot to the oldest ready head; projects do not block each other).
+
+`LandHandlerTest` (a job handed out again records once; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job), `LandingSlotsTest` (two takes that both read a free slot; a release delivered again), and the command tests. `QueuePushedHeadTest` covers the push's release.
