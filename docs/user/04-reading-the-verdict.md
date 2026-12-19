@@ -30,11 +30,11 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 ## No verdict on a merged pull request
 
-A pull request merged or closed before the review reads it or posts its verdict gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A pull request merged or closed before its verdict is posted gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## Out of review cycles
 
-Once its review cycles are used, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Out of cycles, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and the same comment, each once even on a retry ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 

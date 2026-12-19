@@ -208,14 +208,14 @@ final readonly class ReviewedRound
         return count(array_filter($this->outcomes, static fn (ReviewerOutcome $outcome): bool => ReviewerProgress::Failed === $outcome->progress));
     }
 
-    // A round without a change name has no siblings it could be told apart from, so it stands alone. Compared in the canonical form, because the append-only start rows of a pull request's older rounds may keep another spelling than its newer ones.
-    public function isOfTheSameReviewAs(self $other): bool
+    // A round without a change name has no siblings it could be told apart from, so it stands alone. In the canonical form, because the append-only start rows of a pull request's older rounds may keep another spelling than its newer ones. A key, so a reader can group many rounds by it instead of comparing each with every other (#5268); the project is prefixed by its length, so no project and change can join into the key of another pair.
+    public function reviewKey(): string
     {
-        if ('' === $this->change || '' === $other->change) {
-            return $this->round === $other->round;
+        if ('' === $this->change) {
+            return 'round '.$this->round;
         }
 
-        return $this->project === $other->project && ChangeAddress::sameChange($this->change, $other->change);
+        return sprintf('change %d:%s%s', strlen($this->project), $this->project, ChangeAddress::canonical($this->change));
     }
 
     /**

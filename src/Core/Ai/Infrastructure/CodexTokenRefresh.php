@@ -25,13 +25,13 @@ final readonly class CodexTokenRefresh
 
     public function refreshedIfDue(CodexLogin $login): ?CodexLogin
     {
-        $now = $this->clock->now();
+        return $login->isDueAt($this->clock->now()) ? $this->refreshed($login) : null;
+    }
 
-        if (!$login->isDueAt($now)) {
-            return null;
-        }
-
-        return $login->refreshed($this->tokensFor($login->refreshToken()), $now);
+    // Whatever its age, because the backend can call an access token expired days before the age rule makes its login due.
+    public function refreshed(CodexLogin $login): CodexLogin
+    {
+        return $login->refreshed($this->tokensFor($login->refreshToken()), $this->clock->now());
     }
 
     /**
