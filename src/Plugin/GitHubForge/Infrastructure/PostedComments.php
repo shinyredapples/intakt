@@ -7,6 +7,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use Closure;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
@@ -54,11 +55,11 @@ final readonly class PostedComments
      *
      * @return list<string>
      */
-    public function bodiesNotYetPosted(PullRequestAddress $address, array $byMarker, bool $byText = false): array
+    public function bodiesNotYetPosted(PullRequestAddress $address, array $byMarker, StatusPublication $publication = StatusPublication::Always): array
     {
         $bodies = [];
         foreach ($byMarker as $marker => $comments) {
-            foreach ($byText ? $this->notYetShown($address, $marker, $comments) : $this->notYetPosted($address, $marker, $comments) as $comment) {
+            foreach (StatusPublication::UnlessPublished === $publication ? $this->notYetShown($address, $marker, $comments) : $this->notYetPosted($address, $marker, $comments) as $comment) {
                 $bodies[] = $comment."\n\n".$marker;
             }
         }

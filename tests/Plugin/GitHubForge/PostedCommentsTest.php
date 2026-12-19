@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
@@ -91,7 +92,7 @@ final class PostedCommentsTest extends TestCase
     {
         $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
 
-        self::assertSame([[], ["The newer verdict.\n\n".self::MARKER]], [$comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']]), $comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']], true)]);
+        self::assertSame([[], ["The newer verdict.\n\n".self::MARKER]], [$comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']]), $comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']], StatusPublication::UnlessPublished)]);
     }
 
     public function testNoCommentToPostReadsNothing(): void
