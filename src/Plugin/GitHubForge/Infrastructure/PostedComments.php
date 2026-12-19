@@ -99,10 +99,7 @@ final readonly class PostedComments
             return false;
         }
 
-        $app = $comment['performed_via_github_app'] ?? null;
-        $id = is_array($app) ? ($app['id'] ?? null) : null;
-
-        return is_int($id) && (string) $id === $this->appId;
+        return ThisApp::made($comment, $this->appId);
     }
 
     private function bearer(): string

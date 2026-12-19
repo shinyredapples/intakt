@@ -197,6 +197,13 @@ Its production caller is the lane's blocker detection (#5108, part 2 of #5094): 
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them, and only of `.github/workflows/ci.yml` (as `gatePassStartedAt` reads them); a pull request of another repository is `ChangeNotFound` with nothing read.
+- **`soleFailedGateOf(project, ChangeId, CommitId)`** (#5167, part 1 of #4884): the one gate a red head failed on alone, or null, for the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker). It reads every run at that head that lists the pull request or no pull request at all (a push run), of every workflow; a run listing only other pull requests is theirs.
+
+  Every such run counts, also an older one that a newer run of its workflow and event followed, as in the head's CI verdict.
+
+  A run still going or concluded `success`, `neutral` or `skipped` adds nothing. Any other conclusion than `failure` (a cancel too, also one a newer run replaced), or a failed run of another workflow than `.github/workflows/ci.yml`, is null. In each failed run, every job of the listed attempt that did not pass must have concluded `failure` with its gate step failed, no other step failed, and a vouched summary (as below); otherwise null.
+
+  When the summaries together name exactly one gate, it reads `GET .../commits/<sha>/check-suites` last: a completed suite that no run at that head links by `check_suite_id` (another app's check; the runs of every pull request with that head count here, because the suites at a commit are shared) and that did not conclude `success`, `neutral` or `skipped` makes it null. Otherwise the answer is that gate.
 - **The runs and jobs:** `GitHubCiJobs` picks the runs of both reads (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
 - **The gate step:** only a failed job whose `steps` list `Run the gates` (the step of `.github/workflows/ci.yml` that runs `bin/check`) with conclusion `failure` is read; any other failed job names no gate and its log is not downloaded. A job listed without its `steps`, or whose failed gate step has no `started_at` or `completed_at`, is `ForgeReadFailed`.
 - **The gates:** `CheckSummary` reads that job's log through `GitHubJobLogs`, each line's GitHub timestamp read by `LogStamps` (shared with `CiLogExcerpt`). Inside the step whose `##[group]Run ` header echoes `bin/check`, it takes a line starting with `{"result":` only when nothing but runner lines (`##[...]`) follow it up to the step's own `##[error]Process completed with exit code 1.`, the exit `bin/check` gives after its summary.
@@ -225,6 +232,10 @@ A pass is the step's own conclusion, not a log line, and only `ci.yml` can give 
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
+For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null: the audit beside the tests, another workflow failed or cancelled, a failed push run listing no pull request (also with a newer pass of its workflow, on the same branch or another), an older `ci.yml` run that failed the tests or was cancelled, another app's failed check suite, a cancelled job, a step failing after the gate step, a job without a vouched summary.
+
+  The answer stays with another workflow that passed or still runs, an older `ci.yml` run that also failed only the audit, a failed run listing only another pull request, a failed suite the gate run links, or the failed suite of a run that lists only another pull request at the same head. A passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
+
 ### Changed files between two commits
 
 `Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its caller is the lane's blocker detection, which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
@@ -243,6 +254,22 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
 Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+
+### Open blockers
+
+`BlockerMarks::hasOpenBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884) says whether another open pull request of the project carries the `blocker` label that Intakt's own App applied. Its caller is the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker).
+
+- **GitHub:** `Infrastructure/GitHubOpenBlockers` asks `GET /repos/<owner>/<repo>/issues?state=open&labels=blocker&per_page=100` once, through `PartIssueCalls::read()`. It keeps the entries that GitHub lists as pull requests (`pull_request` present), `open` and labeled `blocker`, checked again on the answer.
+- **Besides:** the asked pull request's own number is left out; a change outside the project's repository leaves every listed pull request in. An issue's label alone counts for nothing.
+- **Whose mark:** for each listed pull request, `Infrastructure/GitHubBlockerLabelings` reads `GET .../issues/<n>/events?per_page=100&page=<p>` (no redirect followed) until the `Link` header names no next page, at most 30 pages (3,000 events). The last `labeled` event for `blocker` counts only when `performed_via_github_app.id` is the configured `GITHUB_APP_ID` (the rule of `ThisApp`, shared with the comment and part readers) and no `unlabeled` event for it follows. A person's label, another App's, or one removed since holds nothing.
+- **Failures:** a listing naming a next page or holding a full page of 100 entries, even beside a counted blocker, an answer that is not a JSON list of objects, an entry without its labels or a positive number (every entry is checked, before the filter), a status outside 2xx, an unreachable GitHub or no installation token is `ForgeReadFailed`.
+- **Failures of the history:** an event history that is not a JSON list of objects, an event without its kind, a `labeled` or `unlabeled` event without its label's name, or one longer than 30 pages, is `ForgeReadFailed` too.
+
+Tests: in `BlockerMarksOnSqliteTest.php`: another open marked pull request, the asked pull request's own mark, an issue marked alone, closed or unmarked entries, another repository's change, a full page with and without a next page, a page with a counted blocker and a next page, a page one short of full that is read, an object answer, an entry without its number and a malformed issue beside a counted blocker.
+
+Also there, for the event history: after Intakt's mark, an entry that is a JSON list or an event without its kind fails the read, and an event of another kind leaves the mark in force.
+
+For the mark's owner, the same file tests: a person's mark, another App's, a person's label applied again after Intakt's, Intakt's applied again after a person's, Intakt's removed, a labeling event without its label and an unreadable history.
 
 ### Forge budget
 

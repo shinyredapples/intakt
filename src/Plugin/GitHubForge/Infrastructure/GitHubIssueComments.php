@@ -144,10 +144,9 @@ final readonly class GitHubIssueComments implements IssueCommentReads
 
         // Posted through this App, which GitHub alone sets, because anyone can write the request's marker into a comment of their own.
         $app = $comment['performed_via_github_app'] ?? null;
-        $appId = is_array($app) ? ($app['id'] ?? null) : null;
 
         // An App acting with a person's token keeps that person's login and `User` type, so only a comment with no App on it is the person's own.
-        return new IssueComment($login, self::PERSON === $type && null === $app, $created !== $updated, is_int($appId) && (string) $appId === $this->appId, $body, $created);
+        return new IssueComment($login, self::PERSON === $type && null === $app, $created !== $updated, ThisApp::made($comment, $this->appId), $body, $created);
     }
 
     /**

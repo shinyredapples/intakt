@@ -16,7 +16,10 @@ use JsonException;
 // Shared by the failed-job count and the gate evidence, because both must pick the same runs of one head and the jobs of the same attempt.
 final readonly class GitHubCiJobs
 {
-    private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+    // Conclusions that are no failure of the gates' evidence; a cancel is left out, because a cancelled run, job or suite is a failure the gates did not name.
+    public const array NO_FAILURE = ['success', 'neutral', 'skipped'];
+    // The failed-job count also passes a cancel, because a cancelled job holds no failure to read.
+    private const array PASSED = [...self::NO_FAILURE, 'cancelled'];
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
     private const array NESTED_LISTS = ['pull_requests', 'steps'];
 
@@ -38,6 +41,50 @@ final readonly class GitHubCiJobs
         $number = $this->pullRequestNumberIn($repository, $change);
 
         return array_values(array_filter($this->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    // Every run at the head, whichever pull request it lists, because the check suites at a commit are shared by every pull request with that head.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function runsAt(RepositoryAddress $repository, CommitId $head): array
+    {
+        return $this->runsOf($repository, $head, []);
+    }
+
+    // This pull request's runs and the runs that list none (a push, the nightly, a manual run), because the head's CI verdict counts those too; a run listing only other pull requests is theirs.
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function countedForChange(RepositoryAddress $repository, ChangeId $change, array $runs): array
+    {
+        $number = $this->pullRequestNumberIn($repository, $change);
+
+        return array_values(array_filter($runs, fn (array $run): bool => [] === $this->pullRequestsOf($run) || in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    // A suite no run at the head links is another app's check, and its failure (a cancel or a stale suite too) is one the gate summaries cannot name. Linked through every run at the head, because a suite of a run that belongs to another pull request with the same head is that run's, not another app's.
+    /**
+     * @param list<array<mixed>> $runsAtHead
+     *
+     * @throws ForgeReadFailed
+     */
+    public function hasFailedSuiteOutside(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
+    {
+        $linked = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, $runsAtHead);
+        $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
+
+        return array_any($suites, fn (array $suite): bool => strtolower($this->text($suite, 'head_sha')) === $head->hash
+            && !in_array($this->positive($suite, 'id'), $linked, true)
+            && 'completed' === $this->text($suite, 'status')
+            && !in_array($this->text($suite, 'conclusion'), self::NO_FAILURE, true));
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.

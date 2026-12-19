@@ -39,4 +39,13 @@ interface CiGateEvidence
      */
     #[NoDiscard('a pass nobody reads leaves a blocker fix unrecognized')]
     public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable;
+
+    // Read from every run at this exact head that lists this pull request or none (a push run), an older one beside a newer run of its workflow too, and from the head's check suites. The answer is a gate only when every failure there is a failed gate step of the project's own CI workflow whose vouched summaries all name that one gate (null otherwise), because a failure anywhere else (another workflow, another app's check suite, a cancel, a job without a summary, another failed step) is a failure of its own.
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    #[NoDiscard('a sole failure nobody reads sends a head back for a gate that fails everywhere')]
+    public function soleFailedGateOf(string $project, ChangeId $change, CommitId $head): ?string;
 }
