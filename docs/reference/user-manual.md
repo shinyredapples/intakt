@@ -1737,7 +1737,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
 - a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
 
-  Intakt reviews each head once, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Push a new commit to the pull request, an empty one does (`git commit --allow-empty`), to have it reviewed again.
+  Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 
   A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the configured limit in both places) and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. A new commit runs out of cycles too: the change goes to the Maintainer.
 
@@ -1835,6 +1835,22 @@ When GitHub refuses the status, the head's `head_red` line is already written, s
 The refusal goes to the log as a warning and does not count as a watcher failure: the head gets no `head_failed` card, does not back off and is not handed over for it, and it does not count toward the install-wide back-off. The next watcher tick reads the head again (once a minute) and sends the status again, until GitHub takes it.
 
 A head that a push moved on before Intakt read the pull request again waits for the next listing and gets no status. A head Intakt already started a review of, whose CI is rerun and then cancelled, gets its review withdrawn instead, with the cancelled description (see above).
+
+#### Retrying a review
+
+`php bin/console intakt:review:retry <change> [<head>]` asks for a fresh review round on the current head of an open watched pull request. The build loop and the operator call it. `<change>` is the pull request's address as the forge lists it (`https://github.com/<owner>/<repo>/pull/<n>` on GitHub). `<head>`, the full commit hash, is optional; when given, it must be the current head.
+
+The head may be retried only while it has no published verdict, or while its newest published verdict is the status `error`. A head whose newest publication is `success`, `failure` or `pending`, or a publication from before Intakt kept its status, is refused with that reason and exit code 1.
+
+It also refuses, with exit code 1, a change no watched project lists as open, one two projects list, a head that is not the current one, and a moment when that project's listing runs (try again).
+
+It refuses a head the watcher has not started a round on yet (the watcher starts that one once the head is due) and a head whose round is still running (retry once it has ended).
+
+The command then runs one watcher tick of the project. The fresh round passes every check a new head passes: CI, the boot check, the budget, the review lane (a handed-over head stays with the Maintainer), the review cycles and a free review slot. It is no approval. When the tick starts the round, the command prints `Started review round <id> on head <head> of <change> (project <project>).`
+
+When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
+
+When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. A verdict on the head published after the command's own read keeps its round: the start reads the verdict again while the change's publications are held, starts nothing, and the command fails with `A verdict on head <head> of <change> was published before the fresh round could start, so none started.`
 
 ### The status label of a pull request
 
@@ -2301,6 +2317,7 @@ From these readings Intakt can decide whether one more call may start on an acco
 - A window held only by the weekly pace is released at the first second the start decision admits: its own reset, its weekly reset, another account's weekly reset, a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling, whichever first lets the call start.
 - The weekly window is paced: an account's pace is its weekly ceiling times the share of its own week that has passed, counting the current five hours as passed.
 - The pace is read over all your enabled accounts, of every provider, with a weekly reading from the last 30 minutes, the decided account's own included. While their summed weekly use is ahead of their summed pace at all, the five-hour ceiling shrinks in the same proportion (for example, a use of twice the pace halves it).
+- A weekly reading taken after the moment of the decision (for example one stored for a later time than a replay step) is left out of the pace, so a decision sees only readings that existed at its moment.
 - An account behind its pace offsets one ahead only by the size of its gap, so the accounts together can still be ahead. The five-hour ceiling stays unchanged only when the accounts behind fully offset those ahead.
 - With no weekly reading from the last 30 minutes on any account, the decided account is paced alone on its own last reading until it resets, since an old reading can show it ahead but never behind.
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
