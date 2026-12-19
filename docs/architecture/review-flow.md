@@ -286,6 +286,8 @@ A head or base it cannot read is `canary_failed` with a logged warning; `isLeftE
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
+A `codex` job whose access token the backend expired early runs once more on the same clone with the login `AccountLogins::codexRefreshed()` gives, before the reviewer counts as failed ([Expired Codex token](review-job.md)).
+
 For a `claude_code` or `codex` reviewer whose diff the prompt cuts, it first writes the whole diff into a file at the clone's root (`HeadClones::placeTheDiffIn()`) and names it in the prompt's cut notice ([The cut diff as a file](review-job.md#the-cut-diff-as-a-file)).
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
@@ -299,6 +301,8 @@ It decides through `JobVerdict::counted()`, by the answering provider: for a `co
 **Failures are settled.** A `ReviewJobFailure` with the stage `ReviewJobStage::BeforeTheCli` is rethrown typed, and the vendor calls `UsageLedger::leaveUnsettled()` with that failure, so the call stays unsettled and names it. A later failure, and an answer that cannot be read, is kept in a `JobVerdict` with the usage the CLI reported and the login's account. The vendor settles the call with that usage (`UsageLedger::settleReported()`) before the failure reaches `ReviewWithReviewerHandler`; a call with no reported usage stays unsettled (`JobReportedNoUsage`).
 
 **An empty answer is an unreadable verdict.** `ReviewJob` throws `UnreadableJobAnswer` when a CLI that exited cleanly left no answer it can read. `ReviewerInJob` keeps it as a key-safe `VerdictUnreadable` (`UnreadableJobAnswer::asUnreadableVerdict()`: Intakt's words and the provider's name, never the answer). The vendor's retry of an unreadable verdict then runs a new job while one still fits the reviewer's time, and a second one fails the reviewer with those words (`ReviewerInJobTest`, `FailedReviewJobTest`).
+
+When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the reviewer fails with `ReviewJobFailure::tokenExpired()` and no new job is tried.
 
 **A failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
 
