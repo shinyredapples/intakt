@@ -236,7 +236,9 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 
 The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), after the connectivity check and before it looks at the heads, also with no open pull request; an offline tick reads nothing.
 
-Under a per-project lock tried without waiting, it asks the ledger about each listed attempt just before reading it, reads the jobs of an attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again, and an attempt the listing names twice is recorded once. A `ForgeReadFailed` of one attempt's jobs is logged as a warning and leaves that attempt for the next tick while the older attempts are still read; a failed listing, a `ForgeRateLimited` or a failed append ends the reads of that tick. A lock that cannot be given back (`LockReleasingException`) is logged too. Each of these failures leaves the rest of the tick as it was. The status shows the recorded lines (see [Status read model](status.md)).
+Under a per-project lock tried without waiting, it asks the ledger about each listed attempt just before reading it, reads the jobs of an attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again, and an attempt the listing names twice is recorded once.
+
+A `ForgeReadFailed` of one attempt's jobs is logged as a warning and leaves that attempt for the next tick while the older attempts are still read; a failed listing, a `ForgeRateLimited` or a failed append ends the reads of that tick. A lock that cannot be given back (`LockReleasingException`) is logged too. Each of these failures leaves the rest of the tick as it was. The status shows the recorded lines (see [Status read model](status.md)).
 
 Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded answers), `tests/Core/Watcher/UseCase/WatchPullRequests/MainChecksTest.php`, the three main-check tests of `WatchPullRequestsHandlerTest`, and `WatchTickOverRecordedGitHubTest`.
 
