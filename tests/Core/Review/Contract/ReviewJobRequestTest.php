@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -75,6 +76,21 @@ final class ReviewJobRequestTest extends TestCase
         $request = new ReviewJobRequest('demo', 'checkout', str_repeat('a', 40), 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'prompt', new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), $login));
 
         self::assertSame('kept-part and [redacted]', $request->withoutLogin('kept-part and '.$login));
+    }
+
+    public function testARunWithARefreshedLoginRedactsItsNewTokens(): void
+    {
+        $refreshed = $this->codexRequest(self::CODEX_LOGIN)->withLogin(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), str_replace('PLANT-access', 'PLANT-fresh', self::CODEX_LOGIN)));
+
+        self::assertSame('[redacted]', $refreshed->withoutLogin('PLANT-fresh'));
+        self::assertSame(['correctness', 'prompt'], [$refreshed->reviewer, $refreshed->prompt]);
+    }
+
+    public function testARunRefusesARefreshedLoginOfAnotherProvider(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->codexRequest(self::CODEX_LOGIN)->withLogin(new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'token'));
     }
 
     private function codexRequest(string $login): ReviewJobRequest

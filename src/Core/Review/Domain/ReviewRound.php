@@ -146,6 +146,11 @@ final class ReviewRound implements HasPlace
         return $this->publication->at();
     }
 
+    public function publishedStatus(): ?HeadStatus
+    {
+        return $this->publication->status();
+    }
+
     public function publishedOwnerFindings(): ?OwnerFindings
     {
         return $this->publication->ownerFindings();

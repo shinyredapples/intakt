@@ -64,7 +64,6 @@ final class ParityRecordTest extends TestCase
             'Reviews, line 51: Feedback holds only open findings, merged across reviewers.',
             'Reviews, line 52: An unchanged head with an outside requirement goes on hold, not to review.',
             'Reviews, line 53: Evidence only the owner can give reaches status without a send-back.',
-            'Reviews, line 55: Probes run in a no-network sandbox with a fixed command surface; infrastructure failures alert, never become findings.',
             'Reviews, line 56: An out-of-limit reviewer gets a same-tier substitute whose verdict counts, and a catch-up is owed.',
             'Reviews, line 57: A rejection beside an out-of-limit reviewer goes to the builder without a substitute.',
             'Reviews, line 58: A crash during a catch-up neither loses nor doubles it.',

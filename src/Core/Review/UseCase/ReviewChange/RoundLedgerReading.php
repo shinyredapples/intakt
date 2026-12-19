@@ -40,11 +40,15 @@ use Intakt\Plugin\SymfonyAiVendor\Contract\UsageUnsettled;
 // Reads back, because the ledger is where the judge's act ids and the vendor's token usage are recorded.
 final readonly class RoundLedgerReading implements RoundCosts
 {
+    private RoundUsageRows $usageRows;
+
+    // The usage rows are read over the same ledger and payloads, because they are this reading's own lookup and its callers build it from these three.
     public function __construct(
         private Ledger $ledger,
         private LedgerPayloads $payloads,
         private Prices $prices,
     ) {
+        $this->usageRows = new RoundUsageRows($ledger, $payloads);
     }
 
     // Null until the judge has answered; the act list is built from the whole record, because its act ids, cause links and notes belong together.
@@ -113,7 +117,7 @@ final readonly class RoundLedgerReading implements RoundCosts
 
     public function tokensOf(string $roundId): RoundTokens
     {
-        $recorded = $this->usageRows();
+        $recorded = $this->usageRows->of($roundId);
 
         $starts = $this->startsFor($roundId, $recorded);
 
@@ -125,10 +129,10 @@ final readonly class RoundLedgerReading implements RoundCosts
      *
      * @return array<string, ReviewerFigures>
      */
-    // One read of the usage rows and one of the round's rows for all of its reviewers, because a read per reviewer scanned the ledger again for each.
+    // The round's usage rows and its reviewer rows are read once for all of its reviewers, because a read per reviewer scanned the ledger again for each.
     public function figuresOfReviewers(string $roundId, array $reviewerIds): array
     {
-        $recorded = $this->usageRows();
+        $recorded = $this->usageRows->of($roundId);
         $starts = $this->startsFor($roundId, $recorded);
         $usages = $this->usagesByCall($recorded, $starts);
         $moments = $this->momentsOfReviewers($roundId);
@@ -151,10 +155,10 @@ final readonly class RoundLedgerReading implements RoundCosts
         return $this->costsOf($roundId)->of($roundId);
     }
 
-    // One read of the usage rows for all the rounds, because a review page with several rounds read the ledger once more for each. Priced per call by the model its tier resolved to, because a round's reviewers and its judge may each run on another model, and the vendor's answer names none (Claude Code, Codex) or a dated snapshot. A call without usages, or without an ending row yet, is still priced, because its model's price may be unknown, and that must not read as zero. A usage without input tokens makes the cost unknown, because the output alone would read as the whole cost.
+    // The usage rows of all the rounds are read together, because a review page with several rounds read the ledger once more for each. Priced per call by the model its tier resolved to, because a round's reviewers and its judge may each run on another model, and the vendor's answer names none (Claude Code, Codex) or a dated snapshot. A call without usages, or without an ending row yet, is still priced, because its model's price may be unknown, and that must not read as zero. A usage without input tokens makes the cost unknown, because the output alone would read as the whole cost.
     public function costsOf(string ...$roundIds): RoundCostList
     {
-        return $this->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), ...$roundIds);
+        return $this->costsIn(new RecordedEvents($this->usageRows->of(...$roundIds)), ...$roundIds);
     }
 
     public function costsIn(RecordedEvents $usage, string ...$roundIds): RoundCostList
@@ -175,14 +179,6 @@ final readonly class RoundLedgerReading implements RoundCosts
         }
 
         return new RoundCostList(array_map(static fn (int|string $round, Cost $cost): RoundCost => new RoundCost((string) $round, $cost), array_keys($costs), $costs));
-    }
-
-    /**
-     * @return list<RecordedEvent>
-     */
-    private function usageRows(): array
-    {
-        return iterator_to_array($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), false);
     }
 
     /**
