@@ -82,8 +82,23 @@ final class ScriptedGitHub
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
 
+    // Listed on every head before the statuses its writes stored, so a test can stand a status there or fill the first pages with other contexts.
+    /** @var list<array<string, string>> */
+    public array $standingStatuses = [];
+
+    // A raw body for every page of a head's combined status, because an unreadable answer must fail the read before a status write.
+    public ?string $statusAnswer = null;
+
+    // Each write GitHub answered with success, as method and URL, because `$writes` keeps refused ones too and a test counts what the head shows.
+    /** @var list<string> */
+    public array $stored = [];
+
     /** @var list<array<mixed>> */
     private array $comments = [];
+
+    // The latest status of each context per head, as GitHub's combined status lists them.
+    /** @var array<string, array<string, array<string, string>>> */
+    private array $statuses = [];
 
     /** @var array<string, int> */
     private array $refusals = [];
@@ -202,6 +217,10 @@ final class ScriptedGitHub
             return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...$this->pull ?? []]);
         }
 
+        if (1 === preg_match('~/commits/([0-9a-f]{40})/status$~', $path, $head)) {
+            return $this->combinedStatus($url, $head[1]);
+        }
+
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
@@ -220,11 +239,33 @@ final class ScriptedGitHub
      */
     private function pageOfPulls(string $url): array
     {
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-        $size = max(1, (int) ($query['per_page'] ?? 30));
-        $page = max(1, (int) ($query['page'] ?? 1));
+        [$size, $page] = $this->pageAskedIn($url);
 
         return array_slice($this->openPulls, ($page - 1) * $size, $size);
+    }
+
+    /**
+     * @return array{int, int}
+     */
+    private function pageAskedIn(string $url): array
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return [max(1, (int) ($query['per_page'] ?? 30)), max(1, (int) ($query['page'] ?? 1))];
+    }
+
+    // Paged with a `Link` header as GitHub pages, because a read that stops after the first page misses a status listed on a later one.
+    private function combinedStatus(string $url, string $head): ResponseInterface
+    {
+        if (null !== $this->statusAnswer) {
+            return new MockResponse($this->statusAnswer, ['http_code' => 200]);
+        }
+
+        [$size, $page] = $this->pageAskedIn($url);
+        $all = [...$this->standingStatuses, ...array_values($this->statuses[$head] ?? [])];
+        $next = count($all) > $page * $size ? ['link' => sprintf('<https://api.github.com/repos/acme/widgets/commits/%s/status?per_page=%d&page=%d>; rel="next"', $head, $size, $page + 1)] : [];
+
+        return new MockResponse(json_encode(['state' => 'pending', 'sha' => $head, 'statuses' => array_slice($all, ($page - 1) * $size, $size)], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $next]);
     }
 
     /**
@@ -256,9 +297,15 @@ final class ScriptedGitHub
             }
         }
 
+        $this->stored[] = $method.' '.$url;
+
         // Stamped with the App's id, because GitHub stamps a comment posted with an installation token so, and a retry counts only such a comment as its own.
         if (str_ends_with($url, '/comments')) {
             $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
+        }
+
+        if (1 === preg_match('~/statuses/([0-9a-f]{40})$~', $url, $head)) {
+            $this->statuses[$head[1]][(string) ($payload['context'] ?? '')] = array_map(strval(...), $payload);
         }
 
         if ('PATCH' === $method && isset($payload['body'])) {

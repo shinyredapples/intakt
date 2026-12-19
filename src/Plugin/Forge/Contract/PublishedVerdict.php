@@ -18,6 +18,7 @@ final readonly class PublishedVerdict
         public CommentBodies $ownerAsks = new CommentBodies(),
         // The findings an approval leaves open, for the forge's own section of the pull request text, so a reader of the pull request sees them beside the approval; null leaves the text as it is.
         public ?string $openFindings = null,
+        public StatusPublication $statusPublication = StatusPublication::Always,
     ) {
         if ('' === trim($description)) {
             throw new InvalidArgumentException('A published verdict has a description.');
@@ -30,6 +31,12 @@ final readonly class PublishedVerdict
         if (null !== $openFindings && '' === trim($openFindings)) {
             throw new InvalidArgumentException('A published verdict\'s open findings are not blank.');
         }
+    }
+
+    // A copy and not a constructor argument, so a caller names the choice without counting the optional arguments before it.
+    public function withoutRepeatingItsStatus(): self
+    {
+        return clone($this, ['statusPublication' => StatusPublication::UnlessPublished]);
     }
 
     // A list of none or one, so a forge posts what is there without a branch of its own; not redacted again, because its author redacts each line alone and a pass over the whole text could carry a redaction with no end into the verdict block.
