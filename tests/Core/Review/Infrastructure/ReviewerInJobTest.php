@@ -516,6 +516,38 @@ final class ReviewerInJobTest extends TestCase
         $answer->verdict();
     }
 
+    // A failure and not an unreadable verdict, because the vendor tries an unreadable verdict again in a new job, which would meet the same expiry.
+    public function testACodexReviewerWhoseRefreshedTokenExpiresAgainInACleanlyEndedRunFailsWithoutAnotherTry(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $runner = $this->answeringInTurnAndExitingCleanly($this->expiredAsCodex(), $this->expiredAsCodex());
+
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
+
+        self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        self::assertSame([[], 'codex.team'], [$answer->usage, $answer->account?->key()]);
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex was refused because its access token expired.');
+
+        $answer->verdict();
+    }
+
+    public function testACodexReviewerWhoseRefreshIsRefusedAfterACleanlyEndedRunFailsWithoutAnotherTry(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+        $runner = $this->answeringInTurnAndExitingCleanly($this->expiredAsCodex(), $this->approvingAsCodex());
+
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
+
+        self::assertSame([1, 1], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex was refused because its access token expired.');
+
+        $answer->verdict();
+    }
+
     public function testACodexReviewerWhoseRefreshIsRefusedFailsWithoutAnotherJob(): void
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
@@ -1088,12 +1120,29 @@ final class ReviewerInJobTest extends TestCase
      */
     private function answeringInTurn(array ...$streams): JobRunner
     {
+        return $this->runningInTurn('cat "$RECORD/answer.txt"; ! grep -q token_expired "$RECORD/answer.txt"', ...$streams);
+    }
+
+    // The same streams from a codex that exits with 0, because a CLI can end cleanly after its turn failed, which leaves no answer to read.
+    /**
+     * @param list<array<string, mixed>> ...$streams
+     */
+    private function answeringInTurnAndExitingCleanly(array ...$streams): JobRunner
+    {
+        return $this->runningInTurn('cat "$RECORD/answer.txt"', ...$streams);
+    }
+
+    /**
+     * @param list<array<string, mixed>> ...$streams
+     */
+    private function runningInTurn(string $codex, array ...$streams): JobRunner
+    {
         if (0 === posix_geteuid()) {
             self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
         }
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams): JobResult {
-            return $this->ranAsTheJob($spec, array_shift($streams) ?? [], 'cat "$RECORD/answer.txt"; ! grep -q token_expired "$RECORD/answer.txt"');
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams, $codex): JobResult {
+            return $this->ranAsTheJob($spec, array_shift($streams) ?? [], $codex);
         });
 
         return $runner;

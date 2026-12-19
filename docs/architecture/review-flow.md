@@ -302,7 +302,7 @@ It decides through `JobVerdict::counted()`, by the answering provider: for a `co
 
 **An empty answer is an unreadable verdict.** `ReviewJob` throws `UnreadableJobAnswer` when a CLI that exited cleanly left no answer it can read. `ReviewerInJob` keeps it as a key-safe `VerdictUnreadable` (`UnreadableJobAnswer::asUnreadableVerdict()`: Intakt's words and the provider's name, never the answer). The vendor's retry of an unreadable verdict then runs a new job while one still fits the reviewer's time, and a second one fails the reviewer with those words (`ReviewerInJobTest`, `FailedReviewJobTest`).
 
-When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above).
+When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the reviewer fails with `ReviewJobFailure::tokenExpired()` and no new job is tried.
 
 **A failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
 

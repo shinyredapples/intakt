@@ -155,7 +155,7 @@ final readonly class ReviewerInJob implements JobReviewer
 
     // A refused refresh has taken the account out already, so the reviewer fails with what its expired job reported.
     /**
-     * @throws ReviewJobFailure|UnreadableJobAnswer
+     * @throws ReviewJobFailure
      */
     private function refreshed(CodexTokenExpired $expired): AccountLogin
     {

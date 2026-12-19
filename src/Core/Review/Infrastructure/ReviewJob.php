@@ -126,9 +126,11 @@ final readonly class ReviewJob
     }
 
     // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure fails the reviewer.
-    public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure|UnreadableJobAnswer
+    public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure
     {
-        return $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+        $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+
+        return $expired->failure;
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
