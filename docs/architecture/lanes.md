@@ -226,15 +226,13 @@ It also kills a forked process that places an owner's drain after the drain land
 
 ### A deploy runs its command in a process group of its own
 
-Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started), the process group's id and the marker. Its caller is `intakt:drain` ([below](#a-deploy-runs-its-command-in-a-process-group-of-its-own)); the wait for idle builds (`intakt:drain --wait`) is planned (#4970).
+Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970), and the scan that cleans up what a deploy left behind is part 2 of #5184.
 
 **Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
 
 **Group tracking.** The launcher waits for one line on its input before it becomes `setsid`, so `run()` reads its process id while it surely still runs, then sends the line. `setsid` makes that id the id of the new session and process group, so a leader that exits at once still leaves its group, with every child it started, tracked.
 
 **The known limit.** A descendant that leaves the process group (by starting a session of its own, or by `setpgid()` while staying in the same session) and also clears its environment leaves the group and drops the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
-
-**The caller.** `intakt:drain <until> -- <command...>` places the drain under the deploy lock as before, then, if no build is running (it refuses otherwise and does not wait; waiting is #4970), runs the command through `DeployProcesses` and exits non-zero when it fails.
 
 `DeployProcessesOnTheInstallTest` (also a leader ended by a signal) runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`. It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the child is still in the recorded group), a program named `--version`, a command that cannot be started and one that exits with 3.
 
