@@ -96,8 +96,8 @@ final class ScriptedGitHub
     /** @var list<array<mixed>> */
     private array $comments = [];
 
-    // The latest status of each context per head, as GitHub's combined status lists them.
-    /** @var array<string, array<string, array<string, string>>> */
+    // Only the latest status of each context per head, because GitHub's combined status lists no older one.
+    /** @var array<string, array<string, array<mixed>>> */
     private array $statuses = [];
 
     /** @var array<string, int> */
@@ -254,6 +254,18 @@ final class ScriptedGitHub
         return [max(1, (int) ($query['per_page'] ?? 30)), max(1, (int) ($query['page'] ?? 1))];
     }
 
+    /**
+     * @param array<string, mixed> $pull
+     */
+    private function pullRead(array $pull): ResponseInterface
+    {
+        if ($this->duringPullRead instanceof Closure) {
+            ($this->duringPullRead)();
+        }
+
+        return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
+    }
+
     // Paged with a `Link` header as GitHub pages, because a read that stops after the first page misses a status listed on a later one.
     private function combinedStatus(string $url, string $head): ResponseInterface
     {
@@ -266,18 +278,6 @@ final class ScriptedGitHub
         $next = count($all) > $page * $size ? ['link' => sprintf('<https://api.github.com/repos/acme/widgets/commits/%s/status?per_page=%d&page=%d>; rel="next"', $head, $size, $page + 1)] : [];
 
         return new MockResponse(json_encode(['state' => 'pending', 'sha' => $head, 'statuses' => array_slice($all, ($page - 1) * $size, $size)], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $next]);
-    }
-
-    /**
-     * @param array<string, mixed> $pull
-     */
-    private function pullRead(array $pull): ResponseInterface
-    {
-        if ($this->duringPullRead instanceof Closure) {
-            ($this->duringPullRead)();
-        }
-
-        return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     /**
@@ -305,7 +305,7 @@ final class ScriptedGitHub
         }
 
         if (1 === preg_match('~/statuses/([0-9a-f]{40})$~', $url, $head)) {
-            $this->statuses[$head[1]][(string) ($payload['context'] ?? '')] = array_map(strval(...), $payload);
+            $this->statuses[$head[1]][is_string($payload['context'] ?? null) ? $payload['context'] : ''] = $payload;
         }
 
         if ('PATCH' === $method && isset($payload['body'])) {

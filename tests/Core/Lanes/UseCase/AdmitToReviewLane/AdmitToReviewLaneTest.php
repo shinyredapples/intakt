@@ -1221,7 +1221,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         }
     }
 
-    // What the head shows, counted from the writes GitHub stored, apart for the comment and the status.
+    // From the writes GitHub stored and apart for the comment and the status, because a refused write shows nothing on the head and each of the two may be repeated alone.
     /**
      * @return array{comments: int, statuses: int}
      */

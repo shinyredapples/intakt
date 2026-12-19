@@ -122,13 +122,13 @@ final class PublishedStatusesTest extends TestCase
         return ['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE];
     }
 
-    private function publish(PublishedVerdict $verdict): void
-    {
-        self::assertTrue($this->github->forge()->publishVerdict('alpha', new ChangeId(self::PULL), $verdict));
-    }
-
     private function verdict(): PublishedVerdict
     {
         return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Error, self::LINE, '**Review by Intakt** (head abcdef012345) '.self::LINE, new ReviewToken('review-cycles-test'));
+    }
+
+    private function publish(PublishedVerdict $verdict): void
+    {
+        self::assertTrue($this->github->forge()->publishVerdict('alpha', new ChangeId(self::PULL), $verdict));
     }
 }

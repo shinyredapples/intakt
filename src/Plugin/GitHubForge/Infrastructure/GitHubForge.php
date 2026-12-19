@@ -193,31 +193,20 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 
         return $this->whileOpen->postedWhileOpen($change, $verdict->head, function () use ($address, $verdict, $bodies, $statuses): void {
-            $this->postComments($address, $verdict, $bodies);
-            $this->postStatuses($address, $verdict, $statuses);
+            $this->postEach($address->issuePath().'/comments', array_map(static fn (string $body): array => ['body' => $body], $bodies));
+            // Before the status, so a head never shows the approval without the findings it leaves open.
+            $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
+            $this->postEach($address->repositoryPath().'/statuses/'.$verdict->head->hash, $statuses);
         });
     }
 
     /**
-     * @param list<string> $bodies
+     * @param list<array<string, string>> $payloads
      */
-    private function postComments(PullRequestAddress $address, PublishedVerdict $verdict, array $bodies): void
+    private function postEach(string $path, array $payloads): void
     {
-        foreach ($bodies as $body) {
-            $this->post($address->issuePath().'/comments', ['body' => $body]);
-        }
-
-        // Before the status, so a head never shows the approval without the findings it leaves open.
-        $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
-    }
-
-    /**
-     * @param list<array{state: string, context: string, description: string}> $statuses
-     */
-    private function postStatuses(PullRequestAddress $address, PublishedVerdict $verdict, array $statuses): void
-    {
-        foreach ($statuses as $status) {
-            $this->post($address->repositoryPath().'/statuses/'.$verdict->head->hash, $status);
+        foreach ($payloads as $payload) {
+            $this->post($path, $payload);
         }
     }
 
