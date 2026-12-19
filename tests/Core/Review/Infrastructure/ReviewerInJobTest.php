@@ -12,6 +12,10 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
+use Intakt\Core\Ai\Infrastructure\CodexLogin;
+use Intakt\Core\Ai\Infrastructure\CodexLogins;
+use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobInput;
@@ -49,6 +53,7 @@ use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
@@ -84,6 +89,10 @@ use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\JsonMockResponse;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\ExecutableFinder;
@@ -128,6 +137,11 @@ use Throwable;
 #[UsesClass(ReviewerAnswer::class)]
 #[UsesClass(DiffAddedLines::class)]
 #[UsesClass(DiffPaths::class)]
+#[UsesClass(CodexTokenExpired::class)]
+#[UsesClass(CodexLogins::class)]
+#[UsesClass(CodexLogin::class)]
+#[UsesClass(CodexTokenRefresh::class)]
+#[UsesClass(CodexAccountFailure::class)]
 final class ReviewerInJobTest extends TestCase
 {
     // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
@@ -173,6 +187,9 @@ final class ReviewerInJobTest extends TestCase
 
     /** @var array<string, string> */
     private array $seen = [];
+
+    /** @var list<string> */
+    private array $loginsSeen = [];
 
     public function testTheReviewersVerdictFromTheJobIsTheReviewsVerdict(): void
     {
@@ -459,6 +476,56 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringNotContainsString('PLANT-codex', (string) file_get_contents($this->folder.'/arguments'));
         self::assertSame('codex.team', $answer->account?->key());
         self::assertSame([300, 40], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
+    }
+
+    // The backend can expire an access token about fifty hours after its refresh (#5252), so the orchestrator refreshes the kept login and the reviewer runs once more instead of failing.
+    public function testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2', 'refresh_token' => 'PLANT-codex-refresh-2']));
+        $accountErrors = $this->createMock(CodexAccountErrors::class);
+        $accountErrors->expects(self::never())->method('coolDownAfter');
+        $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->approvingAsCodex());
+
+        $answer = $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint), accountErrors: $accountErrors)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+
+        self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        self::assertStringContainsString('"access_token":"PLANT-codex-access"', $this->loginsSeen[0]);
+        self::assertStringContainsString('"access_token": "PLANT-codex-access-2"', $this->loginsSeen[1]);
+        self::assertSame($this->loginsSeen[1], (string) file_get_contents($this->folder.'/token'));
+        self::assertSame(Decision::Approve, $answer->verdict()->verdict);
+        self::assertSame('codex.team', $answer->account?->key());
+        self::assertSame(300, $answer->usage[0]->getPromptTokens());
+    }
+
+    public function testACodexReviewerWhoseRefreshedTokenExpiresAgainFailsAsAnyFailedReviewer(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
+        $accountErrors = $this->createMock(CodexAccountErrors::class);
+        $accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->expiredAsCodex());
+
+        $answer = $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint), accountErrors: $accountErrors)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+
+        self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        self::assertSame('codex.team', $answer->account?->key());
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex exited with 1.');
+
+        $answer->verdict();
+    }
+
+    public function testACodexReviewerWhoseRefreshIsRefusedFailsWithoutAnotherJob(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+        $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->approvingAsCodex());
+
+        $answer = $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint))->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+
+        self::assertSame([1, 1], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/clones'), ['.', '..'])));
+        $this->expectException(ReviewJobFailure::class);
+
+        $answer->verdict();
     }
 
     // The job's Codex has no tool that reads a file, so its events show no read and only a cited changed line can count its approval (#3401).
@@ -982,32 +1049,97 @@ final class ReviewerInJobTest extends TestCase
             self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
         }
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($events, $codex): JobResult {
-            $clone = $spec->inputs[0]->hostPath;
-            $this->mounted[] = $clone;
-            $this->jobIds[] = $spec->id->value;
-            $this->seen['login'] = (string) file_get_contents($spec->inputs[2]->hostPath);
-            $this->seen['prompt'] = (string) file_get_contents($spec->inputs[1]->hostPath);
-            $this->seen['command'] = implode("\n", array_slice([...$spec->command], 3));
-            $this->seen['config'] = (string) file_get_contents($clone.'/.git/config');
-            $this->seen['commits'] = trim($this->git($clone, 'rev-list', '--all'));
-            $this->seen['root'] = implode("\n", array_diff((array) scandir($clone), ['.', '..', '.git', 'src']));
-            $this->seen['diffFile'] = '' === $this->seen['root'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['root']);
-            $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
-            file_put_contents($this->folder.'/answer.txt', str_replace(self::DIFF_FILE, $this->seen['root'], implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n"));
-            $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
-            $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
-            $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; '.$codex);
-            $run = $this->runTheScript($spec);
-            $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
-            $this->seen['exit'] = (string) $run->getExitCode();
-            $this->seen['log'] = (string) @file_get_contents($this->folder.'/output/'.ReviewJob::LOG);
-            $this->seen['head'] = trim((string) @file_get_contents($this->folder.'/head'));
+        $runner->method('run')->willReturnCallback(fn (JobSpec $spec): JobResult => $this->ranAsTheJob($spec, $events, $codex));
 
-            return new JobResult(new JobEnd(JobCause::Exited, $run->getExitCode() ?? 1), new JobOutput(new JobOutputFile(ReviewJob::ANSWER, (string) @file_get_contents($this->folder.'/output/'.ReviewJob::ANSWER)), new JobOutputFile(ReviewJob::LOG, $this->seen['log'])));
+        return $runner;
+    }
+
+    // One stream for each job in turn, and the scripted codex fails as the CLI does once the backend expired its token.
+    /**
+     * @param list<array<string, mixed>> ...$streams
+     */
+    private function answeringInTurn(array ...$streams): JobRunner
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
+        }
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams): JobResult {
+            return $this->ranAsTheJob($spec, array_shift($streams) ?? [], 'cat "$RECORD/answer.txt"; ! grep -q token_expired "$RECORD/answer.txt"');
         });
 
         return $runner;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function expiredAsCodex(): array
+    {
+        return [
+            ['type' => 'thread.started', 'thread_id' => 'thread-1'],
+            ['type' => 'turn.started'],
+            ['type' => 'error', 'message' => ReviewJobAnswerTest::EXPIRED],
+            ['type' => 'turn.failed', 'error' => ['message' => ReviewJobAnswerTest::EXPIRED]],
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function approvingAsCodex(): array
+    {
+        return [
+            ['type' => 'thread.started', 'thread_id' => 'thread-2'],
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['id' => 'item_0', 'type' => 'agent_message', 'text' => "```json\n".self::CODEX_APPROVE."\n```"]],
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]],
+        ];
+    }
+
+    // The kept login is fifty hours old, so the seven-day rule would not refresh it, and only the expiry asks the mocked endpoint for new tokens.
+    private function keptCodexLogin(MockHttpClient $endpoint): AccountLogins
+    {
+        $kept = new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($endpoint, new MockClock('2026-12-03 02:00:00', 'UTC')), new LockFactory(new InMemoryStore()));
+        new Filesystem()->dumpFile($kept->loginFile('team'), self::CODEX_LOGIN);
+        $account = new Account(Provider::Codex, 'team');
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('codex')->willReturnCallback(static fn (): AccountLogin => new AccountLogin($account, $kept->handedOver('team')));
+        $logins->method('codexRefreshed')->willReturnCallback(static fn (AccountLogin $expired): AccountLogin => new AccountLogin($account, $kept->handedOverAfterExpiry('team', $expired->token())));
+
+        return $logins;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $events
+     */
+    private function ranAsTheJob(JobSpec $spec, array $events, string $codex): JobResult
+    {
+        // Removed before each run, because every job starts in a fresh container whose work area holds no Codex home yet.
+        new Filesystem()->remove($this->folder.'/job/codex-home');
+        $clone = $spec->inputs[0]->hostPath;
+        $this->mounted[] = $clone;
+        $this->jobIds[] = $spec->id->value;
+        $this->seen['login'] = (string) file_get_contents($spec->inputs[2]->hostPath);
+        $this->loginsSeen[] = $this->seen['login'];
+        $this->seen['prompt'] = (string) file_get_contents($spec->inputs[1]->hostPath);
+        $this->seen['command'] = implode("\n", array_slice([...$spec->command], 3));
+        $this->seen['config'] = (string) file_get_contents($clone.'/.git/config');
+        $this->seen['commits'] = trim($this->git($clone, 'rev-list', '--all'));
+        $this->seen['root'] = implode("\n", array_diff((array) scandir($clone), ['.', '..', '.git', 'src']));
+        $this->seen['diffFile'] = '' === $this->seen['root'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['root']);
+        $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
+        file_put_contents($this->folder.'/answer.txt', str_replace(self::DIFF_FILE, $this->seen['root'], implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n"));
+        $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
+        $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
+        $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; '.$codex);
+        $run = $this->runTheScript($spec);
+        $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
+        $this->seen['exit'] = (string) $run->getExitCode();
+        $this->seen['log'] = (string) @file_get_contents($this->folder.'/output/'.ReviewJob::LOG);
+        $this->seen['head'] = trim((string) @file_get_contents($this->folder.'/head'));
+
+        return new JobResult(new JobEnd(JobCause::Exited, $run->getExitCode() ?? 1), new JobOutput(new JobOutputFile(ReviewJob::ANSWER, (string) @file_get_contents($this->folder.'/output/'.ReviewJob::ANSWER)), new JobOutputFile(ReviewJob::LOG, $this->seen['log'])));
     }
 
     // Without the script, because only what the job's CLI answered matters.
@@ -1136,14 +1268,14 @@ final class ReviewerInJobTest extends TestCase
         return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
-    private function reviewer(JobRunner $runner, Filesystem $clones = new Filesystem()): ReviewerInJob
+    private function reviewer(JobRunner $runner, Filesystem $clones = new Filesystem(), ?AccountLogins $logins = null, ?CodexAccountErrors $accountErrors = null): ReviewerInJob
     {
         return new ReviewerInJob(
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones($clones, $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
-            $this->loggedIn(),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), $accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
+            $logins ?? $this->loggedIn(),
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
             StoredSerializerFactory::create(),

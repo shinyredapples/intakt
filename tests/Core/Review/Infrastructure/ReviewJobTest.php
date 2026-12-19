@@ -28,6 +28,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
@@ -56,6 +57,7 @@ use Throwable;
 
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
+#[CoversClass(CodexTokenExpired::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewJobAnswer::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
@@ -183,6 +185,54 @@ final class ReviewJobTest extends TestCase
         $this->expectException(ReviewJobFailure::class);
 
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACodexJobWhoseAccessTokenExpiredAsksForARefreshAndCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $request = $this->requestWithCodexLogin();
+
+        try {
+            (void) $this->reviews($this->expiredCodexJob())->run($request);
+            self::fail('A job whose access token expired was taken as an answer.');
+        } catch (CodexTokenExpired $expired) {
+            self::assertSame($request->login, $expired->login);
+            self::assertInstanceOf(ReviewJobFailure::class, $expired->failure);
+            self::assertSame('The reviewer\'s CLI codex exited with 1.', $expired->failure->getMessage());
+        }
+    }
+
+    public function testACodexJobWhoseLoginWasRefusedWithAnother401CoolsTheAccountDownAsBefore(): void
+    {
+        $refused = 'unexpected status 401 Unauthorized: {"error":{"message":"Missing bearer authentication.","code":"invalid_api_key"}}';
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $refused)->willReturn(true);
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => json_encode(['type' => 'error', 'message' => $refused], JSON_THROW_ON_ERROR)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    // Only the CLI's own events count, so a reviewer that writes the expiry asks for no refresh.
+    public function testACodexAnswerQuotingAnExpiredTokenAsksForNoRefresh(): void
+    {
+        $quoted = json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => ReviewJobAnswerTest::EXPIRED]], JSON_THROW_ON_ERROR);
+
+        $this->expectException(UnreadableJobAnswer::class);
+
+        (void) $this->reviews($this->answered($quoted."\n", 'codex'))->run($this->requestWithCodexLogin());
+    }
+
+    public function testAnExpiryAfterTheRefreshCoolsTheAccountDownAndGivesTheJobsOwnFailure(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
+
+        $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry(new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [ReviewJobAnswerTest::EXPIRED]));
+
+        self::assertSame($failure, $given);
     }
 
     // Only the CLI's own error events count, so a reviewer that writes an account error's text takes no account out.
@@ -914,6 +964,13 @@ final class ReviewJobTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->folder);
+    }
+
+    private function expiredCodexJob(): JobResult
+    {
+        $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => ReviewJobAnswerTest::EXPIRED], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => ReviewJobAnswerTest::EXPIRED]], JSON_THROW_ON_ERROR)];
+
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"]));
     }
 
     private function answered(string $answer, string $provider = 'claude_code'): JobResult

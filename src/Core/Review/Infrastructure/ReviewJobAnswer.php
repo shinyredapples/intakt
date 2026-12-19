@@ -20,6 +20,9 @@ final readonly class ReviewJobAnswer
     // Exactly the whitespace JSON allows inside a line, because trim() on its own also drops NUL and the vertical tab, and a line of those is no line of the CLI's.
     private const string BLANK = " \t\r";
 
+    // Anchored at the start like the CLI's other account errors, so a message that only quotes the code elsewhere is no expiry.
+    private const string TOKEN_EXPIRED = '/^unexpected status 401 Unauthorized\b.*"code"\s*:\s*"token_expired"/su';
+
     /**
      * @param list<string>              $readFiles
      * @param list<string>              $completelyReadFiles
@@ -104,6 +107,15 @@ final readonly class ReviewJobAnswer
         }
 
         return array_values(array_filter(array_map(self::codexErrorOf(...), $events), is_string(...)));
+    }
+
+    // Only the backend's own code in a 401 the CLI reports, because it alone says that the access token expired, which a refresh mends; any other 401 stays the lost login it was.
+    /**
+     * @param list<string> $errors
+     */
+    public static function anExpiredCodexTokenAmong(#[SensitiveParameter] array $errors): bool
+    {
+        return [] !== array_filter($errors, static fn (string $error): bool => 1 === preg_match(self::TOKEN_EXPIRED, $error));
     }
 
     /**

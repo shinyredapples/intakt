@@ -32,6 +32,9 @@ final class ReviewJobAnswerTest extends TestCase
 
     private const string WHOLE_DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n+added line\n";
 
+    // As the CLI reports the backend's answer to an access token it expired early, shared with the tests of the job and its reviewer.
+    public const string EXPIRED = 'unexpected status 401 Unauthorized: {"error":{"message":"Provided authentication token is expired. Please try signing in again.","type":null,"code":"token_expired","param":null},"status":401}';
+
     public function testClaudeCodesResultIsTheAnswer(): void
     {
         $answer = ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","subtype":"success","is_error":false,"result":"looks fine","usage":{}}', strval(...));
@@ -169,6 +172,29 @@ final class ReviewJobAnswerTest extends TestCase
         $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex gave no answer the review job can read.');
 
         ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
+    }
+
+    public function testA401WhoseBodyCarriesTheTokenExpiredCodeIsAnExpiredToken(): void
+    {
+        self::assertTrue(ReviewJobAnswer::anExpiredCodexTokenAmong(['Reconnecting... 1/5', self::EXPIRED]));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function errorsThatAreNoExpiredToken(): iterable
+    {
+        yield 'a 401 without the code' => ['unexpected status 401 Unauthorized: {"error":{"message":"Missing bearer authentication.","code":"invalid_api_key"}}'];
+        yield 'the code under another status' => ['unexpected status 403 Forbidden: {"error":{"code":"token_expired"}}'];
+        yield 'the code quoted in another message' => ['The reviewer said: unexpected status 401 Unauthorized: {"error":{"code":"token_expired"}}'];
+        yield 'a refused refresh' => ['Your access token could not be refreshed because your refresh token has expired.'];
+        yield 'the code as plain words' => ['unexpected status 401 Unauthorized: token_expired'];
+    }
+
+    #[DataProvider('errorsThatAreNoExpiredToken')]
+    public function testAnErrorWithoutTheTokenExpiredCodeOfA401IsNoExpiredToken(string $error): void
+    {
+        self::assertFalse(ReviewJobAnswer::anExpiredCodexTokenAmong([$error]));
     }
 
     public function testAnAnswerOfAProviderWithoutAReviewerCliIsRefused(): void
