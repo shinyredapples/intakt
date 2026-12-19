@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Dashboard\Domain\ProjectCard;
@@ -17,6 +18,12 @@ use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Merge\Contract\LandingBoard;
+use Intakt\Core\Merge\Contract\LandingHead;
+use Intakt\Core\Merge\Domain\LandingSlot;
+use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -31,6 +38,12 @@ use Psr\Log\NullLogger;
 #[UsesClass(LedgerOpenPullRequestCounts::class)]
 #[UsesClass(OpenPullRequests::class)]
 #[UsesClass(BuildSlots::class)]
+#[UsesClass(StoredLandingBoards::class)]
+#[UsesClass(LandingSlots::class)]
+#[UsesClass(LandingBoard::class)]
+#[UsesClass(LandingHead::class)]
+#[UsesClass(LandingSlot::class)]
+#[UsesClass(ReadyHead::class)]
 final class ShowProjectControllerTest extends DashboardPageTestCase
 {
     private ?Connection $slotsConnection = null;
@@ -68,6 +81,29 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertResponseIsSuccessful();
         self::assertSame('1', $page->filter('.psum dl.kv dt:contains("Running") + dd')->text());
         self::assertSame('1', $page->filter('.psum dl.kv dt:contains("Checked") + dd')->text());
+    }
+
+    public function testTheProjectPageShowsTheLandingHolderAndTheHeadsWaitingToLandOldestFirst(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->landing->open('alpha');
+        $this->landing->queue(new ReadyHead('alpha', '7', str_repeat('a', 40), new DateTimeImmutable('2026-10-28 11:40:00')));
+        $this->landing->queue(new ReadyHead('alpha', '9', str_repeat('c', 40), new DateTimeImmutable('2026-10-28 11:45:00')));
+        $this->landing->queue(new ReadyHead('alpha', '8', str_repeat('b', 40), new DateTimeImmutable('2026-10-28 11:42:00')));
+        $this->landing->take(new ReadyHead('alpha', '7', str_repeat('a', 40), new DateTimeImmutable('2026-10-28 11:40:00')), new DateTimeImmutable('2026-10-28 11:50:00'));
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('Landing: #7 at aaaaaaaaaaaa, since 11:50 UTC; waiting to land: #8, #9', $page->filter('.psum p.landing')->text());
+    }
+
+    public function testTheProjectPageSaysNothingLandsWhenTheSlotIsFree(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+
+        $page = $this->browser->request('GET', '/projects/alpha');
+
+        self::assertSame('Landing: nothing', $page->filter('.psum p.landing')->text());
     }
 
     public function testAnUnknownProjectAnswersNotFound(): void

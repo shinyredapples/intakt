@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Merge\UseCase\HandReadyHead;
+
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
+use Intakt\Core\Merge\Domain\LandingSlot;
+use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\LandingTurns;
+use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
+use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Tests\Core\Merge\LandingRig;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+
+#[Group('persistence')]
+#[CoversClass(HandReadyHead::class)]
+#[CoversClass(LandingTurns::class)]
+#[CoversClass(LandingSlots::class)]
+#[UsesClass(LandHandler::class)]
+#[UsesClass(Land::class)]
+#[UsesClass(LandingJobLocks::class)]
+#[UsesClass(LandingSlot::class)]
+#[UsesClass(ChangeHead::class)]
+#[UsesClass(ReadyHead::class)]
+#[UsesClass(LandingRelease::class)]
+final class HandReadyHeadTest extends KernelTestCase
+{
+    private const string FIRST = '1111111111111111111111111111111111111111';
+    private const string SECOND = '2222222222222222222222222222222222222222';
+    private const string THIRD = '3333333333333333333333333333333333333333';
+
+    private LandingRig $rig;
+
+    public function testAReadyHeadTakesTheFreeLandingSlotAndQueuesItsLandingJob(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+
+        self::assertSame('7', $this->rig->holderOf('alpha'));
+        self::assertEquals([new Land('alpha', '7', self::FIRST)], $this->rig->queued);
+        self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
+    public function testASecondReadyHeadWaitsWhileTheSlotIsHeld(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+
+        self::assertSame(['7', ['8']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+        self::assertCount(1, $this->rig->queued);
+    }
+
+    public function testTwoHeadsReadyAtOnceLandOneAfterTheOtherWithOneHandOffEach(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+
+        $this->rig->runQueuedJobs();
+
+        self::assertSame([
+            'landing_slot_taken alpha 7',
+            'landing_handed_off alpha 7',
+            'landing_slot_released alpha 7 merged',
+            'landing_slot_taken alpha 8',
+            'landing_handed_off alpha 8',
+            'landing_slot_released alpha 8 merged',
+        ], $this->rig->lines());
+        self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+    }
+
+    /**
+     * @return iterable<string, array{LandingRelease}>
+     */
+    public static function releasePaths(): iterable
+    {
+        foreach (LandingRelease::cases() as $why) {
+            yield $why->value => [$why];
+        }
+    }
+
+    #[DataProvider('releasePaths')]
+    public function testEachReleaseOfTheHolderHandsTheSlotToTheOldestReadyHead(LandingRelease $why): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '9', self::THIRD);
+        $this->rig->clock->sleep(1);
+        $this->rig->hand('alpha', '8', self::SECOND);
+
+        self::assertTrue($this->rig->queue()->release('alpha', new ChangeId('7'), $why));
+
+        self::assertSame(['9', ['8']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+        self::assertSame('landing_slot_released alpha 7 '.$why->value, $this->rig->lines()[1]);
+        self::assertEquals(new Land('alpha', '9', self::THIRD), array_last($this->rig->queued));
+    }
+
+    public function testReleasingAWaitingHeadTakesItOutOfTheQueueAndLeavesTheHolder(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+
+        self::assertTrue($this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady));
+
+        self::assertSame(['7', []], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+        self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
+    public function testReleasingAChangeWithNoHeadWaitingOrLandingChangesNothing(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+
+        self::assertFalse($this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady));
+        self::assertSame('7', $this->rig->holderOf('alpha'));
+    }
+
+    public function testANewerHeadOfTheHoldingChangeGivesTheSlotBackAsNoLongerReady(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->clock->sleep(1);
+
+        $this->rig->hand('alpha', '7', self::THIRD);
+
+        self::assertSame(['8', ['7']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+        self::assertSame('landing_slot_released alpha 7 no_longer_ready', $this->rig->lines()[1]);
+    }
+
+    public function testTheSameHeadHandedAgainKeepsItsPlaceInTheQueue(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->clock->sleep(1);
+        $this->rig->hand('alpha', '9', self::THIRD);
+        $this->rig->clock->sleep(1);
+
+        $this->rig->hand('alpha', '8', self::SECOND);
+
+        self::assertSame(['8', '9'], $this->rig->waitingIn('alpha'));
+    }
+
+    public function testTheSlotsOfTwoProjectsDoNotBlockEachOther(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('beta', '7', self::SECOND);
+
+        self::assertSame(['7', '7'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
+        self::assertCount(2, $this->rig->queued);
+    }
+
+    protected function setUp(): void
+    {
+        $this->rig = new LandingRig(self::getContainer());
+    }
+}

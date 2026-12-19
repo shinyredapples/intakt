@@ -20,6 +20,17 @@
                 {{ pulls.open }} of {{ pulls.limit }} open pull requests{% if pulls.holdsNewTasks %}: new tasks wait{% if pulls.expiringRoomLiftedTheLimit %}, expiring room let a new task start past the limit{% endif %}{% endif %}
             {%- endif -%}
         </p>
+        {%- set landing = project.landing %}
+        <p class="small landing">
+            {%- if landing.holder is null -%}
+                Landing: nothing
+            {%- else -%}
+                Landing: #{{ landing.holder.change.value }} at {{ landing.holder.head.hash|slice(0, 12) }}{% if landing.holder.holdsSlotSince is not null %}, since {{ landing.holder.holdsSlotSince|date('H:i', 'UTC') }} UTC{% endif %}
+            {%- endif -%}
+            {%- if landing.waiting is not empty -%}
+                ; waiting to land: {% for waiting in landing.waiting %}#{{ waiting.change.value }}{% if not loop.last %}, {% endif %}{% endfor %}
+            {%- endif -%}
+        </p>
     </div>
     <div>
         <h2 class="label-sm">Used so far</h2>
