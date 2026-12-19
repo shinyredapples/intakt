@@ -13,7 +13,7 @@ use Override;
 // The runs of the workflow that holds the gates, on the branch's own events, because a pull request's run of main's name or another workflow's job of the same name says nothing about main's check.
 final readonly class GitHubMainCheckDurations implements MainCheckDurations
 {
-    // The job of .github/workflows/ci.yml that runs `bin/check` under the job's time limit.
+    // Only this job of .github/workflows/ci.yml, because it runs `bin/check` under the time limit the status watches.
     private const string JOB = 'check';
     // As many as the status shows, so the watcher lists nothing it would not report.
     private const int RUNS = 10;
@@ -56,12 +56,11 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
      *
      * @throws ForgeReadFailed
      */
-    private function isCompletedOn(array $run, string $branch): bool
+    private function runOf(array $run): MainCiRun
     {
-        return 'completed' === $this->text($run, 'status')
-            && $branch === $this->text($run, 'head_branch')
-            && in_array($this->text($run, 'event'), GitHubCiGateEvidence::BRANCH_EVENTS, true)
-            && GitHubCiGateEvidence::GATE_WORKFLOW === $this->ci->workflowPathOf($run);
+        $attempt = $run['run_attempt'] ?? null;
+
+        return new MainCiRun($this->ci->idOf($run), is_int($attempt) && $attempt > 0 ? $attempt : throw new ForgeReadFailed('GitHub answered without a positive "run_attempt".'));
     }
 
     /**
@@ -69,11 +68,12 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
      *
      * @throws ForgeReadFailed
      */
-    private function runOf(array $run): MainCiRun
+    private function isCompletedOn(array $run, string $branch): bool
     {
-        $attempt = $run['run_attempt'] ?? null;
-
-        return new MainCiRun($this->ci->idOf($run), is_int($attempt) && $attempt > 0 ? $attempt : throw new ForgeReadFailed('GitHub answered without a positive "run_attempt".'));
+        return 'completed' === $this->text($run, 'status')
+            && $branch === $this->text($run, 'head_branch')
+            && in_array($this->text($run, 'event'), GitHubCiGateEvidence::BRANCH_EVENTS, true)
+            && GitHubCiGateEvidence::GATE_WORKFLOW === $this->ci->workflowPathOf($run);
     }
 
     // Null for a skipped job, because its start and end are the moment GitHub decided not to run it, and a zero would read as a fast check.

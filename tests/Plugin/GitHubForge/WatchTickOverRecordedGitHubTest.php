@@ -809,21 +809,6 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger));
     }
 
-    // The real reader over the same recorded answers, so the tick lists main's runs and reads their jobs as it does against GitHub.
-    private function mainCheckDurations(MockClock $clock): GitHubMainCheckDurations
-    {
-        $http = new MockHttpClient(fn (string $method, string $url): ResponseInterface => $this->answer($url), 'https://api.github.com');
-        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
-        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
-        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
-        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
-        $readings = FreshReadings::at($clock);
-        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
-        $calls = new PartIssueCalls(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks());
-
-        return new GitHubMainCheckDurations(new GitHubCiJobs($calls, new GitHubMoments()), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments());
-    }
-
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
     /**
      * @param array<string, Verdict> $verdicts
@@ -889,9 +874,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function answer(string $url): MockResponse
     {
         return match (true) {
+            1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/actions/workflows/ci.yml/runs?') => new MockResponse($this->fixture($this->mainRuns)),
             1 === preg_match('#/actions/runs/(\d+)/attempts/(\d+)/jobs\?#', $url, $attempt) => new MockResponse($this->fixture(sprintf('main_ci_jobs_%d_%d.json', $attempt[1], $attempt[2]))),
-            1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
@@ -960,6 +945,21 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
 
         return new GitHubStatusLabels(new GitHubStatusReads($wiring->calls, $wiring->tokens), $repositories, $wiring->identities, new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubLabelWrites($wiring->calls, $wiring->tokens));
+    }
+
+    // The real reader over the same recorded answers, so the tick lists main's runs and reads their jobs as it does against GitHub.
+    private function mainCheckDurations(MockClock $clock): GitHubMainCheckDurations
+    {
+        $http = new MockHttpClient(fn (string $method, string $url): ResponseInterface => $this->answer($url), 'https://api.github.com');
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
+        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
+        $readings = FreshReadings::at($clock);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
+        $calls = new PartIssueCalls(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks());
+
+        return new GitHubMainCheckDurations(new GitHubCiJobs($calls, new GitHubMoments()), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments());
     }
 
     private function recordedMirror(RoundFixture $fixture): RoundStatusMirror

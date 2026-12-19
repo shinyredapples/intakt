@@ -666,7 +666,7 @@ final class StatusReadModelTest extends TestCase
         self::assertSame(['name' => 'beta', 'mark' => 'live', 'lanes' => ['review' => [], 'build' => []], 'guard_decisions' => [], 'waiting_for_owner' => [], 'needs_you' => [], 'last_outcomes' => [], 'main_checks' => []], $project);
     }
 
-    // Evidence of #5287: the durations the watcher recorded for main reach the status of their own project only, newest first, without a skipped check.
+    // Evidence of #5287, because the issue asks for tests of the reported values: the durations the watcher recorded for main reach the status of their own project only, newest first, without a skipped check.
     public function testMainsRecordedCheckDurationsAreReportedNewestFirstForTheirProjectAndValidateAgainstTheSchema(): void
     {
         $watcher = new WatcherLedger($this->ledger);

@@ -109,18 +109,8 @@ final readonly class GitHubCiJobs
         $id = $this->idOf($run);
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
-        $attempt = $this->positive($run, 'run_attempt');
-        foreach ($jobs as $job) {
-            if ($id !== $this->positive($job, 'run_id')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
-            }
-            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
-            if ($attempt !== $this->positive($job, 'run_attempt')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
-            }
-        }
 
-        return $jobs;
+        return $this->ofAttempt($jobs, $id, $this->positive($run, 'run_attempt'));
     }
 
     // The file the run was started from, because a workflow's display name and ID say nothing about which file a head's workflow came from.
@@ -189,14 +179,7 @@ final readonly class GitHubCiJobs
      */
     public function jobsOfAttempt(RepositoryAddress $repository, int $run, int $attempt): array
     {
-        $jobs = $this->listed($repository->path().'/actions/runs/'.$run.'/attempts/'.$attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
-        foreach ($jobs as $job) {
-            if ($run !== $this->positive($job, 'run_id') || $attempt !== $this->positive($job, 'run_attempt')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run or attempt for attempt %d of run %d.', $attempt, $run));
-            }
-        }
-
-        return $jobs;
+        return $this->ofAttempt($this->listed($repository->path().'/actions/runs/'.$run.'/attempts/'.$attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs'), $run, $attempt);
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -349,6 +332,28 @@ final readonly class GitHubCiJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @param list<array<mixed>> $jobs
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function ofAttempt(array $jobs, int $id, int $attempt): array
+    {
+        foreach ($jobs as $job) {
+            if ($id !== $this->positive($job, 'run_id')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
+            }
+            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
+            if ($attempt !== $this->positive($job, 'run_attempt')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
+            }
+        }
+
+        return $jobs;
     }
 
     // Newest by creation, and by run number within one second, because GitHub gives creation times in whole seconds.

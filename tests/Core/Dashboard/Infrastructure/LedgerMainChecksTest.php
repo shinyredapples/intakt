@@ -24,9 +24,9 @@ final class LedgerMainChecksTest extends TestCase
 
     public function testChecksAreOrderedByTheirEndNotByTheOrderTheyWereRecorded(): void
     {
-        $this->measured('alpha', 1, '2026-10-28T09:00:00+00:00', 900);
-        $this->measured('alpha', 3, '2026-10-28T11:00:00+00:00', 1100);
-        $this->measured('alpha', 2, '2026-10-28T12:00:00+02:00', 1000);
+        $this->measured(1, '2026-10-28T09:00:00+00:00', 900);
+        $this->measured(3, '2026-10-28T11:00:00+00:00', 1100);
+        $this->measured(2, '2026-10-28T12:00:00+02:00', 1000);
 
         self::assertSame([[3, '2026-10-28T11:00:00+00:00'], [2, '2026-10-28T10:00:00+00:00'], [1, '2026-10-28T09:00:00+00:00']], array_map(static fn (array $check): array => [$check['run'], $check['completed_at']], $this->checksOf('alpha')));
     }
@@ -34,7 +34,7 @@ final class LedgerMainChecksTest extends TestCase
     public function testOnlyTheTenNewestChecksOfAProjectAreKept(): void
     {
         foreach (range(1, 12) as $run) {
-            $this->measured('alpha', $run, sprintf('2026-10-28T%02d:00:00+00:00', $run), 600 + $run);
+            $this->measured($run, sprintf('2026-10-28T%02d:00:00+00:00', $run), 600 + $run);
         }
 
         self::assertSame(range(12, 3), array_column($this->checksOf('alpha'), 'run'));
@@ -42,15 +42,15 @@ final class LedgerMainChecksTest extends TestCase
 
     public function testAnAttemptRecordedTwiceIsListedOnce(): void
     {
-        $this->measured('alpha', 5, '2026-10-28T09:00:00+00:00', 900);
-        $this->measured('alpha', 5, '2026-10-28T09:00:00+00:00', 900);
+        $this->measured(5, '2026-10-28T09:00:00+00:00', 900);
+        $this->measured(5, '2026-10-28T09:00:00+00:00', 900);
 
         self::assertCount(1, $this->checksOf('alpha'));
     }
 
     public function testTwoAttemptsOfOneRunAreListedApartWithTheLaterAttemptFirstWhenTheyEndInTheSameSecond(): void
     {
-        $this->measured('alpha', 5, '2026-10-28T09:00:00+00:00', 900);
+        $this->measured(5, '2026-10-28T09:00:00+00:00', 900);
         $this->append(['project' => 'alpha', 'run' => 5, 'attempt' => 2, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 1300]);
 
         self::assertSame([[5, 2, 1300], [5, 1, 900]], array_map(static fn (array $check): array => [$check['run'], $check['attempt'], $check['seconds']], $this->checksOf('alpha')));
@@ -58,12 +58,10 @@ final class LedgerMainChecksTest extends TestCase
 
     public function testEachProjectKeepsItsOwnChecksAndAProjectNamedByDigitsIsReported(): void
     {
-        $this->measured('alpha', 1, '2026-10-28T09:00:00+00:00', 900);
-        $this->measured('42', 1, '2026-10-28T10:00:00+00:00', 1000);
+        $this->measured(1, '2026-10-28T09:00:00+00:00', 900);
+        $this->append(['project' => '42', 'run' => 1, 'attempt' => 1, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 1000]);
 
-        $checks = new LedgerMainChecks()->in($this->ledger->readInOrder());
-
-        self::assertSame([[900], [1000]], [array_column($checks['alpha'], 'seconds'), array_column($checks['42'], 'seconds')]);
+        self::assertSame([[900], [1000]], [array_column($this->checksOf('alpha'), 'seconds'), array_column($this->checksOf('42'), 'seconds')]);
     }
 
     /**
@@ -88,7 +86,7 @@ final class LedgerMainChecksTest extends TestCase
     public function testALineWithoutAReadableDurationIsLeftOut(array $payload): void
     {
         $this->append($payload);
-        $this->measured('alpha', 2, '2026-10-28T10:00:00+00:00', 0);
+        $this->measured(2, '2026-10-28T10:00:00+00:00', 0);
 
         self::assertSame([[2, 0]], array_map(static fn (array $check): array => [$check['run'], $check['seconds']], $this->checksOf('alpha')));
     }
@@ -105,9 +103,9 @@ final class LedgerMainChecksTest extends TestCase
         $this->ledger = new DashboardLedger();
     }
 
-    private function measured(string $project, int $run, string $completedAt, int $seconds): void
+    private function measured(int $run, string $completedAt, int $seconds): void
     {
-        $this->append(['project' => $project, 'run' => $run, 'attempt' => 1, 'completed_at' => $completedAt, 'seconds' => $seconds]);
+        $this->append(['project' => 'alpha', 'run' => $run, 'attempt' => 1, 'completed_at' => $completedAt, 'seconds' => $seconds]);
     }
 
     /**

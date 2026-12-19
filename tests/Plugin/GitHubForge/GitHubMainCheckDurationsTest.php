@@ -122,7 +122,7 @@ final class GitHubMainCheckDurationsTest extends TestCase
 
     public function testTheCheckJobOfTheAttemptIsMeasuredFromItsStartToItsEnd(): void
     {
-        $this->answers[$this->jobsOf(30, 2)] = $this->jobs([$this->job('main', 30, 2), $this->job('check', 30, 2, '2026-11-25T09:00:05Z', '2026-11-25T09:24:35Z')]);
+        $this->answers[$this->jobsOf(30, 2)] = $this->jobs([$this->ofAttempt(30, 2, self::jobOf('main', '2026-11-25T09:00:00Z', '2026-11-25T09:00:10Z')), $this->ofAttempt(30, 2, self::jobOf('check', '2026-11-25T09:00:05Z', '2026-11-25T09:24:35Z'))]);
 
         $check = $this->durations()->checkOf('widget', new MainCiRun(30, 2));
 
@@ -132,7 +132,7 @@ final class GitHubMainCheckDurationsTest extends TestCase
 
     public function testACheckJobThatTimedOutIsMeasuredToo(): void
     {
-        $this->answers[$this->jobsOf(30, 1)] = $this->jobs([['conclusion' => 'cancelled'] + $this->job('check', 30, 1, '2026-11-25T09:00:00Z', '2026-11-25T09:30:00Z')]);
+        $this->answers[$this->jobsOf(30, 1)] = $this->jobs([['conclusion' => 'cancelled'] + self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:30:00Z')]);
 
         self::assertSame(1800, $this->durations()->checkOf('widget', new MainCiRun(30, 1))?->seconds);
     }
@@ -197,22 +197,6 @@ final class GitHubMainCheckDurationsTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private static function jobOf(string $name, ?string $startedAt, ?string $completedAt): array
-    {
-        return ['run_id' => 30, 'run_attempt' => 1, 'name' => $name, 'status' => 'completed', 'conclusion' => 'success', 'started_at' => $startedAt, 'completed_at' => $completedAt, 'steps' => []];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function job(string $name, int $run, int $attempt, string $startedAt = '2026-11-25T09:00:00Z', string $completedAt = '2026-11-25T09:00:10Z'): array
-    {
-        return ['run_id' => $run, 'run_attempt' => $attempt] + self::jobOf($name, $startedAt, $completedAt);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
     private function listedRun(int $id, int $attempt): array
     {
         return ['id' => $id, 'run_attempt' => $attempt, 'status' => 'completed', 'conclusion' => 'success', 'head_branch' => 'main', 'event' => 'push', 'path' => '.github/workflows/ci.yml', 'pull_requests' => []];
@@ -224,19 +208,6 @@ final class GitHubMainCheckDurationsTest extends TestCase
     private function runs(array $runs): string
     {
         return (string) json_encode(['total_count' => 250, 'workflow_runs' => $runs]);
-    }
-
-    /**
-     * @param list<array<string, mixed>> $jobs
-     */
-    private function jobs(array $jobs): string
-    {
-        return (string) json_encode(['total_count' => count($jobs), 'jobs' => $jobs]);
-    }
-
-    private function jobsOf(int $run, int $attempt): string
-    {
-        return sprintf('https://api.github.com/repos/acme/widget/actions/runs/%d/attempts/%d/jobs?per_page=100', $run, $attempt);
     }
 
     private function durations(): GitHubMainCheckDurations
@@ -260,5 +231,36 @@ final class GitHubMainCheckDurationsTest extends TestCase
         $answer = $this->answers[$url] ?? '404';
 
         return 1 === preg_match('/^\d{3}$/', $answer) ? new MockResponse('{"message":"Failed"}', ['http_code' => (int) $answer]) : new MockResponse($answer);
+    }
+
+    private function jobsOf(int $run, int $attempt): string
+    {
+        return sprintf('https://api.github.com/repos/acme/widget/actions/runs/%d/attempts/%d/jobs?per_page=100', $run, $attempt);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function jobOf(string $name, ?string $startedAt, ?string $completedAt): array
+    {
+        return ['run_id' => 30, 'run_attempt' => 1, 'name' => $name, 'status' => 'completed', 'conclusion' => 'success', 'started_at' => $startedAt, 'completed_at' => $completedAt, 'steps' => []];
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     *
+     * @return array<string, mixed>
+     */
+    private function ofAttempt(int $run, int $attempt, array $job): array
+    {
+        return ['run_id' => $run, 'run_attempt' => $attempt] + $job;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $jobs
+     */
+    private function jobs(array $jobs): string
+    {
+        return (string) json_encode(['total_count' => count($jobs), 'jobs' => $jobs]);
     }
 }

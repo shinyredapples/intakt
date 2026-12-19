@@ -58,7 +58,7 @@ final readonly class LedgerMainChecks
     // In UTC, so the formatted moments order as the moments do.
     private function momentOf(?string $text): ?DateTimeImmutable
     {
-        $moment = null === $text ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $text);
+        $moment = null === $text ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $text, new DateTimeZone('UTC'));
 
         return false === $moment ? null : $moment->setTimezone(new DateTimeZone('UTC'));
     }

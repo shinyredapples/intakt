@@ -16,7 +16,7 @@ interface MainCheckDurations
      */
     public function completedRunsOn(string $project, string $branch): array;
 
-    // Null when the attempt ran no check job, as when main reuses a pull request's result.
+    // Null when the attempt ran no check job, because main can reuse a pull request's result and a zero would read as a fast check.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
