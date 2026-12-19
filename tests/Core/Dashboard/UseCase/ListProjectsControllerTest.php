@@ -191,7 +191,8 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
         self::assertSame(0, $this->ledger->readsOfKind(LedgerEventKind::UsageRecorded));
     }
 
-    public function testTheCardsReadTheLedgerOnce(): void
+    // Because a watcher pass publishes the cards, and a whole read of a long-running install's ledger ran its worker out of memory (#5270).
+    public function testTheCardsReadUsageRowsPageByPageAndNeitherTheWholeLedgerNorAWholeUsageKind(): void
     {
         $this->ledger->startRoundOf('feat/a', 'round-1', 1);
         $this->ledger->startRoundOf('feat/b', 'round-2', 1);
@@ -200,7 +201,7 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
 
         $cards->now();
 
-        self::assertSame(1, $this->ledger->fullReads());
+        self::assertSame([0, 0], [$this->ledger->fullReads(), $this->ledger->readsOfKind(LedgerEventKind::UsageRecorded)]);
     }
 
     public function testACardOfAProjectKnownOnlyFromTiersOpensItsReviewsWithThatProjectChosen(): void

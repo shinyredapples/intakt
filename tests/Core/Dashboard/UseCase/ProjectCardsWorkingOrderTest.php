@@ -45,7 +45,8 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
             $this->started('round-3', 'second-change', 2),
         ]);
         $container = self::getContainer();
-        $container->set(Ledger::class, self::createConfiguredStub(Ledger::class, ['readInOrder' => $events, 'readOfKind' => new RecordedEvents([])]));
+        // The board reads the whole ledger and the cards read the rows that place them, so both see the same rows.
+        $container->set(Ledger::class, self::createConfiguredStub(Ledger::class, ['readInOrder' => $events, 'readOfKinds' => $events, 'readOfKind' => new RecordedEvents([]), 'readOfKindsFrom' => new RecordedEvents([]), 'readOfKindAfter' => new RecordedEvents([])]));
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
         // Empty slots in a database of their own, because the card reads the slot marks beside the open count and this test creates no schema.
         $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);

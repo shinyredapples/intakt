@@ -21,6 +21,7 @@ final readonly class WatchPullRequestsHandler
         private LookAtHeads $heads,
         private StatusMirrors $statuses,
         private Connectivity $connectivity,
+        private MainChecks $mainChecks,
     ) {
     }
 
@@ -36,6 +37,8 @@ final readonly class WatchPullRequestsHandler
         }
 
         $project = $this->projects->named($tick->project);
+        // Before the heads, so a tick whose head work fails still records main's durations; a failure of its own only logs.
+        $this->mainChecks->recordNewOf($project);
 
         $this->statuses->reconcileAfter($project, fn () => $this->lookAtHeads($project));
     }

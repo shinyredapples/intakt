@@ -19,7 +19,7 @@ final readonly class HandedOverChanges
 
     public function isHandedToIntakt(string $project, string $change): bool
     {
-        foreach ($this->ledger->readOfKind(LedgerEventKind::ChangeHandedToIntakt) as $recorded) {
+        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($project, $change), LedgerEventKind::ChangeHandedToIntakt) as $recorded) {
             if ($this->names($recorded, $project, $change)) {
                 return true;
             }
