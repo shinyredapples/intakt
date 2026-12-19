@@ -37,7 +37,7 @@ final readonly class PoolPace
         $peers = [];
         foreach ($this->othersThan($account) as $peer) {
             $use = $this->measured->of($peer, UsageWindow::Weekly, $at);
-            if (true === $use?->pacesAt($at)) {
+            if ($use instanceof WindowUse && self::existedAt($use, $at) && $use->pacesAt($at)) {
                 $peers[$peer->key()] = ['use' => $use, 'overrides' => $this->overrides->activeFor($peer, $at)];
             }
         }
@@ -79,7 +79,7 @@ final readonly class PoolPace
     private function pacedWeeksAt(DecisionReadings $readings, float $weeklyCeiling, DateTimeImmutable $at): array
     {
         $own = $readings->uses[UsageWindow::Weekly->value] ?? null;
-        $ownWeek = $own instanceof WindowUse ? [['use' => $own, 'ceiling' => $weeklyCeiling]] : [];
+        $ownWeek = $own instanceof WindowUse && self::existedAt($own, $at) ? [['use' => $own, 'ceiling' => $weeklyCeiling]] : [];
         $peerWeeks = array_map(fn (array $peer): array => ['use' => $peer['use'], 'ceiling' => $peer['overrides']->under($this->ceilings, $at)[UsageWindow::Weekly->value]], $readings->peers);
         $trusted = array_filter([...$ownWeek, ...$peerWeeks], static fn (array $week): bool => $week['use']->pacesAt($at) && $week['use']->trustedAt($at, CeilingStartGuard::TRUSTED_FOR_SECONDS));
         $weeks = [];
@@ -91,6 +91,12 @@ final readonly class PoolPace
         }
 
         return $weeks;
+    }
+
+    // A reading taken after the decided moment is left out, because a replayed decision must see only what existed at its moment, and the trust check bounds a reading's age only from above.
+    private static function existedAt(WindowUse $use, DateTimeImmutable $at): bool
+    {
+        return $use->takenAt <= $at;
     }
 
     // The pace counts the current five-hour window as already spent, so a week that just reset is not throttled by its first calls.
