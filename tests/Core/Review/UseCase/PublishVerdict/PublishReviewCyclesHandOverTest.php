@@ -105,7 +105,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     {
         $handedOver = new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD], JSON_THROW_ON_ERROR));
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readOfKind')->willReturn(new RecordedEvents([new RecordedEvent(Uuid::v7(), $handedOver, new DateTimeImmutable('2026-12-18T10:00:00Z'))]));
+        $ledger->method('readOfKindsMentioning')->willReturn(new RecordedEvents([new RecordedEvent(Uuid::v7(), $handedOver, new DateTimeImmutable('2026-12-18T10:00:00Z'))]));
         $this->ledger = $ledger;
 
         $this->handler([])($this->handOver());

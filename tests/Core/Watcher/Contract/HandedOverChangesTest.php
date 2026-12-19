@@ -7,13 +7,16 @@ namespace Intakt\Tests\Core\Watcher\Contract;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Watcher\Contract\ChangeMentions;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\RecordingLedger;
+use Intakt\Tests\Core\Review\UseCase\ReviewChange\ReadCountingLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(HandedOverChanges::class)]
+#[CoversClass(ChangeMentions::class)]
 #[UsesClass(PayloadFields::class)]
 final class HandedOverChangesTest extends TestCase
 {
@@ -62,6 +65,33 @@ final class HandedOverChangesTest extends TestCase
         $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', self::PULL);
 
         self::assertTrue($this->handed()->isHandedToIntakt('alpha', self::PULL));
+    }
+
+    public function testAHandOverLineWithUnescapedSlashesNamesTheChange(): void
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => 'alpha', 'change' => self::PULL], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)));
+
+        self::assertTrue($this->handed()->isHandedToIntakt('alpha', self::PULL));
+    }
+
+    public function testAChangeThatIsNoPullRequestIsFoundInAnotherLetterCase(): void
+    {
+        $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', 'Widgets#7');
+
+        self::assertTrue($this->handed()->isHandedToIntakt('alpha', 'widgets#7'));
+    }
+
+    // Because the hand-over kind holds a line for every pull request the install ever handed over (#5270).
+    public function testALookupReadsOnlyTheHandOverLinesOfTheChange(): void
+    {
+        foreach (range(200, 219) as $number) {
+            $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', 'https://github.com/acme/widgets/pull/'.$number);
+        }
+        $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', self::PULL);
+        $reads = new ReadCountingLedger($this->ledger);
+
+        self::assertTrue(new HandedOverChanges($reads)->isHandedToIntakt('alpha', self::PULL));
+        self::assertSame([0, 1], [$reads->wholeKindReads, $reads->rows]);
     }
 
     protected function setUp(): void
