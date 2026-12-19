@@ -12,7 +12,7 @@ Under an approval, a line says how Intakt knows the reviewer read the change: "r
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
-A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have.
+A line under the faces says whether the reviewers agree; it appears once a reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have.
 
 ## The verdict step's call
 
@@ -24,9 +24,9 @@ The owl's call is one of three outcomes:
 
 Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
 
-When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
+When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
-So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
+So does a finding not every reviewer raised. With the same decision, an urgent or should-fix finding every reviewer raised is listed without the call, which gets only the P3 findings and those still unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
 
 ## No verdict on a merged pull request
 
@@ -34,7 +34,7 @@ A pull request merged or closed before the review reads it or posts its verdict 
 
 ## Out of review cycles
 
-Once its review cycles are used, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)). The numbers are the limit when it was handed over. A head handed over before Intakt posted this, still the pull request's newest commit, gets it on the next watcher pass, once, without a new push.
+Once its review cycles are used, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also as a comment, with the limit at hand-over ([details](../reference/user-manual.md#reviewer-for-loop-mode)). An earlier hand-over, still the newest commit, gets it once on the next watcher pass.
 
 ## The list To fix
 
@@ -63,7 +63,7 @@ A finding that only says a PHP name does not exist skips that check: if the head
 
 ## What the owl may drop, and what it may not
 
-The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
+The owl marks each finding to fix now, to defer to a follow-up, or to reject. A P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
@@ -79,7 +79,7 @@ An approval counts only when the job's record shows one whole read of that file;
 
 You fix F1 and F2, commit to the branch and press **Start round 2**. The path grows: Pass 1, Fix, Pass 2.
 
-In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer is shown only open findings on docs pages. It marks fixed ones as resolved and the rest as repeats, under the same id. So F2 is F2 in every round.
+In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer is shown only open findings on docs pages. It marks fixed ones as resolved and the rest as repeats, under the same id, so F2 stays F2.
 
 Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number. A decision inside a code example moves nothing. A bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
