@@ -63,7 +63,7 @@ const BUILD_TASKS = 25;
 const OLD_BUILD_RUNS = [1, 40];
 // Five boot lines each, so the boot banner is measured over 10,000 lines of main's boot history on top of the board's own ledger.
 const BOOT_CYCLES = 2000;
-// The pull request numbers of the older reviews --double-reviews seeds, apart from the default ones and from the watcher history's.
+// Above the default changes and the watcher history's pull requests, because an older review sharing a number with one of them would join its review and change the cards shown (#5268).
 const OLDER_CHANGES_FROM = 10001;
 // The rows the default history writes (a start, three rows a reviewer and two a call per round, and a judge call for each round but the unjudged last round of every tenth change), so --double-history doubles them.
 const DEFAULT_ROWS = CHANGES * ROUNDS_PER_CHANGE * (2 + 3 * REVIEWERS + 2 * CALLS_PER_ROUND) - CHANGES / 10;
@@ -109,6 +109,7 @@ if (!is_string($port) && !is_int($port)) {
 
 $times = [];
 $queries = [];
+$displayed = '';
 
 // The first request warms the container's caches, so it is left out of the times.
 for ($run = 0; $run <= RUNS; ++$run) {
@@ -129,13 +130,14 @@ for ($run = 0; $run <= RUNS; ++$run) {
     if (0 < $run) {
         $times[] = $elapsed;
         $queries = queriesOf($container->get('profiler'), $response);
+        $displayed = displayedLoad($response);
         printf("run %d: status %d, %.0f ms\n", $run, $response->getStatusCode(), $elapsed);
     }
 }
 
 sort($times);
 printf("median %.0f ms over %d runs\n", $times[intdiv(count($times), 2)], count($times));
-printf("displayed: %s\n", displayedLoad($response));
+printf("displayed: %s\n", $displayed);
 
 $review = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'review_round'));
 $diffs = array_filter($review, static fn (array $query): bool => 1 === preg_match('/\bdiff\b/', $query[0]));
@@ -598,7 +600,7 @@ final class LedgerSeed
         $this->connection->commit();
     }
 
-    // As many rows as the default history writes, a call's two usage rows and its account pick per step, three days before it.
+    // Calls and account picks, because no card or banner shows them, so the board's displayed load stays the same while the history doubles (#5268); dated before the default history, as an install that grew holds them.
     public function olderCalls(): void
     {
         $this->at = new DateTimeImmutable('2026-11-28 08:00:00', new DateTimeZone('UTC'));

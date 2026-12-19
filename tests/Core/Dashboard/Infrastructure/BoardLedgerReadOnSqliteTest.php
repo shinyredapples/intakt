@@ -135,7 +135,7 @@ final class BoardLedgerReadOnSqliteTest extends KernelTestCase
         self::assertSame(array_map(static fn (Uuid $id): string => $id->toRfc4122(), [$start, $red, $boot, $judged, $computed, $forgotten, $reopened]), $this->idsOf($events));
     }
 
-    // The reviewer and usage rows are most of a busy ledger, and only the shown cards read them, after the snapshot (#5268).
+    // Left out because the reviewer and usage rows are most of a busy ledger and only the shown cards read them, after the snapshot (#5268).
     public function testTheSharedReadLeavesOutTheReviewerUsageAndOtherRows(): void
     {
         $start = $this->append(LedgerEventKind::ReviewStarted, ['round' => 'r1', 'project' => 'widgets']);

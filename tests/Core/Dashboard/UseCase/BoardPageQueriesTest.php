@@ -85,7 +85,7 @@ final class BoardPageQueriesTest extends WebTestCase
         $this->at = new DateTimeImmutable('2026-12-19 08:00:00', new DateTimeZone('UTC'));
     }
 
-    // Two rounds a review, the last one still in review, each with its reviewers' rows and its calls, as the measurement fixture writes them.
+    // Two rounds a review, the last one still in review, because the board then reads reviewer and usage rows for cards in two columns, as on the measurement fixture (#5268).
     private function givenReviewsWithTheirReviewersAndCalls(): void
     {
         foreach (range(1, self::REVIEWS) as $change) {
@@ -125,7 +125,7 @@ final class BoardPageQueriesTest extends WebTestCase
         return count([...$read->now()->events]);
     }
 
-    // As many rows as the shown reviews wrote, all before them: calls of other work and account picks, which no card or banner shows.
+    // Calls of other work and account picks, because no card or banner shows them, so only the history grows and not what the board displays (#5268).
     private function givenAsMuchOlderHistoryOfCallsAndPicks(): void
     {
         $rows = $this->number('SELECT COUNT(*) FROM ledger_event');
@@ -177,7 +177,7 @@ final class BoardPageQueriesTest extends WebTestCase
         $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => $kind, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), 'recorded_at' => $this->at, 'subject' => $subject, 'position' => $this->position++], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
-    // Every other column of the stored round gets an empty value of its type when it has no default, as the measurement fixture fills them.
+    // Filled from the schema, because a column a later migration adds would otherwise fail this test's insert instead of testing the board.
     /**
      * @param array<string, int|string> $row
      */
