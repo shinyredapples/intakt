@@ -11,8 +11,10 @@ use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use NoDiscard;
 use PDO;
@@ -20,10 +22,12 @@ use Throwable;
 
 final readonly class StartedRounds
 {
+    // Without the retries a round asked to retry stays started, the side that never starts a round a verdict on the forge refuses.
     public function __construct(
         private EntityManagerInterface $entities,
         private PendingHeads $pending,
         private DiscardedRounds $discarded,
+        private ?ReviewRetries $retries = null,
         private ?Closure $take = null,
         private ?DateTimeImmutable $readAgainAt = null,
     ) {
@@ -35,13 +39,13 @@ final readonly class StartedRounds
      */
     public function takingAfterStart(Closure $take): self
     {
-        return new self($this->entities, $this->pending, $this->discarded, $take, $this->readAgainAt);
+        return new self($this->entities, $this->pending, $this->discarded, $this->retries, $take, $this->readAgainAt);
     }
 
     // The head's next CI read, kept by the start in place of the end of its wait, so a round started by age leaves its head read like a pending one.
     public function readingAgainAt(?DateTimeImmutable $readAgainAt): self
     {
-        return new self($this->entities, $this->pending, $this->discarded, $this->take, $readAgainAt);
+        return new self($this->entities, $this->pending, $this->discarded, $this->retries, $this->take, $readAgainAt);
     }
 
     // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database.
@@ -207,16 +211,38 @@ final readonly class StartedRounds
         $this->update($round, ['withdrawalOwed' => false], []);
     }
 
+    // Only on the round the caller read, because a round that started since must not take a retry asked of the one before it.
+    public function requestRetry(StartedRound $round): void
+    {
+        $this->update($round, ['retryRequested' => true], []);
+    }
+
     /**
      * @param Closure(): QueuedRound $start
      */
     private function startUnlessStarted(?StartedRound $stored, Closure $start): ?QueuedRound
     {
-        if ($this->isStarted($stored)) {
+        if ($this->isStarted($stored) || $this->retryRefused($stored)) {
             return null;
         }
 
         return $start();
+    }
+
+    // Decided again inside the start, which for an admitted head runs while the change's publications are held, because a verdict published since the retry was asked must keep its round; the ask is then dropped, so the head is not asked again.
+    private function retryRefused(?StartedRound $stored): bool
+    {
+        if (!$stored instanceof StartedRound || $stored->isStale() || !$stored->retryWasRequested()) {
+            return false;
+        }
+
+        if (true === $this->retries?->verdictAt($stored->project(), $stored->change(), new CommitId($stored->head()))->allowsRetry()) {
+            return false;
+        }
+
+        $this->update($stored, ['retryRequested' => false], []);
+
+        return true;
     }
 
     // A lost connection ends the transaction and DBAL reconnects in autocommit, so the record and the end of the wait would be written for real and the discarded round's head would never be due again.
@@ -249,7 +275,7 @@ final readonly class StartedRounds
             return;
         }
 
-        $this->replaceStaleRound($project, $change);
+        $this->replaceEarlierRound($project, $change);
         $this->entities->persist(new StartedRound($project, $change, $queued->roundId, $queued->labels));
         $this->entities->flush();
     }
@@ -279,16 +305,17 @@ final readonly class StartedRounds
 
     private function awaitsReplacement(StartedRound $round): bool
     {
-        return $round->isStale() && $round->owesQueuedLine();
+        return ($round->isStale() || $round->retryWasRequested()) && $round->owesQueuedLine();
     }
 
+    // A round asked to retry is replaceable like a stale one, and like one only once its queued line is recorded, so the fresh round never takes the place of a line still owed.
     private function isReplaceable(StartedRound $round): bool
     {
-        return $round->isStale() && !$round->owesQueuedLine();
+        return ($round->isStale() || $round->retryWasRequested()) && !$round->owesQueuedLine();
     }
 
-    // The key holds one row per head, and the verdicts of a stale round no longer count, so a head that returns gets a fresh round in the place of the old row; inside the start transaction a failed start restores it.
-    private function replaceStaleRound(string $project, OpenChange $change): void
+    // The key holds one row per head, and the verdicts of a stale round no longer count, so a head that returns or is retried gets a fresh round in the place of the old row; inside the start transaction a failed start restores it.
+    private function replaceEarlierRound(string $project, OpenChange $change): void
     {
         $loaded = $this->entities->find(StartedRound::class, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
 
@@ -298,11 +325,12 @@ final readonly class StartedRounds
 
         $this->entities->createQueryBuilder()
             ->delete(StartedRound::class, 'r')
-            ->where('r.project = :project AND r.change = :change AND r.head = :head AND r.stale = :stale')
+            ->where('r.project = :project AND r.change = :change AND r.head = :head AND (r.stale = :stale OR r.retryRequested = :retry)')
             ->setParameter('project', $project)
             ->setParameter('change', $change->id->value)
             ->setParameter('head', $change->head->hash)
             ->setParameter('stale', true)
+            ->setParameter('retry', true)
             ->getQuery()
             ->execute();
     }
