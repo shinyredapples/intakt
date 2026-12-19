@@ -21,7 +21,7 @@ final class SuitesAtHead
     {
         $ofFailedRuns = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, static fn (array $run): bool => 'completed' === ($run['status'] ?? null) && 'failure' === ($run['conclusion'] ?? null)));
 
-        return array_any($suites, static fn (array $suite): bool => self::isAtHead($suite, $head) && self::disagrees(self::conclusionOf($suite), in_array(self::idOf($suite), $ofFailedRuns, true)));
+        return array_any($suites, static fn (array $suite): bool => self::isAtHead($suite, $head) && (in_array(self::idOf($suite), $ofFailedRuns, true) ? 'failure' !== self::conclusionOf($suite) : !in_array(self::conclusionOf($suite), [null, ...GitHubCiJobs::NO_FAILURE], true)));
     }
 
     /**
@@ -62,10 +62,5 @@ final class SuitesAtHead
         $id = $suite['id'] ?? null;
 
         return is_int($id) && $id > 0 ? $id : throw new ForgeReadFailed('GitHub listed a check suite without its id.');
-    }
-
-    private static function disagrees(?string $conclusion, bool $ofAFailedRun): bool
-    {
-        return $ofAFailedRun ? 'failure' !== $conclusion : !in_array($conclusion, [null, ...GitHubCiJobs::NO_FAILURE], true);
     }
 }
