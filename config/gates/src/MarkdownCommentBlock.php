@@ -24,7 +24,8 @@ enum MarkdownCommentBlock: string
             return str_contains($line, self::CLOSING) ? self::Outside : self::Open;
         }
 
-        $opens = 1 === preg_match(self::OPENING, $line, $opening) && !str_contains(substr($line, strlen($opening[0])), self::CLOSING);
+        // Because CommonMark closes "<!-->" and "<!--->" at once, the closing is searched from the opener's own dashes.
+        $opens = 1 === preg_match(self::OPENING, $line, $opening) && !str_contains(substr($line, strlen($opening[0]) - 2), self::CLOSING);
 
         return $opens ? self::Open : self::Outside;
     }

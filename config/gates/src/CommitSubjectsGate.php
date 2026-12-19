@@ -115,8 +115,10 @@ final readonly class CommitSubjectsGate implements Gate
         $findings = [];
 
         foreach (new OtherProjectReferences()->in($message) as [$line, $reference]) {
-            $findings[] = substr($hash, 0, 8).' '.(1 === $line ? 'subject' : 'message line '.$line).': '.$reference
-                .' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line';
+            $where = substr($hash, 0, 8).' '.(1 === $line ? 'subject' : 'message line '.$line);
+            $findings[] = null === $reference
+                ? $where.': could not read it for references to another project; shorten or simplify the line'
+                : $where.': '.$reference.' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line';
         }
 
         return $findings;

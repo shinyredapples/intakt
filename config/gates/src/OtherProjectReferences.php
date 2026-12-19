@@ -12,11 +12,11 @@ final readonly class OtherProjectReferences
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
     private const string OPT_IN = '/\A<!--\s*upstream-link:\s*(?!-->)\S/';
 
-    // Because the rest of an address, a query string too, is consumed unreported, it keeps its parentheses and brackets but ends at one that closes a Markdown link, so an adjacent address is still scanned.
-    private const string ADDRESS_REST = '(?(DEFINE)(?<rest>(?>[^\s<>()\[\]]++|\((?&rest)\)?|\[(?&rest)\]?)*))';
+    // Because the rest of an address, a query string too, is consumed unreported, it keeps its parentheses and brackets but ends at one that closes a Markdown link or at a table cell's "|", so an adjacent address or the next cell is still scanned.
+    private const string ADDRESS_REST = '(?(DEFINE)(?<rest>(?>[^\s<>()\[\]|]++|\((?&rest)\)?|\[(?&rest)\]?)*))';
 
     /**
-     * @return list<array{int, string}>
+     * @return list<array{int, ?string}>
      */
     public function in(string $text): array
     {
@@ -33,7 +33,7 @@ final readonly class OtherProjectReferences
     /**
      * @param array<int, string> $paragraph
      *
-     * @return list<array{int, string}>
+     * @return list<array{int, ?string}>
      */
     private function inParagraph(array $paragraph): array
     {
@@ -56,17 +56,19 @@ final readonly class OtherProjectReferences
         return array_any($comments, static fn (string $comment): bool => 1 === preg_match(self::OPT_IN, $comment));
     }
 
-    // Because a finding leaves the machine in the gate's line, it names only the repository and the number or hash, never the rest of an address.
+    // Because a finding leaves the machine, it names only the repository and number or hash; "_" emphasis still links, and an unread line is null.
     /**
-     * @return list<string>
+     * @return list<?string>
      */
     private function referencesOn(string $line): array
     {
-        $pattern = '~(?<![\w./@-])(?<shortOwner>'.self::OWNER.')/(?<shortRepository>'.self::REPOSITORY.')(?<shortId>#\d+|@[0-9a-f]{7,40})\b'
-            .'|(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/(?<urlOwner>'.self::OWNER.')/(?<urlRepository>'.self::REPOSITORY.')/'
+        $pattern = '~(?<![A-Za-z0-9./@-])(?<shortOwner>'.self::OWNER.')/(?<shortRepository>'.self::REPOSITORY.')(?<shortId>#\d+|@[0-9a-f]{7,40})(?![A-Za-z0-9])'
+            .'|(?<![A-Za-z0-9.-])(?:https?://)?(?:www\.)?github\.com/(?<urlOwner>'.self::OWNER.')/(?<urlRepository>'.self::REPOSITORY.')/'
             .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))(?&rest)'
-            .'|(?<![\w.-])(?:https?://|www\.)(?&rest)'.self::ADDRESS_REST.'~i';
-        preg_match_all($pattern, $line, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+            .'|(?<![A-Za-z0-9.-])(?:https?://|www\.)(?&rest)'.self::ADDRESS_REST.'~i';
+        if (false === preg_match_all($pattern, $line, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL) || PREG_NO_ERROR !== preg_last_error()) {
+            return [null];
+        }
 
         return array_values(array_filter(array_map($this->reported(...), $matches), static fn (?string $reference): bool => null !== $reference));
     }

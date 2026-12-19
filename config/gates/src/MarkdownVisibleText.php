@@ -82,7 +82,8 @@ final readonly class MarkdownVisibleText
      */
     private function commentAt(string $text, int $position): array
     {
-        $closing = strpos($text, self::COMMENT_CLOSING, $position + strlen(self::COMMENT_OPENING));
+        // Because CommonMark closes "<!-->" and "<!--->" at once, the closing is searched from the opener's own dashes.
+        $closing = strpos($text, self::COMMENT_CLOSING, $position + strlen(self::COMMENT_OPENING) - 2);
 
         if (false === $closing) {
             return ['<', $position + 1, null];
@@ -93,9 +94,10 @@ final readonly class MarkdownVisibleText
         return [$this->blanked($comment), $position + strlen($comment), $comment];
     }
 
+    // Because a failed pattern would blank the whole text, blanking uses no pattern.
     private function blanked(string $text): string
     {
-        return (string) preg_replace('/[^\n]/', ' ', $text);
+        return implode("\n", array_map(static fn (string $line): string => str_repeat(' ', strlen($line)), explode("\n", $text)));
     }
 
     /**

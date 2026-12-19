@@ -180,6 +180,11 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'address without scheme' => ['github.com/symfony/ai/pull/12', 'github.com/symfony/ai/pull/12'];
         yield 'address in angle brackets' => ['<https://github.com/symfony/ai/pull/12>', 'github.com/symfony/ai/pull/12'];
         yield 'address with a path after the number' => ['https://github.com/symfony/ai/pull/12/files#diff-1', 'github.com/symfony/ai/pull/12'];
+        yield 'www address without scheme' => ['www.github.com/symfony/ai/pull/12', 'github.com/symfony/ai/pull/12'];
+        yield 'www address with scheme' => ['https://www.github.com/symfony/ai/pull/12', 'github.com/symfony/ai/pull/12'];
+        yield 'issue shorthand in underscore emphasis' => ['_symfony/ai#12_', 'symfony/ai#12'];
+        yield 'commit shorthand in strong underscore emphasis' => ['__symfony/ai@0a1b2c3d__', 'symfony/ai@0a1b2c3d'];
+        yield 'www address in underscore emphasis' => ['_www.github.com/symfony/ai/pull/12_', 'github.com/symfony/ai/pull/12'];
     }
 
     #[DataProvider('acceptedOtherProjectReferences')]
@@ -248,6 +253,28 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'on the line after a heading with an unmatched backtick' => ["fix: round half up\n\n## see `this\nsymfony/ai#12 and `that"];
         yield 'after a comment block that follows an unmatched backtick' => ["fix: round half up\n\nSee `example\n<!-- note -->\nsymfony/ai#12 and `more"];
         yield 'before a comment block that precedes an unmatched backtick' => ["fix: round half up\n\nSee `example symfony/ai#12\n<!-- note -->\nand `more"];
+        yield 'in a table cell after an address' => ["fix: round half up\n\n|a|b|\n|---|---|\n|https://example.com/|symfony/ai#12|"];
+        yield 'after a setext underline that follows an unmatched backtick' => ["fix: round half up\n\nNotes on `foo\n===\nSee symfony/ai#12 and `bar`"];
+        yield 'in a table cell between cells with unmatched backticks' => ["fix: round half up\n\n| a | `b |\n|---|---|\n| symfony/ai#12 | `c |"];
+        yield 'after an HTML block start that follows an unmatched backtick' => ["fix: round half up\n\nSee `example\n<div>\nsymfony/ai#12 and `more"];
+        yield 'after an inline comment that closes at once' => ["fix: round half up\n\nSee <!--> symfony/ai#12 -->"];
+        yield 'after an inline comment of three dashes that closes at once' => ["fix: round half up\n\nSee <!---> symfony/ai#12 -->"];
+        yield 'after a comment block that closes at once' => ["fix: round half up\n\n<!-->\nSee symfony/ai#12\n-->"];
+        yield 'in an indented code block' => ["fix: round half up\n\n    symfony/ai#12"];
+    }
+
+    public function testALineThePatternCannotReadIsReportedWithoutItsText(): void
+    {
+        $limit = ini_get('pcre.backtrack_limit');
+        ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $found = new OtherProjectReferences()->in('fix: follow https://example.com/'.str_repeat('a', 2000));
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
+
+        self::assertSame([[1, null]], $found);
     }
 
     public function testAGithubPullRequestAddressRightAfterAnotherLinkFails(): void
