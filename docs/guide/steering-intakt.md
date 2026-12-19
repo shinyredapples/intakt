@@ -53,6 +53,10 @@ Until a dashboard button exists, the labels are the control.
 
 Ask which reviewers a change would get, without model cost. Run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now you type the size, paths and labels: Intakt does not yet read them from a pull request.
 
+## Reviewing a head again
+
+Intakt reviews each commit of a watched pull request once. When that review could not finish (the head shows an `error`, or never got a verdict), run `php bin/console intakt:review:retry <pull request address>` to review the same commit again. It refuses a commit that already has an approval or a request for changes, and it skips none of the usual checks, so it never approves anything by itself.
+
 ## Checking which model tier a build would get
 
 Ask which tier (strong, standard or light) a build would start on, without model cost: `php bin/console intakt:build:tier <project> --label=model:light --path=config/gates/phpstan.neon` prints tier and reason (`default`, `label`, `sensitive-path`; `setback` and `confirmed-escalation` with `--setback` and `--change`). A sensitive path beats a `model:` label.
