@@ -33,7 +33,7 @@ final readonly class DeveloperPrompt
     // Well below the review size limit, so a review never spends a round moving work out to make room.
     private const int TARGET_CHARACTERS = 120000;
 
-    private const string SIZE = 'Aim for a change of at most %d characters of diff against the base branch, measured as the review measures its size. The review size limit (%d characters unless the project sets another) stays the hard ceiling above that target. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues.';
+    private const string SIZE = 'Aim for a change of at most %d characters of diff against the base branch, measured as the review measures its size. The review size limit (%d characters unless the project sets another) stays the hard ceiling; the target is advice below it, and a lower project limit still applies. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues.';
 
     private const string FIRST_BUILD = 'When the change is complete, write the pull request text to PR.md in the checkout root: a title in Conventional Commits form on the first line, a blank line, then the body.';
 

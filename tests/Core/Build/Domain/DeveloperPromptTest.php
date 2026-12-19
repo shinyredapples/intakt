@@ -219,7 +219,7 @@ final class DeveloperPromptTest extends TestCase
             $prompt = $this->promptFor($brief);
 
             self::assertStringContainsString('Aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size.', $prompt);
-            self::assertStringContainsString('The review size limit (200000 characters unless the project sets another) stays the hard ceiling above that target.', $prompt);
+            self::assertStringContainsString('The review size limit (200000 characters unless the project sets another) stays the hard ceiling; the target is advice below it, and a lower project limit still applies.', $prompt);
         }
     }
 
