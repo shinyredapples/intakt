@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates;
+
+final readonly class MarkdownVisibleText
+{
+    private const string COMMENT_OPENING = '<!--';
+    private const string COMMENT_CLOSING = '-->';
+
+    // Because GitHub links nothing in a code span or an HTML comment, both are blanked, keeping the line breaks so every line keeps its number.
+    /**
+     * @param array<int, string> $paragraph
+     *
+     * @return array<int, array{string, list<string>}>
+     */
+    public function of(array $paragraph): array
+    {
+        $text = implode("\n", $paragraph);
+        $visible = '';
+        $comments = [];
+        $position = 0;
+
+        while ($position < strlen($text)) {
+            [$part, $next, $comment] = $this->nextPart($text, $position);
+
+            if (null !== $comment) {
+                $comments[substr_count($visible, "\n")][] = $comment;
+            }
+
+            $visible .= $part;
+            $position = $next;
+        }
+
+        return $this->byLine(array_keys($paragraph), explode("\n", $visible), $comments);
+    }
+
+    /**
+     * @return array{string, int, ?string}
+     */
+    private function nextPart(string $text, int $position): array
+    {
+        // Because CommonMark reads a backslash-escaped backtick or "<" as text, it opens neither a code span nor a comment.
+        if ('\\' === $text[$position]) {
+            return [substr($text, $position, 2), $position + 2, null];
+        }
+
+        if ('`' === $text[$position]) {
+            return $this->codeSpanAt($text, $position);
+        }
+
+        if (0 === substr_compare($text, self::COMMENT_OPENING, $position, strlen(self::COMMENT_OPENING))) {
+            return $this->commentAt($text, $position);
+        }
+
+        // Because only a backslash, a backtick or "<" can start something else, plain text is taken in one run up to the next of them.
+        $run = max(1, strcspn($text, '\\`<', $position));
+
+        return [substr($text, $position, $run), $position + $run, null];
+    }
+
+    /**
+     * @return array{string, int, null}
+     */
+    private function codeSpanAt(string $text, int $position): array
+    {
+        $run = strspn($text, '`', $position);
+        $found = preg_match('/(?<!`)`{'.$run.'}(?!`)/', $text, $match, PREG_OFFSET_CAPTURE, $position + $run);
+
+        if (1 !== $found) {
+            return [str_repeat('`', $run), $position + $run, null];
+        }
+
+        $end = $match[0][1] + $run;
+
+        return [$this->blanked(substr($text, $position, $end - $position)), $end, null];
+    }
+
+    /**
+     * @return array{string, int, ?string}
+     */
+    private function commentAt(string $text, int $position): array
+    {
+        $closing = strpos($text, self::COMMENT_CLOSING, $position + strlen(self::COMMENT_OPENING));
+
+        if (false === $closing) {
+            return ['<', $position + 1, null];
+        }
+
+        $comment = substr($text, $position, $closing + strlen(self::COMMENT_CLOSING) - $position);
+
+        return [$this->blanked($comment), $position + strlen($comment), $comment];
+    }
+
+    private function blanked(string $text): string
+    {
+        return (string) preg_replace('/[^\n]/', ' ', $text);
+    }
+
+    /**
+     * @param list<int>                $numbers
+     * @param list<string>             $lines
+     * @param array<int, list<string>> $comments
+     *
+     * @return array<int, array{string, list<string>}>
+     */
+    private function byLine(array $numbers, array $lines, array $comments): array
+    {
+        $byLine = [];
+
+        foreach ($numbers as $row => $number) {
+            $byLine[$number] = [$lines[$row] ?? '', $comments[$row] ?? []];
+        }
+
+        return $byLine;
+    }
+}
