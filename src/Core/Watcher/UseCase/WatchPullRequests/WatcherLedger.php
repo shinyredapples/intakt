@@ -219,6 +219,17 @@ final readonly class WatcherLedger
         return $this->ledger->newestOfKindAbout(LedgerEventKind::MainCheckMeasured, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
     }
 
+    // One line per attempt as for main, naming the pull request, so the status can leave out the checks of a pull request closed since.
+    public function pullRequestCheckMeasured(PullRequestAttempt $attempt, ?MainCheckDuration $check): void
+    {
+        $this->append(LedgerEventKind::PullRequestCheckMeasured, ['project' => $attempt->project, 'change' => $attempt->change->id->value, 'head' => $attempt->change->head->hash, 'run' => $attempt->run->id, 'attempt' => $attempt->run->attempt, 'completed_at' => $check?->completedAt->format(DATE_ATOM), 'seconds' => $check?->seconds], $this->pullRequestCheckSubjectOf($attempt));
+    }
+
+    public function pullRequestCheckRecorded(PullRequestAttempt $attempt): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::PullRequestCheckMeasured, $this->pullRequestCheckSubjectOf($attempt)) instanceof RecordedEvent;
+    }
+
     // Only the newest row of each outage kind, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362); open unless the newest ended row names the newest began row, so a began row committed after the poll's last read stays open whatever the order of the rows. The ended row is read first, so an end and a newer began committed between the two reads leave the newer outage open instead of pairing the old began with its end.
     public function openOutage(): ?Uuid
     {
@@ -341,6 +352,12 @@ final readonly class WatcherLedger
     private function mainCheckSubjectOf(string $project, MainCiRun $run): string
     {
         return 'main-check:'.strlen($project).':'.$project.':'.$run->id.':'.$run->attempt;
+    }
+
+    // Without the pull request, because a run's number is the forge's own and belongs to one pull request; length-prefixed as main's.
+    private function pullRequestCheckSubjectOf(PullRequestAttempt $attempt): string
+    {
+        return 'pull-request-check:'.strlen($attempt->project).':'.$attempt->project.':'.$attempt->run->id.':'.$attempt->run->attempt;
     }
 
     private function closeNamedBy(?RecordedEvent $reopened): ?string

@@ -1,0 +1,252 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
+
+use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\MainCheckDuration;
+use Intakt\Plugin\Forge\Contract\MainCheckDurations;
+use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Lock\Exception\LockReleasingException;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+
+#[Group('persistence')]
+#[CoversClass(PullRequestChecks::class)]
+#[CoversClass(PullRequestAttempt::class)]
+#[UsesClass(WatcherLedger::class)]
+#[UsesClass(WatchedProject::class)]
+#[UsesClass(ChangeSource::class)]
+#[UsesClass(MainCiRun::class)]
+#[UsesClass(MainCheckDuration::class)]
+#[UsesClass(WatcherEventNotRecorded::class)]
+#[UsesClass(FindChangedPullRequests::class)]
+#[UsesClass(SeenListings::class)]
+#[UsesClass(OpenChange::class)]
+final class PullRequestChecksTest extends KernelTestCase
+{
+    private const string WARNING = 'The check durations of the open pull requests of {project} stay as recorded until the next tick, because they could not be read or recorded.';
+
+    private EntityManagerInterface $entities;
+
+    private LockFactory $locks;
+
+    private RecordingLogger $logger;
+
+    /** @var list<int> */
+    private array $reads = [];
+
+    public function testEachOpenPullRequestsCompletedCheckIsRecordedWithItsPullRequestAndHead(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 2)]]), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat('a', 40), 'run' => 52, 'attempt' => 2, 'completed_at' => '2026-11-02T09:30:00+00:00', 'seconds' => 1200]], $ledger->payloads());
+        self::assertSame(['pull-request-check:5:alpha:52:2'], $ledger->subjects());
+    }
+
+    public function testAProjectWithoutOpenPullRequestsReadsNothing(): void
+    {
+        $listed = [];
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static function (string $project, OpenChange $change) use (&$listed): array {
+            $listed[] = $change->id->value;
+
+            return [];
+        });
+
+        $this->checks($durations, new InMemoryLedger())->recordNewOf($this->project());
+
+        self::assertSame([], $listed);
+    }
+
+    public function testAnAttemptAlreadyRecordedIsNotReadAgain(): void
+    {
+        $change = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->open($change);
+        $ledger = new InMemoryLedger();
+        new WatcherLedger($ledger)->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $change, new MainCiRun(51, 1)), null);
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1), new MainCiRun(51, 1)]]), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[52], 2], [$this->reads, $ledger->count()]);
+    }
+
+    public function testAnAttemptTheListingNamesTwiceIsReadAndRecordedOnce(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1), new MainCiRun(52, 1)]]), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[52], ['pull-request-check:5:alpha:52:1']], [$this->reads, $ledger->subjects()]);
+    }
+
+    public function testAnAttemptWithoutACheckJobIsRecordedWithoutADuration(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturn([new MainCiRun(52, 1)]);
+        $durations->method('checkOf')->willReturn(null);
+        $ledger = new InMemoryLedger();
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[null, null]], array_map(static fn (array $line): array => [$line['completed_at'], $line['seconds']], $ledger->payloads()));
+    }
+
+    public function testAPullRequestWhoseRunsCannotBeListedDoesNotHoldBackTheOthers(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z'), RecordedForge::change('9', 'c', '2026-11-02T09:00:00Z'));
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static fn (string $project, OpenChange $change): array => match ($change->id->value) {
+            '7' => throw new ForgeReadFailed('GitHub listed more "workflow_runs" than one page for one head.'),
+            '8' => throw ChangeNotFound::named($change->id),
+            default => [new MainCiRun(53, 1)],
+        });
+        $durations->method('checkOf')->willReturn(new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([['pull-request-check:5:alpha:53:1'], [self::WARNING, self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
+    }
+
+    public function testAnAttemptWhoseJobsCannotBeReadStaysUnrecordedAndTheOlderAttemptsAreStillRecorded(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturn([new MainCiRun(52, 1), new MainCiRun(51, 1)]);
+        $durations->method('checkOf')->willReturnCallback(static fn (string $project, MainCiRun $run): MainCheckDuration => 52 === $run->id ? throw new ForgeReadFailed('GitHub answered without "name".') : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([['pull-request-check:5:alpha:51:1'], [self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
+    }
+
+    public function testARateLimitedListingStopsTheReadsOfTheOtherPullRequests(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z'));
+        $listed = [];
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static function (string $project, OpenChange $change) use (&$listed): never {
+            $listed[] = $change->id->value;
+
+            throw new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
+        });
+
+        $this->checks($durations, new InMemoryLedger())->recordNewOf($this->project());
+
+        self::assertSame([['7'], [self::WARNING]], [$listed, array_column($this->logger->logged, 0)]);
+    }
+
+    public function testALineTheLedgerRefusesIsLoggedInsteadOfFailingTheTick(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1)]]), new InMemoryLedger(0))->recordNewOf($this->project());
+
+        self::assertSame([[52], [self::WARNING]], [$this->reads, array_column($this->logger->logged, 0)]);
+    }
+
+    public function testATickThatFindsTheProjectsLockHeldReadsAndRecordsNothing(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $held = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
+        self::assertTrue($held->acquire(false));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1)]]), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[], 0, []], [$this->reads, $ledger->count(), $this->logger->logged]);
+    }
+
+    public function testTheLockIsFreeAgainAfterATick(): void
+    {
+        $this->checks($this->durationsOf([]), new InMemoryLedger())->recordNewOf($this->project());
+
+        self::assertTrue($this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'))->acquire(false));
+    }
+
+    public function testALockThatCannotBeGivenBackIsLoggedAndTheAttemptStaysRecorded(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $ledger = new InMemoryLedger();
+        $this->locks = new LockFactory(new ReleaseFailingStore());
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1)]]), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([1, [self::WARNING]], [$ledger->count(), array_column($this->logger->logged, 0)]);
+        self::assertInstanceOf(LockReleasingException::class, $this->logger->logged[0][1]['exception'] ?? null);
+    }
+
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $this->entities = $entities;
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->logger = new RecordingLogger();
+    }
+
+    private function open(OpenChange ...$changes): void
+    {
+        new SeenListings($this->entities, new LockFactory(new InMemoryStore()))->record('alpha', array_values($changes), null);
+    }
+
+    /**
+     * @param array<string, list<MainCiRun>> $runsByChange
+     */
+    private function durationsOf(array $runsByChange): MainCheckDurations
+    {
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static fn (string $project, OpenChange $change): array => $runsByChange[$change->id->value] ?? []);
+        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): MainCheckDuration {
+            $this->reads[] = $run->id;
+
+            return new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200);
+        });
+
+        return $durations;
+    }
+
+    private function checks(MainCheckDurations $durations, InMemoryLedger $ledger): PullRequestChecks
+    {
+        $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
+
+        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->logger);
+    }
+
+    private function project(): WatchedProject
+    {
+        return new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', self::createStub(ChangeTexts::class), self::createStub(AuthorTrust::class));
+    }
+}

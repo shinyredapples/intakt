@@ -93,4 +93,5 @@ enum LedgerEventKind: string
     case OwnerFindingsPublished = 'owner_findings_published';
     case OwnerApprovedHead = 'owner_approved_head';
     case MainCheckMeasured = 'main_check_measured';
+    case PullRequestCheckMeasured = 'pull_request_check_measured';
 }
