@@ -3450,7 +3450,7 @@ Each project has one landing slot: the oldest head that is ready to land takes i
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
 - `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`.
 
-Intakt also gives the slot back by itself: a push to the pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`).
+Intakt also gives the slot back by itself: a push to the pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`). On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
 
 ## Checking what a build hands back
 
