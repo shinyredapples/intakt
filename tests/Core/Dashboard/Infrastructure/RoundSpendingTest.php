@@ -73,6 +73,24 @@ final class RoundSpendingTest extends KernelTestCase
         self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
     }
 
+    // Because the calls cut off before their ending gather over an install's life, and pricing them all at once after the last page outgrew the memory a page is read in.
+    public function testCallsCutOffOverManyPagesArePricedAsAWholeReadPricesThemWithoutPricingMoreThanAPageAtOnce(): void
+    {
+        $this->started('call-0', 'asked');
+        $this->settled('call-0');
+
+        foreach (range(1, 1200) as $call) {
+            $this->started('cut-'.$call, 'asked', 0 === $call % 2 ? self::MODEL : 'unpriced-model');
+        }
+
+        $costs = new RowCountingRoundCosts($this->whole);
+        [$tokens, $cost] = new RoundSpending($this->ledger, $costs, $this->payloads())->of(['asked'])['asked'];
+
+        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertEquals($this->wholeTokensOf('asked'), $tokens);
+        self::assertLessThanOrEqual(500, $costs->mostRows);
+    }
+
     public function testAUsageRowThatIsNoJsonIsSkippedForTheReadableOnes(): void
     {
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, '{not json'))->succeeded());
@@ -91,9 +109,9 @@ final class RoundSpendingTest extends KernelTestCase
         $this->whole = new RoundLedgerReading($this->ledger, new LedgerPayloads(StoredSerializerFactory::create()), new ConfiguredPrices([self::MODEL => ['input' => 5.0, 'output' => 25.0, 'cache_read' => 0.5, 'cache_write' => 6.25]]));
     }
 
-    private function started(string $call, string $round): void
+    private function started(string $call, string $round, string $model = self::MODEL): void
     {
-        $this->append(['call' => $call, 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'round' => $round, 'model' => self::MODEL]);
+        $this->append(['call' => $call, 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'round' => $round, 'model' => $model]);
     }
 
     private function settled(string $call): void
