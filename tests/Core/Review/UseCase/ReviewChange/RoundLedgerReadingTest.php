@@ -284,7 +284,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $cost = $this->reading($counting)->costOf(self::ROUND);
 
         self::assertEqualsWithDelta(2 * 5 * (100 * 2.0 + 20 * 10.0) / 1_000_000, $cost->usd, 1e-12);
-        self::assertSame(['whole kind reads' => 0, 'rows' => self::OWN_ROWS], ['whole kind reads' => $counting->wholeKindReads, 'rows' => $counting->rows]);
+        $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
     }
 
     public function testCountingTheTokensOfOneRoundAmongThousandsOfUnrelatedCallsFetchesOnlyItsOwnUsageRows(): void
@@ -294,7 +294,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $tokens = $this->reading($counting)->tokensOf(self::ROUND);
 
         self::assertSame([2, 1000], [$tokens->calls, $tokens->prompt]);
-        self::assertSame(['whole kind reads' => 0, 'rows' => self::OWN_ROWS], ['whole kind reads' => $counting->wholeKindReads, 'rows' => $counting->rows]);
+        $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
     }
 
     public function testTheFiguresOfARoundsReviewersAmongThousandsOfUnrelatedCallsFetchOnlyTheRoundsOwnUsageRows(): void
@@ -304,6 +304,11 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $figures = $this->reading($counting)->figuresOfReviewers(self::ROUND, ['r1'])['r1'];
 
         self::assertSame(2, $figures->tokens->calls);
+        $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
+    }
+
+    private function assertOnlyTheRoundsOwnRowsWereFetched(ReadCountingLedger $counting): void
+    {
         self::assertSame(['whole kind reads' => 0, 'rows' => self::OWN_ROWS], ['whole kind reads' => $counting->wholeKindReads, 'rows' => $counting->rows]);
     }
 

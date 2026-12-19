@@ -19,6 +19,8 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\Uuid;
 
@@ -37,6 +39,9 @@ final class ReviewerStartOnALargeLedgerTest extends KernelTestCase
 
     private RoundFixture $fixture;
 
+    // A process of its own, so the memory earlier tests of the suite still hold does not count against the limit.
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testAReviewerStartsWithFiftyThousandLedgerEventsAndItsRoundIsPricedWithinTheMemoryLimit(): void
     {
         if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
