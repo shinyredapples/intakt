@@ -167,7 +167,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         ], $this->github->writes);
     }
 
-    // The comment at 4 stays and no second comment is posted; making it name the newer limit is issue #5293.
+    // The comment at 4 stays because the token names no limit; making it name the newer limit is out of scope here, see issue #5293.
     public function testARetryAfterANewerCycleClaimFollowedARefusedStatusPostsNoSecondCommentAndOnlyTheNewerStatus(): void
     {
         $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
