@@ -948,7 +948,7 @@ When the head's canary fails, the ledger records `probes_unavailable` with the r
 
 A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts.
 
-A Claude Code or Codex reviewer in a review job can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
+A Claude Code or Codex reviewer in a review job (except the Technical writer's, which gets no probe tool) can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
 
 When the budget is spent, the review job has no time left, or probes are unavailable (the canary failed at the head, or Intakt has no repository for the round or does not trust the head's author), the reviewer is told so and gets no output.
 

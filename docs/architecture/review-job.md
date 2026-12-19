@@ -237,7 +237,7 @@ So the tool uses the one way the app already sees the running job: its output fo
 
 4. **The tool.** `run_probe` takes exactly `name` (a file name `bin/probe` accepts) and `content` (at most 65,536 bytes); anything else, or another tool, is the JSON-RPC error -32602 and hands nothing over. A call writes `probe-<n>.json` into the job's output and waits for `answer-<n>.json` in the read-only folder, which it returns as text.
 
-A job's tool takes at most 30 requests, a limit apart from the reviewer's ten-run budget: the 31st call is the JSON-RPC error -32602 and writes no file, where a spent budget is an answer that says no probe ran.
+   A job's tool takes at most 30 requests, a limit apart from the reviewer's ten-run budget: the 31st call is the JSON-RPC error -32602 and writes no file, where a spent budget is an answer that says no probe ran.
 
    Requests and answers stay for the whole job, and the CLI may restart the server, so `<n>` is the lowest number above the server's last one for which neither `probe-<n>.json` nor `answer-<n>.json` exists. The request is written to a `.part` file of a fresh name, never through a part file left behind, and hard-linked into place, which fails on a taken name, so Intakt never reads half a request and no number is claimed twice.
 
@@ -251,7 +251,7 @@ A job's tool takes at most 30 requests, a limit apart from the reviewer's ten-ru
 
    A canary that fails is kept for the review (later jobs of it too) unless it did not finish (a state other than `Ran`) and was given fewer than 840 seconds, because then the job's own time limit may have cut it short.
 
-   A canary stopped at its own limit with that much time given is kept as a failure. Then the answer is `Intakt's canary probe was cut short by the job's time limit, so the next probe tries it again.` and the next probe runs the canary again.
+   A canary stopped at its own limit with that much time given is kept as a failure, and every later probe is refused with the failed-canary answer. A canary that is not kept is answered with `Intakt's canary probe was cut short by the job's time limit, so the next probe tries it again.`, and the next probe runs the canary again.
 
    Otherwise it dispatches `RunProbe` on `query.bus` (the sandbox of [Instance and probes](instance-and-probes.md)), charges the outcome to the budget, records the run under a new identifier (`run-1`, `run-2`, ... across the review's jobs), and answers with the exit code, that identifier and the output fenced as an untrusted tool result. A query that throws is a broken path.
 
@@ -325,9 +325,9 @@ An answer that cannot be written is not run again at later looks, and is written
 
 There the canary and the reviewer's probe run at the pinned head, the tool returns the answer, and the finding carries the probe and the output Intakt recorded, not the output the reviewer claimed. Over a spent budget the tool returns the refusal, nothing runs, and the finding carries no evidence.
 
-`ReviewProbesTest` covers the pinned head and harness, the fenced output and run identifier, one budget across runs with one canary, a spent budget, a failed canary (nothing run, nothing charged), no target, no time (and one second left still runs), the cap on seconds and `withinSeconds` for the canary and the probe, the seconds read again after the canary, a query that throws, a timed-out run and a run identifier never handed out.
+`ReviewProbesTest` covers the pinned head and harness, the fenced output and run identifier, one budget across runs with one canary, a spent budget, a failed canary (nothing run, nothing charged), no target, no time (and one second past the reserve still runs), the cap on seconds and `withinSeconds` for the canary and the probe, the seconds read again after the canary, a query that throws, a timed-out run and a run identifier never handed out.
 
-It also covers a canary the job's time limit cut short and one stopped at its own limit: neither is kept, so a later probe with time left runs the canary again and then runs.
+It also covers a canary the job's time limit cut short and one stopped at its own limit: only the first is not kept, so a later probe with time left runs the canary again and then runs; the second is kept as a failure and refuses every later probe.
 
 `ProbeRunTest` covers an install stopped at `withinSeconds` and an install that used it up, which runs no probe. `ReviewerInJobTest` covers evidence naming the first of two runs of one file, a broken run, and a file name instead of a run.
 

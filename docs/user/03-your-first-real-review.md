@@ -52,7 +52,7 @@ If the provider rate-limits the review, it stops within seconds with "The AI pro
 
 On an install with a container engine set (`INTAKT_CONTAINER_ENGINE`), Intakt runs a small probe of its own, the canary, at the commit it just reviewed, through your project's `bin/probe`. First `composer install` runs with network; then the probe itself runs offline. The line then starts one of two ways, and the JSON output (`--format=json`) gives the value in brackets as `probes`:
 
-- `probes: available, the canary probe passed` (`available`): the probe path works for this commit, so each Claude Code or Codex reviewer in its review job can run small probes of its own there, up to 10 runs and 300 seconds per review. A finding a reviewer proves with a probe shows that probe and its output, as Intakt recorded it. A reviewer whose budget is spent, or whose own canary fails, is told so and gets no output.
+- `probes: available, the canary probe passed` (`available`): the probe path works for this commit, so each Claude Code or Codex reviewer in its review job (except the Technical writer) can run small probes of its own there, up to 10 runs and 300 seconds per review. A finding a reviewer proves with a probe shows that probe and its output, as Intakt recorded it. A reviewer whose budget is spent, or whose own canary fails, is told so and gets no output.
 - `probes: unavailable, the canary probe failed` (`canary_failed`): something in the path is broken, for example `bin/probe` is missing on main, `composer install` fails, or the app does not answer. It is never counted as a finding against the change. Run `php bin/probe tests/Probe/<a small script>.php` in your project to see why.
 
 ## What you see while it runs
