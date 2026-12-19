@@ -25,7 +25,8 @@ use Symfony\Component\Finder\Finder;
 final class WorkspaceTest extends SandboxTestCase
 {
     private const string GUARD = 'tests/Gates/WorkspaceTest.php';
-    // Because these lines only name the script inside a workflow command a test compares, or say what a workflow runs, never touch the repository's copy, a change to it cannot break them. Each entry excuses that one line, once, so another line naming the same script is still checked.
+    private const string SCRIPTS = 'bin/';
+    // Because these lines name a script only in a workflow command a test compares and never read the repository's copy, they are no use of it (decision 2 of #5247); each excuses that one line, once.
     private const array SCRIPTS_NAMED_BUT_NOT_USED = [
         ['tests/Gates/HighlightsWorkflowTest.php', 'bin/pages', "private const string PAGES = 'bin/pages /page --recorded=/workspace/_journey-api';"],
         ['tests/Gates/HighlightsWorkflowTest.php', 'bin/journey-record', "private const string RECORD = 'bin/journey-record _journey-api';"],
@@ -89,25 +90,57 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->commitAll('fix: change the pages script');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
-    }
 
-    public function testANewScriptNoGateTestUsesLeavesTheGateTestsOut(): void
-    {
-        $sandbox = $this->emptySandbox();
-        $sandbox->startRepository();
-        $sandbox->write('README.md', "base\n");
-        $sandbox->commitAll('chore: start');
-        $sandbox->git('switch', '--quiet', '--create', 'change');
-        $sandbox->write('bin/unused-report', "#!/bin/sh\n");
-        $sandbox->commitAll('feat: add an unused report script');
+        self::assertTrue($sandbox->git('update-index', '--chmod=+x', self::SCRIPTS.'pages')->succeeded());
+        $sandbox->git('commit', '--quiet', '--message=fix: make the pages script executable');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
-    public function testAScriptNoGateTestUsesBesideAReadmeEditLeavesTheGateTestsOut(): void
+    // Because the guard reads which files exist in `bin/`, a new script runs the pass, so a name that matches a stand-in in a gate test fails on the pull request that adds it. The name is built here, so this file does not read the script.
+    public function testANewScriptRunsTheGateTests(): void
     {
         $sandbox = $this->branchOffABase();
-        $sandbox->write('bin/pages', "#!/bin/sh\n");
+        $sandbox->write(self::SCRIPTS.'tool', "#!/bin/sh\n");
+        $sandbox->commitAll('feat: add a tool script');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function scriptListingChanges(): iterable
+    {
+        yield 'a deleted script' => [['rm', '--quiet', self::SCRIPTS.'pages']];
+        yield 'a renamed script' => [['mv', self::SCRIPTS.'pages', self::SCRIPTS.'pages-old']];
+    }
+
+    /**
+     * @param list<string> $change
+     */
+    #[DataProvider('scriptListingChanges')]
+    public function testADeletedOrRenamedScriptRunsTheGateTests(array $change): void
+    {
+        $sandbox = $this->branchOffABase('pages');
+        $sandbox->git(...$change);
+        $sandbox->git('commit', '--quiet', '--message=chore: move the pages script');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    public function testAnUncommittedNewScriptRunsTheGateTests(): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write(self::SCRIPTS.'tool', "#!/bin/sh\n");
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    public function testAScriptNoGateTestUsesBesideAReadmeEditLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->branchOffABase('pages');
+        $sandbox->write('bin/pages', "#!/bin/sh\nexit 0\n");
         $sandbox->commitAll('fix: change the pages script');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
@@ -145,20 +178,23 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame(self::lines($ofTheFile), self::exceptionsWithoutTheirLine($sandbox->root));
     }
 
-    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, a second copy of an excused line, and this file itself outside its list of exceptions. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
+    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
     public function testTheScanReportsEveryUnlistedRead(): void
     {
         $sandbox = $this->emptySandbox();
         $excused = self::SCRIPTS_NAMED_BUT_NOT_USED[0];
-        foreach (['bin/stand-in', 'bin/stand-in.sh', 'bin/stand-in-two', 'bin/stand-in+csv', 'bin/.stand-in', $excused[1]] as $script) {
+        $delimited = implode(': ', ['bin/check', 'report']);
+        foreach (['bin/stand-in', 'bin/stand-in.sh', 'bin/stand-in-two', 'bin/stand-in+csv', 'bin/.stand-in', 'bin/sh', $delimited, $excused[1]] as $script) {
             $sandbox->write($script, "#!/bin/sh\n");
         }
-        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\nrequire 'bin/stand-in+csv';\nrequire 'bin/.stand-in';\n");
+        $sandbox->write('config/gates/read.php', "<?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';\nrequire 'bin/stand-in+csv';\nrequire 'bin/.stand-in';\n#!/bin/sh\nexec('/usr/bin/sh');\nexec('/workspace/bin/sh');\nrequire '{$delimited}';\n");
         $sandbox->write(self::GUARD, "<?php\n    private const array SCRIPTS_NAMED_BUT_NOT_USED = [\n        'bin/stand-in-two',\n    ];\nrequire 'bin/stand-in';\n");
         $sandbox->write($excused[0], "<?php\n{$excused[2]}\n{$excused[2]}\nrequire 'bin/stand-in';\n");
 
         self::assertSame([
             "config/gates/read.php: bin/.stand-in: require 'bin/.stand-in';",
+            "config/gates/read.php: {$delimited}: require '{$delimited}';",
+            "config/gates/read.php: bin/sh: exec('/workspace/bin/sh');",
             "config/gates/read.php: bin/stand-in+csv: require 'bin/stand-in+csv';",
             "config/gates/read.php: bin/stand-in-two: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
             "config/gates/read.php: bin/stand-in.sh: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
@@ -168,17 +204,18 @@ final class WorkspaceTest extends SandboxTestCase
         ], self::unlistedScriptReads($sandbox->root));
     }
 
-    // Because a script whose name begins with a listed one is not the listed one, a change to it alone skips the pass, while the listed script itself still runs it. The name is built here, because a script that later takes a name written out in this file would count as read by it.
+    // Because a script whose name begins with a listed one is not the listed one, an edit to it alone skips the pass, while the listed script itself still runs it. The name is built here, because a script that later takes a name written out in this file would count as read by it.
     #[DataProvider('scriptsBeginningLikeAListedOne')]
     public function testAScriptBeginningLikeAListedOneLeavesTheGateTestsOut(string $listed): void
     {
-        $sandbox = $this->branchOffABase();
-        $sandbox->write($listed.'-report', "#!/bin/sh\n");
-        $sandbox->commitAll('feat: add a script');
+        $name = basename($listed);
+        $sandbox = $this->branchOffABase($name, $name.'-report');
+        $sandbox->write($listed.'-report', "#!/bin/sh\nexit 0\n");
+        $sandbox->commitAll('fix: change a script');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
 
-        $sandbox->write($listed, "#!/bin/sh\n");
+        $sandbox->write($listed, "#!/bin/sh\nexit 0\n");
         $sandbox->commitAll('fix: change a listed script');
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
@@ -233,14 +270,16 @@ final class WorkspaceTest extends SandboxTestCase
     private static function unlistedScriptReads(string $home): array
     {
         $inputs = [...Workspace::GATE_DEFINITIONS, ...Workspace::GATE_TEST_INPUTS];
-        $unlisted = array_filter(self::scriptReads($home), static fn (string $read): bool => !in_array(explode(': ', $read)[1], $inputs, true));
+        $unlisted = array_filter(self::scriptReads($home), static fn (array $read): bool => !in_array($read[1], $inputs, true));
+        $reads = self::lines(self::withoutEach(array_values($unlisted), self::SCRIPTS_NAMED_BUT_NOT_USED));
+        sort($reads);
 
-        return self::withoutEach(array_values($unlisted), self::lines(self::SCRIPTS_NAMED_BUT_NOT_USED));
+        return $reads;
     }
 
-    // Because names in Workspace's own lists and in this test's cases are the list itself, not evidence that gate code uses a script, the scan only finds scripts missing from the list and never proves an entry is needed; it returns each read as `<file>: <script>: <trimmed line>`, once per line.
+    // Because names in Workspace's own lists and in this test's cases are the list itself, not evidence that gate code uses a script, the scan only finds scripts missing from the list and never proves an entry is needed; it returns each read as file, script and trimmed line, once per line, kept apart until filtered since a name may hold any character.
     /**
-     * @return list<string>
+     * @return list<array{string, string, string}>
      */
     private static function scriptReads(string $home): array
     {
@@ -250,12 +289,10 @@ final class WorkspaceTest extends SandboxTestCase
             $relative = substr($file->getPathname(), strlen($home) + 1);
             foreach (explode("\n", self::withoutTheExceptions($relative, $file->getContents())) as $line) {
                 foreach (self::scriptsALineReads($line, $scripts) as $script) {
-                    $reads[] = $relative.': '.$script.': '.trim($line);
+                    $reads[] = [$relative, $script, trim($line)];
                 }
             }
         }
-
-        sort($reads);
 
         return $reads;
     }
@@ -285,10 +322,10 @@ final class WorkspaceTest extends SandboxTestCase
     }
 
     /**
-     * @param list<string> $reads
-     * @param list<string> $removed
+     * @param list<array{string, string, string}> $reads
+     * @param list<array{string, string, string}> $removed
      *
-     * @return list<string>
+     * @return list<array{string, string, string}>
      */
     private static function withoutEach(array $reads, array $removed): array
     {
@@ -331,19 +368,22 @@ final class WorkspaceTest extends SandboxTestCase
     {
         // Because a stand-in written into a sandbox replaces the repository's script there, that write is no use of it.
         $read = (string) preg_replace('~->write\(\'bin/[^\']+\'~', '', $line);
-        // Because only names of scripts the repository holds count, vendor/bin/ tools, shebangs and stand-ins such as bin/tool fall away. The names themselves are searched, the longest first, so any character a file name may hold is read and a name that begins another one is not taken for it; a sentence's closing dot ends a name.
+        // Because only names of scripts the repository holds count, vendor/bin/ tools fall away, and so does a name right after a `/` with no path segment before it or after /usr/ (a shebang or system path, decision 2 of #5247). The names themselves are searched, the longest first, so any character a file name may hold is read and a name that begins another one is not taken for it; a sentence's closing dot ends a name.
         usort($scripts, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
         $names = implode('|', array_map(static fn (string $script): string => preg_quote($script, '~'), $scripts));
-        preg_match_all('~(?<!vendor/)\b(?:'.$names.')(?![\w-]|\.\w)~', $read, $references);
+        preg_match_all('~(?<!vendor/)(?<!usr/)(?<![^\w.-]/)(?<!^/)\b(?:'.$names.')(?![\w-]|\.\w)~', $read, $references);
 
         return array_values(array_unique($references[0]));
     }
 
-    private function branchOffABase(): Sandbox
+    private function branchOffABase(string ...$scripts): Sandbox
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
         $sandbox->write('README.md', "base\n");
+        foreach ($scripts as $script) {
+            $sandbox->write(self::SCRIPTS.$script, "#!/bin/sh\n");
+        }
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
         $sandbox->write('README.md', "changed\n");
