@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
@@ -21,7 +22,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\Uuid;
 
-// On SQLite with the ledger an install reached after months of reviews, because a worker that read every usage row to price one round ran out of memory as soon as it started a reviewer.
+// On SQLite with the ledger an install reached after months of reviews, because a worker that read every usage row to price one round ran out of memory as soon as it started a reviewer. On another database the test skips, as the other SQLite-only tests of this folder do.
 #[Group('persistence')]
 #[CoversClass(RoundLedgerReading::class)]
 #[CoversClass(RoundUsageRows::class)]
@@ -38,6 +39,10 @@ final class ReviewerStartOnALargeLedgerTest extends KernelTestCase
 
     public function testAReviewerStartsWithFiftyThousandLedgerEventsAndItsRoundIsPricedWithinTheMemoryLimit(): void
     {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The out-of-memory starts were seen on SQLite, and the history is written straight to its table on a connection of its own.');
+        }
+
         $round = $this->fixture->start(1)->id()->toRfc4122();
         $reviewerId = $this->fixture->bus->messages[0]->reviewerId;
         $this->recordCallOfRound($round);
