@@ -108,23 +108,24 @@ rebuild_container() {
 
 # Moved aside before it is removed, because a console that boots meanwhile (a docker exec, a health check) writes into the folder by its name, and rm stops with "Directory not empty" when a file appears in the folder it empties; the boot then fills a new folder instead. The aside name comes from mktemp, so a folder an interrupted start left cannot collide with it.
 sweep() {
-    local aside
+    local aside path
+    local -a old
+    # A link (also one whose target is gone) is removed as itself, so the kernel can create its folder at that path; the folder it points to is not touched, as with rm -rf.
+    if [[ -L $1 ]]; then
+        rm -f "$1"
+        return 0
+    fi
     [[ -e $1 ]] || return 0
+    mapfile -d '' -t old < <(find "$1" -mindepth 1 -depth -print0)
     aside=$(mktemp -d "$1.old.XXXXXX")
     if mv -T "$1" "$aside"; then
         rm -rf "$aside"
         return 0
     fi
-    # A rename across layers of the image's filesystem (EXDEV) makes mv copy and then delete the live folder, which a concurrent boot can fill again; the copy is useless here, and the folder is removed again until nothing writes into it.
-    local attempt
-    for attempt in 1 2 3 4 5; do
-        if rm -rf "$1"; then
-            rm -rf "$aside"
-            return 0
-        fi
-        sleep 1
+    # A rename across layers of the image's filesystem (EXDEV) makes mv copy and then delete the live folder, which a concurrent boot can fill again. Only what the folder held before the move is removed (children before their folders; a folder that a boot filled meanwhile stays), so what a concurrent boot compiled survives.
+    for path in "${old[@]}"; do
+        if [[ -d $path && ! -L $path ]]; then rmdir "$path" 2> /dev/null || true; else rm -f "$path"; fi
     done
-    rm -rf "$1"
     rm -rf "$aside"
 }
 

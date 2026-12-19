@@ -289,8 +289,33 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->waitForTheServer();
 
         self::assertFileDoesNotExist($this->directory.'/var/cache/test/old-container', 'the old container survived the sweep');
-        self::assertFileDoesNotExist($this->directory.'/var/cache/test/pools/written-during-the-sweep', 'the file written during the failed move was left in the swept folder');
+        self::assertFileExists($this->directory.'/var/cache/test/pools/written-during-the-sweep', 'the boot during the failed move lost what it compiled');
         self::assertSame([], glob($this->directory.'/var/cache/test.*'), 'the copy of the folder was left behind');
+        self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
+    }
+
+    public function testALinkToAFolderIsRemovedWithoutTouchingTheFolder(): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/elsewhere/kept', 'kept');
+        new Filesystem()->mkdir($this->directory.'/var/cache');
+        symlink($this->directory.'/elsewhere', $this->directory.'/var/cache/test');
+        $this->startEntrypoint([]);
+
+        $this->waitForTheServer();
+
+        self::assertFalse(is_link($this->directory.'/var/cache/test'));
+        self::assertFileExists($this->directory.'/elsewhere/kept');
+    }
+
+    public function testALinkWhoseTargetIsGoneIsRemovedSoTheStartGoesOn(): void
+    {
+        new Filesystem()->mkdir($this->directory.'/var/cache');
+        symlink($this->directory.'/gone', $this->directory.'/var/cache/test');
+        $this->startEntrypoint([]);
+
+        $this->waitForTheServer();
+
+        self::assertFalse(is_link($this->directory.'/var/cache/test'));
         self::assertContains('bin/console cache:warmup --no-interaction', $this->consoleCallsBeforeTheConsumers());
     }
 
