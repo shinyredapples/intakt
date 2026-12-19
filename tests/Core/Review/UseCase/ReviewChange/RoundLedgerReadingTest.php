@@ -24,6 +24,7 @@ use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\UseCase\ReviewChange\ReviewerFigures;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundUsageRows;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -47,6 +48,7 @@ use WeakReference;
 
 #[Group('persistence')]
 #[CoversClass(RoundLedgerReading::class)]
+#[CoversClass(RoundUsageRows::class)]
 #[CoversClass(LedgerPayloads::class)]
 #[CoversClass(RoundCostList::class)]
 #[CoversClass(RoundCost::class)]
@@ -70,6 +72,9 @@ final class RoundLedgerReadingTest extends KernelTestCase
     private const string OTHER_ROUND = '0192a000-0000-7000-8000-000000000002';
 
     private const string THIRD_ROUND = '0192a000-0000-7000-8000-000000000003';
+
+    // Six, because the lookup by round returns the round's two started rows and the lookup by call returns them again with their two settled rows.
+    private const int OWN_ROWS = 2 + 4;
 
     private RoundFixture $fixture;
 
@@ -261,7 +266,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
         self::assertSame(0.0, $this->reading()->costOf(self::ROUND)->usd);
     }
 
-    public function testTheRoundsOfOnePageArePricedFromOneReadOfTheLedger(): void
+    public function testTheRoundsOfOnePageArePricedFromTwoReadsOfTheLedger(): void
     {
         $this->recordCall('c1', self::ROUND, 'settled');
         $this->recordCall('c2', self::OTHER_ROUND, 'settled');
@@ -269,7 +274,64 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
         $this->reading($counting)->costsOf(self::ROUND, self::OTHER_ROUND, self::THIRD_ROUND);
 
-        self::assertSame(1, $counting->reads);
+        self::assertSame(2, $counting->reads);
+    }
+
+    public function testPricingOneRoundAmongThousandsOfUnrelatedCallsFetchesOnlyItsOwnUsageRows(): void
+    {
+        $counting = new ReadCountingLedger($this->ledgerWithHistory(2000));
+
+        $cost = $this->reading($counting)->costOf(self::ROUND);
+
+        self::assertEqualsWithDelta(2 * 5 * (100 * 2.0 + 20 * 10.0) / 1_000_000, $cost->usd, 1e-12);
+        $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
+    }
+
+    public function testCountingTheTokensOfOneRoundAmongThousandsOfUnrelatedCallsFetchesOnlyItsOwnUsageRows(): void
+    {
+        $counting = new ReadCountingLedger($this->ledgerWithHistory(2000));
+
+        $tokens = $this->reading($counting)->tokensOf(self::ROUND);
+
+        self::assertSame([2, 1000], [$tokens->calls, $tokens->prompt]);
+        $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
+    }
+
+    public function testTheFiguresOfARoundsReviewersAmongThousandsOfUnrelatedCallsFetchOnlyTheRoundsOwnUsageRows(): void
+    {
+        $counting = new ReadCountingLedger($this->ledgerWithHistory(2000));
+
+        $figures = $this->reading($counting)->figuresOfReviewers(self::ROUND, ['r1'])['r1'];
+
+        self::assertSame(2, $figures->tokens->calls);
+        $this->assertOnlyTheRoundsOwnRowsWereFetched($counting);
+    }
+
+    public function testARoundWithoutCallsIsPricedWithoutLookingUpAnyCall(): void
+    {
+        $this->recordCall('c1', self::OTHER_ROUND, 'settled');
+        $counting = new ReadCountingLedger($this->ledger);
+
+        $cost = $this->reading($counting)->costOf(self::ROUND);
+
+        self::assertSame([0.0, 1, 0], [$cost->usd, $counting->reads, $counting->rows]);
+    }
+
+    public function testAStartedRowOfAnotherRoundThatMentionsTheRoundsIdAddsNothingToItsCost(): void
+    {
+        $this->recordCall('c1', self::ROUND, 'settled');
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c9', 'phase' => 'started', 'project' => self::ROUND, 'tier' => 'standard', 'round' => self::OTHER_ROUND, 'model' => 'big']);
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c9', 'phase' => 'settled', 'usages' => [$this->usage()]]);
+
+        self::assertEqualsWithDelta((100 * 2.0 + 20 * 10.0) / 1_000_000, $this->reading()->costOf(self::ROUND)->usd, 1e-12);
+    }
+
+    public function testAnEndingRowOfAnotherCallThatMentionsTheRoundsCallIdAddsNothingToItsCost(): void
+    {
+        $this->recordCall('c1', self::ROUND, 'settled');
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c9', 'phase' => 'settled', 'usages' => [['account' => 'c1'] + $this->usage()]]);
+
+        self::assertEqualsWithDelta((100 * 2.0 + 20 * 10.0) / 1_000_000, $this->reading()->costOf(self::ROUND)->usd, 1e-12);
     }
 
     public function testRoundsArePricedFromTheGivenUsageRowsWithoutAnotherRead(): void
@@ -511,7 +573,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
         );
     }
 
-    public function testReadingTheFiguresOfARoundsReviewersReadsTheLedgerTwiceHoweverManyReviewersItHas(): void
+    public function testReadingTheFiguresOfARoundsReviewersReadsTheLedgerThreeTimesHoweverManyReviewersItHas(): void
     {
         foreach (['r1', 'r2', 'r3'] as $reviewer) {
             $this->recordReviewerRow(LedgerEventKind::ReviewerStarted, $reviewer);
@@ -522,7 +584,7 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
         $this->reading($counting)->figuresOfReviewers(self::ROUND, ['r1', 'r2', 'r3']);
 
-        self::assertSame(2, $counting->reads);
+        self::assertSame(3, $counting->reads);
     }
 
     public function testTheActIdsOfAJudgeDoneRowInTodaysFormatAreRead(): void
@@ -724,10 +786,30 @@ final class RoundLedgerReadingTest extends KernelTestCase
         $this->append(LedgerEventKind::UsageRecorded, 'unsettled' === $ending ? $ended + ['failure' => 'RuntimeException'] : $ended);
     }
 
+    // In memory, because thousands of rows written to the database would make the read tests slow; the round's calls sit before and after the others, so neither end of the ledger alone holds them.
+    private function ledgerWithHistory(int $otherCalls): Ledger
+    {
+        $ledger = new DashboardLedger();
+        $this->recordCallIn($ledger, 'target-one', self::ROUND);
+
+        for ($call = 0; $call < $otherCalls; ++$call) {
+            $this->recordCallIn($ledger, 'unrelated-'.$call, 'history-'.$call);
+        }
+
+        $this->recordCallIn($ledger, 'target-two', self::ROUND);
+
+        return $ledger;
+    }
+
+    private function assertOnlyTheRoundsOwnRowsWereFetched(ReadCountingLedger $counting): void
+    {
+        self::assertSame(['whole kind reads' => 0, 'rows' => self::OWN_ROWS], ['whole kind reads' => $counting->wholeKindReads, 'rows' => $counting->rows]);
+    }
+
     // In a ledger of its own, because thousands of rows written to the database would make the memory test slow.
     private function recordCallIn(Ledger $ledger, string $call, string $round): void
     {
-        foreach ([['call' => $call, 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'round' => $round, 'model' => 'big'], ['call' => $call, 'phase' => 'settled', 'usages' => array_fill(0, 5, $this->usage())]] as $payload) {
+        foreach ([['call' => $call, 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'round' => $round, 'model' => 'big', 'reviewer' => 'r1'], ['call' => $call, 'phase' => 'settled', 'usages' => array_fill(0, 5, $this->usage())]] as $payload) {
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
         }
     }

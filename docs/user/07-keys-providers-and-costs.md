@@ -48,7 +48,7 @@ A project never names a model per reviewer. It maps three tiers to a provider an
 - **standard,** a mid-range model,
 - **light,** a small model; the owl runs on it.
 
-Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use the newest model of each maker for reviews; the example configuration names the ones the project recommends today. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel) says which file that is).
+Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use the newest model of each maker for reviews; the example configuration names the ones the project recommends today. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
 
 ## When a build runs long
 
@@ -85,7 +85,7 @@ The ledger names a fallback's model and the one it stood in for ([details](../re
 
 ## Reading the cost
 
-Every review page shows the tokens and the cost of each round. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
+Every review page shows the tokens and the cost of each round. It counts only that round's calls, however long your install has run. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
 
 1. Open the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
 2. Under `budget.prices`, add each model with its `input` and `output` price.
@@ -94,7 +94,7 @@ Every review page shows the tokens and the cost of each round. The cost is an es
 
 The tokens table splits the prompt's cache tokens. **Cache read** and **Cache write** are the ones the provider named as such; **Cached** is the rest it did not tell apart. Optional `cache_read` and `cache_write` prices apply to the first two, and the cached figure costs the `input` price.
 
-The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. A call still running or cut off counts the same way: with no price for its model the round's cost is unknown, otherwise it adds nothing. The demo brings its own list prices, dated 2026-11-13, the earliest day any of them was read.
+The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. A call still running or cut off counts the same way: with no price for its model the round's cost is unknown, otherwise it adds nothing. The demo brings its own list prices, dated 2026-11-13.
 
 ## Checking what is in force
 

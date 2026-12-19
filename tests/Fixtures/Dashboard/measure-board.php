@@ -126,7 +126,7 @@ foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";
 }
 
-// Every ledger read of the request; one without a condition reads the whole ledger, which since #5085 only the project filter's review list still does, the banners reading every kind but the build steps.
+// Every ledger read of the request; one without a condition reads the whole ledger, which no read of the board does since #5267, the project filter reading the review starts by kind and the banners every kind but the build steps.
 $ledgerReads = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'FROM ledger_event'));
 $wholeReads = array_filter($ledgerReads, static fn (array $query): bool => !str_contains($query[0], ' WHERE '));
 printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", count($ledgerReads), array_sum(array_column($ledgerReads, 1)), count($wholeReads));
