@@ -61,7 +61,7 @@ final readonly class LedgerPullRequestChecks
         $change = $fields->text('change');
         $check = $this->measured->of($fields);
 
-        if (null === $project || null === $change || null === $check) {
+        if (in_array(null, [$project, $change, $check], true)) {
             return;
         }
 
