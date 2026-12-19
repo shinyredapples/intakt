@@ -199,7 +199,7 @@ AI subscriptions come with allowances that refill over time, usually a **five-ho
 
 Before another job starts on an account, Intakt checks: no window at its ceiling (90% by default), a lower five-hour ceiling when your accounts together are ahead of the weekly pace, and a second job only on a fresh reading with room to spare.
 
-The pace compares each account's use with how much of its own week has passed, over accounts read in the last 30 minutes. One behind makes up for one ahead only by its gap, so the ceiling stays only when those behind make up fully. With no recent reading, an account is paced alone.
+The pace compares each account's use with how much of its own week has passed, over accounts read in the 30 minutes up to the decision (a reading taken later, as in a replay of a past day, is left out). One behind makes up for one ahead only by its gap, so the ceiling stays only when those behind make up fully. With no recent reading, an account is paced alone.
 
 A held account starts at the exact second Intakt names; old readings still count, and a start may precede the refill.
 
