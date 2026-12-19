@@ -84,7 +84,7 @@ If a build loop already builds and merges a project, you can set the project to 
 
 Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a short verdict block the loop reads. A head out of review cycles gets an error and only a one-line comment.
 
-The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, as the loop reads it, and a retry after a half-failed post reuses the posted comment.
+The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, as the loop reads it, and a retry after a half-failed post reuses the posted comment. For a head out of review cycles, a retry also leaves the check mark alone when it is already there.
 
 Intakt records whether its findings leave you an owner P1 or P2, even under an approval (not an owner P3), and shows waiting on you while open; a posted withdrawal clears it, unless older releases posted it. A command fills older reviews.
 
