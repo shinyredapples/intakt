@@ -18,8 +18,8 @@ final readonly class EventsReadAfter
     public function read(?Uuid $after, int $limit): RecordedEvents
     {
         $rows = iterator_to_array($this->ofKind, false);
-        $from = null === $after ? 0 : array_find_key($rows, static fn (RecordedEvent $row): bool => $row->id->equals($after));
+        $from = $after instanceof Uuid ? array_find_key($rows, static fn (RecordedEvent $row): bool => $row->id->equals($after)) : 0;
 
-        return new RecordedEvents(null === $from ? [] : array_slice($rows, null === $after ? 0 : $from + 1, $limit));
+        return new RecordedEvents(null === $from ? [] : array_slice($rows, $after instanceof Uuid ? $from + 1 : 0, $limit));
     }
 }

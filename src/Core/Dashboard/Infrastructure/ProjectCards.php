@@ -150,7 +150,7 @@ final readonly class ProjectCards
     {
         $round = $review->lastCheckedRound();
 
-        return null === $round ? null : $round->checkedAt ?? $round->startedAt;
+        return $round instanceof ReviewedRound ? $round->checkedAt ?? $round->startedAt : null;
     }
 
     // Every round with the tokens and cost of its calls, counted page by page, because the card sums them over every review of its project.
