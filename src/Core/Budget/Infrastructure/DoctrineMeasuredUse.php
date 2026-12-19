@@ -61,6 +61,7 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
     {
         $moment = $at ?? $this->clock->now();
         // Bounded by the decided moment, because a replayed decision must see the latest reading that existed then, not one taken after it.
+        /** @var WindowReadingRecord|null $latest */
         $latest = $this->entities->createQueryBuilder()
             ->select('reading')
             ->from(WindowReadingRecord::class, 'reading')
