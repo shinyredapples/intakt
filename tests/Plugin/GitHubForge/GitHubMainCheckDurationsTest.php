@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
@@ -20,6 +25,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -44,9 +50,15 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(InstallationTokens::class)]
 #[UsesClass(NextLinks::class)]
+#[UsesClass(OpenChange::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(PullRequestAddress::class)]
+#[UsesClass(ChangeNotFound::class)]
 final class GitHubMainCheckDurationsTest extends TestCase
 {
     private const string RUNS = 'https://api.github.com/repos/acme/widget/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10';
+    private const string HEAD_RUNS = 'https://api.github.com/repos/acme/widget/actions/runs?head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&per_page=100';
 
     /** @var list<string> */
     private array $requests = [];
@@ -118,6 +130,61 @@ final class GitHubMainCheckDurationsTest extends TestCase
         $this->expectException(ForgeReadFailed::class);
 
         $this->durations()->completedRunsOn('widget', 'main');
+    }
+
+    public function testTheCompletedRunsOfTheGateWorkflowForAPullRequestsHeadAreListed(): void
+    {
+        $this->answers[self::HEAD_RUNS] = $this->headRuns([$this->pullRequestRun(52, 2), $this->pullRequestRun(51, 1)]);
+
+        self::assertEquals([new MainCiRun(52, 2), new MainCiRun(51, 1)], $this->durations()->completedRunsOfChange('widget', $this->pullRequest()));
+        self::assertSame(['GET '.self::HEAD_RUNS], $this->requests);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function runsThatAreNotThePullRequestsCheck(): iterable
+    {
+        yield 'a run of main' => [['event' => 'push']];
+        yield 'another workflow' => [['path' => '.github/workflows/journeys.yml']];
+        yield 'a run still in progress' => [['status' => 'in_progress']];
+        yield 'a run of another pull request' => [['pull_requests' => [['number' => 13]]]];
+        yield 'a run of another head' => [['head_sha' => str_repeat('b', 40)]];
+    }
+
+    /**
+     * @param array<string, mixed> $override
+     */
+    #[DataProvider('runsThatAreNotThePullRequestsCheck')]
+    public function testARunOfThePullRequestsHeadThatIsNotItsCheckIsLeftOut(array $override): void
+    {
+        $this->answers[self::HEAD_RUNS] = $this->headRuns([$override + $this->pullRequestRun(52, 1), $this->pullRequestRun(51, 1)]);
+
+        self::assertEquals([new MainCiRun(51, 1)], $this->durations()->completedRunsOfChange('widget', $this->pullRequest()));
+    }
+
+    public function testAPullRequestOfAProjectWithoutAGitHubRepositoryHasNoRunsAndCostsNoRead(): void
+    {
+        self::assertSame([[], []], [$this->durations()->completedRunsOfChange('local', $this->pullRequest()), $this->requests]);
+    }
+
+    public function testAPullRequestOfAnotherRepositoryIsNotRead(): void
+    {
+        try {
+            $this->durations()->completedRunsOfChange('widget', $this->pullRequest('https://github.com/acme/gadget/pull/12'));
+            self::fail('The pull request of another repository was read.');
+        } catch (ChangeNotFound) {
+            self::assertSame([], $this->requests);
+        }
+    }
+
+    public function testAListingOfThePullRequestsRunsWithoutAnAttemptFailsTheRead(): void
+    {
+        $this->answers[self::HEAD_RUNS] = $this->headRuns([array_diff_key($this->pullRequestRun(52, 1), ['run_attempt' => true])]);
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->durations()->completedRunsOfChange('widget', $this->pullRequest());
     }
 
     public function testTheCheckJobOfTheAttemptIsMeasuredFromItsStartToItsEnd(): void
@@ -206,11 +273,33 @@ final class GitHubMainCheckDurationsTest extends TestCase
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function pullRequestRun(int $id, int $attempt): array
+    {
+        return ['id' => $id, 'run_attempt' => $attempt, 'status' => 'completed', 'conclusion' => 'success', 'head_branch' => 'feature', 'head_sha' => str_repeat('a', 40), 'event' => 'pull_request', 'path' => '.github/workflows/ci.yml', 'pull_requests' => [['number' => 12]]];
+    }
+
+    private function pullRequest(string $address = 'https://github.com/acme/widget/pull/12'): OpenChange
+    {
+        return new OpenChange(new ChangeId($address), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-25T09:00:00Z'));
+    }
+
+    /**
      * @param list<array<string, mixed>> $runs
      */
     private function runs(array $runs): string
     {
         return (string) json_encode(['total_count' => 250, 'workflow_runs' => $runs]);
+    }
+
+    // Every run of the head on one page, because a paged listing is no read of a head.
+    /**
+     * @param list<array<string, mixed>> $runs
+     */
+    private function headRuns(array $runs): string
+    {
+        return (string) json_encode(['total_count' => count($runs), 'workflow_runs' => $runs]);
     }
 
     private function durations(): GitHubMainCheckDurations

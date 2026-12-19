@@ -8,15 +8,17 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Override;
 
-// The runs of the workflow that holds the gates, on the branch's own events, because a pull request's run of main's name or another workflow's job of the same name says nothing about main's check.
+// The runs of the workflow that holds the gates, on main's own events or the pull request's, because a run of the other kind or another workflow's job of the same name says nothing about the check asked for.
 final readonly class GitHubMainCheckDurations implements MainCheckDurations
 {
     // Only this job of .github/workflows/ci.yml, because it runs `bin/check` under the time limit the status watches.
     private const string JOB = 'check';
     // As many as the status shows, so the watcher lists nothing it would not report.
     private const int RUNS = 10;
+    private const string CHANGE_EVENT = 'pull_request';
 
     public function __construct(
         private GitHubCiJobs $ci,
@@ -37,6 +39,19 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         $listed = $this->ci->firstPageOfRuns($path, ['branch' => $branch, 'status' => 'completed', 'per_page' => self::RUNS]);
 
         return array_values(array_map($this->runOf(...), array_filter($listed, fn (array $run): bool => $this->isCompletedOn($run, $branch))));
+    }
+
+    // Through the read the gate evidence of a pull request uses, so a run counts for the pull request by the same rule.
+    #[Override]
+    public function completedRunsOfChange(string $project, OpenChange $change): array
+    {
+        if (null === $this->repositories->nameOf($project)) {
+            return [];
+        }
+
+        $listed = $this->ci->runsOfChange($this->repositories->addressOf($project), $change->id, $change->head);
+
+        return array_values(array_map($this->runOf(...), array_filter($listed, $this->isCompletedForChange(...))));
     }
 
     // Every job's name read as text, because a check job without a readable name would otherwise record the attempt for good as one without a check.
@@ -74,6 +89,19 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         return 'completed' === $this->text($run, 'status')
             && $branch === $this->text($run, 'head_branch')
             && in_array($this->text($run, 'event'), GitHubCiGateEvidence::BRANCH_EVENTS, true)
+            && GitHubCiGateEvidence::GATE_WORKFLOW === $this->ci->workflowPathOf($run);
+    }
+
+    // Only the pull request's own event, because .github/workflows/ci.yml runs on a push to main alone, and a run another event started for the same commit is main's.
+    /**
+     * @param array<mixed> $run
+     *
+     * @throws ForgeReadFailed
+     */
+    private function isCompletedForChange(array $run): bool
+    {
+        return 'completed' === $this->text($run, 'status')
+            && self::CHANGE_EVENT === $this->text($run, 'event')
             && GitHubCiGateEvidence::GATE_WORKFLOW === $this->ci->workflowPathOf($run);
     }
 
