@@ -40,7 +40,6 @@ use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
-use Intakt\Core\Review\UseCase\PublishVerdict\HandOverToPublish;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
@@ -122,7 +121,6 @@ use Symfony\Component\Lock\LockInterface;
 #[UsesClass(PublishedReviews::class)]
 #[UsesClass(HandedOverChanges::class)]
 #[UsesClass(ConfiguredProjectModes::class)]
-#[UsesClass(HandOverToPublish::class)]
 #[UsesClass(HandedOverHeadsCommand::class)]
 #[UsesClass(PayloadFields::class)]
 final class AdmitToReviewLaneTest extends KernelTestCase
@@ -515,7 +513,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->deliverHandOversTo($github);
 
         $line = 'Review cycles used up (5 of 5); handed over to the Maintainer';
-        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD, 5], JSON_THROW_ON_ERROR)));
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
         self::assertSame([Command::SUCCESS, ['comments' => 2, 'statuses' => 2], ['comments' => 2, 'statuses' => 2]], [$putBack, $first, $this->publicationsOn($github)]);
         self::assertSame([
             ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) '.$line."\n\n".$marker]],

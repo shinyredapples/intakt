@@ -15,7 +15,6 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
-use Intakt\Core\Review\UseCase\PublishVerdict\HandOverToPublish;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
@@ -40,7 +39,6 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(PublishReviewCyclesHandOverHandler::class)]
 #[CoversClass(PublishReviewCyclesHandOver::class)]
 #[CoversClass(ReviewCycleHandOvers::class)]
-#[CoversClass(HandOverToPublish::class)]
 #[UsesClass(LoopReviewComment::class)]
 #[UsesClass(ChangePublications::class)]
 #[UsesClass(PublicationBusy::class)]
@@ -164,7 +162,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
         $line = 'Review cycles used up (7 of 7); handed over to the Maintainer';
         self::assertSame([
-            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(7)]],
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker()]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
         ], $this->github->writes);
     }
@@ -187,7 +185,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([
             [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker()]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]],
-            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(7)]],
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker()]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
         ], $this->github->writes);
     }
@@ -202,7 +200,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
         $line = 'Review cycles used up (5 of 5); handed over to the Maintainer';
         self::assertSame([
-            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(5)]],
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker()]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
         ], array_slice($this->github->writes, 2));
     }
@@ -300,6 +298,35 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([], $this->github->writes);
     }
 
+    // Claims at 4 and 7 both before the first delivery, so the previous release posted 7 under the head-only marker.
+    public function testAfterTheUpgradeTheCommentThePreviousReleasePostedAtTheNewerLimitIsNotPostedAgain(): void
+    {
+        $line = 'Review cycles used up (7 of 7); handed over to the Maintainer';
+        $this->claimCycles(self::HEAD, 7);
+        $this->github->commentedBefore('**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker());
+        $this->github->standingStatuses = [['state' => 'error', 'context' => 'intakt/review', 'description' => $line]];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([], $this->github->writes);
+    }
+
+    public function testAfterTheUpgradeAClaimBackAtTheFirstLimitGetsACommentStatingItThoughThePreviousReleasesCommentStatesTheNewer(): void
+    {
+        $line = 'Review cycles used up (7 of 7); handed over to the Maintainer';
+        $this->claimCycles(self::HEAD, 7);
+        $this->github->commentedBefore('**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker());
+        $this->github->standingStatuses = [['state' => 'error', 'context' => 'intakt/review', 'description' => $line]];
+        $this->claimCycles(self::HEAD, 4);
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker()]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]],
+        ], $this->github->writes);
+    }
+
     public function testANewerMissedCiHandOverOfTheSameHeadSuppressesTheQueuedCycleAnswer(): void
     {
         $this->claimMissedCi('alpha', self::PULL, self::HEAD);
@@ -382,14 +409,22 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so this delivery publishes nothing and is not tried again. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is used only by a later delivery for this head; none is sent by itself.']], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event'), array_column($logs, 1)]);
     }
 
-    public function testALaterClaimAfterAnOlderClaimWithoutAKnownLimitKeepsTheHeadOnlyMarkerAndWarnsOfNothing(): void
+    public function testClaimsAtFiveThenSevenAfterAnOlderClaimWithoutAKnownLimitEachGetACommentStatingTheirLimitBeforeTheirStatus(): void
     {
-        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 5, 'limit' => 5]);
+        $five = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 5, 'limit' => 5];
+        $this->ledger = $this->legacyClaim($five);
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+        $this->ledger = $this->legacyClaim($five, [...$five, 'cycles' => 7, 'limit' => 7]);
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
-        $line = 'Review cycles used up (5 of 5); handed over to the Maintainer';
-        self::assertSame([['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker()], []], [$this->github->writes[0][1] ?? null, $this->log->cleanLogs()]);
+        $comment = static fn (int $limit): string => sprintf('**Review by Intakt** (head abcdef012345) Review cycles used up (%1$d of %1$d); handed over to the Maintainer', $limit);
+        self::assertSame([
+            [self::COMMENT, ['body' => $comment(5)."\n\n".$this->marker()]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Review cycles used up (5 of 5); handed over to the Maintainer']],
+            [self::COMMENT, ['body' => $comment(7)."\n\n".$this->marker()]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Review cycles used up (7 of 7); handed over to the Maintainer']],
+        ], $this->github->writes);
     }
 
     public function testAVerifiedLimitOfZeroWritesNothing(): void
@@ -529,16 +564,16 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertTrue($this->claims->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), (string) $payload['project']))->succeeded());
     }
 
-    // A stub with a fixed id, because the in-memory ledger gives a mentioning read a new id each time and the verified limits are keyed by the event's id; a later claim, when given, follows it.
+    // A stub with a fixed id, because the in-memory ledger gives a mentioning read a new id each time and the verified limits are keyed by the event's id; later claims, when given, follow it.
     /**
-     * @param array<string, int|string> $later
+     * @param array<string, int|string> ...$later
      */
-    private function legacyClaim(array $later = []): Ledger
+    private function legacyClaim(array ...$later): Ledger
     {
         $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6];
         $claims = [new RecordedEvent(Uuid::fromString(self::LEGACY_CLAIM), new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, json_encode($payload, JSON_THROW_ON_ERROR), 'alpha'), new DateTimeImmutable('2026-12-01T09:30:00Z'))];
-        if ([] !== $later) {
-            $claims[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, json_encode($later, JSON_THROW_ON_ERROR), 'alpha'), new DateTimeImmutable('2026-12-18T09:30:00Z'));
+        foreach ($later as $claim) {
+            $claims[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, json_encode($claim, JSON_THROW_ON_ERROR), 'alpha'), new DateTimeImmutable('2026-12-18T09:30:00Z'));
         }
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readOfKindsMentioning')->willReturnCallback(static fn (Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents => new RecordedEvents(in_array(LedgerEventKind::ReviewCyclesHandedOver, $kinds, true) ? $claims : []));
@@ -546,11 +581,9 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         return $ledger;
     }
 
-    // The previous release's marker too, because at the first claim's limit the token names the head alone, so a comment it posted is found after the upgrade; a later claim at another limit adds that limit.
-    private function marker(?int $changedLimit = null): string
+    // The previous release's marker too, because the token names the head alone, so a comment it posted is found after the upgrade when it states the limit to publish.
+    private function marker(): string
     {
-        $parts = null === $changedLimit ? ['alpha', self::PULL, self::HEAD] : ['alpha', self::PULL, self::HEAD, $changedLimit];
-
-        return sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR)));
+        return sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['alpha', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
     }
 }

@@ -12,4 +12,10 @@ final class VerdictComments
     {
         return str_ends_with(rtrim($body), $marker);
     }
+
+    // The whole posted text, as the post writes it, so a comment under the same marker that states another text does not count.
+    public static function states(string $body, string $comment, string $marker): bool
+    {
+        return rtrim($body) === $comment."\n\n".$marker;
+    }
 }

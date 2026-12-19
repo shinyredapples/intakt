@@ -66,6 +66,34 @@ final class PostedCommentsTest extends TestCase
         self::assertSame([], $this->toPost($this->comments($this->listing([1 => [$posted]]))));
     }
 
+    public function testTheAppsCommentUnderTheMarkerStatingTheSameTextIsNotShownAgain(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
+
+        self::assertSame([], $comments->notYetShown($this->address(), self::MARKER, [self::COMMENT]));
+    }
+
+    public function testTheAppsCommentUnderTheMarkerStatingAnotherTextDoesNotStopTheNewText(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
+
+        self::assertSame(['The newer verdict.'], $comments->notYetShown($this->address(), self::MARKER, ['The newer verdict.']));
+    }
+
+    public function testAnotherAppsCommentStatingTheSameTextDoesNotStopTheComment(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(54321)]]));
+
+        self::assertSame([self::COMMENT], $comments->notYetShown($this->address(), self::MARKER, [self::COMMENT]));
+    }
+
+    public function testBodiesComparedByTextCarryTheMarkerOfTheTextNotYetShown(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
+
+        self::assertSame([[], ["The newer verdict.\n\n".self::MARKER]], [$comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']]), $comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']], true)]);
+    }
+
     public function testNoCommentToPostReadsNothing(): void
     {
         $comments = $this->comments(static fn (): ResponseInterface => throw new LogicException('No comment, no read.'));

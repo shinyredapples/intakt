@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\RoundStale;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
@@ -188,7 +189,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private function publishWhileOpen(ChangeId $change, PublishedVerdict $verdict, array $marked): bool
     {
         $address = PullRequestAddress::of($change);
-        $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
+        $bodies = $this->comments->bodiesNotYetPosted($address, $marked, StatusPublication::UnlessPublished === $verdict->statusPublication);
         // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 

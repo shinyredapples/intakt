@@ -31,29 +31,23 @@ final readonly class ReviewCycleHandOvers
     }
 
     // Null for a newest hand-over that is a missed CI start, for none, and for an unknown limit, because publishing a guessed or stale limit would tell the caller a wrong final answer.
-    public function toPublish(PublishReviewCyclesHandOver $command): ?HandOverToPublish
+    public function limitToPublish(PublishReviewCyclesHandOver $command): ?int
     {
-        $claims = $this->claimsOf($command);
-        $claim = array_last($claims);
+        $claim = $this->newestClaimOf($command);
         if (!$claim instanceof RecordedEvent || LedgerEventKind::ReviewCyclesHandedOver !== $claim->event->kind) {
             $this->logger->info('The newest hand-over of the head is not one at the review cycle limit, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $claim?->event->kind->value]);
 
             return null;
         }
 
-        $limit = $this->limitOf($claim, $command);
-
-        return null === $limit ? null : new HandOverToPublish($limit, $this->firstLimitOf($claims));
+        return $this->limitOf($claim, $command);
     }
 
-    /**
-     * @return list<RecordedEvent>
-     */
-    private function claimsOf(PublishReviewCyclesHandOver $command): array
+    private function newestClaimOf(PublishReviewCyclesHandOver $command): ?RecordedEvent
     {
         $claims = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver);
 
-        return array_values(array_filter([...$claims], static fn (RecordedEvent $claim): bool => self::names($claim, $command)));
+        return array_last(array_values(array_filter([...$claims], static fn (RecordedEvent $claim): bool => self::names($claim, $command))));
     }
 
     private static function names(RecordedEvent $claim, PublishReviewCyclesHandOver $command): bool
@@ -67,31 +61,33 @@ final readonly class ReviewCycleHandOvers
     // A hand-over recorded before the limit was carries only the completed cycles, which may exceed the limit, so its limit comes from what the operator confirmed and never from the count or the setting.
     private function limitOf(RecordedEvent $claim, PublishReviewCyclesHandOver $command): ?int
     {
-        $limit = $this->knownLimitOf($claim);
-        if (null !== $limit) {
-            return $limit;
+        $fields = PayloadFields::of($claim);
+        if ($fields->has('limit')) {
+            return $this->recordedLimitOf($fields->number('limit'), $claim, $command);
         }
 
-        if (PayloadFields::of($claim)->has('limit')) {
-            $this->logger->warning('The hand-over {event} of {head} recorded a review cycle limit that is not a whole number of at least 1, so it is not published and no confirmed limit replaces a recorded one.', $this->contextOf($claim, $command));
-
-            return null;
+        $verified = $this->verifiedLimits[$claim->id->toRfc4122()] ?? null;
+        if (is_int($verified) && $verified >= 1) {
+            return $verified;
         }
 
-        $this->logger->warning(null === ($this->verifiedLimits[$claim->id->toRfc4122()] ?? null)
+        $this->logger->warning(null === $verified
             ? 'The hand-over of {head} at the review cycle limit names no limit it was handed over at, so this delivery publishes nothing and is not tried again. A limit you confirm for {event} under intakt.review.verified_cycle_limits (the one in force at {handed_over_at}) is used only by a later delivery for this head; none is sent by itself.'
             : 'The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so this delivery publishes nothing and is not tried again. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is used only by a later delivery for this head; none is sent by itself.', $this->contextOf($claim, $command));
 
         return null;
     }
 
-    // A recorded field keeps intakt.review.verified_cycle_limits from being read, so a bad recorded limit gets its own warning above and never one pointing the operator there.
-    private function knownLimitOf(RecordedEvent $claim): ?int
+    // A separate warning, because the recorded field keeps intakt.review.verified_cycle_limits from being read, so pointing the operator there would not help.
+    private function recordedLimitOf(?int $limit, RecordedEvent $claim, PublishReviewCyclesHandOver $command): ?int
     {
-        $fields = PayloadFields::of($claim);
-        $limit = $fields->has('limit') ? $fields->number('limit') : ($this->verifiedLimits[$claim->id->toRfc4122()] ?? null);
+        if (null !== $limit && $limit >= 1) {
+            return $limit;
+        }
 
-        return is_int($limit) && $limit >= 1 ? $limit : null;
+        $this->logger->warning('The hand-over {event} of {head} recorded a review cycle limit that is not a whole number of at least 1, so it is not published and no confirmed limit replaces a recorded one.', $this->contextOf($claim, $command));
+
+        return null;
     }
 
     /**
@@ -106,16 +102,5 @@ final readonly class ReviewCycleHandOvers
             'event' => $claim->id->toRfc4122(),
             'handed_over_at' => $claim->recordedAt->format(DATE_ATOM),
         ];
-    }
-
-    // Read without a warning, because the delivery publishes the newest claim, and an older claim whose limit is unknown only keeps the head-only marker.
-    /**
-     * @param list<RecordedEvent> $claims
-     */
-    private function firstLimitOf(array $claims): ?int
-    {
-        $first = array_first(array_values(array_filter($claims, static fn (RecordedEvent $claim): bool => LedgerEventKind::ReviewCyclesHandedOver === $claim->event->kind)));
-
-        return $first instanceof RecordedEvent ? $this->knownLimitOf($first) : null;
     }
 }

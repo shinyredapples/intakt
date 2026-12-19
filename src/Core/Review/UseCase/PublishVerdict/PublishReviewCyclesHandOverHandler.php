@@ -44,18 +44,18 @@ final readonly class PublishReviewCyclesHandOverHandler
     // Read under the lock, so a hand-over recorded while an earlier delivery was publishing is the one the next delivery sees.
     private function publishTheNewestHandOver(PublishReviewCyclesHandOver $command): void
     {
-        $handOver = $this->handOvers->toPublish($command);
-        if ($handOver instanceof HandOverToPublish) {
-            $this->publish($command, $handOver);
+        $limit = $this->handOvers->limitToPublish($command);
+        if (null !== $limit) {
+            $this->publish($command, $limit);
         }
     }
 
-    private function publish(PublishReviewCyclesHandOver $command, HandOverToPublish $handOver): void
+    private function publish(PublishReviewCyclesHandOver $command, int $limit): void
     {
         $head = new CommitId($command->head);
-        $description = sprintf(self::DESCRIPTION, $handOver->limit);
+        $description = sprintf(self::DESCRIPTION, $limit);
         // Without repeating its status, so a redelivery that finds both the comment and the status writes nothing, and one cut off after the comment writes only the status (issue #5291).
-        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command, $handOver))->withoutRepeatingItsStatus();
+        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command))->withoutRepeatingItsStatus();
 
         try {
             $this->forge->publishVerdict($command->project, new ChangeId($command->change), $verdict);
@@ -65,14 +65,9 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
     }
 
-    // Encoded as a list, so no two heads or limits share a token. At the first claim's limit it names the head alone, so a redelivery finds the comment an earlier try or the previous release posted; a later claim at another limit adds that limit, so the head gets one comment stating it before its status changes, and a retry at that limit finds it (issue #5293).
-    private function tokenOf(PublishReviewCyclesHandOver $command, HandOverToPublish $handOver): ReviewToken
+    // Derived from the handed-over head alone and encoded as a list, so no two heads share a token and every claim of the head shares one; the forge then counts only a comment under it that states this limit (issue #5293), so a redelivery finds the comment an earlier try or the previous release posted at that limit, and a claim at another limit gets one comment stating it.
+    private function tokenOf(PublishReviewCyclesHandOver $command): ReviewToken
     {
-        $parts = [$command->project, $command->change, $command->head];
-        if ($handOver->changedTheFirstLimit()) {
-            $parts[] = $handOver->limit;
-        }
-
-        return new ReviewToken('review-cycles-'.hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR)));
+        return new ReviewToken('review-cycles-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
     }
 }
