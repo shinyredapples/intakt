@@ -365,7 +365,7 @@ An answer about another `head.sha` than the one asked about fails with `GitHub h
 
 `Plugin/Forge/Contract/HeadConflicts::conflictsAtHead(project, ChangeId, CommitId)` (issue #5323, part 1 of #4421) asks the same question for the review lane, about a queued head instead of a listed pull request ([A head that conflicts with main](lanes.md#a-head-that-conflicts-with-main)). `GitHubPullRequestBranches` implements it with the same read and the same failures.
 
-It answers true only when the pull request's `base.ref` is its repository's `default_branch`, because `mergeable` speaks of the pull request's own base; an answer without either fails the read. A change outside the project's repository is `ChangeNotFound`, with nothing sent.
+It answers true only when the pull request's `base.ref` is its repository's `default_branch`, because `mergeable` speaks of the pull request's own base; an answer without either fails the read, and so does a `null` `mergeable` whatever the base. A change outside the project's repository is `ChangeNotFound`, with nothing sent.
 
 Like the branch listing it takes no `BudgetReserve` slot, so it never competes with the watcher's listing.
 
