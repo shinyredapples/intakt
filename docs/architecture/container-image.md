@@ -12,7 +12,9 @@ It runs `doctrine:migrations:migrate`, then, on every start that is not the demo
 
 Each folder is moved aside to a new sibling (`mktemp -d "<folder>.old.XXXXXX"`, then `mv -T`) before `rm -rf` removes it, because a console that boots during the removal (a health check, a `docker exec`) compiles into the folder by its name, and `rm` then stopped the start with "Directory not empty" (#5285); that boot now fills a new folder.
 
-When the move fails (overlayfs answers a rename across image layers with EXDEV, and `mv` then copies and deletes the live folder), the sweep removes only what the folder held before the move (files first, then folders that are empty), so what a console compiled meanwhile survives, and removes the copy; the `var/booting` mark keeps the health check out meanwhile. A symbolic link at the folder's path (also one whose target is gone) is removed as itself and its target is left alone.
+When the move fails (overlayfs answers a rename across image layers with EXDEV, and `mv` then copies and deletes the live folder), the sweep removes only what the folder held before the move (files first, then folders that are empty), so what a console compiled meanwhile survives, and removes the copy; the `var/booting` mark keeps the health check out meanwhile.
+
+A symbolic link at the folder's path (also one whose target is gone) is removed as itself and its target is left alone.
 
 The entrypoint also writes `var/booting` before the migrations and removes it after the last rebuild (in the demo, after the seed's mark), and the health check fails without booting the console while it exists. `EntrypointSampleSeedTest` forces the order with a stand-in `rm` that writes into the live cache folder between emptying a folder and removing it.
 
