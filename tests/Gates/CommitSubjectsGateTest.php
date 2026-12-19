@@ -8,6 +8,7 @@ use Intakt\Gates\CommitSubjectsGate;
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
 use Intakt\Gates\MarkdownFencePosition;
+use Intakt\Gates\MarkdownHtmlBlock;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(OtherProjectReferences::class)]
 #[CoversClass(MarkdownProse::class)]
 #[CoversClass(MarkdownVisibleText::class)]
+#[CoversClass(MarkdownHtmlBlock::class)]
 #[UsesClass(Workspace::class)]
 #[UsesClass(MarkdownCodeBlocks::class)]
 #[UsesClass(FencedCodeBlocks::class)]
@@ -261,6 +263,39 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after an inline comment of three dashes that closes at once' => ["fix: round half up\n\nSee <!---> symfony/ai#12 -->"];
         yield 'after a comment block that closes at once' => ["fix: round half up\n\n<!-->\nSee symfony/ai#12\n-->"];
         yield 'in an indented code block' => ["fix: round half up\n\n    symfony/ai#12"];
+        yield 'in backticks inside an HTML block' => ["fix: round half up\n\n<div>\n`symfony/ai#12`\n</div>"];
+        yield 'after a list item holding an unfinished comment' => ["fix: round half up\n\n- <!-- note\n\nOutside symfony/ai#12\n\n-->"];
+        yield 'after an HTML block holding a fence marker' => ["fix: round half up\n\n<div>\n~~~\n</div>\n\nSee symfony/ai#12"];
+        yield 'between unmatched backticks on table rows without pipes' => ["fix: round half up\n\n| a | b |\n|---|---|\nSee `one\nSee symfony/ai#12 and `two"];
+        yield 'right after the closing parenthesis of a link' => ["fix: round half up\n\n[local](https://example.com/)symfony/ai#12"];
+    }
+
+    public function testAnAddressInBackticksInsideAnHtmlBlockFails(): void
+    {
+        $message = "fix: round half up\n\n<details>\n`https://github.com/symfony/ai/pull/12`\n</details>";
+
+        self::assertSame(['github.com/symfony/ai/pull/12'], array_column(new OtherProjectReferences()->in($message), 1));
+    }
+
+    public function testAReferenceInBackticksAfterAnHtmlBlockPasses(): void
+    {
+        self::assertSame([], new OtherProjectReferences()->in("fix: round half up\n\n<div>\n\n`symfony/ai#12`\n</div>"));
+    }
+
+    #[DataProvider('queryValuesAfterAClosingParenthesis')]
+    public function testAQueryValueAfterAClosingParenthesisInAnAddressIsNotReported(string $message): void
+    {
+        self::assertSame([], new OtherProjectReferences()->in($message));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function queryValuesAfterAClosingParenthesis(): iterable
+    {
+        yield 'in angle brackets' => ['fix: see <https://localhost/?q=)&token=private/repo@deadbeef>'];
+        yield 'bare' => ['fix: see https://localhost/?q=)&token=private/repo@deadbeef'];
+        yield 'after a closing bracket' => ['fix: see https://localhost/?q=]&token=private/repo@deadbeef'];
     }
 
     public function testALineThePatternCannotReadIsReportedWithoutItsText(): void

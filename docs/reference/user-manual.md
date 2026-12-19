@@ -1470,7 +1470,7 @@ To fix it before you push, write the reference in backticks (`` `symfony/symfony
 
 Then reword that commit (`git commit --amend`, or an interactive rebase for an older one); a new commit on top does not help, since the gate reads every commit of the branch.
 
-An escaped backtick (`` \` ``) or a backtick without its closing run does not count, nor does an indented code block. Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
+An escaped backtick (`` \` ``) or a backtick without its closing run does not count, nor does an indented code block, a pair of backticks inside an HTML block such as `<div>` (up to its next blank line) or one on another row of a table. Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
 ## Running a probe against an install
 

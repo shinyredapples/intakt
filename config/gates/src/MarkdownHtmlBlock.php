@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates;
+
+// Because CommonMark reads every line of an HTML block as raw HTML, a fence marker, a quote marker or a backtick inside one opens nothing, and every pass reads that state here.
+final readonly class MarkdownHtmlBlock
+{
+    private const string START = '/^( {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?)';
+    private const string COMMENT = '<!--/';
+    private const string ELEMENT = '<\/?[A-Za-z][A-Za-z0-9-]*(?:[\s\/>]|$)/';
+    private const string COMMENT_CLOSING = '-->';
+
+    private function __construct(
+        private bool $open,
+        private bool $comment,
+        private int $column,
+    ) {
+    }
+
+    public static function outside(): self
+    {
+        return new self(false, false, 0);
+    }
+
+    public static function startsAt(string $line): bool
+    {
+        return 1 === preg_match(self::START.self::COMMENT, $line) || 1 === preg_match(self::START.self::ELEMENT, $line);
+    }
+
+    public function isOpen(): bool
+    {
+        return $this->open;
+    }
+
+    // Because an element block's backticks are literal text, GitHub still links a reference between them.
+    public function isAnElementBlock(): bool
+    {
+        return $this->open && !$this->comment;
+    }
+
+    // Because a block opened in a list item or indented ends with that item, a line indented less than the block's opening ends it, and that line is read anew.
+    public function holds(string $line): bool
+    {
+        return $this->open && ('' === trim($line) || strspn($line, ' ') >= $this->column);
+    }
+
+    public function after(string $line): self
+    {
+        if (!$this->holds($line)) {
+            return $this->opened($line);
+        }
+
+        // Because a comment block runs to "-->" across blank lines and an element block runs to the next blank line, each ends by its own rule.
+        $closes = $this->comment ? str_contains($line, self::COMMENT_CLOSING) : '' === trim($line);
+
+        return $closes ? self::outside() : $this;
+    }
+
+    private function opened(string $line): self
+    {
+        if (1 === preg_match(self::START.self::COMMENT, $line, $opening)) {
+            // Because CommonMark closes "<!-->" and "<!--->" at once, the closing is searched from the opener's own dashes.
+            $closes = str_contains(substr($line, strlen($opening[0]) - 2), self::COMMENT_CLOSING);
+
+            return $closes ? self::outside() : new self(true, true, strlen($opening[1]));
+        }
+
+        // Because a pattern that cannot read the line must not hide what follows, only a matched start opens an element block.
+        return 1 === preg_match(self::START.self::ELEMENT, $line, $opening) ? new self(true, false, strlen($opening[1])) : self::outside();
+    }
+}

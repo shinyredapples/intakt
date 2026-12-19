@@ -45,20 +45,20 @@ final readonly class MarkdownProse
         $runs = [];
         $depth = null;
         $position = $this->codeBlocks->start();
-        $comment = MarkdownCommentBlock::Outside;
+        $html = MarkdownHtmlBlock::outside();
 
         foreach ($lines as $index => $line) {
-            $verbatim = null !== $depth && (MarkdownCommentBlock::Open === $comment || null !== $position->fence);
+            $verbatim = null !== $depth && ($html->isOpen() || null !== $position->fence);
             [$lineDepth, $content] = $verbatim ? $this->quotes->unquoted($line, $depth) : $this->quotes->unquoted($line);
 
             if ($lineDepth !== $depth) {
                 $runs[] = [];
                 $depth = $lineDepth;
                 $position = $this->codeBlocks->start();
-                $comment = MarkdownCommentBlock::Outside;
+                $html = MarkdownHtmlBlock::outside();
             }
 
-            [$position, $comment] = $this->codeAndCommentAfter($content, $position, $comment);
+            [$position, $html] = $this->codeAndHtmlAfter($content, $position, $html);
             $runs[array_key_last($runs)][$index + 1] = $content;
         }
 
@@ -73,27 +73,32 @@ final readonly class MarkdownProse
     private function paragraphsOf(array $run): array
     {
         $paragraphs = [[]];
-        $comment = MarkdownCommentBlock::Outside;
+        $html = MarkdownHtmlBlock::outside();
         $afterOwnLine = false;
+        $inTable = false;
 
         foreach ($this->outsideCode($run) as $number => $line) {
-            $inComment = MarkdownCommentBlock::Open === $comment;
-            [$ownLine, $cells] = $inComment ? [false, [$line]] : $this->blockOf($line);
+            $inBlock = $html->holds($line);
+            [$ownLine, $cells] = $inBlock ? [false, [$line]] : $this->blockOf($line);
+            // Because GFM reads every line up to a blank line after a table row as a row of its own, even one without "|", no code span spans two of them.
+            $inTable = !$inBlock && '' !== trim($line) && ($inTable || [$line] !== $cells);
 
             // Because a code span never reaches past its block, a blank line, a new block, a line of its own or the line after one ends the text it may span.
-            if (!$inComment && ($ownLine || $afterOwnLine || $this->startsABlock($line))) {
+            if (!$inBlock && ($ownLine || $inTable || $afterOwnLine || $this->startsABlock($line))) {
                 $paragraphs[] = [];
             }
 
-            $paragraphs = $this->withCells($paragraphs, $number, $cells);
-            $afterOwnLine = $inComment || $ownLine;
-            $comment = $comment->after($line);
+            $next = $html->after($line);
+            $raw = ($inBlock ? $html : $next)->isAnElementBlock();
+            $paragraphs = $this->withCells($paragraphs, $number, $raw ? [str_replace('`', ' ', $line)] : $cells);
+            $afterOwnLine = $inBlock || $ownLine || $inTable;
+            $html = $next;
         }
 
         return array_values(array_filter(array_map($this->withoutBlankLines(...), $paragraphs)));
     }
 
-    // Because a comment block's lines are HTML, a fence marker inside it opens no code block, so code is only read outside comment blocks.
+    // Because an HTML block's lines are HTML, a fence marker inside it opens no code block, so code is only read outside HTML blocks.
     /**
      * @param array<int, string> $run
      *
@@ -102,39 +107,39 @@ final readonly class MarkdownProse
     private function outsideCode(array $run): array
     {
         $position = $this->codeBlocks->start();
-        $comment = MarkdownCommentBlock::Outside;
+        $html = MarkdownHtmlBlock::outside();
 
         foreach ($run as $number => $line) {
-            $inComment = MarkdownCommentBlock::Open === $comment;
-            [$position, $comment] = $this->codeAndCommentAfter($line, $position, $comment);
-            $run[$number] = !$inComment && MarkdownLineKind::Code === $position->kind ? '' : $line;
+            $inBlock = $html->holds($line);
+            [$position, $html] = $this->codeAndHtmlAfter($line, $position, $html);
+            $run[$number] = !$inBlock && MarkdownLineKind::Code === $position->kind ? '' : $line;
         }
 
         return $run;
     }
 
-    // Because a fence marker inside a comment block is HTML and a comment opening inside code is code, every pass reads both through this one step.
+    // Because a fence marker inside an HTML block is HTML and an HTML opening inside code is code, every pass reads both through this one step.
     /**
-     * @return array{MarkdownFencePosition, MarkdownCommentBlock}
+     * @return array{MarkdownFencePosition, MarkdownHtmlBlock}
      */
-    private function codeAndCommentAfter(string $line, MarkdownFencePosition $position, MarkdownCommentBlock $comment): array
+    private function codeAndHtmlAfter(string $line, MarkdownFencePosition $position, MarkdownHtmlBlock $html): array
     {
-        if (MarkdownCommentBlock::Open === $comment) {
-            return [$position, $comment->after($line)];
+        if ($html->holds($line)) {
+            return [$position, $html->after($line)];
         }
 
         $position = $this->codeBlocks->after($line, $position);
 
-        return [$position, MarkdownLineKind::Code === $position->kind ? $comment : $comment->after($line)];
+        return [$position, MarkdownLineKind::Code === $position->kind ? MarkdownHtmlBlock::outside() : MarkdownHtmlBlock::outside()->after($line)];
     }
 
-    // Because a comment block, a table row and the lines GFM gives a block of their own each end a paragraph, a line is read as one of them first.
+    // Because an HTML block, a table row and the lines GFM gives a block of their own each end a paragraph, a line is read as one of them first.
     /**
      * @return array{bool, list<string>}
      */
     private function blockOf(string $line): array
     {
-        if (MarkdownCommentBlock::startsAt($line)) {
+        if (MarkdownHtmlBlock::startsAt($line)) {
             return [true, [$line]];
         }
 
