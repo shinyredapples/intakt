@@ -45,6 +45,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Process\Process;
 
 // On SQLite with the ledger of an install that ran for months, because its scheduled watcher pass died out of memory every two minutes once the ledger outgrew the limit (#5270). On another database the test skips, as the reviewer start's test does.
 #[Group('persistence')]
@@ -108,6 +109,7 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR));
         $_SERVER[self::RECORDING_VARIABLE] = $_ENV[self::RECORDING_VARIABLE] = $this->recording;
+        self::warmTheContainer();
         $this->scriptTheForge();
         $this->fixture = new RoundFixture(self::getContainer());
     }
@@ -118,6 +120,12 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         new Filesystem()->remove($this->recording);
         $this->repository->remove();
         parent::tearDown();
+    }
+
+    // In a process of its own and with this one's environment, so the kernel this process boots loads a compiled container as a running worker does: a cold cache (a fresh checkout in CI) would otherwise compile it here, and the compiler's memory, held for the rest of the process, made the measured peak cross the limit with no ledger read to blame.
+    private static function warmTheContainer(): void
+    {
+        new Process([PHP_BINARY, 'bin/console', 'list', '--no-interaction'], dirname(__DIR__, 5))->mustRun();
     }
 
     // Before anything reads the container, because a service it already made cannot be replaced; the author is untrusted, so the pass boots nothing and only queues the round.
