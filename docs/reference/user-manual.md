@@ -1249,9 +1249,19 @@ A controller verification finding names the route and its controller class. Remo
 
 A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller, a function or no controller at all included. This finding names only the route and appears only when no other finding names it.
 
+The name is the one the attribute route ends with after every `name_prefix` of its imports: under `name_prefix: p_`, a route named `p_probe_show` replaces it. A route at the bare name `probe_show` the attribute route was loaded under fails too.
+
+When a loader of your own copies attribute routes into another collection, also beside the import it keeps, or moves them to other names, the gate cannot tell their final names.
+
+A config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`, and every config route does when the moved route is served under no name or when a loader copied any route of the import (`clone`, also by a localized `prefix`).
+
+The gate loads the routes twice, once following copies of attribute routes; route config that registers other routes in that load fails with `differ when the gate follows copies of attribute routes`. So does a route that holds a resource (such as `STDOUT`) among its values, since the gate cannot compare one.
+
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
 
-Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
+Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes.
+
+A config route only that first load registers under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 

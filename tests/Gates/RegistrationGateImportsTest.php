@@ -45,6 +45,25 @@ final class RegistrationGateImportsTest extends RegistrationGateTestCase
         yield 'the file' => ["probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
         yield 'the class' => ["probe_import:\n    resource: '".self::CONTROLLER."'\n    type: attribute\n"];
         yield 'after a config route the import replaces' => ["probe_show_probe:\n    path: /config-only\n    controller: ".self::CONTROLLER."::raw\nprobe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
+        yield 'beside a vendor route whose name ends with an attribute route\'s name' => ["probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nlegacy_probe_show_probe:\n    path: /legacy\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n"];
+    }
+
+    public function testAnAttributeRouteThatDeclaresANullCanonicalRoutePassesTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe', defaults: ['_canonical_route' => null])]");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testANamePrefixedImportBesideABareImportOfTheSameClassGetsNoReplacementFinding(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute')->namePrefix('p_');\n};\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw')], $findings);
     }
 
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
