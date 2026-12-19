@@ -526,7 +526,9 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands every seen head that differs from its `queued_head` to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
-`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown.
+`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`), then the Merge contract `LandingQueue::release(project, change, no_longer_ready)`, because the pushed head replaced the one that was ready to land: its place in the landing queue, or the landing slot it held, goes to the oldest ready head (#5313, see [Merge](merge.md)). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown.
+
+**Handing a head to landing.** `UseCase\HandToLanding\HandToLandingCommand` (`intakt:lanes:land <project> <change> <head>`) is the lane's call into the Merge contract `LandingQueue::handReadyHead()`, for a head whose checks a person confirmed, until the review worker reads readiness itself (the later parts of #344). It refuses a project that is not configured, an empty change and a head that is not a full lowercase hash, each with exit 1. The lane's waits do not count such a head as `ForLanding` yet. Test `tests/Core/Lanes/UseCase/HandToLanding/HandToLandingCommandTest.php` (#5313).
 
 Built in issue #4854 (part 1 of #4752). `ReviewLaneQueue::requeueUnlessSuperseded(project, change, head)` is the re-queue for a head the watcher read green, a stale round's head included.
 
