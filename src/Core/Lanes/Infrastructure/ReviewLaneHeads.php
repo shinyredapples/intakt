@@ -329,6 +329,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Matches the rows sendBack() removes, so a look that would send nothing back publishes nothing about the head either.
+    public function isLatestLook(ReviewLaneHead $queued, int $look): bool
+    {
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+            [$queued->id, $look],
+            [UuidType::NAME, Types::INTEGER],
+        );
+    }
+
     // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
     public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
     {

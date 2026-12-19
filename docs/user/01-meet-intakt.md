@@ -70,6 +70,8 @@ A pull request opened by a GitHub App counts the same way when GitHub shows that
 
 A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer. One exception: while a fix for a failing dependency audit on main is open, a head whose only failure is that audit waits instead of going back, as described above. If its CI fails after its review started, the review's approvals are withdrawn.
 
+A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again once a new head is pushed.
+
 When a task is handed over to you, Intakt pushes one notice to your phone through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once its three settings are set. `php bin/console intakt:notifier:test` sends a test notice, or prints why it failed. A notice that failed is recorded and not sent again; the task still waits for you under **You**.
 
 Next: [The first five minutes](02-the-first-five-minutes.md)
