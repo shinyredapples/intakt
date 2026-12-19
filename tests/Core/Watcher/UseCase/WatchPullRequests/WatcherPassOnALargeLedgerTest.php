@@ -131,6 +131,11 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         $container->set(StatusLabels::class, new RecordedStatusLabels());
     }
 
+    private function entities(): EntityManagerInterface
+    {
+        return $this->fixture->entities;
+    }
+
     // The tick and the worker's end of its message, because the cards the watcher's lines moved are published only then.
     private function watcherPass(): void
     {
@@ -140,11 +145,6 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         $events = self::getContainer()->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcherInterface::class, $events);
         $events->dispatch(new WorkerMessageHandledEvent(new Envelope(new WatchPullRequests(self::PROJECT)), 'scheduler_watcher'));
-    }
-
-    private function entities(): EntityManagerInterface
-    {
-        return $this->fixture->entities;
     }
 
     /**

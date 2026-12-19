@@ -132,7 +132,7 @@ final readonly class ProjectCards
         return array_replace($reviews, array_combine(array_keys($shown), $cards->withReviewers(array_values($shown))));
     }
 
-    // The newest first by the time each was judged, as the board orders its cards, keeping the given order on a tie; keyed as given.
+    // Ordered by the time each was judged, because the board orders its cards so; a tie keeps the given order and the keys stay, because the caller puts each review back in its place.
     /**
      * @param array<int, Review> $reviews
      *
@@ -216,7 +216,7 @@ final readonly class ProjectCards
      */
     private function recentOutcomes(array $reviews): array
     {
-        $ended = array_filter(array_map(static fn (Review $review): ?ReviewedRound => $review->lastCheckedRound(), array_values($this->newestChecked($reviews))));
+        $ended = array_values(array_filter(array_map(static fn (Review $review): ?ReviewedRound => $review->lastCheckedRound(), array_values($this->newestChecked($reviews)))));
 
         return array_map(
             static fn (ReviewedRound $round): ProjectOutcome => new ProjectOutcome($round->title(), ReviewOutcome::of($round)?->plainWords() ?? 'Checked', $round->round),
