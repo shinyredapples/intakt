@@ -92,7 +92,8 @@ final readonly class ProbeCanaries
     // Scrubbed and redacted, because the reason carries a tool's output and is stored in the ledger and shown.
     private function failureOf(ProbeOutcome $outcome): ?string
     {
-        $failure = ProbeCanary::failureOf($outcome);
+        // Passed or not on the raw outcome, because a withheld output no longer holds the canary's line.
+        $failure = null === ProbeCanary::failureOf($outcome) ? null : ProbeCanary::failureOf($outcome->redactedWith($this->redactor->redact(...), $this->redactor));
 
         return null === $failure ? null : $this->redactor->redact(mb_scrub($failure, 'UTF-8'));
     }

@@ -8,6 +8,9 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Review\Contract\Evidence;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
@@ -66,8 +69,10 @@ final readonly class ReviewerInJob implements JobReviewer
         try {
             $wholeDiff = $this->wholeDiffFor($request, $model);
             $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
+            // None in the docs lane, because it may run no probe (docs/design/05-architecture/14-threat-model.md).
+            $probes = ReviewLane::Docs === $request->conversation->lane ? null : $job->probes;
             $prompt = $this->promptFor($request, $model, $diffFile);
-            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile);
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $probes);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (UnreadableJobAnswer $unreadable) {
@@ -81,8 +86,9 @@ final readonly class ReviewerInJob implements JobReviewer
         }
 
         $parsed = $this->answerOrRefusal($run, $answer);
+        $verdict = $this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer));
 
-        return new JobVerdict($this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer)), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+        return new JobVerdict($verdict instanceof Verdict ? $this->withRecordedEvidence($verdict, $job->probes, $run) : $verdict, $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
     // The whole diff of the lane, because the prompt cut that one; Claude Code reads its file with its Read tool, Codex through the diff reader the job gives it with the file.
@@ -99,6 +105,7 @@ final readonly class ReviewerInJob implements JobReviewer
     {
         $reviewer = null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
         $job = null === $diffFile ? $this->jobPrompt : $this->jobPrompt->withTheDiffIn($diffFile);
+        $job = ReviewLane::Docs === $request->conversation->lane ? $job->withoutProbes() : $job;
 
         return $job->textOf($reviewer->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
     }
@@ -163,6 +170,12 @@ final readonly class ReviewerInJob implements JobReviewer
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
+    }
+
+    // Evidence is replaced by the run Intakt recorded for this review, or dropped, because the model could claim any output.
+    private function withRecordedEvidence(Verdict $verdict, JobProbes $probes, ReviewJobRequest $run): Verdict
+    {
+        return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $finding->evidence instanceof Evidence ? $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence($run->withoutLogin(...))) : $finding, $verdict->findings));
     }
 
     // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite. The two sides stay apart, because one number names different lines in the old and the changed file.

@@ -111,6 +111,20 @@ final class RedactedJsonFormatterTest extends TestCase
         self::assertStringContainsString('[redacted]', $line);
     }
 
+    public function testAHeldValueLongerThanACutProbeOutputKeepsStillLetsARecordBeWritten(): void
+    {
+        $_SERVER[self::CREDENTIAL] = str_repeat('k', 16385);
+
+        self::assertStringContainsString('It ran.', $this->format('info', 'It ran.', []));
+    }
+
+    public function testAKeyBlockAndAHeaderInOrAroundItAreWrittenRedacted(): void
+    {
+        $key = str_repeat('-', 5).'%s PRIVATE KEY'.str_repeat('-', 5);
+        self::assertStringNotContainsString('QUJD', $this->format('info', 'Authorization: '.sprintf($key, 'BEGIN')."\nQUJDQUJD\n".sprintf($key, 'END'), []));
+        self::assertStringNotContainsString('secret42', $this->format('info', sprintf($key, 'BEGIN')."\nheld-secret-1Cookie: a=".sprintf($key, 'END').'; session=secret42', []));
+    }
+
     public function testAnUnsetCredentialRedactsNothing(): void
     {
         unset($_SERVER[self::CREDENTIAL]);

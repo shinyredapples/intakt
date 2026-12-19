@@ -275,7 +275,7 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), $this->listing(), NoBlockerDetection::create());
         // The install's stored change requests, so the red-CI send-backs count against the cap as the shipped count reads them; a limit of one makes the third send-back's cycle the last.
-        $cycles = new ReviewCycles($this->changeRequests(), $this->publications(), $this->heads(), $this->ledger, new NullLogger(), 1);
+        $cycles = new ReviewCycles($this->changeRequests(), $this->publications(), $this->heads(), $this->ledger, new QueuedCycleHandOvers(), new NullLogger(), 1);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
     }

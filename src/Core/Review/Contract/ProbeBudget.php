@@ -32,6 +32,12 @@ final readonly class ProbeBudget
         return 0 < $this->runs && 0 < $this->seconds;
     }
 
+    // One wording for the sandbox's refusal and the review job's, so the reviewer reads the same reason from either.
+    public function spent(): string
+    {
+        return sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $this->runs, $this->seconds);
+    }
+
     // The smaller of the run's own limit and what is left, so the last run of a review ends when the budget does.
     public function limitFor(int $ownSeconds): int
     {

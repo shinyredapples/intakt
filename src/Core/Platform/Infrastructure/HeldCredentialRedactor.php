@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
+use Intakt\Core\Platform\Contract\HeldCredentialSpans;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Contract\Redactor;
 use NoDiscard;
@@ -23,5 +24,11 @@ final readonly class HeldCredentialRedactor implements Redactor
     public function redact(string $text): string
     {
         return $this->redaction->redact($text, ...$this->heldCredentials->values());
+    }
+
+    #[Override]
+    public function spellsEachHeldValueWithin(int $bytes): bool
+    {
+        return new HeldCredentialSpans()->spelledWithin($bytes, ...$this->heldCredentials->values());
     }
 }
