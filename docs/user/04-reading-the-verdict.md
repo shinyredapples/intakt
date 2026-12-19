@@ -34,7 +34,7 @@ A pull request merged or closed before the review reads it or posts its verdict 
 
 ## Out of review cycles
 
-Once a loop's change has used its review cycles, its next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also posted as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Once its review cycles are used, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
@@ -50,6 +50,8 @@ The **Full record** lists the same findings as cards. Read a card from left to r
 4. **The place,** a file and a line, such as `src/discount.js:3`.
 5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once. Each other id is listed once.
 6. **The owl's call,** in plain words: **Fix now**.
+
+Start with the P1 cards.
 
 ## Why every finding quotes the code
 
