@@ -188,7 +188,7 @@ final class ReviewTest extends TestCase
 
     // Because a status read after the ledger can name a publication the rounds do not show judged yet.
     #[DataProvider('statusesAPublicationKeeps')]
-    public function testARunningRoundSitsInReviewWhateverTheStatusReadAfterIt(ReviewStatus $status): void
+    public function testARunningRoundSitsInReviewForAStatusThatAsksNothingOfTheOwner(ReviewStatus $status): void
     {
         self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, $status)->column());
     }
@@ -198,9 +198,19 @@ final class ReviewTest extends TestCase
      */
     public static function statusesAPublicationKeeps(): iterable
     {
-        yield 'an owner ask' => [ReviewStatus::WaitingOnYou];
         yield 'an approval' => [ReviewStatus::Approved];
         yield 'a request for changes' => [ReviewStatus::WithBuilder];
+    }
+
+    // As the label, because a question to the owner parked on the listed head waits before any round is judged.
+    public function testARunningRoundWhoseSharedStatusWaitsOnYouSitsInWaitingOnYou(): void
+    {
+        self::assertSame(BoardColumn::WaitingOnYou, new Review([$this->judged('round-a', 1), $this->round('round-b', 2)], Timeline::Current, ReviewStatus::WaitingOnYou)->column());
+    }
+
+    public function testARunningRoundOfAClosedPullRequestStaysInReviewWhenItsStatusWaitsOnYou(): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::WaitingOnYou, ChangeState::Closed)->column());
     }
 
     #[DataProvider('statusesAClosedPullRequestLeavesBehind')]

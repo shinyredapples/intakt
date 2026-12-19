@@ -103,7 +103,7 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.
-- **Why:** the server is busy, GitHub answers slowly (about once a minute the board checks the GitHub App connection, waiting up to 15 seconds), or the review and build history is long.
+- **Why:** the server is busy, GitHub answers slowly (about once a minute the board checks the GitHub App connection, waiting up to 15 seconds), or the review or watcher history is long.
 - **What to do:** look at the server figures under the board. In the container, `php bin/console intakt:server:status` shows them; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
 ## A check before a push stops with one error line

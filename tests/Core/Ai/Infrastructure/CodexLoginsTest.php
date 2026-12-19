@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexLogin;
 use Intakt\Core\Ai\Infrastructure\CodexLogins;
 use Intakt\Core\Ai\Infrastructure\CodexLoginUnusable;
@@ -13,6 +14,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -22,6 +24,7 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(CodexLogins::class)]
+#[UsesClass(CodexAccountFailure::class)]
 #[UsesClass(CodexLogin::class)]
 #[UsesClass(CodexLoginUnusable::class)]
 #[UsesClass(CodexTokenRefresh::class)]
@@ -224,6 +227,58 @@ final class CodexLoginsTest extends TestCase
 
         self::assertStringContainsString('access-2', $handedOver);
         self::assertStringNotContainsString('another-account', $handedOver);
+    }
+
+    public function testAFreshLoginWhoseAccessTokenExpiredIsRefreshedAndKeptUnderTheAccountsLock(): void
+    {
+        $heldDuringRefresh = null;
+        $this->http = new MockHttpClient(function () use (&$heldDuringRefresh): JsonMockResponse {
+            $heldDuringRefresh = !new LockFactory($this->lockStore)->createLock('intakt.codex.login.team')->acquire();
+
+            return new JsonMockResponse(['access_token' => 'access-2', 'refresh_token' => 'refresh-2']);
+        });
+        $logins = $this->logins();
+        $this->storeLogin($logins, '2026-11-01T00:00:00Z');
+
+        $handedOver = $logins->handedOverAfterExpiry('team', $logins->handedOver('team'));
+
+        /** @var array{tokens: array<string, string>, last_refresh: string} $kept */
+        $kept = json_decode((string) file_get_contents($logins->loginFile('team')), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([1, true], [$this->http->getRequestsCount(), $heldDuringRefresh]);
+        self::assertSame(['access-2', 'refresh-2', '2026-11-02T12:00:00Z'], [$kept['tokens']['access_token'], $kept['tokens']['refresh_token'], $kept['last_refresh']]);
+        self::assertSame($kept, json_decode($handedOver, true));
+    }
+
+    // Both callers got the old copy before either refreshed, so the second refresh would send the refresh token the first one rotated out.
+    public function testASecondCallerWhoseOldCopyExpiredGetsTheLoginTheFirstOneRefreshed(): void
+    {
+        $logins = $this->logins();
+        $this->storeLogin($logins, '2026-11-01T00:00:00Z');
+        $first = $logins->handedOver('team');
+        $second = $logins->handedOver('team');
+
+        $refreshed = $logins->handedOverAfterExpiry('team', $first);
+        $reused = $logins->handedOverAfterExpiry('team', $second);
+
+        self::assertSame(1, $this->http->getRequestsCount());
+        self::assertSame($refreshed, $reused);
+        self::assertStringContainsString('access-2', $reused);
+    }
+
+    public function testARefusedRefreshAfterAnExpiryKeepsTheStoredLoginAndLetsTheLockGo(): void
+    {
+        $this->http = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+        $logins = $this->logins();
+        $this->storeLogin($logins, '2026-11-01T00:00:00Z');
+
+        try {
+            $logins->handedOverAfterExpiry('team', CodexLoginTest::json('2026-11-01T00:00:00Z'));
+            self::fail('A login whose refresh was refused was handed over.');
+        } catch (AuthenticationException) {
+        }
+
+        self::assertSame(CodexLoginTest::json('2026-11-01T00:00:00Z'), file_get_contents($logins->loginFile('team')));
+        self::assertTrue(new LockFactory($this->lockStore)->createLock('intakt.codex.login.team')->acquire());
     }
 
     public function testAnAccountWithoutALoginNamesWhereItGoes(): void

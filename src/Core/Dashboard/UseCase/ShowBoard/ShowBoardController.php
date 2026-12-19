@@ -55,7 +55,7 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // The banners read every row but the build steps once until #4835, the cards are placed from that same read inside its snapshot, and the build tasks come from the kept state in it too, so a row appended or a status published meanwhile cannot show the banners, the cards and Working now at two moments (#5085); only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
+    // One read of the rows that place the cards and the banners' lines (#5268), the cards placed from it inside its snapshot and the build tasks read from the kept state in it too, so a row appended or a status published meanwhile cannot show the banners, the cards and Working now at two moments (#5085); only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
