@@ -8,7 +8,7 @@ final readonly class Workspace
 {
     private const array DEFAULT_BASES = ['origin/main', 'main'];
     public const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
-    // Because the gate tests also read these: the CI image and workflows, the showcase script, the forge's copy of the hardened git call and only the executables the gate tests or gates read or run, so a change to another script skips the pass (WorkspaceTest fails when gate code names a script missing here).
+    // Because the gate tests also read these: the CI image and workflows, the showcase script, the forge's copy of the hardened git call and only the executables the gate tests or gates read or run, so an edit to another script skips the pass (WorkspaceTest fails when gate code names a script missing here).
     public const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/check-result', 'bin/console', 'bin/highlights', 'bin/instance', 'bin/probe', 'src/Core/Git/'];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
@@ -117,7 +117,7 @@ final readonly class Workspace
             return true;
         }
 
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]);
+        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]) || $this->changesScriptListing($mergeBase);
     }
 
     public function baseTip(): ?string
@@ -213,6 +213,27 @@ final readonly class Workspace
     private function changesImportedServices(string $mergeBase): bool
     {
         return array_any($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, 'tests/') && str_ends_with($path, self::IMPORTED_SERVICES));
+    }
+
+    // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
+    private function changesScriptListing(string $mergeBase): bool
+    {
+        $scripts = array_filter($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, self::SCRIPTS));
+
+        if ([] === $scripts) {
+            return false;
+        }
+
+        $atBase = $this->git(['ls-tree', '-r', '--name-only', '-z', $mergeBase, '--', self::SCRIPTS]);
+
+        // Because a listing that cannot be read cannot show a script is unchanged, it runs the pass.
+        if (!$atBase->succeeded()) {
+            return true;
+        }
+
+        $onBase = explode("\0", $atBase->output);
+
+        return array_any($scripts, fn (string $path): bool => !in_array($path, $onBase, true) || !file_exists($this->root.'/'.$path));
     }
 
     private function isHead(string $commit): bool
