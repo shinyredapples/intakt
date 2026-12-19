@@ -97,7 +97,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame([self::COMMENT, self::STATUS, self::STATUS], array_column($this->github->writes, 0));
     }
 
-    public function testAnUnreadableStatusFailsThePublicationBeforeAnyWrite(): void
+    public function testAnUnreadableStatusFailsThePublicationWithoutWritingAStatus(): void
     {
         $this->github->statusesUnreadable = true;
 
@@ -105,7 +105,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         try {
             $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
         } finally {
-            self::assertSame([], $this->github->writes);
+            self::assertSame([self::COMMENT], array_column($this->github->writes, 0));
         }
     }
 

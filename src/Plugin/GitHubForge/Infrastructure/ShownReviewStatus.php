@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+use Intakt\Plugin\Forge\Contract\VerdictPublication;
 use JsonException;
 
 // Read from the commit's combined status, which holds the newest status of each context, because a hand-over caught up on every pass must find the status an earlier pass wrote and write none again.
@@ -17,11 +19,24 @@ final readonly class ShownReviewStatus
     ) {
     }
 
+    // A verdict's status is always written, because a redelivered verdict posting it again changes nothing a reader sees; only a hand-over reads first.
+    /**
+     * @param Closure(): void $write
+     *
+     * @throws ForgeWriteFailed
+     */
+    public function writeUnlessShown(PullRequestAddress $address, PublishedVerdict $verdict, Closure $write): void
+    {
+        if (VerdictPublication::Verdict === $verdict->publication || !$this->shows($address, $verdict)) {
+            $write();
+        }
+    }
+
     // A failed or malformed read fails the publication, because a status that could not be read is no proof that it is missing, and the retry reads again.
     /**
      * @throws ForgeWriteFailed
      */
-    public function shows(PullRequestAddress $address, PublishedVerdict $verdict): bool
+    private function shows(PullRequestAddress $address, PublishedVerdict $verdict): bool
     {
         $statuses = $this->statusesAt($address, $verdict)['statuses'] ?? null;
         if (!is_array($statuses)) {

@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -61,7 +62,7 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
 
         // Dropped, because a verdict on the head after its hand-over is the answer its caller acts on.
-        if ($this->rounds->publishedOnHeadAfter($command->project, $command->change, $command->head, $handedOver->recordedAt)) {
+        if ($this->answeredAfter($command, $handedOver)) {
             $this->logger->info('The head {head} of {project} has a verdict published after its hand-over, so the hand-over is not published.', ['head' => $command->head, 'project' => $command->project, 'change' => $command->change]);
 
             return;
@@ -91,6 +92,14 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
 
         return is_array($payload) && $command->change === ($payload['change'] ?? null) && $command->head === ($payload['head'] ?? null);
+    }
+
+    // Any spelling of the change, because a hand-over names the change as the lane queued it, and a verdict on its head after the hand-over is the newer answer.
+    private function answeredAfter(PublishReviewCyclesHandOver $command, RecordedEvent $handedOver): bool
+    {
+        $at = $handedOver->recordedAt;
+
+        return array_any($this->rounds->ofEverySpelling($command->project, $command->change), static fn (ReviewRound $round): bool => $command->head === $round->headHash() && ($round->publishedAt() ?? $at) > $at);
     }
 
     private function publish(PublishReviewCyclesHandOver $command): bool

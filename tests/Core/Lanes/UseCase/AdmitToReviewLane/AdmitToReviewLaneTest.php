@@ -451,10 +451,10 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $github = $this->openOnTheHead();
 
         $this->admit(['spent' => self::GREEN], 1);
-        new CatchUpCycleHandOvers($this->heads(), $ledger, $this->handOvers, new NullLogger(), null)->catchUpIn('spent');
+        new CatchUpCycleHandOvers($this->heads(), $ledger, $this->handOvers, new NullLogger(), 0)->catchUpIn('spent');
         $this->deliverHandOversTo($github, $ledger);
 
-        self::assertSame(['Review cycles used up (4 of 4); handed over to the Maintainer'], array_values(array_filter(array_map(static fn (array $write): mixed => $write[1]['description'] ?? null, $github->writes))));
+        self::assertSame(['Review cycles used up (4 of 4); handed over to the Maintainer'], array_values(array_filter(array_map(static fn (array $write): mixed => $write[1]['description'] ?? null, $github->writes), static fn (mixed $description): bool => null !== $description)));
     }
 
     public function testAHeadAtTheLimitQueuesOneHandOverPublicationWithTheConfiguredLimitThoughMoreCyclesWereCompleted(): void

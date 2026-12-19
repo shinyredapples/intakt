@@ -238,21 +238,6 @@ final class ScriptedGitHub
         return array_slice($this->openPulls, ($page - 1) * $size, $size);
     }
 
-    // Only the newest status of each context, because GitHub's combined status lists them so and a hand-over must judge by what a reader sees.
-    private function combinedStatus(string $commit): ResponseInterface
-    {
-        if ($this->statusesUnreadable) {
-            return new MockResponse('{"message":"Bad gateway"}', ['http_code' => 502]);
-        }
-
-        $newest = [];
-        foreach ($this->statuses[$commit] ?? [] as $status) {
-            $newest[(string) ($status['context'] ?? '')] = $status;
-        }
-
-        return new MockResponse(json_encode(['sha' => $commit, 'statuses' => array_values($newest)], JSON_THROW_ON_ERROR), ['http_code' => 200]);
-    }
-
     /**
      * @param array<string, mixed> $pull
      */
@@ -263,6 +248,22 @@ final class ScriptedGitHub
         }
 
         return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
+    }
+
+    // Only the newest status of each context, because GitHub's combined status lists them so and a hand-over must judge by what a reader sees.
+    private function combinedStatus(string $commit): ResponseInterface
+    {
+        if ($this->statusesUnreadable) {
+            return new MockResponse('{"message":"Bad gateway"}', ['http_code' => 502]);
+        }
+
+        $newest = [];
+        foreach ($this->statuses[$commit] ?? [] as $status) {
+            $context = $status['context'] ?? null;
+            $newest[is_string($context) ? $context : ''] = $status;
+        }
+
+        return new MockResponse(json_encode(['sha' => $commit, 'statuses' => array_values($newest)], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     /**

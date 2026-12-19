@@ -93,7 +93,7 @@ final class CatchUpCycleHandOversTest extends KernelTestCase
         self::assertSame([0, 0], $this->pass());
         $logs = $this->log->cleanLogs();
         self::assertSame(['warning'], array_column($logs, 0));
-        self::assertStringContainsString('INTAKT_UNRECORDED_REVIEW_CYCLE_LIMIT', $logs[0][1] ?? '');
+        self::assertSame([true], array_map(static fn (mixed $message): bool => is_string($message) && str_contains($message, 'INTAKT_UNRECORDED_REVIEW_CYCLE_LIMIT'), array_column($logs, 1)));
     }
 
     public function testAHandOverRecordingALimitBelowOneIsLoggedAndWritesNothing(): void
