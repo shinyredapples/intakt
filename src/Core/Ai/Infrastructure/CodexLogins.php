@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\CodexLoginState;
 use Override;
+use SensitiveParameter;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -28,7 +30,7 @@ final readonly class CodexLogins implements CodexLoginState
     // Under the account's lock, because a refresh replaces the refresh token and a second refresh with the old one would lose the login.
     public function handOver(string $account): string
     {
-        $this->copiedUnderLock($account);
+        $this->copiedUnderLock($account, fn (): CodexLogin => $this->refreshedIfDue($account));
 
         return $this->callHome($account);
     }
@@ -36,7 +38,13 @@ final readonly class CodexLogins implements CodexLoginState
     // The copy's contents and not its home, because a review job gets the login as an input file of its own and never shares the call home. What the locked hand-over wrote, never the home read again, because a call can replace its copy once the lock is let go.
     public function handedOver(string $account): string
     {
-        return $this->copiedUnderLock($account);
+        return $this->copiedUnderLock($account, fn (): CodexLogin => $this->refreshedIfDue($account));
+    }
+
+    // Under the same lock as a hand-over. Refreshed only while the kept login still holds the expired copy's access token, because a caller that met the same expiry first has replaced it already, and a refresh with the refresh token it rotated out would lose the login.
+    public function handedOverAfterExpiry(string $account, #[SensitiveParameter] string $expiredCopy): string
+    {
+        return $this->copiedUnderLock($account, fn (): CodexLogin => $this->refreshedUnlessReplaced($account, CodexLogin::fromJson($expiredCopy)));
     }
 
     public function loginFile(string $account): string
@@ -61,14 +69,25 @@ final readonly class CodexLogins implements CodexLoginState
         return true;
     }
 
-    private function copiedUnderLock(string $account): string
+    private function refreshedIfDue(string $account): CodexLogin
+    {
+        $login = $this->stored($account);
+        $refreshed = $this->refresh->refreshedIfDue($login);
+
+        return $refreshed instanceof CodexLogin ? $this->kept($account, $refreshed) : $login;
+    }
+
+    /**
+     * @param Closure(): CodexLogin $current
+     */
+    private function copiedUnderLock(string $account, Closure $current): string
     {
         $this->assertAccountName($account);
         $lock = $this->locks->createLock(AiServices::CODEX_LOGIN_LOCK_PREFIX.$account);
         $lock->acquire(true);
 
         try {
-            return $this->copyReadOnly($account, $this->refreshedIfDue($account));
+            return $this->copyReadOnly($account, $current());
         } finally {
             $lock->release();
         }
@@ -82,18 +101,11 @@ final readonly class CodexLogins implements CodexLoginState
         }
     }
 
-    private function refreshedIfDue(string $account): CodexLogin
+    private function refreshedUnlessReplaced(string $account, CodexLogin $expired): CodexLogin
     {
         $login = $this->stored($account);
-        $refreshed = $this->refresh->refreshedIfDue($login);
 
-        if (!$refreshed instanceof CodexLogin) {
-            return $login;
-        }
-
-        $this->write($this->loginFile($account), $refreshed->json(), 0o600);
-
-        return $refreshed;
+        return $login->hasTheAccessTokenOf($expired) ? $this->kept($account, $this->refresh->refreshed($login)) : $login;
     }
 
     private function stored(string $account): CodexLogin
@@ -106,6 +118,13 @@ final readonly class CodexLogins implements CodexLoginState
         }
 
         return CodexLogin::fromJson($json);
+    }
+
+    private function kept(string $account, CodexLogin $refreshed): CodexLogin
+    {
+        $this->write($this->loginFile($account), $refreshed->json(), 0o600);
+
+        return $refreshed;
     }
 
     private function copyReadOnly(string $account, CodexLogin $login): string
