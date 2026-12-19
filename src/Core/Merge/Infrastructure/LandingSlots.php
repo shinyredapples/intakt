@@ -101,13 +101,18 @@ final readonly class LandingSlots
         );
     }
 
-    // Only while the slot still holds this head, so a landing job handed out again after its head gave the slot back starts nothing.
+    // Only while the slot still holds this head, so a landing job handed out again after its head gave the slot back starts nothing. Read again when the update counts no row, because MySQL counts only changed rows and a job handed out again within the second it started changes none.
     public function markJobStarted(ChangeHead $landing, DateTimeImmutable $at): bool
     {
-        return 1 === $this->connection->executeStatement(
+        $marked = $this->connection->executeStatement(
             'UPDATE landing_slot SET job_started_at = ? WHERE project = ? AND change_id = ? AND head = ?',
             [$at, $landing->project, $landing->change, $landing->head],
             [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+        );
+
+        return 1 === $marked || false !== $this->connection->fetchOne(
+            'SELECT 1 FROM landing_slot WHERE project = ? AND change_id = ? AND head = ?',
+            [$landing->project, $landing->change, $landing->head],
         );
     }
 

@@ -52,6 +52,17 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
+    // A worker killed after it noted the start and before it landed, its job handed out again within the same second: MySQL counts only changed rows, so the second note changes none.
+    public function testALandingJobHandedOutAgainInTheSecondItStartedStillLands(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->slots()->markJobStarted(new ChangeHead('alpha', '7', self::FIRST), $this->rig->clock->now());
+
+        $this->rig->land()(new Land('alpha', '7', self::FIRST));
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+    }
+
     public function testALandingJobHandedOutAgainAfterTheNextHeadTookTheSlotLeavesThatHeadHoldingIt(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);
