@@ -178,7 +178,7 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame(self::lines($ofTheFile), self::exceptionsWithoutTheirLine($sandbox->root));
     }
 
-    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a path built from a root folder by concatenation or interpolation, a script in a folder of bin/, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
+    // Because the scan has to see every literal read: a dotted, hidden or punctuated name, one holding the scan's own `: ` delimiter, a path ending in the repository's script, a path built from a root folder by concatenation (across any spaces, tabs or line breaks before the quote) or interpolation, a script in a folder of bin/, a second copy of an excused line, and this file itself outside its list of exceptions; a shebang or system path, also an array element on its own line, is no read. The stand-in names are no scripts of the repository, so the repository's own scan skips them.
     public function testTheScanReportsEveryUnlistedRead(): void
     {
         $sandbox = $this->emptySandbox();
@@ -193,7 +193,14 @@ final class WorkspaceTest extends SandboxTestCase
             exec($this->home.'/bin/stand-in-two');
             exec("{$root}/bin/stand-in");
             exec("$root/bin/stand-in");
-            PHP);
+            exec($spaced .  '/bin/stand-in');
+            exec($broken .
+                '/bin/stand-in');
+            $shells = [
+                '/bin/sh',
+                '/bin/sh',
+            ];
+            PHP."\nexec(\$tabbed .\t'/bin/stand-in');\nexec(\$windows .\r\n    '/bin/stand-in');\n");
         $sandbox->write(self::GUARD, "<?php\n    private const array SCRIPTS_NAMED_BUT_NOT_USED = [\n        'bin/stand-in-two',\n    ];\nrequire 'bin/stand-in';\n");
         $sandbox->write($excused[0], "<?php\n{$excused[2]}\n{$excused[2]}\nrequire 'bin/stand-in';\n");
 
@@ -207,8 +214,12 @@ final class WorkspaceTest extends SandboxTestCase
             "config/gates/read.php: bin/stand-in.sh: <?php require 'bin/stand-in.sh'; require 'bin/stand-in-two';",
             'config/gates/read.php: bin/stand-in: exec("$root/bin/stand-in");',
             'config/gates/read.php: bin/stand-in: exec("{$root}/bin/stand-in");',
+            'config/gates/read.php: bin/stand-in: exec($broken . \'/bin/stand-in\');',
             'config/gates/read.php: bin/stand-in: exec($root.\'/bin/stand-in\');',
+            'config/gates/read.php: bin/stand-in: exec($spaced . \'/bin/stand-in\');',
+            'config/gates/read.php: bin/stand-in: exec($tabbed . \'/bin/stand-in\');',
             'config/gates/read.php: bin/stand-in: exec($this->workspace->root . \'/bin/stand-in\');',
+            'config/gates/read.php: bin/stand-in: exec($windows . \'/bin/stand-in\');',
             "config/gates/read.php: bin/tools/stand-in: require 'bin/tools/stand-in';",
             $excused[0].': '.$excused[1].': '.$excused[2],
             $excused[0].": bin/stand-in: require 'bin/stand-in';",
@@ -299,7 +310,9 @@ final class WorkspaceTest extends SandboxTestCase
         $reads = [];
         foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates'])->ignoreDotFiles(false) as $file) {
             $relative = substr($file->getPathname(), strlen($home) + 1);
-            foreach (explode("\n", self::withoutTheExceptions($relative, $file->getContents())) as $line) {
+            // Because a concatenation may space or break its line before the quoted path, the whitespace between a `.` and a quote that leads into a `/` becomes one space first, so the path reads on the line of its `.` and the one-space form reads as before (decision 1 of round 5).
+            $joined = (string) preg_replace('~\.\s+(?=[\'"]/)~', '. ', self::withoutTheExceptions($relative, $file->getContents()));
+            foreach (explode("\n", $joined) as $line) {
                 foreach (self::scriptsALineReads($line, $scripts) as $script) {
                     $reads[] = [$relative, $script, trim($line)];
                 }
