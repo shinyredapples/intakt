@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Build\Contract\ParkedQuestions;
-use Intakt\Core\Build\Contract\ParkedTask;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
@@ -65,7 +64,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return ReviewStatus::InReview;
         }
 
-        // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so every other card costs no read more.
+        // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so every other card costs no listing read.
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 
         if (null !== $waiting) {
@@ -85,11 +84,10 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         };
     }
 
-    // From Intakt's own record of the parked question, never a label or the question's text, and only at the head of the newest listing, because a replacement head ends the wait before CI says anything of it. The listing is read only when a question names the pull request, so every other card costs no read more.
+    // From Intakt's own record of the parked question, never a label or the question's text, and only at the head of the newest listing, because a replacement head ends the wait before CI says anything of it. The parked heads of the project come in one read and the listing is read only when a question names the pull request.
     private function questionWaitsAtTheListedHead(string $project, string $change): bool
     {
-        $asked = array_filter(array_map(fn (ParkedTask $task): ?PullRequestHead => $this->questions->of($project, $task->number)?->pullRequestHead, $this->questions->tasksOf($project)));
-        $asked = array_filter($asked, static fn (PullRequestHead $head): bool => ChangeAddress::sameChange($head->change->value, $change));
+        $asked = array_filter($this->questions->headsOf($project), static fn (PullRequestHead $head): bool => ChangeAddress::sameChange($head->change->value, $change));
 
         if ([] === $asked) {
             return false;

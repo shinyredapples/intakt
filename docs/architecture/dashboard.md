@@ -171,7 +171,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The shared status (below) reads only the id, change, state, `published_status`, `published_status_at` and `published_at` columns of a change's rounds, once per current review, and writes nothing, also for a round published before its status was kept, so no board read selects a stored diff (test `BoardCardsOnSqliteTest`, which counts each kind of read).
 
-  Every status read also reads the project's parked tasks, one query for the list and one per parked task ([parked questions](#parked-questions-in-the-shared-status)). For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
+  Every status read also reads the project's parked heads in one query, whatever the number of parked tasks ([parked questions](#parked-questions-in-the-shared-status)). For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
 
   `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran.
 
@@ -249,9 +249,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `BoardCardsOnSqliteTest` covers published pull requests on SQLite: a request for changes with a P1, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. With watcher CI lines, a request for changes with red CI (a pending line appended before the red one in the same second) and an approval whose CI turned red are in In review, and an approval whose red CI a newer pending line replaced is in Done.
 
-  It also parks a rework question with `ParkedTasks` on the listed head before the first round, and on the head of a published request for changes: the shared status, the label on one recording fake forge and the card wait on you, then move on together at the next reconciliation after `ParkedTasks::clear()`, on the same head. A question on a head the listing replaced leaves the card In review.
+  All of these CI cases keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
 
-  All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
+  It also parks a rework question with `ParkedTasks` on the listed head before the first round, and on the head of a published request for changes: the shared status, the label on one recording fake forge and the card wait on you, then move on together at the next reconciliation after `ParkedTasks::clear()`, on the same head. A question on a head the listing replaced leaves the card In review.
 
   It also gives a protected head whose `owner_asked` line is on the listed head the same label and card, and the owner's approval of that head (an `owner_approved_head` line naming the ask's round) moves both on to Done at the same head, without a new head ([Review flow](review-flow.md#the-status-of-a-protected-head), `WatchTickOverRecordedGitHubTest`).
 
