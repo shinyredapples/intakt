@@ -85,6 +85,12 @@ final readonly class ReviewBoundLedger implements Ledger
         return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
+    // Allowed, because a page holds at most its limit of rows, however large the ledger grows.
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return $this->ledger->readOfKindAfter($kind, $after, $limit);
+    }
+
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->ledger->readMentioning($texts);

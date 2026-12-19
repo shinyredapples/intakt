@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Tests\Support\EventsReadAfter;
 use LogicException;
 use Override;
 use Symfony\Component\Clock\MockClock;
@@ -95,6 +96,12 @@ final class RecordingLedger implements Ledger
     {
         // Ids are made per read, so no id it was given can name one of its rows.
         return new RecordedEvents([]);
+    }
+
+    #[Override]
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return new EventsReadAfter($this->readOfKind($kind))->read($after, $limit);
     }
 
     #[Override]

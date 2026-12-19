@@ -92,6 +92,12 @@ final class InMemoryLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return new RecordedEvents([]);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return new RecordedEvents([]);
