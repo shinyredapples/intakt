@@ -549,8 +549,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testTheBuildJobGetsNoExcerptTheLaneRecordedForAnOlderHead(): void
     {
         $this->openedHere();
-        $this->sentBackWithExcerpt('0000000000000000000000000000000000000000', 5, new RedactedCiExcerpt('Run tests', 'Error: an older head failed'));
         $this->sentBackForRedCi(self::HEAD, 2);
+        $this->sentBackWithExcerpt('0000000000000000000000000000000000000000', 5, new RedactedCiExcerpt('Run tests', 'Error: an older head failed'));
 
         $this->rework();
 

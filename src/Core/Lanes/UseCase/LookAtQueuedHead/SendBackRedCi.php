@@ -52,7 +52,17 @@ final readonly class SendBackRedCi
             return;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt))));
+        $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, $failedJobs, $cause));
+    }
+
+    private function sentBackAtomically(ReviewLaneHead $red, int $look, FailedJobsResult $failedJobs, RedCiCause $cause): bool
+    {
+        return $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($this->recordOf($red, $failedJobs, $cause)));
+    }
+
+    private function recordOf(ReviewLaneHead $red, FailedJobsResult $failedJobs, RedCiCause $cause): RedCiSentBack
+    {
+        return new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt);
     }
 
     private function failedJobsOf(ReviewLaneHead $red, CiState $ci): ?FailedJobsResult

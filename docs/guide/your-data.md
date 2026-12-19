@@ -39,7 +39,7 @@ Here is what Intakt keeps, and for how long.
 | **The log** | written to the service output (the journal, or `docker logs`), warnings and errors only unless you raise the level; how long it lasts is up to the journal or Docker, not Intakt | Set with `INTAKT_LOG_LEVEL`. Secrets Intakt knows about are written as `[redacted]`. |
 | **CI logs** | on GitHub, 90 days by default | Intakt stores at most a short, redacted excerpt (below). Change the time in the repository's Actions settings on GitHub. |
 
-Deleting a conversation never touches the ledger. For a red head, the ledger holds the head, when Intakt looks again and how many CI jobs failed. When Intakt's check of the workflows finds them safe, it also keeps a short, redacted part of the failed step's log for the builder, for good. The copy in the builder's conversation follows the 30 days.
+Deleting a conversation never touches the ledger. For a red head, the ledger holds the head, when Intakt looks again and how many CI jobs failed. When Intakt's check of the workflows finds them safe, it also keeps a short, redacted part of the failed step's log for the builder, for good. The ledger copy stays when a conversation expires.
 
 Also, when a head or main fails Intakt's own start-up check, the ledger keeps the reason for the failure, which can include output of the tools Intakt ran (with known secrets redacted); that stays for good.
 
