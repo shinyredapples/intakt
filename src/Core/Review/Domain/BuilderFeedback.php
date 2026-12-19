@@ -28,7 +28,7 @@ final readonly class BuilderFeedback
         return $builders;
     }
 
-    // A request without entries stays the builder's to answer.
+    // Not on an empty act list alone, because a request for changes without any entry stays the builder's to answer.
     /**
      * @param list<Finding> $actList
      */
