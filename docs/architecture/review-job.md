@@ -253,11 +253,11 @@ So the tool uses the one way the app already sees the running job: its output fo
 
    A cut output is withheld whole, the marker and a fixed note in its place, when a held value or a secret of the job's login can be spelled past those 16 KiB (`Redaction::LONGEST_HELD`): longer than that, or holding a character JSON may escape, since any number of backslashes may spell it (`HeldCredentialSpans::spelledWithin()`). The job's login is a `Redactor` itself (`ReviewJobRequest::loginRedaction()`), so the secrets it redacts are the ones this check weighs.
 
+   A cut output is withheld too when the kept bytes and the tail together hold a private key's end line with no begin line before it, or cannot be matched, since a key cut before its begin line is no shape Redaction finds.
+
    A watcher canary passes or fails on its raw outcome; only a failure's reason is redacted or withheld, so withholding never turns a passing canary into a failed one.
 
-   It is withheld too when its shown part holds a private key's end line with no begin line before it, since a key cut before its begin line is no shape Redaction finds.
-
-   `Redaction` finds private-key blocks in the text as it is before it looks for headers, so a header whose value starts a key cannot mask the begin line and leave the key's body.
+   `Redaction` builds its views (the text, and the text with held credentials masked), then finds private-key blocks in the original text before it looks for headers in each view, so a header whose value starts a key cannot mask the begin line and leave the key's body.
 
 The probe runs in the sandbox's throwaway export of the head, so nothing it writes reaches the branch or the job's read-only checkout.
 
