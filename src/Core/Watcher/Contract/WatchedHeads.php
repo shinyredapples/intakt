@@ -105,7 +105,7 @@ final readonly class WatchedHeads
         $opened = false;
         $red = false;
 
-        foreach ($this->ledger->readOfKindsMentioning($mentions,LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
+        foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
             if (!$counts($line)) {
                 continue;
             }
