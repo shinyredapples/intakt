@@ -690,6 +690,63 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame('audit', $this->soleFailedGate());
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function suiteResultsThatDisagreeWithTheirFailedRun(): iterable
+    {
+        yield 'a pass' => ['success'];
+        yield 'a cancel' => ['cancelled'];
+        yield 'a timeout' => ['timed_out'];
+    }
+
+    #[DataProvider('suiteResultsThatDisagreeWithTheirFailedRun')]
+    public function testTheGateRunsOwnSuiteDisagreeingWithItsFailureTakesTheSoleFailedGateAway(string $conclusion): void
+    {
+        $this->answers = [
+            ...$this->candidateFailing($this->fixture('audit_failed.log')),
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'check_suite_id' => 7001]]),
+            'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7001, $conclusion)]),
+        ];
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testAPassingSuiteNoRunLinksLeavesTheSoleFailedGate(): void
+    {
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7002, 'success')])];
+
+        self::assertSame('audit', $this->soleFailedGate());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function siblingStepsThatDidNotPass(): iterable
+    {
+        yield 'a cancelled second gate step' => [['name' => 'Run the gates', 'number' => 13, 'status' => 'completed', 'conclusion' => 'cancelled']];
+        yield 'a completed step without its conclusion' => [['name' => 'Remove the gate container', 'number' => 13, 'status' => 'completed', 'conclusion' => null]];
+    }
+
+    /**
+     * @param array<string, mixed> $sibling
+     */
+    #[DataProvider('siblingStepsThatDidNotPass')]
+    public function testASiblingStepThatDidNotPassTakesTheSoleFailedGateAway(array $sibling): void
+    {
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'jobs/822' => $this->listing('jobs', [[...$this->job(9822, 822, 'failure'), 'steps' => [$this->gateStep('failure'), $sibling]]])];
+
+        self::assertNull($this->soleFailedGate());
+    }
+
+    public function testASkippedSiblingStepLeavesTheSoleFailedGate(): void
+    {
+        $skipped = ['name' => 'Remove the gate container', 'number' => 13, 'status' => 'completed', 'conclusion' => 'skipped'];
+        $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'jobs/822' => $this->listing('jobs', [[...$this->job(9822, 822, 'failure'), 'steps' => [$this->gateStep('failure'), $skipped]]])];
+
+        self::assertSame('audit', $this->soleFailedGate());
+    }
+
     public function testTheAuditFailingBesideTheTestsIsNoSoleFailedGate(): void
     {
         $this->answers = $this->candidateFailing($this->summaryLog('{"result":"fail","failed":["audit","tests"]}'));

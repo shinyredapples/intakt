@@ -54,7 +54,7 @@ final readonly class GitHubCiJobs
         return $this->runsOf($repository, $head, []);
     }
 
-    // A failed suite is explained only by a failed run at the head that links it, because that run's own failure is what the gate summaries read. A suite no run links is another app's check, and a failed suite whose run passed or still runs disagrees with its run; neither failure can be named (a cancel or a stale suite too). Linked through every run at the head, because the suites at a commit are shared by every pull request with that head.
+    // A failed suite is explained only when it is itself the failure of a failed run at the head that links it, because that run's own failure is what the gate summaries read. A suite no run links is another app's check, and a linked suite that disagrees with its failed run (passed, cancelled, timed out or still going) is a result of its own; neither can be named. Linked through every run at the head, because the suites at a commit are shared by every pull request with that head.
     /**
      * @param list<array<mixed>> $runsAtHead
      *
@@ -62,13 +62,10 @@ final readonly class GitHubCiJobs
      */
     public function hasFailedSuiteNoFailedRunExplains(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
     {
-        $explained = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, $this->failed(...)));
+        $ofFailedRuns = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, $this->failed(...)));
         $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
 
-        return array_any($suites, fn (array $suite): bool => strtolower($this->text($suite, 'head_sha')) === $head->hash
-            && !in_array($this->positive($suite, 'id'), $explained, true)
-            && 'completed' === $this->text($suite, 'status')
-            && !in_array($this->text($suite, 'conclusion'), self::NO_FAILURE, true));
+        return array_any($suites, fn (array $suite): bool => $this->suiteIsUnexplained($suite, $head, $ofFailedRuns));
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
@@ -407,6 +404,25 @@ final readonly class GitHubCiJobs
     private function createdAt(array $entry): DateTimeImmutable
     {
         return $this->moments->parse($this->text($entry, 'created_at'));
+    }
+
+    /**
+     * @param array<mixed> $suite
+     * @param list<mixed>  $ofFailedRuns
+     *
+     * @throws ForgeReadFailed
+     */
+    private function suiteIsUnexplained(array $suite, CommitId $head, array $ofFailedRuns): bool
+    {
+        if (strtolower($this->text($suite, 'head_sha')) !== $head->hash) {
+            return false;
+        }
+        $completed = 'completed' === $this->text($suite, 'status');
+        if (in_array($this->positive($suite, 'id'), $ofFailedRuns, true)) {
+            return !$completed || 'failure' !== $this->text($suite, 'conclusion');
+        }
+
+        return $completed && !in_array($this->text($suite, 'conclusion'), self::NO_FAILURE, true);
     }
 
     /**

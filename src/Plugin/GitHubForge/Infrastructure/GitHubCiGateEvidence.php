@@ -278,13 +278,10 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
             return [];
         }
 
-        $steps = $this->stepsOf($job);
-        // More than one failed gate step leaves the later ones unread, because the gate's summary is read for one step only.
-        if (count(array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && self::FAILED === ($step['conclusion'] ?? null))) > 1) {
-            return null;
-        }
-        $otherStepFailed = array_any($steps, static fn (array $step): bool => self::GATE_STEP !== $step['name'] && !in_array($step['conclusion'] ?? null, [null, ...GitHubCiJobs::NO_FAILURE], true));
-        $gateStep = self::FAILED === $conclusion && !$otherStepFailed ? $this->failedGateStepOf($job) : null;
+        // Exactly one step that did not pass, and it the failed gate step, because the gate's summary answers for that one step only: a second gate step, a cancel or a step completed without its conclusion is a result of its own.
+        $notPassed = array_values(array_filter($this->stepsOf($job), static fn (array $step): bool => !in_array($step['conclusion'] ?? null, GitHubCiJobs::NO_FAILURE, true)));
+        $onlyTheGateFailed = 1 === count($notPassed) && self::GATE_STEP === $notPassed[0]['name'] && self::FAILED === ($notPassed[0]['conclusion'] ?? null);
+        $gateStep = self::FAILED === $conclusion && $onlyTheGateFailed ? $this->failedGateStepOf($job) : null;
         $gates = $gateStep instanceof GateStepWindow ? $this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep) : [];
 
         return [] === $gates ? null : $gates;
