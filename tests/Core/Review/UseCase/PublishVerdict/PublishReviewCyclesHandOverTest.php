@@ -97,6 +97,61 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame([self::COMMENT, self::STATUS, self::STATUS], array_column($this->github->writes, 0));
     }
 
+    public function testARedeliveryFindsTheStatusOnALaterPageAndWritesNoSecondStatus(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $this->github->otherStatusContexts = 100;
+
+        $handler($this->handOver());
+        $handler($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
+    public function testARedeliveryFindsTheStatusOnTheTenthAndLastPage(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $this->github->otherStatusContexts = 999;
+
+        $handler($this->handOver());
+        $handler($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
+    public function testStatusesListedOnMoreThanTenPagesFailThePublicationWithoutWritingAStatus(): void
+    {
+        $this->github->otherStatusContexts = 1001;
+
+        $this->expectException(ForgeWriteFailed::class);
+        try {
+            $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+        } finally {
+            self::assertSame([self::COMMENT], array_column($this->github->writes, 0));
+        }
+    }
+
+    public function testADeliveryAfterTheHeadWasHandedOverAgainForAMissedCiStartGetsNoWrite(): void
+    {
+        $this->fixture->clock->sleep(60);
+        $this->recordMissedCiStart();
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[], ['info']], [$this->github->writes, array_column($this->log->cleanLogs(), 0)]);
+    }
+
+    public function testAHeadHandedOverAtTheLimitAfterAMissedCiStartIsPublished(): void
+    {
+        $this->recordMissedCiStart();
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOver();
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
     public function testAnUnreadableStatusFailsThePublicationWithoutWritingAStatus(): void
     {
         $this->github->statusesUnreadable = true;
@@ -272,6 +327,12 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
     {
         $payload = json_encode(['project' => 'alpha', 'change' => $change, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 4, 'limit' => 4], JSON_THROW_ON_ERROR);
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, 'alpha'))->succeeded());
+    }
+
+    private function recordMissedCiStart(): void
+    {
+        $payload = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'ci_never_started'], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CiStartHandedOver, $payload, 'alpha'))->succeeded());
     }
 
     private function publishedVerdictOnTheHead(): void

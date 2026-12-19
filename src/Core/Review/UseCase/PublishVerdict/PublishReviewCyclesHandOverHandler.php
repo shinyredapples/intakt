@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
@@ -61,6 +62,13 @@ final readonly class PublishReviewCyclesHandOverHandler
             return;
         }
 
+        // Dropped, because a head handed over again since, for a CI run that never started, keeps that path, which publishes nothing.
+        if (LedgerEventKind::ReviewCyclesHandedOver !== $handedOver->event->kind) {
+            $this->logger->info('The head {head} of {project} was handed over again because its CI never started, so the hand-over at the review cycle limit is not published.', ['head' => $command->head, 'project' => $command->project, 'change' => $command->change]);
+
+            return;
+        }
+
         // Dropped, because a verdict on the head after its hand-over is the answer its caller acts on.
         if ($this->answeredAfter($command, $handedOver)) {
             $this->logger->info('The head {head} of {project} has a verdict published after its hand-over, so the hand-over is not published.', ['head' => $command->head, 'project' => $command->project, 'change' => $command->change]);
@@ -73,10 +81,11 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
     }
 
+    // Both kinds in append order, so the newest hand-over of the head decides its cause, whichever kind it is.
     private function handOverOf(PublishReviewCyclesHandOver $command): ?RecordedEvent
     {
         $newest = null;
-        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::ReviewCyclesHandedOver, $command->project) as $recorded) {
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver) as $recorded) {
             $newest = $this->names($recorded, $command) ? $recorded : $newest;
         }
 
@@ -91,7 +100,7 @@ final readonly class PublishReviewCyclesHandOverHandler
             return false;
         }
 
-        return is_array($payload) && $command->change === ($payload['change'] ?? null) && $command->head === ($payload['head'] ?? null);
+        return is_array($payload) && $command->project === ($payload['project'] ?? null) && $command->change === ($payload['change'] ?? null) && $command->head === ($payload['head'] ?? null);
     }
 
     // Any spelling of the change, because a hand-over names the change as the lane queued it, and a verdict on its head after the hand-over is the newer answer.

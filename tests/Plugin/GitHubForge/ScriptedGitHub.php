@@ -82,6 +82,9 @@ final class ScriptedGitHub
     // Answers a read of a commit's combined status with a 502, because a status that could not be read must never count as missing.
     public bool $statusesUnreadable = false;
 
+    // Contexts of other checks listed before Intakt's on every commit, so a test can push Intakt's status past the first page of a combined status.
+    public int $otherStatusContexts = 0;
+
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
 
@@ -210,7 +213,7 @@ final class ScriptedGitHub
         }
 
         if (1 === preg_match('~/commits/([0-9a-f]+)/status$~', $path, $commit)) {
-            return $this->combinedStatus($commit[1]);
+            return $this->combinedStatus($commit[1], $url);
         }
 
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
@@ -250,20 +253,29 @@ final class ScriptedGitHub
         return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
-    // Only the newest status of each context, because GitHub's combined status lists them so and a hand-over must judge by what a reader sees.
-    private function combinedStatus(string $commit): ResponseInterface
+    // Only the newest status of each context, and paged with a `Link` header as GitHub pages it, because a hand-over must judge by what a reader sees, on whichever page it is.
+    private function combinedStatus(string $commit, string $url): ResponseInterface
     {
         if ($this->statusesUnreadable) {
             return new MockResponse('{"message":"Bad gateway"}', ['http_code' => 502]);
         }
 
         $newest = [];
+        for ($other = 1; $other <= $this->otherStatusContexts; ++$other) {
+            $newest['ci/other-'.$other] = ['context' => 'ci/other-'.$other, 'state' => 'success', 'description' => 'Passed'];
+        }
+
         foreach ($this->statuses[$commit] ?? [] as $status) {
             $context = $status['context'] ?? null;
             $newest[is_string($context) ? $context : ''] = $status;
         }
 
-        return new MockResponse(json_encode(['sha' => $commit, 'statuses' => array_values($newest)], JSON_THROW_ON_ERROR), ['http_code' => 200]);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $size = max(1, (int) ($query['per_page'] ?? 30));
+        $page = max(1, (int) ($query['page'] ?? 1));
+        $headers = count($newest) > $page * $size ? ['link' => sprintf('<%s?per_page=%d&page=%d>; rel="next"', (string) parse_url($url, PHP_URL_PATH), $size, $page + 1)] : [];
+
+        return new MockResponse(json_encode(['sha' => $commit, 'total_count' => count($newest), 'statuses' => array_slice(array_values($newest), ($page - 1) * $size, $size)], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $headers]);
     }
 
     /**
