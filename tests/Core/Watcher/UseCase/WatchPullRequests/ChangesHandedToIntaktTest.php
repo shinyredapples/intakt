@@ -477,10 +477,10 @@ final class ChangesHandedToIntaktTest extends KernelTestCase
         new ChangesHandedToIntakt($ledger, new WatcherLedger(new InMemoryLedger()), $this->authorship, $this->logger, $this->commands)->recognizeAmong('alpha', []);
     }
 
-    // Because each recognition kind holds a line for every pull request the install ever saw, and a tick that read them whole ran out of memory once the ledger grew (#5270).
+    // Because each recognition kind holds a line for every pull request the install ever saw, and a tick that read them whole ran out of memory once the ledger grew (#5270); the others begin with the listed number, so a mention that did not end at it would read them all.
     public function testATickReadsOnlyTheRecognitionLinesOfItsListedPullRequests(): void
     {
-        foreach (range(200, 219) as $number) {
+        foreach ([...range(70, 79), ...range(700, 709)] as $number) {
             $other = 'https://github.com/acme/widgets/pull/'.$number;
             $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/'.$number, 'head' => str_repeat('a', 40), 'change' => $other, 'opening' => 'created']);
             $this->record(LedgerEventKind::ChangeHandedToIntakt, ['project' => 'alpha', 'change' => $other, 'head' => str_repeat('a', 40)]);

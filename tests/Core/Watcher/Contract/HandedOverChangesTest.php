@@ -81,10 +81,10 @@ final class HandedOverChangesTest extends TestCase
         self::assertTrue($this->handed()->isHandedToIntakt('alpha', 'widgets#7'));
     }
 
-    // Because the hand-over kind holds a line for every pull request the install ever handed over (#5270).
+    // Because the hand-over kind holds a line for every pull request the install ever handed over (#5270); the others begin with the change's number, so a mention that did not end at it would read them all.
     public function testALookupReadsOnlyTheHandOverLinesOfTheChange(): void
     {
-        foreach (range(200, 219) as $number) {
+        foreach ([...range(70, 79), ...range(700, 709)] as $number) {
             $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', 'https://github.com/acme/widgets/pull/'.$number);
         }
         $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', self::PULL);

@@ -26,13 +26,13 @@ final readonly class WatchedHeads
     // Only the newest CI line counts, picked by append order, because a pending or queued line written in the red line's second still replaces it. It must come after the round's own start line in append order, because the ledger keeps a line's time to the second, so only that order tells a red line from just before the opening from one just after it in the same second. A round without its start line (the opening writes it in the round's own transaction) cannot be placed, so it keeps its publication's status.
     public function isRedSince(string $project, string $change, string $round): bool
     {
-        return $this->redAfter($change, $round, fn (RecordedEvent $line): bool => $this->counts($line, $project, $change));
+        return $this->redAfter(ChangeMentions::of($project, $change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $project, $change));
     }
 
     // Only the listed head's CI lines count, because a head listed again is not red for the red CI of the head listed between.
     public function isListedHeadRedSince(ListedHead $listed, string $round): bool
     {
-        return $this->redAfter($listed->change, $round, fn (RecordedEvent $line): bool => $this->counts($line, $listed->project, $listed->change)
+        return $this->redAfter(ChangeMentions::of($listed->project, $listed->change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $listed->project, $listed->change)
             && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
     }
 
@@ -41,7 +41,7 @@ final readonly class WatchedHeads
     {
         $open = null;
 
-        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead) as $line) {
+        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($project, $change), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead) as $line) {
             if ($this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head')) {
                 $open = $this->awaitedAfter($line, $open);
             }
@@ -78,14 +78,6 @@ final readonly class WatchedHeads
         return array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head')));
     }
 
-    // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
-    private function mentionOf(string $change): Mentions
-    {
-        $number = ChangeAddress::pullRequestNumber($change);
-
-        return new Mentions(null === $number ? '"change":'.json_encode($change, JSON_THROW_ON_ERROR) : trim(json_encode('/pull/'.$number, JSON_THROW_ON_ERROR), '"'));
-    }
-
     // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
     private function counts(RecordedEvent $line, string $project, string $change): bool
     {
@@ -108,12 +100,12 @@ final readonly class WatchedHeads
     /**
      * @param Closure(RecordedEvent): bool $counts
      */
-    private function redAfter(string $change, string $round, Closure $counts): bool
+    private function redAfter(Mentions $mentions, string $round, Closure $counts): bool
     {
         $opened = false;
         $red = false;
 
-        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
+        foreach ($this->ledger->readOfKindsMentioning($mentions,LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
             if (!$counts($line)) {
                 continue;
             }
