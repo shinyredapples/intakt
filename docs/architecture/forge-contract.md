@@ -451,11 +451,13 @@ The retry is the one exception to the once-per-head start above: it lets a head 
 
 `Core/Watcher/UseCase/RetryReview` holds `intakt:review:retry <change> [<head>]` (`RetryReviewCommand`, `RetryReview`). It finds the one watched project whose last recorded listing (`FindChangedPullRequests::openOf()`) names the change (`ChangeAddress::sameChange()`), then works under that project's listing lock (`whileListing()`; a running listing is the refusal `ReviewRetryRefused::listingInProgress`). There it reads the open head again, refuses a named head that is not it, and asks `Review/Contract/ReviewRetries` ([Retrying a head](review-flow.md#retrying-a-head)).
 
+It refuses a head without a `watcher_started_round` row (`noRoundStarted`), because only that row carries the ask to the start, and a row neither stale nor `round_ended` (`roundRunning`), because that round still holds its slot.
+
 In one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
-In that tick a row with `retry_requested` counts as replaceable, like a stale one and only once its queued line is recorded: `hasStartedAt()` is false, so `offerEach()` queues the head in the review lane again, and the start runs the whole admission, slot, cycle, budget and boot path. Inside `startOnce()`'s transaction `StartedRounds` asks `ReviewRetries` again. For an admitted head that runs within `startWithCyclesLeft()`, so the change's publications are held.
+In that tick an ended row with `retry_requested` counts as replaceable, like a stale one and only once its queued line is recorded (`StartedRound::isReplaceable()`): `hasStartedAt()` is false, so `offerEach()` queues the head in the review lane again, and the start runs the whole admission, slot, cycle, budget and boot path. Inside `startOnce()`'s transaction `StartedRounds` asks `ReviewRetries` again. For an admitted head that runs within `startWithCyclesLeft()`, so the change's publications are held.
 
-A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+Every row with the flag is checked, a stale one too. A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
 
 After the tick, the command reads the row again: a new round id is started, a cleared flag on the old round is the refusal `verdictPublishedSince`, and anything else waits for a later tick. Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications between the ask and the tick).
 

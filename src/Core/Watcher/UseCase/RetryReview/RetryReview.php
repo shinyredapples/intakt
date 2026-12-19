@@ -80,17 +80,26 @@ final readonly class RetryReview
             throw ReviewRetryRefused::verdictStands($open, $verdict);
         }
 
-        $stored = $this->rounds->roundAt($project, $open);
+        $stored = $this->retriedRound($project, $open);
         $this->entities->wrapInTransaction(function () use ($project, $open, $stored): void {
-            if ($stored instanceof StartedRound) {
-                $this->rounds->requestRetry($stored);
-            }
-
+            $this->rounds->requestRetry($stored);
             $this->pending->enqueue($project, [$open]);
         });
-        $this->logger->info('A fresh review round was asked for a head.', ['project' => $project, 'change' => $open->id->value, 'head' => $open->head->hash, 'replaces' => $stored?->roundId()]);
+        $this->logger->info('A fresh review round was asked for a head.', ['project' => $project, 'change' => $open->id->value, 'head' => $open->head->hash, 'replaces' => $stored->roundId()]);
 
-        return new RetriedHead($project, $open, $stored?->roundId());
+        return new RetriedHead($project, $open, $stored->roundId());
+    }
+
+    // Only a round the watcher started and that has ended (or whose head moved and returned), because the ask lives on that round's row and the start reads the verdict again only for a row that carries it; a running round would lose its row and its review slot to the fresh one.
+    private function retriedRound(string $project, OpenChange $open): StartedRound
+    {
+        $stored = $this->rounds->roundAt($project, $open) ?? throw ReviewRetryRefused::noRoundStarted($open);
+
+        if (!$stored->isStale() && !$stored->ended) {
+            throw ReviewRetryRefused::roundRunning($open, $stored->roundId());
+        }
+
+        return $stored;
     }
 
     private function openIn(string $project, string $change): ?OpenChange

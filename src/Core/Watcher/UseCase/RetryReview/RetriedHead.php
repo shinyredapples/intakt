@@ -14,7 +14,7 @@ final readonly class RetriedHead
     public function __construct(
         public string $project,
         public OpenChange $head,
-        public ?string $replaced,
+        public string $replaced,
         public ?string $fresh = null,
     ) {
     }

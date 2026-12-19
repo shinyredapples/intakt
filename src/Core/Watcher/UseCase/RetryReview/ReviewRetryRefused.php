@@ -34,6 +34,16 @@ final class ReviewRetryRefused extends RuntimeException implements ReportableFai
         return new self(sprintf('Head %s of %s has %s, so no round starts: a retry replaces only a head without a published verdict or with error.', $open->head->hash, $open->id->value, $verdict->describe()));
     }
 
+    public static function noRoundStarted(OpenChange $open): self
+    {
+        return new self(sprintf('The watcher has started no round on head %s of %s, so there is none to retry; it starts the first one once the head is due.', $open->head->hash, $open->id->value));
+    }
+
+    public static function roundRunning(OpenChange $open, string $round): self
+    {
+        return new self(sprintf('Review round %s on head %s of %s has not ended, so no round starts; retry once it has ended.', $round, $open->head->hash, $open->id->value));
+    }
+
     public static function verdictPublishedSince(OpenChange $open): self
     {
         return new self(sprintf('A verdict on head %s of %s was published before the fresh round could start, so none started.', $open->head->hash, $open->id->value));

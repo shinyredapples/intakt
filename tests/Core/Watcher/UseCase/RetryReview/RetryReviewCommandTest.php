@@ -124,6 +124,30 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertSame([$this->first, 1], [$this->roundOfTheHead(), $this->storedRounds()]);
     }
 
+    // A running round still holds its review slot and may still publish, so a fresh round must not take its row.
+    public function testAHeadWhoseRoundHasNotEndedIsRefused(): void
+    {
+        $this->entities()->getConnection()->executeStatement('UPDATE watcher_started_round SET round_ended = ?', [false], ['boolean']);
+
+        $tester = $this->retry([self::CHANGE]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('has not ended', $tester->getDisplay());
+        self::assertSame([$this->first, 1, false], [$this->roundOfTheHead(), $this->storedRounds(), $this->storedRound()->retryWasRequested()]);
+    }
+
+    // The ask lives on the watcher's row, so a head without one could not carry it to the start that reads the verdict again.
+    public function testAHeadTheWatcherStartedNoRoundOnIsRefused(): void
+    {
+        $this->entities()->getConnection()->executeStatement('DELETE FROM watcher_started_round');
+
+        $tester = $this->retry([self::CHANGE, $this->head]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('started no round', $tester->getDisplay());
+        self::assertSame([0, 1], [$this->startedRows(), $this->storedRounds()]);
+    }
+
     public function testAPullRequestNoWatchedProjectListsIsRefused(): void
     {
         $tester = $this->retry(['99']);
@@ -147,22 +171,22 @@ final class RetryReviewCommandTest extends KernelTestCase
     // Forced order, because the verdict must land after the command read the head as unpublished and before the tick starts the fresh round.
     public function testAVerdictPublishedAfterTheAskKeepsItsRoundAndStartsNone(): void
     {
-        $retry = $this->retryReviewPublishingBeforeTheTick(HeadStatus::Success);
+        $this->assertRefusedByAVerdictPublishedSince($this->retryReviewBeforeTheTick(fn () => $this->publish(HeadStatus::Success)));
+    }
 
-        try {
-            $retry->retry(self::CHANGE, null);
-            self::fail('A retry whose head got a verdict meanwhile must be refused.');
-        } catch (ReviewRetryRefused $refused) {
-            self::assertStringContainsString('was published before the fresh round could start', $refused->getMessage());
-        }
-
-        self::assertSame([$this->first, 1, false], [$this->roundOfTheHead(), $this->storedRounds(), $this->storedRound()->retryWasRequested()]);
+    // Forced order with the row found stale as well, because a head that moved away and returned since the ask must not let its stale row hide the verdict.
+    public function testAVerdictPublishedAfterTheAskKeepsTheRoundOfAHeadThatMovedAndReturned(): void
+    {
+        $this->assertRefusedByAVerdictPublishedSince($this->retryReviewBeforeTheTick(function (): void {
+            $this->entities()->getConnection()->executeStatement('UPDATE watcher_started_round SET stale = ?', [true], ['boolean']);
+            $this->publish(HeadStatus::Failure);
+        }));
     }
 
     // Forced order with an error published meanwhile, because the same guard must still let the fresh round start then.
     public function testAnErrorPublishedAfterTheAskStillLetsTheFreshRoundStart(): void
     {
-        $retried = $this->retryReviewPublishingBeforeTheTick(HeadStatus::Error)->retry(self::CHANGE, null);
+        $retried = $this->retryReviewBeforeTheTick(fn () => $this->publish(HeadStatus::Error))->retry(self::CHANGE, null);
 
         self::assertSame([$this->first, $this->roundOfTheHead()], [$retried->replaced, $retried->fresh]);
         self::assertNotSame($this->first, $this->roundOfTheHead());
@@ -241,17 +265,32 @@ final class RetryReviewCommandTest extends KernelTestCase
         return $tester;
     }
 
-    private function retryReviewPublishingBeforeTheTick(HeadStatus $status): RetryReview
+    private function assertRefusedByAVerdictPublishedSince(RetryReview $retry): void
+    {
+        try {
+            $retry->retry(self::CHANGE, null);
+            self::fail('A retry whose head got a verdict meanwhile must be refused.');
+        } catch (ReviewRetryRefused $refused) {
+            self::assertStringContainsString('was published before the fresh round could start', $refused->getMessage());
+        }
+
+        self::assertSame([$this->first, 1, false], [$this->roundOfTheHead(), $this->storedRounds(), $this->storedRound()->retryWasRequested()]);
+    }
+
+    /**
+     * @param Closure(): void $meanwhile
+     */
+    private function retryReviewBeforeTheTick(Closure $meanwhile): RetryReview
     {
         $bus = $this->service(MessageBusInterface::class);
-        $publishing = new readonly class($bus, fn () => $this->publish($status)) implements MessageBusInterface {
-            public function __construct(private MessageBusInterface $bus, private Closure $publish)
+        $publishing = new readonly class($bus, $meanwhile) implements MessageBusInterface {
+            public function __construct(private MessageBusInterface $bus, private Closure $meanwhile)
             {
             }
 
             public function dispatch(object $message, array $stamps = []): Envelope
             {
-                ($this->publish)();
+                ($this->meanwhile)();
 
                 return $this->bus->dispatch($message, $stamps);
             }
@@ -282,6 +321,11 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertInstanceOf(StartedRound::class, $round);
 
         return $round;
+    }
+
+    private function startedRows(): int
+    {
+        return $this->entities()->getRepository(StartedRound::class)->count([]);
     }
 
     private function storedRounds(): int
