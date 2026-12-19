@@ -458,7 +458,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $line = 'Review cycles used up (4 of 4); handed over to the Maintainer';
         self::assertSame([1, ['cycles' => 6, 'limit' => 4]], [count([...$ledger->readOfKind(LedgerEventKind::ReviewCyclesHandedOver)]), array_slice((array) json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR), 4)]);
         self::assertSame([['comments' => 1, 'statuses' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
-        self::assertSame(['**Review by Intakt** (head 111111111111) '.$line, $line], [strstr((string) ($github->writes[0][1]['body'] ?? ''), "\n", true), $github->writes[1][1]['description'] ?? null]);
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
+        self::assertSame([
+            ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) '.$line."\n\n".$marker]],
+            ['POST '.self::API.'/statuses/'.self::HEAD, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
+        ], $github->writes);
     }
 
     public function testAHandOverCutOffAfterItsCommentGetsOnlyTheMissingStatusOnTheNextDelivery(): void

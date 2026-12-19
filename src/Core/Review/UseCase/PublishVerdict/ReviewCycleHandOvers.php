@@ -18,8 +18,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 // The ledger, not the queued command, says what a delivery publishes, because a command queued for an older hand-over of the head must not publish once a newer one stands, and the setting may have changed since (issue #5292). The caller reads it under the change's publication lock.
 final readonly class ReviewCycleHandOvers
 {
+    // Keyed by ledger event id, because only the operator of an install can confirm the limit a hand-over recorded before the limit was had.
     /**
-     * @param array<string, int> $verifiedLimits the limit an operator confirmed for a hand-over recorded before the limit was, by ledger event id
+     * @param array<string, int> $verifiedLimits
      */
     public function __construct(
         private Ledger $ledger,
@@ -29,7 +30,7 @@ final readonly class ReviewCycleHandOvers
     ) {
     }
 
-    // Null when the newest hand-over of exactly this head is a missed CI start, when none is recorded, or when the limit it was handed over at is not known.
+    // Null for a newest hand-over that is a missed CI start, for none, and for an unknown limit, because publishing a guessed or stale limit would tell the caller a wrong final answer.
     public function limitToPublish(PublishReviewCyclesHandOver $command): ?int
     {
         $claim = $this->newestClaimOf($command);

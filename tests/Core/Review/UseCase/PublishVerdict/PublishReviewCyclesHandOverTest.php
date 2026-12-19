@@ -234,7 +234,8 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
         $logs = $this->log->cleanLogs();
-        self::assertSame([[], ['warning'], self::LEGACY_CLAIM, '2026-12-01T09:30:00+00:00'], [$this->github->writes, array_column($logs, 0), $logs[0][2]['event'] ?? null, $logs[0][2]['handed_over_at'] ?? null]);
+        $contexts = array_column($logs, 2);
+        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['2026-12-01T09:30:00+00:00']], [$this->github->writes, array_column($logs, 0), array_column($contexts, 'event'), array_column($contexts, 'handed_over_at')]);
     }
 
     public function testAClaimWhoseRecordedLimitIsNotPositiveWritesNothing(): void
@@ -309,7 +310,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([true, []], [$refused, $this->github->writes]);
     }
 
-    // Given: the lane handed the head over at a limit of 4 and recorded that limit.
+    // A claim at 4 for every test, because each delivery publishes only what the ledger holds for its head.
     protected function setUp(): void
     {
         $this->github = new ScriptedGitHub();
