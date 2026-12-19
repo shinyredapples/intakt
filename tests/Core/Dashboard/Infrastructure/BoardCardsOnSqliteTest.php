@@ -8,7 +8,13 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\ChangeState;
@@ -58,6 +64,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\Uuid;
@@ -79,6 +86,11 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
 #[UsesClass(ReviewStatus::class)]
+#[UsesClass(StoredParkedQuestions::class)]
+#[UsesClass(ParkedTasks::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(BuildQuestion::class)]
+#[UsesClass(PullRequestHead::class)]
 final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
@@ -328,18 +340,61 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame([], $full->cardsIn(BoardColumn::WaitingOnYou));
     }
 
-    // Ledger first and status after the publication, because a board read racing a publication takes them in that order (decision 1 of the fourth round on #4932).
-    public function testAnOpenRoundOfALedgerSnapshotStaysInReviewAfterItsOwnerAskIsPublished(): void
+    // Ledger first and status after the publication, because a board read racing a publication takes them in that order (decision 1 of the fourth round on #4932); the open round then shows the owner ask early, as the label does.
+    public function testAnOpenRoundOfALedgerSnapshotShowsItsOwnerAskPublishedAfterTheSnapshotEarly(): void
     {
         $fixture = new RoundFixture(self::getContainer());
         $judgeAndPublish = $this->openedRound($fixture, []);
         $this->askedAt($fixture, SampleIdentity::HEAD);
         $snapshot = $fixture->ledger()->readInOrder();
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview));
 
         $judgeAndPublish(HeadStatus::Pending);
 
-        self::assertSame([0, 1], [$this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), $this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview)]);
-        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame([1, 1], [$this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)]);
+    }
+
+    // The first round started after the rework run parked its question on the listed head, and one label set across both reconciliations, so the second proves the waiting label is taken off again.
+    public function testAReworkQuestionOnTheListedHeadWaitsOnYouFromTheFirstRoundUntilALaterBuildClearsIt(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->listedAt(self::HEAD_A);
+        $parked = $this->parkedTasks($fixture);
+        $this->reworkQuestionAt($parked, self::HEAD_A);
+        $this->openedRound($fixture, []);
+        $labels = new RecordingStatusLabels(['status:in-review']);
+        $asked = $this->statusLabelAndColumn($fixture, $labels);
+
+        $parked->clear(new BuildRun('alpha', 7, Uuid::v7()->toRfc4122()));
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ['status:waiting-on-you'], BoardColumn::WaitingOnYou], $asked);
+        self::assertSame([ReviewStatus::InReview, ['status:in-review'], BoardColumn::InReview], $this->statusLabelAndColumn($fixture, $labels));
+    }
+
+    public function testAReworkQuestionOnTheHeadOfARequestForChangesWaitsOnYouUntilALaterBuildClearsIt(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
+        $this->listedAt(self::HEAD_A);
+        $parked = $this->parkedTasks($fixture);
+        $this->reworkQuestionAt($parked, self::HEAD_A);
+        $labels = new RecordingStatusLabels(['status:in-review']);
+        $asked = $this->statusLabelAndColumn($fixture, $labels);
+
+        $parked->clear(new BuildRun('alpha', 7, Uuid::v7()->toRfc4122()));
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ['status:waiting-on-you'], BoardColumn::WaitingOnYou], $asked);
+        self::assertSame([ReviewStatus::WithBuilder, ['status:in-review'], BoardColumn::InReview], $this->statusLabelAndColumn($fixture, $labels));
+    }
+
+    public function testAReworkQuestionOnAHeadTheListingReplacedLeavesTheCardInReview(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->listedAt(self::HEAD_B);
+        $this->reworkQuestionAt($this->parkedTasks($fixture), self::HEAD_A);
+        $this->openedRound($fixture, []);
+
+        self::assertSame([ReviewStatus::InReview, ['status:in-review'], BoardColumn::InReview], $this->statusLabelAndColumn($fixture, new RecordingStatusLabels(['status:in-review'])));
     }
 
     // Judged and published between the card read's placement and the read of the shown cards' reviewers, so only the later read could see them; the card stays where it was placed.
@@ -479,6 +534,35 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
 
         return [$recorded->labels, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)];
+    }
+
+    // On the install's connection and ledger, as a build parks and clears a task, so the shared status reads the row the build wrote.
+    private function parkedTasks(RoundFixture $fixture): ParkedTasks
+    {
+        $doctrine = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+
+        return new ParkedTasks(self::getContainer()->get(EntityManagerInterface::class)->getConnection(), $fixture->ledger(), $doctrine, new MockClock('2026-12-15 12:00:00 UTC'));
+    }
+
+    // As a rework run accepted for that head parks its question for the owner.
+    private function reworkQuestionAt(ParkedTasks $parked, string $head): void
+    {
+        $run = new BuildRun('alpha', 7, Uuid::v7()->toRfc4122(), pullRequestHead: new PullRequestHead(new ChangeId(self::PULL), new CommitId($head)));
+
+        $parked->park($run, BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep","drop"],"recommendation":"keep"}'), null);
+    }
+
+    // The shared status, the label one reconciliation leaves on the given set, and the column of the one card, all read after the same state.
+    /**
+     * @return array{?ReviewStatus, list<string>, ?BoardColumn}
+     */
+    private function statusLabelAndColumn(RoundFixture $fixture, RecordingStatusLabels $labels): array
+    {
+        new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $labels)->reconcile('alpha', new ChangeId(self::PULL));
+        $board = $this->everyCardPriced($this->pages()->cardRead());
+
+        return [$fixture->latestStatus()->of('alpha', self::PULL), $labels->labels, array_find(BoardColumn::cases(), static fn (BoardColumn $column): bool => 1 === $board->countOf($column))];
     }
 
     // Shaped as the watcher writes what CI said of the head, because WatchedHeads reads the project and the pull request from the payload.
