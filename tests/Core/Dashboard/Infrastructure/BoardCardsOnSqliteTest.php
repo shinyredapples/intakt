@@ -545,7 +545,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return new ParkedTasks(self::getContainer()->get(EntityManagerInterface::class)->getConnection(), $fixture->ledger(), $doctrine, new MockClock('2026-12-15 12:00:00 UTC'));
     }
 
-    // As a rework run accepted for that head parks its question for the owner.
+    // Parked by a run that names the head, because only a rework run accepted for that head stores one.
     private function reworkQuestionAt(ParkedTasks $parked, string $head): void
     {
         $run = new BuildRun('alpha', 7, Uuid::v7()->toRfc4122(), pullRequestHead: new PullRequestHead(new ChangeId(self::PULL), new CommitId($head)));
@@ -553,7 +553,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $parked->park($run, BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep","drop"],"recommendation":"keep"}'), null);
     }
 
-    // The shared status, the label one reconciliation leaves on the given set, and the column of the one card, all read after the same state.
+    // All three read after the same state, because the label and the column must agree with the shared status.
     /**
      * @return array{?ReviewStatus, list<string>, ?BoardColumn}
      */

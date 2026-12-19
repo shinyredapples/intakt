@@ -662,7 +662,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $roundId = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
         $this->listedAt(self::HEAD_A);
 
-        $this->parkedQuestion(7, 'https://github.com/Acme/Widgets/pull/7/', self::HEAD_A);
+        $this->parkedQuestion('https://github.com/Acme/Widgets/pull/7/', self::HEAD_A);
 
         self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->latestStatus()->of('alpha', self::PULL), $this->latestStatus()->ofRound('alpha', self::PULL, $roundId)]);
     }
@@ -674,13 +674,13 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->listedAt(self::HEAD_A);
         $this->watcherLine(LedgerEventKind::HeadRed, self::PULL, ['head' => self::HEAD_A]);
 
-        $this->parkedQuestion(7, self::PULL, self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
     }
 
     /**
-     * @param array{int, ?string, ?string, string} $question
+     * @param array{?string, ?string, string} $question
      */
     #[DataProvider('questionsThatDoNotWait')]
     public function testAQuestionThatDoesNotNameTheListedHeadLeavesTheStatus(array $question): void
@@ -694,21 +694,21 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{array{int, ?string, ?string, string}}>
+     * @return iterable<string, array{array{?string, ?string, string}}>
      */
     public static function questionsThatDoNotWait(): iterable
     {
-        yield 'a first build question without a pull request' => [[7, null, null, 'alpha']];
-        yield 'a question on another head of the pull request' => [[7, self::PULL, self::HEAD_B, 'alpha']];
-        yield 'a question on pull request 70' => [[7, self::PULL.'0', self::HEAD_A, 'alpha']];
-        yield 'a question of another project' => [[7, self::PULL, self::HEAD_A, 'beta']];
+        yield 'a first build question without a pull request' => [[null, null, 'alpha']];
+        yield 'a question on another head of the pull request' => [[self::PULL, self::HEAD_B, 'alpha']];
+        yield 'a question on pull request 70' => [[self::PULL.'0', self::HEAD_A, 'alpha']];
+        yield 'a question of another project' => [[self::PULL, self::HEAD_A, 'beta']];
     }
 
     public function testAQuestionOnAPullRequestTheListingDoesNotHoldLeavesTheStatus(): void
     {
         $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
 
-        $this->parkedQuestion(7, self::PULL, self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
     }
@@ -717,10 +717,10 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
         $this->listedAt(self::HEAD_A);
-        $this->parkedQuestion(7, self::PULL, self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
 
-        $this->clearedQuestion(7);
+        $this->clearedQuestion();
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
     }
@@ -733,10 +733,10 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
         $this->listedAt(self::HEAD_A);
-        $this->parkedQuestion(7, self::PULL, self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
 
-        $this->clearedQuestion(7);
-        $this->parkedQuestion(7, ...$replacement);
+        $this->clearedQuestion();
+        $this->parkedQuestion(...$replacement);
 
         self::assertSame($status, $this->latestStatus()->of('alpha', self::PULL));
     }
@@ -755,7 +755,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $this->fixture->startAtHead(self::PULL, self::HEAD_A);
         $this->listedAt(self::HEAD_A);
-        $this->parkedQuestion(7, self::PULL, self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
 
         $this->listedAt(self::HEAD_B);
 
@@ -767,19 +767,19 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Stored as the parking writes the row, because the shared status reads it through the Build module's contract as an install does.
-    private function parkedQuestion(int $task, ?string $change, ?string $head, string $project = 'alpha'): void
+    // Task 7 and stored as the parking writes the row, because the shared status reads it through the Build module's contract as an install does.
+    private function parkedQuestion(?string $change, ?string $head, string $project = 'alpha'): void
     {
         $pullRequestHead = null === $change || null === $head ? null : new PullRequestHead(new ChangeId($change), new CommitId($head));
-        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep","drop"],"recommendation":"keep"}'), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')), Uuid::v7()->toRfc4122(), $pullRequestHead);
+        $record = new ParkedTaskRecord($project, 7, BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep","drop"],"recommendation":"keep"}'), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')), Uuid::v7()->toRfc4122(), $pullRequestHead);
 
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
     }
 
-    // As a later run of the task whose build job built deletes it.
-    private function clearedQuestion(int $task): void
+    // Deleted outright, because that is all a later run of the task whose build job built does to the row.
+    private function clearedQuestion(): void
     {
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->delete(ParkedTaskRecord::TABLE, ['project' => 'alpha', 'task' => $task]);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->delete(ParkedTaskRecord::TABLE, ['project' => 'alpha', 'task' => 7]);
     }
 
     // At head A by default, because the owner findings wait only at the head the listing holds.
