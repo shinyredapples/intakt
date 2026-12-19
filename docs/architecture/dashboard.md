@@ -245,9 +245,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   In the same transaction the watcher writes `head_reopened` for each open pull request whose newest `head_forgotten` line no `head_reopened` line names yet (`WatcherLedger::reopenedAmong()`; the reopening carries the close's id as `close`), also on an unchanged listing, so a reopening the release before listed after a rollback is recorded too, and a pull request listed for the first time gets none (`WatchTickOverRecordedGitHubTest`).
 
-  The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
+  The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review unless its status waits on you), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
 
   `BoardCardsOnSqliteTest` covers published pull requests on SQLite: a request for changes with a P1, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. With watcher CI lines, a request for changes with red CI (a pending line appended before the red one in the same second) and an approval whose CI turned red are in In review, and an approval whose red CI a newer pending line replaced is in Done.
+
+  It also parks a rework question with `ParkedTasks` on the listed head before the first round, and on the head of a published request for changes: the shared status, the label on one recording fake forge and the card wait on you, then move on together at the next reconciliation after `ParkedTasks::clear()`, on the same head. A question on a head the listing replaced leaves the card In review.
 
   All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
 
