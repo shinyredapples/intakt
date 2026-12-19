@@ -2513,6 +2513,10 @@ Each of these is marked as untrusted text with its source (`task`, `decisions`, 
 
 A task, CI log excerpt or pull request text longer than 100000 bytes is cut to at most 100000 bytes, ending a little earlier when needed so no character is split, and Intakt's own note after the marked text says how much was left out.
 
+Both builds are told, before the task, to aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
+
+A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review. Nothing measures a build against the target yet.
+
 A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
 
 Both are told that, when they need a decision the task does not cover, they must not guess: they write no `PR.md` and end with a question in the file `QUESTION.json` instead, with the question, one or more choices and their recommendation among them ([Running a build](#running-a-build) says what Intakt does with it). `intakt:build:run` gives a Developer these instructions ([Running a build](#running-a-build)). See [Builder prompt](../architecture/builder-prompt.md).
