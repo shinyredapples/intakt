@@ -486,7 +486,11 @@ final class ReviewerInJobTest extends TestCase
         $accountErrors->expects(self::never())->method('coolDownAfter');
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->approvingAsCodex());
 
-        $answer = $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint), accountErrors: $accountErrors)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        $answer = $this->reviewer(
+            $runner,
+            logins: $this->keptCodexLogin($endpoint),
+            accountErrors: $accountErrors,
+        )->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
 
         self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertStringContainsString('"access_token":"PLANT-codex-access"', $this->loginsSeen[0]);
@@ -504,7 +508,11 @@ final class ReviewerInJobTest extends TestCase
         $accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->expiredAsCodex());
 
-        $answer = $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint), accountErrors: $accountErrors)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        $answer = $this->reviewer(
+            $runner,
+            logins: $this->keptCodexLogin($endpoint),
+            accountErrors: $accountErrors,
+        )->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
 
         self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertSame('codex.team', $answer->account?->key());
