@@ -1464,7 +1464,7 @@ On a pull request, GitHub checks out a merge of the branch into the base branch,
 
 GitHub turns a plain `owner/repo#123`, `owner/repo@<sha>` or `github.com/<owner>/<repo>/issues/<number>`, `/pull/<number>` or `/commit/<sha>` address into a link and puts an entry on that project's timeline. The `commits` gate fails a commit of your branch whose subject or body holds one for another repository, and names the commit, the line and the reference: the repository and the number or hash only, never the rest of an address. References to this repository stay as they are.
 
-A subject finding names the commit and the rule it breaks, not the subject text.
+A subject finding names the commit and the rule it breaks, not the subject text. A line the gate cannot read for references also fails, without its text: shorten or simplify it.
 
 To fix it before you push, write the reference in backticks (`` `symfony/symfony#68358` ``, also across a line break within one paragraph), in a fenced block, quoted or in a list item too, or in an HTML comment, none of which GitHub links. A comment that opens a line may span blank lines.
 
