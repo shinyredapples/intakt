@@ -36,6 +36,18 @@ final class SuitesAtHead
         return is_string($sha) ? strtolower($sha) === $head->hash : throw new ForgeReadFailed('GitHub listed a check suite without its head commit.');
     }
 
+    /**
+     * @param array<mixed> $suite
+     *
+     * @throws ForgeReadFailed
+     */
+    private static function idOf(array $suite): int
+    {
+        $id = $suite['id'] ?? null;
+
+        return is_int($id) && $id > 0 ? $id : throw new ForgeReadFailed('GitHub listed a check suite without its id.');
+    }
+
     // Null while the suite still goes, because only a finished suite has a result of its own.
     /**
      * @param array<mixed> $suite
@@ -50,17 +62,5 @@ final class SuitesAtHead
         }
 
         return is_string($conclusion) && '' !== $conclusion ? $conclusion : throw new ForgeReadFailed('GitHub listed a completed check suite without its conclusion.');
-    }
-
-    /**
-     * @param array<mixed> $suite
-     *
-     * @throws ForgeReadFailed
-     */
-    private static function idOf(array $suite): int
-    {
-        $id = $suite['id'] ?? null;
-
-        return is_int($id) && $id > 0 ? $id : throw new ForgeReadFailed('GitHub listed a check suite without its id.');
     }
 }
