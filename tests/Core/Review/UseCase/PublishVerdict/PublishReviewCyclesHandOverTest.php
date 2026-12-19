@@ -241,7 +241,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     public function testAnOlderClaimWithoutALimitIsPublishedWithTheLimitVerifiedForItThoughMoreCyclesWereCompleted(): void
     {
-        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->ledger = $this->legacyClaim();
         $this->verified = [self::LEGACY_CLAIM => 4];
 
         $this->handler(['alpha' => 'reviewer-for-loop'])(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
@@ -251,7 +251,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     public function testAnOlderClaimWithoutAVerifiedLimitWritesNothingAndNamesTheClaimTheOperatorMustConfirm(): void
     {
-        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->ledger = $this->legacyClaim();
         $this->verified = ['0193c2a1-7b4e-7d10-9a51-3f0c2b8e4d62' => 4];
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
@@ -263,7 +263,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     public function testAVerifiedLimitWrittenAsAQuotedNumberWritesNothingAndAsksForANumber(): void
     {
-        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->ledger = $this->legacyClaim();
         $this->verified = [self::LEGACY_CLAIM => '4'];
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
@@ -274,7 +274,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     public function testAVerifiedLimitOfZeroWritesNothing(): void
     {
-        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->ledger = $this->legacyClaim();
         $this->verified = [self::LEGACY_CLAIM => 0];
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
@@ -284,7 +284,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     public function testAVerifiedLimitOfOneIsPublished(): void
     {
-        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->ledger = $this->legacyClaim();
         $this->verified = [self::LEGACY_CLAIM => 1];
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
@@ -410,11 +410,9 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     }
 
     // A stub with a fixed id, because the in-memory ledger gives a mentioning read a new id each time and the verified limits are keyed by the event's id.
-    /**
-     * @param array<string, int|string> $payload
-     */
-    private function legacyClaim(array $payload): Ledger
+    private function legacyClaim(): Ledger
     {
+        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6];
         $claim = new RecordedEvent(Uuid::fromString(self::LEGACY_CLAIM), new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, json_encode($payload, JSON_THROW_ON_ERROR), 'alpha'), new DateTimeImmutable('2026-12-01T09:30:00Z'));
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
