@@ -63,7 +63,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     private InMemoryLedger $claims;
     private Ledger $ledger;
     private BufferingLogger $log;
-    /** @var array<string, int> */
+    /** @var array<string, mixed> */
     private array $verified = [];
 
     public function testAHandedOverHeadGetsOneLineCommentThenAnErrorStatusNamingTheLimit(): void
@@ -162,7 +162,30 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
         $line = 'Review cycles used up (7 of 7); handed over to the Maintainer';
         self::assertSame([
-            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker()]],
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(7)]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
+        ], $this->github->writes);
+    }
+
+    public function testARetryAfterANewerCycleClaimFollowedARefusedStatusPostsTheCommentAndStatusOfTheNewerLimit(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $this->github->refuseOnce('/statuses/'.self::HEAD, 502);
+        try {
+            $handler($this->handOver());
+            self::fail('A refused status must fail the publication for Messenger to retry.');
+        } catch (ForgeWriteFailed) {
+        }
+        $this->claimCycles(self::HEAD, 7);
+
+        $handler($this->handOver());
+        $handler($this->handOver());
+
+        $line = 'Review cycles used up (7 of 7); handed over to the Maintainer';
+        self::assertSame([
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker()]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]],
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(7)]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
         ], $this->github->writes);
     }
@@ -238,13 +261,47 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['2026-12-01T09:30:00+00:00']], [$this->github->writes, array_column($logs, 0), array_column($contexts, 'event'), array_column($contexts, 'handed_over_at')]);
     }
 
-    public function testAClaimWhoseRecordedLimitIsNotPositiveWritesNothing(): void
+    public function testAVerifiedLimitWrittenAsAQuotedNumberWritesNothingAndAsksForANumber(): void
+    {
+        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->verified = [self::LEGACY_CLAIM => '4'];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        $logs = $this->log->cleanLogs();
+        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM]], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event')]);
+        self::assertStringContainsString('as a number without quotes', $logs[0][1]);
+    }
+
+    public function testAVerifiedLimitOfZeroWritesNothing(): void
+    {
+        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->verified = [self::LEGACY_CLAIM => 0];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[], ['warning']], [$this->github->writes, array_column($this->log->cleanLogs(), 0)]);
+    }
+
+    public function testAVerifiedLimitOfOneIsPublished(): void
+    {
+        $this->ledger = $this->legacyClaim(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6]);
+        $this->verified = [self::LEGACY_CLAIM => 1];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame('Review cycles used up (1 of 1); handed over to the Maintainer', $this->github->writes[1][1]['description'] ?? null);
+    }
+
+    public function testAClaimWhoseRecordedLimitIsNotPositiveWritesNothingAndDoesNotPointAtTheVerifiedLimits(): void
     {
         $this->claimCycles(self::HEAD, 0);
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
-        self::assertSame([[], ['warning']], [$this->github->writes, array_column($this->log->cleanLogs(), 0)]);
+        $logs = $this->log->cleanLogs();
+        self::assertSame([[], ['warning']], [$this->github->writes, array_column($logs, 0)]);
+        self::assertStringNotContainsString('verified_cycle_limits', $logs[0][1]);
     }
 
     public function testTheClaimIsReadWhileTheChangesPublicationLockIsHeld(): void
@@ -368,8 +425,8 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         return $ledger;
     }
 
-    private function marker(): string
+    private function marker(int $limit = 4): string
     {
-        return sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['alpha', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
+        return sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['alpha', self::PULL, self::HEAD, $limit], JSON_THROW_ON_ERROR)));
     }
 }
