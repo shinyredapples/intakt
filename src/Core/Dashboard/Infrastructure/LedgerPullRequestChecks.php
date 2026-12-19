@@ -53,7 +53,7 @@ final readonly class LedgerPullRequestChecks
 
     // Keyed by run and attempt, because watchers that do not share one lock store may each record the same attempt; the change keeps the spelling of its newest line.
     /**
-     * @param array<array-key, array<string, array{change: string, checks: array<string, array{run: int, attempt: int, completed_at: string, seconds: int}>}>> $pulls
+     * @param array<string, array<string, array{change: string, checks: array<string, array{run: int, attempt: int, completed_at: string, seconds: int}>}>> $pulls
      */
     private function measuredIn(array &$pulls, PayloadFields $fields): void
     {
@@ -61,17 +61,18 @@ final readonly class LedgerPullRequestChecks
         $change = $fields->text('change');
         $check = $this->measured->of($fields);
 
-        if (in_array(null, [$project, $change, $check], true)) {
+        if (null === $project || null === $change || null === $check) {
             return;
         }
 
         $canonical = ChangeAddress::canonical($change);
-        $pulls[$project][$canonical]['change'] = $change;
-        $pulls[$project][$canonical]['checks'][$check['run'].':'.$check['attempt']] = $check;
+        $checks = $pulls[$project][$canonical]['checks'] ?? [];
+        $checks[$check['run'].':'.$check['attempt']] = $check;
+        $pulls[$project][$canonical] = ['change' => $change, 'checks' => $checks];
     }
 
     /**
-     * @param array<array-key, array<string, bool>> $closed
+     * @param array<string, array<string, bool>> $closed
      */
     private function closedIn(array &$closed, RecordedEvent $recorded): void
     {

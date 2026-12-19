@@ -280,11 +280,6 @@ final class GitHubMainCheckDurationsTest extends TestCase
         return ['id' => $id, 'run_attempt' => $attempt, 'status' => 'completed', 'conclusion' => 'success', 'head_branch' => 'feature', 'head_sha' => str_repeat('a', 40), 'event' => 'pull_request', 'path' => '.github/workflows/ci.yml', 'pull_requests' => [['number' => 12]]];
     }
 
-    private function pullRequest(string $address = 'https://github.com/acme/widget/pull/12'): OpenChange
-    {
-        return new OpenChange(new ChangeId($address), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-25T09:00:00Z'));
-    }
-
     /**
      * @param list<array<string, mixed>> $runs
      */
@@ -300,6 +295,11 @@ final class GitHubMainCheckDurationsTest extends TestCase
     private function headRuns(array $runs): string
     {
         return (string) json_encode(['total_count' => count($runs), 'workflow_runs' => $runs]);
+    }
+
+    private function pullRequest(string $address = 'https://github.com/acme/widget/pull/12'): OpenChange
+    {
+        return new OpenChange(new ChangeId($address), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-25T09:00:00Z'));
     }
 
     private function durations(): GitHubMainCheckDurations

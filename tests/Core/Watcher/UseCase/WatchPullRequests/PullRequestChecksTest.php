@@ -223,7 +223,7 @@ final class PullRequestChecksTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, list<MainCiRun>> $runsByChange
+     * @param array<array-key, list<MainCiRun>> $runsByChange
      */
     private function durationsOf(array $runsByChange): MainCheckDurations
     {

@@ -8,7 +8,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 
-// From the watcher's `main_check_measured` lines, newest check first by its end.
+// From the watcher's `main_check_measured` lines, newest check first by its end, because the lines come in the order the watcher read the runs, not the order they ended.
 final readonly class LedgerMainChecks
 {
     public const int LAST = 10;

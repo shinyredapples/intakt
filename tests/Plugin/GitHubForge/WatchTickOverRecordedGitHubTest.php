@@ -239,7 +239,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(2, preg_match_all('/ main_check_measured /', $this->recordedEvents()));
     }
 
-    // Evidence E1 of #5288 over recorded GitHub answers and the SQLite ledger: the first tick lists the open pull requests, the second records the check of #8's head once, and the status command shows it beside main's.
+    // Evidence E1 of #5288 over recorded GitHub answers and the SQLite ledger, because a build has no forge access: the first tick lists the open pull requests, the second records the check of #8's head once, and the status command shows it beside main's.
     public function testATickRecordsTheChecksOfTheOpenPullRequestsThatTheStatusCommandShows(): void
     {
         $this->mainRuns = 'main_ci_runs.json';
