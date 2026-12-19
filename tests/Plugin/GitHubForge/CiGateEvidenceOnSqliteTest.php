@@ -8,7 +8,10 @@ use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
+use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
@@ -22,6 +25,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GateStepWindow;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
@@ -37,6 +41,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -61,6 +66,9 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(WatchedRepositories::class)]
 #[UsesClass(CiRunOrigin::class)]
 #[UsesClass(TestedBase::class)]
+#[UsesClass(GitHubCiRuns::class)]
+#[UsesClass(CiState::class)]
+#[UsesClass(CiRun::class)]
 #[CoversClass(RunBaseOfPullRequest::class)]
 final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 {
@@ -578,9 +586,16 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     public function testAFailedPushRunWithANewerPassOfItsWorkflowStillTakesTheSoleFailedGateAway(string $newerBranch): void
     {
         $failed = [...$this->workflowRun(823, self::SHARED_HEAD, 'failure'), 'workflow_id' => 44, 'path' => '.github/workflows/docs.yml'];
-        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'), $failed, [...$failed, 'id' => 824, 'run_number' => 24, 'conclusion' => 'success', 'created_at' => '2026-12-11T09:05:00Z', 'head_branch' => $newerBranch]);
+        $newer = [...$failed, 'id' => 824, 'run_number' => 24, 'conclusion' => 'success', 'created_at' => '2026-12-11T09:05:00Z', 'head_branch' => $newerBranch];
+        $this->answers = $this->candidateFailing($this->fixture('audit_failed.log'), $failed, $newer);
+        $head = new CommitId(self::SHARED_HEAD);
+        $verdict = new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock())->ofHead(
+            new WatchedRepositories(['widget' => ['github' => 'acme/widget']])->addressOf('widget'),
+            $head,
+            ['workflow_runs' => ['workflow_runs' => [$failed, $newer]], 'check_suites' => ['check_suites' => []]],
+        ));
 
-        self::assertNull($this->soleFailedGate());
+        self::assertSame([CiRunState::Failed, null], [$verdict->decidingState(), $this->soleFailedGate()]);
     }
 
     public function testAnOlderRunOfTheCiWorkflowThatFailedTheTestsTakesTheSoleFailedGateAwayFromANewerAuditOnlyRun(): void
