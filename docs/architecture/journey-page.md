@@ -37,10 +37,40 @@ The command computes everything before it writes, then writes each SVG and last 
 
 `bin/pages <folder> [--recorded=<folder>]` writes the Jekyll source of the whole GitHub Pages site into `<folder>` (made when missing). It runs `bin/highlights`, then `bin/journey` with the `--recorded` option passed through unchanged, each as `PHP_BINARY` with its output passed on; when one exits non-zero, `bin/pages` exits 1 without running the next and without writing into `<folder>`. Then it writes:
 
-- `index.html`, the other pages and `assets/<path>`: copies of the front page `docs/pages/index.html`, every other `docs/pages/*.html` page (`team.html` keeps its name: blog posts link it) and every file under `docs/pages/assets/` at the same relative path. The pages are listed from the folder itself, not by a pattern, so brackets in the checkout path do not hide one. Each page loads `assets/theme.js` in its head before the stylesheet, so the theme is set before first paint.
+- `index.html`, the other pages and `assets/<path>`: the front page `docs/pages/index.html`, every other `docs/pages/*.html` page (`team.html` keeps its name: blog posts link it) and every file under `docs/pages/assets/` at the same relative path, each page with versioned links (below). The pages are listed from the folder itself, not by a pattern, so brackets in the checkout path do not hide one. Each page loads `assets/theme.js` in its head before the stylesheet, so the theme is set before first paint.
 - `highlights/index.md`: `docs/highlights.md` with one line after its title that links the journey page relatively (`[the journey](../journey/)`), then, when `issue-states.json` in `--recorded` supplies usable states (at least one entry with an integer `number` and a `state` of `open` or `closed`), the settled row statuses and the one-sentence rule ([The published highlights page](highlights-page.md)).
 - `journey/index.md`: `docs/journey.md` with every `](journey/` turned into `](`, so the chart images resolve from `/journey/` (correct only because `docs/journey.md` links nothing under `journey/` except the `*.svg` drawings copied beside the page, which `PagesCommandTest` checks on the repository's page), and the Mermaid timeline block (matched by `MermaidTimeline::BLOCK`) replaced with `![Timeline](timeline.svg)`.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
+
+Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` gets `?v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Only a quoted value that is exactly `assets/<file>` changes; a bare value, a leading `./`, a query or a fragment stays as written. The `rel` value may be quoted or bare (`rel=stylesheet`).
+
+Comments, `<style>`, `<textarea>`, `<title>` and similar text elements, script bodies, links that are not stylesheets and tags such as `<script-widget>` are left alone. The page is read one tag or run of text at a time, each pattern possessive, so a long inline stylesheet or script costs no PCRE stack (JIT included).
+
+Inline SVG and MathML, from `<svg>` or `<math>` to the closing tag of the outermost one, are foreign content: nothing in them is rewritten, `<style>` and `<script>` in them are plain elements, and a CDATA section runs to `]]>` (or the page's end), so `<svg><style><![CDATA[ </style> ]]></style></svg>` ends nowhere early. Outside foreign content `<![CDATA[` is no section, so it neither hides a link nor crosses a script's end tag.
+
+Every other start or end tag whose name begins with a letter is skipped with its quoted values, so a tag written inside such an attribute value stays as written. Inside an inline SVG a self-closing `<title/>` is such a plain tag. In HTML a slash before the `>` of a text element is ignored, as browsers do, so `<textarea data-path=/docs/>` still opens text. An attribute may follow a quoted value without a space (`rel="stylesheet"href=...`).
+
+A text element's opening tag is read with its quoted values before its closing tag is looked for, so `<textarea data-example="</textarea>">` does not end the text. An unclosed `<script>` or text element makes the rest of the page count as its body, so the tags after it are left alone.
+
+`PageLinks` (in `tests/JourneyPage/`) does this rewriting, and `PageLinksTest` checks its cases in process. If a match or replacement fails (a PCRE limit, for example on a huge attribute value or script body), `bin/pages` exits 1 with the PCRE error before running the generators and before writing the site, so no page is published with a plain link.
+
+It refuses a `<folder>` that is `docs/pages` or lies inside it, however the path is written, before running anything, because the versioned pages would overwrite the tracked sources.
+
+Besides the canonical paths, it compares the device and inode of `docs/pages` with those of the folder and every existing folder above it, so a second spelling on a case-insensitive file system (`docs/Pages` on macOS APFS) or a bind mount is refused too. A `<folder>` of only slashes, the root folder, is refused before anything runs.
+
+It also refuses, before running anything, a `<folder>` holding `://`, a stream URL such as `file://` that `realpath()` cannot resolve, and a `<folder>` that is empty or holds a `.` or `..` part, which could hide a symlink until `mkdir()` normalizes the path.
+
+Before writing anything, it refuses a destination path that is or passes through a symlink, dangling links too: the folder and every folder above it, from the first part as given, and each part below it, because a link could lead the write to a source.
+
+It also refuses a source that is a symlink or resolves to a path at or inside the folder (`docs/pages/index.html` linked to `site/index.html`, for example), because the build would then read what it writes. When the folder exists, its device and inode are compared with those of each source and every folder above it, so another spelling of the folder is caught as well.
+
+Both checks run before the generators and again after them, so a refused folder leaves `docs/` as it was. Before the generators it also refuses a symlink, dangling or not, at `docs/highlights.md`, `docs/journey.md`, `docs/journey/` or a `*.svg` in it, and such a file with a link count above 1 (a hard link), because `bin/highlights` or `bin/journey` would write through it, onto a page source for example.
+
+It writes each file to a temporary file in the same folder and renames it into place, so a hard link at a destination (to a source, to the recorded `issue-states.json` or to another file of the site) is replaced, never written through.
+
+GitHub Pages sends `cache-control: max-age=600`, so without the version a browser could style a new page with its cached old stylesheet.
+
+The assets themselves are copied unchanged. Other links (the favicon, images, links outside `assets/`) and the sources in `docs/pages/` stay plain. Identical assets give identical links, so a rerun still prints `site is current`.
 
 Like `bin/journey`, it writes only the files whose content changed, printing `<folder>/<path> written` for each, or `site is current` when nothing changed. It removes nothing: a drawing removed from `docs/journey/` stays in `<folder>/journey/` when the command runs again into the same folder; a build into a fresh folder is not affected. Before writing anything, it exits 1 when a source file cannot be read, naming the file, and when `<folder>` holds a root `index.md` from the old layout, which the front page replaces. Outside `<folder>` it writes only what `bin/highlights` and `bin/journey` regenerate under `docs/`. `tests/JourneyPage/PagesCommandTest.php` runs it on the recorded answers and the usage fixture. The `build` job of `.github/workflows/highlights.yml` runs `bin/journey-record _journey-api` on the runner with its own token (`issues: read`, `pull-requests: read`), then `bin/pages /page --recorded=/workspace/_journey-api` in the CI image, so the journey page is published at `/journey/` beside the highlights.
 

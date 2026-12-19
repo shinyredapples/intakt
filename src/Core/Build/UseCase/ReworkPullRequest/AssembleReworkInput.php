@@ -20,8 +20,9 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 
-// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672) and the branch.
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672), its CI excerpt when the lane recorded one (#4788) and the branch.
 final readonly class AssembleReworkInput
 {
     public function __construct(
@@ -67,7 +68,7 @@ final readonly class AssembleReworkInput
 
         return new Rework(
             $this->actLists->of($request->project, $change->id->value, $change->head),
-            null,
+            $this->excerptOf($sentBack),
             $published->title."\n\n".$published->body,
             $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
@@ -88,6 +89,14 @@ final readonly class AssembleReworkInput
         }
 
         return $sentBack;
+    }
+
+    // From the same row as the count, so a newer count-only send-back of the head withholds an earlier excerpt; the step name comes from the workflow, so it stays inside the excerpt's fence.
+    private function excerptOf(?RedCiSentBack $sentBack): ?string
+    {
+        $excerpt = $sentBack?->excerpt;
+
+        return $excerpt instanceof RedactedCiExcerpt ? sprintf("Failed step: %s\n\n%s", $excerpt->step, $excerpt->text) : null;
     }
 
     // Counts only, because the texts are outside text and the ledger rows are read by people and models later.

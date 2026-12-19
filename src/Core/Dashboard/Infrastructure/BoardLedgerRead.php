@@ -11,6 +11,7 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Watcher\Contract\FailingMains;
 use LogicException;
 
 // The board page's ledger rows and build tasks at one moment, so the cards, the banners and Working now never show the install at two moments (decision 2 of #5085).
@@ -62,16 +63,22 @@ final readonly class BoardLedgerRead
 
     private function read(): BoardLedgerMoment
     {
-        return new BoardLedgerMoment($this->ledger->readOfKinds(...$this->kindsBesideTheBuild()), $this->buildTasks->current());
+        return new BoardLedgerMoment($this->ledger->readOfKinds(...$this->kindsTheBoardPlaces()), $this->buildTasks->current());
     }
 
-    // Every kind but the build steps, because the cards and banners read none and the build tasks come from the kept state, so the read returns no build step (its plan on analyzed data: #5241); derived from the kinds, so a new kind reaches the banners without a second list.
+    // Only the rows that place the cards and the lines the banners decide on, never the reviewer and usage rows that are most of a busy ledger, because only the shown cards read those, after the snapshot (#5268); taken from the lists their readers keep, so a kind added to one reaches this read without a second list.
     /**
      * @return list<LedgerEventKind>
      */
-    private function kindsBesideTheBuild(): array
+    private function kindsTheBoardPlaces(): array
     {
-        return array_values(array_filter(LedgerEventKind::cases(), static fn (LedgerEventKind $kind): bool => LedgerEventKind::BuildStepEnded !== $kind));
+        $kinds = [];
+
+        foreach ([...BoardCardRows::PLACING, ...WatcherLines::ALL, ...FailingMains::KINDS] as $kind) {
+            $kinds[$kind->value] = $kind;
+        }
+
+        return array_values($kinds);
     }
 
     // A nested transaction is a savepoint, which keeps its outer transaction's level and can ask for none: SQLite keeps one snapshot per transaction, but another engine's outer transaction may run at read committed, where each read sees its own moment, so the board refuses it instead of mixing two moments.

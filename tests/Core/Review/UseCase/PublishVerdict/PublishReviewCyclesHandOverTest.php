@@ -18,6 +18,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
@@ -62,17 +63,17 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         ], $this->github->writes);
     }
 
-    public function testARedeliveredHandOverPostsNoSecondComment(): void
+    public function testARedeliveredHandOverPostsNoSecondCommentAndNoSecondStatus(): void
     {
         $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
 
         $handler($this->handOver());
         $handler($this->handOver());
 
-        self::assertSame([self::COMMENT, self::STATUS, self::STATUS], array_column($this->github->writes, 0));
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
     }
 
-    public function testARedeliveryAfterARefusedStatusPostsTheStatusAndReusesTheComment(): void
+    public function testARedeliveryAfterARefusedStatusPostsOnlyTheMissingStatus(): void
     {
         $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
         $this->github->refuseOnce('/statuses/'.self::HEAD, 502);
@@ -84,7 +85,47 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
         $handler($this->handOver());
 
-        self::assertSame([self::COMMENT, self::STATUS, self::STATUS], array_column($this->github->writes, 0));
+        self::assertSame([[self::COMMENT, self::STATUS, self::STATUS], [self::COMMENT, self::STATUS]], [array_column($this->github->writes, 0), $this->github->stored]);
+    }
+
+    public function testAHeadThatAlreadyShowsTheStatusGetsOnlyTheMissingComment(): void
+    {
+        $this->github->standingStatuses = [['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([self::COMMENT], $this->github->stored);
+    }
+
+    public function testAnOverlappingDeliveryIsRefusedDuringTheFirstOnesForgeCallAndItsRetryLeavesOneCommentAndOneStatus(): void
+    {
+        $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $overlapping = [];
+        $this->github->duringPullRead = function () use ($handler, &$overlapping): void {
+            $this->github->duringPullRead = null;
+            try {
+                $handler($this->handOver());
+            } catch (PublicationBusy) {
+                $overlapping[] = 'busy';
+            }
+        };
+
+        $handler($this->handOver());
+        $handler($this->handOver());
+
+        self::assertSame([['busy'], [self::COMMENT, self::STATUS]], [$overlapping, $this->github->stored]);
+    }
+
+    public function testAnUnreadableStatusListFailsTheDeliveryAndWritesNothing(): void
+    {
+        $this->github->statusAnswer = '{"state":"pending","statuses":[null]}';
+
+        $this->expectException(ForgeReadFailed::class);
+        try {
+            $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+        } finally {
+            self::assertSame([], $this->github->writes);
+        }
     }
 
     public function testTheDescriptionNamesTheConfiguredLimitInBothPlaces(): void

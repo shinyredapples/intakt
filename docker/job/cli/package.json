@@ -2,7 +2,7 @@
   "name": "intakt-job-cli",
   "description": "The Claude Code and Codex versions a generated job image installs.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.337",
-    "@openai/codex": "0.177.1"
+    "@anthropic-ai/claude-code": "2.1.346",
+    "@openai/codex": "0.177.3"
   }
 }

@@ -128,6 +128,36 @@ final class HealthcheckScriptTest extends TestCase
         self::assertStringContainsString('not seeded', $process->getErrorOutput());
     }
 
+    public function testTheHealthCheckBootsNoConsoleBeforeTheSampleIsSeeded(): void
+    {
+        $this->check(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample']);
+
+        self::assertFileDoesNotExist($this->directory.'/calls', 'the health check called the console or the board before the seed');
+    }
+
+    public function testTheHealthCheckBootsNoConsoleWhileTheStartBuildsTheContainer(): void
+    {
+        new Filesystem()->touch($this->directory.'/var/booting');
+
+        $process = $this->check([]);
+
+        self::assertNotSame(0, $process->getExitCode());
+        self::assertStringContainsString('still building the container', $process->getErrorOutput());
+        self::assertFileDoesNotExist($this->directory.'/calls', 'the health check called the console or the board during the rebuild');
+    }
+
+    public function testTheHealthCheckBootsNoConsoleWhileTheDemoStartBuildsTheContainer(): void
+    {
+        $filesystem = new Filesystem();
+        $filesystem->touch($this->directory.'/var/booting');
+        $filesystem->touch($this->directory.'/var/sample-ready');
+
+        $process = $this->check(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample']);
+
+        self::assertNotSame(0, $process->getExitCode());
+        self::assertFileDoesNotExist($this->directory.'/calls', 'the health check called the console or the board during the rebuild');
+    }
+
     public function testTheHealthCheckPassesOnceTheDashboardAnswersAndTheSeedHasFinished(): void
     {
         new Filesystem()->touch($this->directory.'/var/sample-ready');

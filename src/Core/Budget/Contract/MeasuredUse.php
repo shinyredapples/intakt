@@ -13,6 +13,6 @@ interface MeasuredUse
     #[NoDiscard]
     public function record(WindowReading $reading): ReadingOutcome;
 
-    // The age of the reading is measured at $at when given, so one decision reads every window at one instant; without it, at the store's own clock.
+    // The latest reading taken at or before $at when given, aged at $at, so one decision reads every window at one instant and sees only what existed then; without it, at the store's own clock.
     public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse;
 }
