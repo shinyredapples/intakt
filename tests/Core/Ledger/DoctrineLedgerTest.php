@@ -63,7 +63,9 @@ final class DoctrineLedgerTest extends KernelTestCase
 
     public function testEveryEventKindFitsTheStoredKindColumn(): void
     {
-        $length = $this->registry->getManager()->getClassMetadata(EventRecord::class)->getFieldMapping('kind')->length;
+        $manager = $this->registry->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+        $length = $manager->getClassMetadata(EventRecord::class)->getFieldMapping('kind')->length;
         $tooLong = array_values(array_filter(
             array_map(static fn (LedgerEventKind $kind): string => $kind->value, LedgerEventKind::cases()),
             static fn (string $value): bool => mb_strlen($value) > $length,
