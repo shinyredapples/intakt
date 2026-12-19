@@ -135,7 +135,7 @@ final readonly class TakeConflictPath
 
         try {
             $compared = null === $number ? null : $this->files->of($conflicting);
-            if (null === $number || null === $compared) {
+            if (null === $number || !$compared instanceof ComparedFiles) {
                 $this->logger->warning('Could not name the files of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
 
                 return null;
