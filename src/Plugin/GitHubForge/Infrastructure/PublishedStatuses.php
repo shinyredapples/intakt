@@ -37,7 +37,7 @@ final readonly class PublishedStatuses
         return StatusPublication::UnlessPublished === $verdict->statusPublication && $this->standsOnTheHead($address, $verdict, $status) ? [] : [$status];
     }
 
-    // Every page until the `Link` header names no next one, because a head can carry more statuses than one page and a match on a later page must still stop the write.
+    // Every page until the `Link` header names no next one, also after a match, because a match on a later page must still stop the write and an unreadable later page must fail the read before the comment is posted.
     /**
      * @param array{state: string, context: string, description: string} $status
      *
@@ -47,14 +47,13 @@ final readonly class PublishedStatuses
     private function standsOnTheHead(PullRequestAddress $address, PublishedVerdict $verdict, array $status): bool
     {
         $path = $address->repositoryPath().'/commits/'.$verdict->head->hash.'/status';
+        $found = false;
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             $read = $this->calls->readInPlace($path, ['per_page' => self::PAGE_SIZE, 'page' => $page]);
-            if (array_any($this->statusesIn($read->body), static fn (stdClass $row): bool => $status === ['state' => $row->state ?? null, 'context' => $row->context ?? null, 'description' => $row->description ?? null])) {
-                return true;
-            }
+            $found = array_any($this->statusesIn($read->body), static fn (stdClass $row): bool => $status === ['state' => $row->state ?? null, 'context' => $row->context ?? null, 'description' => $row->description ?? null]) || $found;
 
             if (!$read->hasNextPage) {
-                return false;
+                return $found;
             }
         }
 

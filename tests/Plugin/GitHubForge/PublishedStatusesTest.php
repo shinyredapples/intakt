@@ -99,6 +99,19 @@ final class PublishedStatusesTest extends TestCase
         yield 'a null row after a match' => ['{"statuses":[{"state":"error","context":"intakt/review","description":"'.self::LINE.'"},null]}'];
     }
 
+    public function testAnUnreadablePageAfterAMatchingOneFailsTheReadAndWritesNothing(): void
+    {
+        $this->github->standingStatuses = [$this->matching(), ...array_map(static fn (int $n): array => ['state' => 'success', 'context' => 'ci/job-'.$n, 'description' => 'Passed'], range(1, 100))];
+        $this->github->statusPageAnswers = [2 => '{"statuses":[null]}'];
+
+        $this->expectException(ForgeReadFailed::class);
+        try {
+            $this->publish($this->verdict()->withoutRepeatingItsStatus());
+        } finally {
+            self::assertSame([], $this->github->writes);
+        }
+    }
+
     public function testAVerdictThatRepeatsItsStatusPostsItThoughTheHeadShowsIt(): void
     {
         $this->github->standingStatuses = [$this->matching()];

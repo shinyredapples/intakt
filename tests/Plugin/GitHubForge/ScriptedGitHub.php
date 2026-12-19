@@ -89,6 +89,10 @@ final class ScriptedGitHub
     // A raw body for every page of a head's combined status, because an unreadable answer must fail the read before a status write.
     public ?string $statusAnswer = null;
 
+    // A raw body for one page of a head's combined status by page number, because an unreadable page after a matching one must still fail the read.
+    /** @var array<int, string> */
+    public array $statusPageAnswers = [];
+
     // Each write GitHub answered with success, as method and URL, because `$writes` keeps refused ones too and a test counts what the head shows.
     /** @var list<string> */
     public array $stored = [];
@@ -266,7 +270,7 @@ final class ScriptedGitHub
         return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
-    // Paged with a `Link` header as GitHub pages, because a read that stops after the first page misses a status listed on a later one.
+    // Paged with a `Link` header as GitHub pages, because a read that stops after the first page misses a status listed on a later one. A stored status replaces a standing one of its context, as GitHub's combined status lists only the latest per context.
     private function combinedStatus(string $url, string $head): ResponseInterface
     {
         if (null !== $this->statusAnswer) {
@@ -274,7 +278,11 @@ final class ScriptedGitHub
         }
 
         [$size, $page] = $this->pageAskedIn($url);
-        $all = [...$this->standingStatuses, ...array_values($this->statuses[$head] ?? [])];
+        if (isset($this->statusPageAnswers[$page])) {
+            return new MockResponse($this->statusPageAnswers[$page], ['http_code' => 200]);
+        }
+
+        $all = array_values([...array_column($this->standingStatuses, null, 'context'), ...($this->statuses[$head] ?? [])]);
         $next = count($all) > $page * $size ? ['link' => sprintf('<https://api.github.com/repos/acme/widgets/commits/%s/status?per_page=%d&page=%d>; rel="next"', $head, $size, $page + 1)] : [];
 
         return new MockResponse(json_encode(['state' => 'pending', 'sha' => $head, 'statuses' => array_slice($all, ($page - 1) * $size, $size)], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $next]);
