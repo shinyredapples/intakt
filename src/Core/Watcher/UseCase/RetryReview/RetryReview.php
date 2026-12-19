@@ -107,9 +107,15 @@ final readonly class RetryReview
         return array_find($this->listings->openOf($project), static fn (OpenChange $open): bool => ChangeAddress::sameChange($open->id->value, $change));
     }
 
-    // Read after the tick: a fresh round under the head's key started; the ask dropped from the same round means the start found a verdict published since; otherwise the head waits for a later tick.
+    // Read after the tick: the head must still be the one the tick listed, since the forge may have moved or closed it after the recorded listing was read; then a fresh round under the head's key started; the ask dropped from the same round means the start found a verdict published since; otherwise the head waits for a later tick.
     private function outcomeOf(RetriedHead $asked): RetriedHead
     {
+        $listed = $this->openIn($asked->project, $asked->head->id->value) ?? throw ReviewRetryRefused::notOpen($asked->head->id->value);
+
+        if ($listed->head->hash !== $asked->head->head->hash) {
+            throw ReviewRetryRefused::headMoved($listed, $asked->head->head->hash);
+        }
+
         $now = $this->rounds->roundAt($asked->project, $asked->head);
 
         if ($now instanceof StartedRound && $now->roundId() !== $asked->replaced) {

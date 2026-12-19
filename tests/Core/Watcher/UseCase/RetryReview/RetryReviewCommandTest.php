@@ -168,6 +168,31 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertNotSame($this->first, $this->roundOfTheHead());
     }
 
+    // Forced order, because the forge must move the head after the command read the recorded listing and before the tick lists it again.
+    public function testAHeadThatMovedBeforeTheTickIsRefused(): void
+    {
+        $retry = $this->retryReviewBeforeTheTick(function (): void {
+            $this->repository->checkout('feature');
+            $moved = $this->repository->commitFile('src/Other.php', "<?php\n");
+            $this->repository->checkout('main');
+            $this->recordPullRequest('success', $moved);
+        });
+
+        $this->expectExceptionMessageMatches('/^The head of 12 is [0-9a-f]{40}, not '.$this->head.', so no round starts\.$/');
+
+        $retry->retry(self::CHANGE, null);
+    }
+
+    // Forced order, because the forge must close the pull request after the command read the recorded listing and before the tick lists it again.
+    public function testAPullRequestClosedBeforeTheTickIsRefused(): void
+    {
+        $retry = $this->retryReviewBeforeTheTick(fn () => new Filesystem()->dumpFile($this->recording, json_encode(['pulls' => [], 'workflow_runs' => []], JSON_THROW_ON_ERROR)));
+
+        $this->expectExceptionMessage('No watched project lists 12 as an open pull request, so no round starts.');
+
+        $retry->retry(self::CHANGE, null);
+    }
+
     // A running round still holds its review slot and may still publish, so a fresh round must not take its row.
     public function testAHeadWhoseRoundHasNotEndedIsRefused(): void
     {
@@ -229,12 +254,13 @@ final class RetryReviewCommandTest extends KernelTestCase
         $container->set(StatusLabels::class, new RecordedStatusLabels());
     }
 
-    private function recordPullRequest(string $ci): void
+    private function recordPullRequest(string $ci, ?string $head = null): void
     {
         $at = '2026-11-01T00:00:00+00:00';
+        $head ??= $this->head;
         new Filesystem()->dumpFile($this->recording, json_encode([
-            'pulls' => [['number' => 12, 'title' => 'fix: keep the thing', 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => false]],
-            'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => $ci]],
+            'pulls' => [['number' => 12, 'title' => 'fix: keep the thing', 'head' => ['sha' => $head], 'updated_at' => $at, 'author_trusted' => false]],
+            'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => $ci]],
         ], JSON_THROW_ON_ERROR));
     }
 

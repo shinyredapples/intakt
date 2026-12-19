@@ -459,7 +459,7 @@ In that tick an ended row with `retry_requested` counts as replaceable, like a s
 
 Every row with the flag is checked, a stale one too. A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
 
-After the tick, the command reads the row again: a new round id is started, a cleared flag on the old round is the refusal `verdictPublishedSince`, and anything else waits for a later tick. Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications between the ask and the tick).
+After the tick, the command reads the project's recorded listing again and refuses a pull request it no longer lists (`notOpen`) or lists on another head (`headMoved`), because the tick listed the forge after the command's first read. It then reads the row again: a new round id is started, a cleared flag on the old round is the refusal `verdictPublishedSince`, and anything else waits for a later tick. Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
 
 ### Verdict identity
 
