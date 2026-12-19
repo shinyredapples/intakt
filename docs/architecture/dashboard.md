@@ -148,7 +148,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `BoardComingNextTemplateTest` renders `board.html.twig` with `Building` in `columns` at its enum position and left out of `coming_next`: Building renders between Waiting on you and In review, and the line no longer names it; it does the same with `Planned` (#3155), which renders between Waiting on you and In review with its `h3` head and count, while the line names the other five.
 
-  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask or open owner findings), In review or Done ([Shared status](#shared-status-of-a-published-review)).
+  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask, open owner findings or a parked question on the listed head), In review or Done ([Shared status](#shared-status-of-a-published-review)).
 
   `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page, the status, the Projects page and Meanwhile still read that board.
 
@@ -186,7 +186,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The shared status (below) reads only the id, change, state, `published_status`, `published_status_at` and `published_at` columns of a change's rounds, once per current review, and writes nothing, also for a round published before its status was kept, so no board read selects a stored diff (test `BoardCardsOnSqliteTest`, which counts each kind of read).
 
-  For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
+  Every status read also reads the project's parked heads in one query, whatever the number of parked tasks ([parked questions](#parked-questions-in-the-shared-status)). For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
 
   `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran.
 
@@ -230,7 +230,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, or open owner findings on the listed head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, open owner findings on the listed head, or a parked question to the owner on the listed head) to Waiting on you.
+
+  The `status:` label and the column both read this one status, so Waiting on you means an owner action exists for the current head and nothing else.
+
+  <a id="parked-questions-in-the-shared-status"></a>**Parked questions in the shared status (#5178, part 2 of #4922):** before any round state, `StoredLatestRoundStatus` reads the project's parked heads through `Build\Contract\ParkedQuestions::headsOf()` (one query). When a stored question's `PullRequestHead` names the pull request (`ChangeAddress::sameChange()`) and its head is the listed head, the status is `WaitingOnYou`, also before the first judged round and over red CI. The listing is read only when a question names the pull request.
+
+  Only clearing the question (a later run of the task whose build job built) or a replacement that names no head or another head ends the wait; a newer rework run of the same head that asks again keeps it waiting. The label and the card move on at the next reconciliation and board read, on the same head. Answers posted on the issue are planned ([Steering Intakt](../guide/steering-intakt.md)).
 
   <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#5128, part 2 of #5041):** when the latest round is judged and `WatchedHeads::ownerFindingsOpenAt()` gives a round whose open owner findings (`OwnerFindings::Open`, an owner floor or owner-only P1 or P2) wait at the pull request's listed head, the status is `WaitingOnYou` whatever status the forge took and whichever round is the latest, unless that head has red CI since that round (`WithBuilder`) ([Review flow](review-flow.md#owner-approvals)).
 
@@ -240,7 +246,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
 
-  While the latest round in the read is not judged, the card is In review whatever the status, because a round is published only after it is judged, so a status read after the ledger can belong to a publication the read does not show yet (test `BoardCardsOnSqliteTest::testAnOpenRoundOfALedgerSnapshotStaysInReviewAfterItsOwnerAskIsPublished`).
+  While the latest round in the read is not judged, the card of an open pull request is in Waiting on you when the status is `WaitingOnYou` (a parked question on the listed head, test `BoardCardsOnSqliteTest::testAReworkQuestionOnTheListedHeadWaitsOnYouFromTheFirstRoundUntilALaterBuildClearsIt`), and In review for every other status. Known early display: an owner ask published for that round after the board read its ledger puts the running card in Waiting on you before the read shows the round judged (test `testAnOpenRoundOfALedgerSnapshotShowsItsOwnerAskPublishedAfterTheSnapshotEarly`).
 
   `InReview` or no status (a local branch, a replay, a round not yet published, a round published before its status was kept, [Review flow](review-flow.md#a-published-verdict)) keeps the judge's rule: In review until the latest round is judged, then Done. Until such a round is published again it is in Done, as every judged review was before this change.
 
@@ -254,11 +260,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   In the same transaction the watcher writes `head_reopened` for each open pull request whose newest `head_forgotten` line no `head_reopened` line names yet (`WatcherLedger::reopenedAmong()`; the reopening carries the close's id as `close`), also on an unchanged listing, so a reopening the release before listed after a rollback is recorded too, and a pull request listed for the first time gets none (`WatchTickOverRecordedGitHubTest`).
 
-  The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
+  The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review unless its status waits on you), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
 
   `BoardCardsOnSqliteTest` covers published pull requests on SQLite: a request for changes with a P1, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. With watcher CI lines, a request for changes with red CI (a pending line appended before the red one in the same second) and an approval whose CI turned red are in In review, and an approval whose red CI a newer pending line replaced is in Done.
 
-  All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
+  All of these CI cases keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
+
+  It also parks a rework question with `ParkedTasks` on the listed head before the first round, and on the head of a published request for changes: the shared status, the label on one recording fake forge and the card wait on you, then move on together at the next reconciliation after `ParkedTasks::clear()`, on the same head. A question on a head the listing replaced leaves the card In review.
 
   It also gives a protected head whose `owner_asked` line is on the listed head the same label and card, and the owner's approval of that head (an `owner_approved_head` line naming the ask's round) moves both on to Done at the same head, without a new head ([Review flow](review-flow.md#the-status-of-a-protected-head), `WatchTickOverRecordedGitHubTest`).
 
