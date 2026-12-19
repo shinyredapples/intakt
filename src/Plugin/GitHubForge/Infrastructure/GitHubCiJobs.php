@@ -166,6 +166,39 @@ final readonly class GitHubCiJobs
         return $this->listed($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
     }
 
+    // The first page alone, because a branch's history always pages and only its newest runs are read.
+    /**
+     * @param array<string, int|string> $query
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function firstPageOfRuns(string $path, array $query): array
+    {
+        $read = $this->calls->read($path, $query);
+
+        return $this->entriesOf($this->decoded($read->body), $read->body, 'workflow_runs');
+    }
+
+    // The jobs of one exact attempt, because a rerun started after the run was listed must not lend its jobs to the attempt asked for.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function jobsOfAttempt(RepositoryAddress $repository, int $run, int $attempt): array
+    {
+        $jobs = $this->listed($repository->path().'/actions/runs/'.$run.'/attempts/'.$attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        foreach ($jobs as $job) {
+            if ($run !== $this->positive($job, 'run_id') || $attempt !== $this->positive($job, 'run_attempt')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run or attempt for attempt %d of run %d.', $attempt, $run));
+            }
+        }
+
+        return $jobs;
+    }
+
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
     /**
      * @throws ChangeNotFound
@@ -220,17 +253,14 @@ final readonly class GitHubCiJobs
     {
         $read = $this->calls->read($path, $query);
         $answer = $this->decoded($read->body);
-        $entries = $answer[$key] ?? null;
-        if (!is_array($entries) || !array_is_list($entries) || !$this->listsAreArrays($read->body, $key)) {
-            throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
-        }
+        $entries = $this->entriesOf($answer, $read->body, $key);
 
         // A read from the first page alone would leave failed jobs out, so a listing GitHub pages is no read.
         if ($read->hasNextPage || (is_int($answer['total_count'] ?? null) && $answer['total_count'] > count($entries))) {
             throw new ForgeReadFailed(sprintf('GitHub listed more "%s" than one page for one head.', $key));
         }
 
-        return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
+        return $entries;
     }
 
     /**
@@ -248,6 +278,23 @@ final readonly class GitHubCiJobs
 
         // `[]` decodes to the same empty array as `{}`, so only the answer's first character tells a listing object from a list.
         return is_array($answer) && str_starts_with(ltrim($body), '{') ? $answer : throw new ForgeReadFailed('GitHub answered a CI read with something other than an object.');
+    }
+
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function entriesOf(array $answer, string $body, string $key): array
+    {
+        $entries = $answer[$key] ?? null;
+        if (!is_array($entries) || !array_is_list($entries) || !$this->listsAreArrays($body, $key)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
+        }
+
+        return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
     }
 
     // Associative decoding turns `{"0":{}}` and `{}` into lists, so the object form is told apart on a second decode.

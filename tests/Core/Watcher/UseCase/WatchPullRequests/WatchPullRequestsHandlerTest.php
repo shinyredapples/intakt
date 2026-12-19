@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
@@ -112,6 +113,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadDecisions;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadLocks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadsWithoutRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\LookAtHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
@@ -143,6 +145,9 @@ use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\MainCheckDuration;
+use Intakt\Plugin\Forge\Contract\MainCheckDurations;
+use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
@@ -207,6 +212,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[CoversClass(StaleVerdicts::class)]
 #[CoversClass(VerdictsWithdrawalRefused::class)]
 #[CoversClass(WatcherLedger::class)]
+#[CoversClass(MainChecks::class)]
 #[CoversClass(ChangesHandedToIntakt::class)]
 #[CoversClass(WatchedProjects::class)]
 #[CoversClass(WatchedProject::class)]
@@ -320,6 +326,44 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private RecordingForgeWrites $forgeWrites;
     // A project whose heads get Intakt's status, unless a test is about one that gets none.
     private string $mode = 'reviewer-for-loop';
+    private ?MainCheckDurations $mainCheckDurations = null;
+
+    // Evidence of #5287: a tick with no open pull request records main's check durations, and reads the check job of each attempt once over two ticks.
+    public function testATickWithoutOpenPullRequestsRecordsEachNewAttemptOfMainsCheckOnceOverTwoTicks(): void
+    {
+        $reads = [];
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOn')->willReturn([new MainCiRun(30, 2), new MainCiRun(29, 1)]);
+        $durations->method('checkOf')->willReturnCallback(static function (string $project, MainCiRun $run) use (&$reads): ?MainCheckDuration {
+            $reads[] = [$project, $run->id, $run->attempt];
+
+            return 30 === $run->id ? new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1475) : null;
+        });
+        $this->mainCheckDurations = $durations;
+        $this->handler = $this->handler();
+
+        $this->tick();
+        $this->tick();
+
+        self::assertSame([['alpha', 30, 2], ['alpha', 29, 1]], $reads);
+        self::assertSame([LedgerEventKind::MainCheckMeasured, LedgerEventKind::MainCheckMeasured], $this->ledger->kinds());
+        self::assertSame([['project' => 'alpha', 'run' => 30, 'attempt' => 2, 'completed_at' => '2026-11-02T09:30:00+00:00', 'seconds' => 1475], ['project' => 'alpha', 'run' => 29, 'attempt' => 1, 'completed_at' => null, 'seconds' => null]], $this->ledger->payloads());
+        self::assertSame(['main-check:5:alpha:30:2', 'main-check:5:alpha:29:1'], $this->ledger->subjects());
+    }
+
+    public function testATickWhoseReadOfMainsChecksFailsStillLooksAtItsHeadsAndLogsWhy(): void
+    {
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOn')->willThrowException(new ForgeReadFailed('GitHub answered 502 to a read of the runs.'));
+        $this->mainCheckDurations = $durations;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
+        self::assertContains('The check durations of the main branch of {project} stay as recorded until the next tick, because they could not be read or recorded.', array_column($this->logger->logged, 0));
+    }
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -3635,7 +3679,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations ?? self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger));
     }
 
     /**
