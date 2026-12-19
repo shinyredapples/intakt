@@ -121,7 +121,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A `TokenFigures` is from the vendor plugin's `Contract/`: prompt with cache reads and writes included, cache read, cache write, cached, completion and their summed total (see [Vendor](vendor.md#token-figures)). The table has the columns Prompt, Cache read, Cache write, Cached, Completion, Total and Cost.
 
-  The `Domain/Review` holds the round asked for and every round with the same `project` and a non-empty `change` naming the same change, ordered by `number`. The canonical form of `Review\Contract\ChangeAddress::canonical()` decides, so a pull request's start rows in two letter cases are one review (see [One address per pull request](review-flow.md#one-address-per-pull-request)). `LedgerRounds` files each start under its `ReviewedRound::reviewKey()` (the project, length-prefixed, and the canonical change, or the round alone without a change) as it is added, so grouping a board's rounds takes one pass instead of comparing every round with every other (#5268).
+  The `Domain/Review` holds the round asked for and every round with the same `project` and a non-empty `change` naming the same change, ordered by `number`. The canonical form of `Review\Contract\ChangeAddress::canonical()` decides, so a pull request's start rows in two letter cases are one review (see [One address per pull request](review-flow.md#one-address-per-pull-request)).
+
+  `LedgerRounds` files each start under its `ReviewedRound::reviewKey()` (the project, length-prefixed, and the canonical change, or the round alone without a change) as it is added, so grouping a board's rounds takes one pass instead of comparing every round with every other (#5268).
 
   When two of those rounds have the same number, two spellings were stored apart with a numbering each. Only the rounds of the asked round's exact spelling are its review (`Infrastructure/LedgerRounds::oneSequenceOf()`).
 
@@ -319,7 +321,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Inside a transaction already open, the read is a savepoint, which keeps the outer transaction's level: on SQLite it reads there, because the outer transaction holds one snapshot; on another engine it throws a `LogicException`, because the outer transaction may run at read committed, where the two reads would see two moments (`BoardLedgerReadStatementsTest`).
 
-  It ends before the board is rendered or its cards priced, so prices and reviewer rows are read after it. `ShowBoardController` places with `LedgerReviewPages::cardReadAt()` and passes the moment's rows to the banners. Tests: `BoardLedgerReadOnSqliteTest` (late steps of an older run, legacy rows, an ended build's project, a shared read with no build step, the placing rows and banner lines in append order without the reviewer, usage or other rows, the kept state read instead of a replay, and a review, banner lines and a build committed after the catch-up shown together). `BoardPageQueriesTest` asserts that twice the history before the shown reviews leaves the board's queries and the shared read's rows unchanged, and that no query reads a stored round's diff (#5268).
+  It ends before the board is rendered or its cards priced, so prices and reviewer rows are read after it. `ShowBoardController` places with `LedgerReviewPages::cardReadAt()` and passes the moment's rows to the banners.
+
+  Tests: `BoardLedgerReadOnSqliteTest` (late steps of an older run, legacy rows, an ended build's project, a shared read with no build step, the placing rows and banner lines in append order without the reviewer, usage or other rows, the kept state read instead of a replay, and a review, banner lines and a build committed after the catch-up shown together).
+
+  `BoardPageQueriesTest` asserts that twice the history before the shown reviews leaves the board's queries and the shared read's rows unchanged, and that no query reads a stored round's diff (#5268).
 
   A row with `in_flight` and both positions null is a task whose latest run shows no step and is left out; a kept row missing only some of them, or without a text project and task, fails the read with a `LogicException` instead of guessing a task. Test: `CurrentBuildTasksOnSqliteTest` compares it with `LedgerBuildSteps::in()` case by case.
 
