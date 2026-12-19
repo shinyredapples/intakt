@@ -495,7 +495,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([['comments' => 1, 'statuses' => 0, 'status attempts' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
     }
 
-    // The sequence an outside test ran on the head before issue #5293: the comment stayed at 4 while the status and the record said 5.
+    // Kept as the sequence an outside test ran, because before issue #5293 the comment stayed at 4 while the status and the record said 5.
     public function testAHandOverPublishedAtFourPutBackUnderSevenAndAdmittedAgainUnderFiveLeavesTheCommentTheStatusAndTheRecordAtFive(): void
     {
         $this->queueChange('spent', self::PULL, self::HEAD);
