@@ -263,4 +263,6 @@ For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in
 
 For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `CodexTokenExpired` and cools nothing, that another 401 still cools the account, and that an agent message quoting the expiry asks for no refresh. `ReviewJobAnswerTest` pins which messages count.
 
-`ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that fails the reviewer and cools the account once, and a refused refresh that starts no second job. Both ends are also run with a `codex` that exits with 0 and still fail the reviewer, not as an unreadable verdict. `CodexLoginsTest` covers the forced refresh under the lock and the second caller that gets the login the first one refreshed.
+`ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that fails the reviewer and cools the account once, and a refused refresh that starts no second job.
+
+Both ends are also run with a `codex` that exits with 0 and still fail the reviewer, not as an unreadable verdict. `CodexLoginsTest` covers the forced refresh under the lock and the second caller that gets the login the first one refreshed.
