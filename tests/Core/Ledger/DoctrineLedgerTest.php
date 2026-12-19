@@ -61,6 +61,17 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertSame('{"kind":"review_started"}', $events[0]->event->payload);
     }
 
+    public function testEveryEventKindFitsTheStoredKindColumn(): void
+    {
+        $length = $this->registry->getManager()->getClassMetadata(EventRecord::class)->getFieldMapping('kind')->length;
+        $tooLong = array_values(array_filter(
+            array_map(static fn (LedgerEventKind $kind): string => $kind->value, LedgerEventKind::cases()),
+            static fn (string $value): bool => mb_strlen($value) > $length,
+        ));
+
+        self::assertSame([32, []], [$length, $tooLong]);
+    }
+
     public function testAReadAboutASubjectReturnsOnlyTheEventsOfThatKindAndExactSubjectInTheOrderTheyWereAppended(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');

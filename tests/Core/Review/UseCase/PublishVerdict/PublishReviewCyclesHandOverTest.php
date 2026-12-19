@@ -120,7 +120,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
     {
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
-        $recorded = $this->fixture->ledger()->newestOfKind(LedgerEventKind::ReviewCyclesHandOverPublished);
+        $recorded = $this->fixture->ledger()->newestOfKind(LedgerEventKind::ReviewCyclesHandoverPublished);
         self::assertSame(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'limit' => 4], json_decode((string) $recorded?->event->payload, true, flags: JSON_THROW_ON_ERROR));
     }
 
@@ -130,7 +130,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
-        self::assertSame([[], null], [$this->github->writes, $this->fixture->ledger()->newestOfKind(LedgerEventKind::ReviewCyclesHandOverPublished)]);
+        self::assertSame([[], null], [$this->github->writes, $this->fixture->ledger()->newestOfKind(LedgerEventKind::ReviewCyclesHandoverPublished)]);
         self::assertSame(['info'], array_column($this->github->log->cleanLogs(), 0));
     }
 

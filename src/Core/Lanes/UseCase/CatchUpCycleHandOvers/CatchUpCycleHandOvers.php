@@ -53,7 +53,7 @@ final readonly class CatchUpCycleHandOvers implements CycleHandOverCatchUp
     private function rowsOf(string $project): array
     {
         $rows = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::CiStartHandedOver, LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::ReviewCyclesHandOverPublished) as $recorded) {
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::CiStartHandedOver, LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::ReviewCyclesHandoverPublished) as $recorded) {
             $payload = $this->payloadOf($recorded);
             if ($project === ($payload['project'] ?? null)) {
                 $rows[] = [$recorded->event->kind, $payload];
@@ -109,7 +109,7 @@ final readonly class CatchUpCycleHandOvers implements CycleHandOverCatchUp
 
             $handOver = match ($kind) {
                 LedgerEventKind::ReviewCyclesHandedOver => $payload,
-                LedgerEventKind::CiStartHandedOver, LedgerEventKind::ReviewCyclesHandOverPublished => null,
+                LedgerEventKind::CiStartHandedOver, LedgerEventKind::ReviewCyclesHandoverPublished => null,
                 default => $handOver,
             };
         }

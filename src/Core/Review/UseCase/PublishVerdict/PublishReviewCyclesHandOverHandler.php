@@ -128,7 +128,7 @@ final readonly class PublishReviewCyclesHandOverHandler
     private function record(PublishReviewCyclesHandOver $command): void
     {
         $payload = json_encode(['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'limit' => $command->limit], JSON_THROW_ON_ERROR);
-        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandOverPublished, $payload, $command->project));
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandoverPublished, $payload, $command->project));
         if (!$recorded->succeeded()) {
             $this->logger->warning('The published hand-over of {head} of {project} was not recorded, so a later pass reads the forge for it again.', ['head' => $command->head, 'project' => $command->project, 'reason' => $recorded->failure]);
         }

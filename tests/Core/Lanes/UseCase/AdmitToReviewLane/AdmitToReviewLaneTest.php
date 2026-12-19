@@ -418,7 +418,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->deliverHandOversTo($github, $this->ledger);
 
         $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
-        self::assertSame([[], [LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::ReviewCyclesHandOverPublished]], [$taken, $this->ledger->kinds()]);
+        self::assertSame([[], [LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::ReviewCyclesHandoverPublished]], [$taken, $this->ledger->kinds()]);
         self::assertSame([
             ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) Review cycles used up (2 of 2); handed over to the Maintainer'."\n\n".$marker]],
             ['POST '.self::API.'/statuses/'.self::HEAD, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Review cycles used up (2 of 2); handed over to the Maintainer']],
