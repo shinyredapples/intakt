@@ -424,5 +424,4 @@ final readonly class GitHubCiJobs
 
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
     }
-
 }

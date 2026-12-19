@@ -85,20 +85,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $named = array_values(array_unique($gates));
 
         // The suites last, because most red heads are settled by their runs and need no further read.
-        return 1 === count($named) && !$this->hasSuiteNoFailedRunExplains($repository, $head, $runsAtHead) ? $named[0] : null;
-    }
-
-    // A suite of a failed run agrees only by failing too, because that failure is the run's own and the gate summaries read it. A suite no run links is another app's check, and a suite that disagrees with its failed run (a pass, cancel, timeout or one still going) is a result of its own; neither can be named.
-    /**
-     * @param list<array<mixed>> $runsAtHead
-     *
-     * @throws ForgeReadFailed
-     */
-    private function hasSuiteNoFailedRunExplains(RepositoryAddress $repository, CommitId $head, array $runsAtHead): bool
-    {
-        $ofFailedRuns = array_map(static fn (array $run): mixed => $run['check_suite_id'] ?? null, array_filter($runsAtHead, fn (array $run): bool => self::FAILED === $this->conclusionOf($run)));
-
-        return array_any($this->ci->suiteConclusionsAt($repository, $head), static fn (?string $conclusion, int $suite): bool => in_array($suite, $ofFailedRuns, true) ? self::FAILED !== $conclusion : !in_array($conclusion, [null, ...GitHubCiJobs::NO_FAILURE], true));
+        return 1 === count($named) && !SuitesAtHead::anyUnexplained($this->ci->suiteConclusionsAt($repository, $head), $runsAtHead) ? $named[0] : null;
     }
 
     /**
