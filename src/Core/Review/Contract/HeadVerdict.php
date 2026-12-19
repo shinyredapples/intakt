@@ -39,6 +39,6 @@ final readonly class HeadVerdict
             return 'no published verdict';
         }
 
-        return null === $this->status ? 'a published verdict whose status was not kept' : sprintf('a published verdict with status %s', $this->status->value);
+        return $this->status instanceof HeadStatus ? sprintf('a published verdict with status %s', $this->status->value) : 'a published verdict whose status was not kept';
     }
 }

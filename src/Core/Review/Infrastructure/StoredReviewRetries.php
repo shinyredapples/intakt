@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -21,7 +22,7 @@ final readonly class StoredReviewRetries implements ReviewRetries
     {
         $published = array_find(
             $this->rounds->ofEverySpelling($project, $change),
-            static fn (ReviewRound $round): bool => $round->headHash() === $head->hash && null !== $round->publishedAt(),
+            static fn (ReviewRound $round): bool => $round->headHash() === $head->hash && $round->publishedAt() instanceof DateTimeImmutable,
         );
 
         return $published instanceof ReviewRound ? HeadVerdict::published($published->publishedStatus()) : HeadVerdict::unpublished();

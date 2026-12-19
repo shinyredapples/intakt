@@ -244,8 +244,8 @@ final class RetryReviewCommandTest extends KernelTestCase
     private function retryReviewPublishingBeforeTheTick(HeadStatus $status): RetryReview
     {
         $bus = $this->service(MessageBusInterface::class);
-        $publishing = new class($bus, fn () => $this->publish($status)) implements MessageBusInterface {
-            public function __construct(private readonly MessageBusInterface $bus, private readonly Closure $publish)
+        $publishing = new readonly class($bus, fn () => $this->publish($status)) implements MessageBusInterface {
+            public function __construct(private MessageBusInterface $bus, private Closure $publish)
             {
             }
 
