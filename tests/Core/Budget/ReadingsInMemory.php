@@ -37,7 +37,7 @@ final class ReadingsInMemory implements MeasuredUse
     public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
     {
         $kept = $this->readings[$account->key()][$window->value] ?? null;
-        if (null === $kept) {
+        if (null === $kept || ($at instanceof DateTimeImmutable && $kept->takenAt > $at)) {
             return null;
         }
 
