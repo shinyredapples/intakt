@@ -162,12 +162,13 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
         $line = 'Review cycles used up (7 of 7); handed over to the Maintainer';
         self::assertSame([
-            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(7)]],
+            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker()]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
         ], $this->github->writes);
     }
 
-    public function testARetryAfterANewerCycleClaimFollowedARefusedStatusPostsTheCommentAndStatusOfTheNewerLimit(): void
+    // The comment at 4 stays and no second comment is posted; making it name the newer limit is issue #5293.
+    public function testARetryAfterANewerCycleClaimFollowedARefusedStatusPostsNoSecondCommentAndOnlyTheNewerStatus(): void
     {
         $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
         $this->github->refuseOnce('/statuses/'.self::HEAD, 502);
@@ -185,9 +186,27 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([
             [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker()]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]],
-            [self::COMMENT, ['body' => '**Review by Intakt** (head abcdef012345) '.$line."\n\n".$this->marker(7)]],
             [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
         ], $this->github->writes);
+    }
+
+    public function testAfterTheUpgradeAHeadWithOnlyThePreviousReleasesCommentGetsOnlyTheStatus(): void
+    {
+        $this->github->commentedBefore('**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker());
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]]], $this->github->writes);
+    }
+
+    public function testAfterTheUpgradeAHeadWithThePreviousReleasesCommentAndStatusGetsNoWrite(): void
+    {
+        $this->github->commentedBefore('**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker());
+        $this->github->standingStatuses = [['state' => 'error', 'context' => 'intakt/review', 'description' => self::LINE]];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([], $this->github->writes);
     }
 
     public function testANewerMissedCiHandOverOfTheSameHeadSuppressesTheQueuedCycleAnswer(): void
@@ -269,7 +288,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
         $logs = $this->log->cleanLogs();
-        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so it is not published; confirm the limit in force at {handed_over_at} and write it there as a number without quotes.']], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event'), array_column($logs, 1)]);
+        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so this delivery publishes nothing and is not tried again. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is used only by a later delivery for this head; none is sent by itself.']], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event'), array_column($logs, 1)]);
     }
 
     public function testAVerifiedLimitOfZeroWritesNothing(): void
@@ -421,8 +440,9 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         return $ledger;
     }
 
-    private function marker(int $limit = 4): string
+    // The previous release's marker too, because the token names the head alone, so a comment it posted is found after the upgrade.
+    private function marker(): string
     {
-        return sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['alpha', self::PULL, self::HEAD, $limit], JSON_THROW_ON_ERROR)));
+        return sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['alpha', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
     }
 }

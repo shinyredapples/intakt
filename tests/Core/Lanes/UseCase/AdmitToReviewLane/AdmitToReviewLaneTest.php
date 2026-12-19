@@ -417,7 +417,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $taken = $this->admit(['spent' => self::GREEN], 1);
         $this->deliverHandOversTo($github);
 
-        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD, self::CYCLE_LIMIT], JSON_THROW_ON_ERROR)));
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
         self::assertSame([[], [LedgerEventKind::ReviewCyclesHandedOver]], [$taken, $this->ledger->kinds()]);
         self::assertSame([
             ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) Review cycles used up (2 of 2); handed over to the Maintainer'."\n\n".$marker]],
@@ -458,7 +458,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $line = 'Review cycles used up (4 of 4); handed over to the Maintainer';
         self::assertSame([1, ['cycles' => 6, 'limit' => 4]], [count([...$ledger->readOfKind(LedgerEventKind::ReviewCyclesHandedOver)]), array_slice((array) json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR), 4)]);
         self::assertSame([['comments' => 1, 'statuses' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
-        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD, 4], JSON_THROW_ON_ERROR)));
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
         self::assertSame([
             ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) '.$line."\n\n".$marker]],
             ['POST '.self::API.'/statuses/'.self::HEAD, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],

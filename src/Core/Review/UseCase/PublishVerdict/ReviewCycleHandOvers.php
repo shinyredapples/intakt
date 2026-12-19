@@ -72,8 +72,8 @@ final readonly class ReviewCycleHandOvers
         }
 
         $this->logger->warning(null === $verified
-            ? 'The hand-over of {head} at the review cycle limit names no limit it was handed over at, so it is not published; confirm the limit in force at {handed_over_at} and add it for {event} under intakt.review.verified_cycle_limits.'
-            : 'The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so it is not published; confirm the limit in force at {handed_over_at} and write it there as a number without quotes.', $this->contextOf($claim, $command));
+            ? 'The hand-over of {head} at the review cycle limit names no limit it was handed over at, so this delivery publishes nothing and is not tried again. A limit you confirm for {event} under intakt.review.verified_cycle_limits (the one in force at {handed_over_at}) is used only by a later delivery for this head; none is sent by itself.'
+            : 'The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so this delivery publishes nothing and is not tried again. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is used only by a later delivery for this head; none is sent by itself.', $this->contextOf($claim, $command));
 
         return null;
     }

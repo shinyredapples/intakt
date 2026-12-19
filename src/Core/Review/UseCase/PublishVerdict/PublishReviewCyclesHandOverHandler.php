@@ -55,7 +55,7 @@ final readonly class PublishReviewCyclesHandOverHandler
         $head = new CommitId($command->head);
         $description = sprintf(self::DESCRIPTION, $limit);
         // Without repeating its status, so a redelivery that finds both the comment and the status writes nothing, and one cut off after the comment writes only the status (issue #5291).
-        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command, $limit))->withoutRepeatingItsStatus();
+        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command))->withoutRepeatingItsStatus();
 
         try {
             $this->forge->publishVerdict($command->project, new ChangeId($command->change), $verdict);
@@ -65,9 +65,9 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
     }
 
-    // Derived from the handed-over head and the published limit and encoded as a list, so a redelivery finds the comment an earlier try posted, no two heads share a token, and a retry after a newer claim changed the limit posts a comment naming the limit its status names instead of keeping the older comment's.
-    private function tokenOf(PublishReviewCyclesHandOver $command, int $limit): ReviewToken
+    // Derived from the handed-over head alone and encoded as a list, so a redelivery finds the comment an earlier try or the previous release posted, whatever limit it named, and no two heads share a token. Making a comment that names an older limit match a newer claim is issue #5293.
+    private function tokenOf(PublishReviewCyclesHandOver $command): ReviewToken
     {
-        return new ReviewToken('review-cycles-'.hash('sha256', json_encode([$command->project, $command->change, $command->head, $limit], JSON_THROW_ON_ERROR)));
+        return new ReviewToken('review-cycles-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
     }
 }

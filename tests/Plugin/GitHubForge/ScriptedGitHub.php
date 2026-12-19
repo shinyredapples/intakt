@@ -131,6 +131,12 @@ final class ScriptedGitHub
         return $this->identity?->getRequestsCount() ?? 0;
     }
 
+    // A comment the App posted before the test starts, for example by the previous release, so a delivery meets it as GitHub lists it.
+    public function commentedBefore(string $body): void
+    {
+        $this->comments[] = ['body' => $body, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
+    }
+
     public function refuseOnce(string $pathEnding, int $status): void
     {
         $this->refusals[$pathEnding] = $status;
