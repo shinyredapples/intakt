@@ -37,4 +37,10 @@ final readonly class CodexCliAccountErrors implements CodexAccountErrors
 
         return true;
     }
+
+    #[Override]
+    public function refreshTarget(): string
+    {
+        return CodexTokenRefresh::connectTarget();
+    }
 }

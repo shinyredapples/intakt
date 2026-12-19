@@ -949,6 +949,18 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
 
+## Rework feedback
+
+A send-back carries only what the builder can act on its branch: the judge's act list and the published pull request text ([The builder input](build-rework.md#the-builder-input)).
+
+- **The act list.** `StoredHeadActList` reads the act list of the head's latest judged round, one entry per place and cause across reviewers (`OnePerPlace`). `Review/Domain/BuilderFeedback::actListOf()` keeps the entries with `fixable_by` `developer` and orders them P1, P2, P3, in panel order within a severity.
+- **Owner evidence.** A Code reviewer reports a missing Evidence item the task leaves to the owner with a requirement that starts with `Needs the owner:` (`Finding::NEEDS_THE_OWNER`).
+- **Owner routing.** `ReviewWithReviewerHandler` applies `Domain/OwnerRouting` on every lane, which keeps the routing of an open owner finding on its repeat (also without the marker) and then applies `Domain/OwnerEvidence`, so the stored finding is the owner's with its severity kept. The reviewer prompt asks for such a finding as a P2, because an owner P3 waits on nobody.
+- **No send-back for the owner.** `StoredChangeRequests::areAskedOn()` answers no for a round whose act list holds no builder entry and an owner P1 or P2 (`BuilderFeedback::waitsOnlyOnTheOwner()`). `Finding::waitsOnTheOwner()` is the one rule for an owner P1 or P2, used by this check and by `LoopReviewComment::ownerFindings()`.
+- **The Needs-you card.** The publication of such a round records open owner findings, so the pull request reads `waiting-on-you` and shows as a Needs-you card. A steered reviewer that marks a real defect this way only moves it to the owner, who still has to approve the head.
+
+Tests: `BuilderFeedbackTest`, `OwnerEvidenceTest`, `OwnerRoutingTest`, `StoredHeadActListTest::testTheActListHoldsOnlyWhatTheBuilderCanActOnWithTheP1First`, `StoredChangeRequestsTest::testARoundAskingOnlyForEvidenceTheOwnerProvidesSendsNothingBack`, `TechnicalWriterLaneTest::testACodeReviewersFindingThatNeedsTheOwnerIsRecordedAsTheOwnersWithItsSeverity` and `PublishVerdictTest::testAFindingThatNeedsTheOwnerRecordsOpenOwnerFindingsSoTheHeadWaitsOnTheOwner`.
+
 ## A published verdict
 
 A round records when the forge took its verdict (issue #3899, part 1 of #3879). `PublishVerdictHandler` calls `ReviewRounds::recordPublication()` only after `ForgeWrites::publishVerdict()` returned true for a verdict that is no `HeadStatus::Error`.
@@ -1115,7 +1127,7 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
-`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the same test `areAskedOn()` applies.
+`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
 
 Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped.
 

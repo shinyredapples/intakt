@@ -25,6 +25,11 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 #[UsesClass(CodexAccountFailure::class)]
 final class CodexTokenRefreshTest extends TestCase
 {
+    public function testTheConnectTargetOfTheRefreshIsTheEndpointsHostOnTheHttpsPort(): void
+    {
+        self::assertSame('auth.openai.com:443', CodexTokenRefresh::connectTarget());
+    }
+
     public function testTheRefreshTokenIsSentTheWayTheCliSendsIt(): void
     {
         $answer = new JsonMockResponse(['access_token' => 'access-2']);

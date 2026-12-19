@@ -112,7 +112,7 @@ A reviewer, or the owl, can run on a Claude subscription through the `claude` co
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 
-A job reviewer whose Codex login ends early gets a fresh one and tries once more.
+A job reviewer whose Codex login ends early or cannot renew gets a fresh one and tries once more.
 
 A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude or job reviewer is asked again first.
 
