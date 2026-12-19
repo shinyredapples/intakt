@@ -12,15 +12,25 @@ use SensitiveParameter;
 final class CodexTokenExpired extends RuntimeException
 {
     /**
-     * @param list<string> $errors the CLI's error messages, redacted of the login, for the cooldown when the run after the refresh expires too
+     * @param list<string> $errors
      */
-    public function __construct(
+    private function __construct(
         public readonly ReviewJobFailure|UnreadableJobAnswer $failure,
         #[SensitiveParameter]
         public readonly AccountLogin $login,
+        // The CLI's messages, redacted of the login, because the account is cooled down by them when the run after the refresh expires too.
         #[SensitiveParameter]
         public readonly array $errors,
     ) {
         parent::__construct('The backend expired the access token of the review job\'s Codex login.', previous: $failure);
+    }
+
+    // Null when no message of the CLI is the expiry, so the job's failure stays what it was.
+    /**
+     * @param list<string> $errors
+     */
+    public static function among(#[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure, #[SensitiveParameter] AccountLogin $login): ?self
+    {
+        return ReviewJobAnswer::anExpiredCodexTokenAmong($errors) ? new self($failure, $login, $errors) : null;
     }
 }

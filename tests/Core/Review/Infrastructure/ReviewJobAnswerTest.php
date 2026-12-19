@@ -32,7 +32,7 @@ final class ReviewJobAnswerTest extends TestCase
 
     private const string WHOLE_DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n+added line\n";
 
-    // As the CLI reports the backend's answer to an access token it expired early, shared with the tests of the job and its reviewer.
+    // Shared with the tests of the job and its reviewer, because all three must meet the CLI's report of the backend's answer to an access token it expired early.
     public const string EXPIRED = 'unexpected status 401 Unauthorized: {"error":{"message":"Provided authentication token is expired. Please try signing in again.","type":null,"code":"token_expired","param":null},"status":401}';
 
     public function testClaudeCodesResultIsTheAnswer(): void

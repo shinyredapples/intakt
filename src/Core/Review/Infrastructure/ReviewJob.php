@@ -128,9 +128,7 @@ final readonly class ReviewJob
     // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure fails the reviewer.
     public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure|UnreadableJobAnswer
     {
-        $this->coolDownAfterAnAccountError($expired->login->account, $expired->errors);
-
-        return $expired->failure;
+        return $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
@@ -381,31 +379,28 @@ final readonly class ReviewJob
         }
 
         $errors = ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
-        if (ReviewJobAnswer::anExpiredCodexTokenAmong($errors)) {
-            return new CodexTokenExpired($failure, $login, $errors);
-        }
 
-        $this->coolDownAfterAnAccountError($login->account, $errors);
-
-        return $failure;
+        return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
     }
 
     // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
     /**
      * @param list<string> $errors
      */
-    private function coolDownAfterAnAccountError(Account $account, #[SensitiveParameter] array $errors): void
+    private function cooledDownAfter(Account $account, #[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
     {
         try {
             foreach ($errors as $error) {
                 if ($this->accountErrors->coolDownAfter($account, $error)) {
-                    return;
+                    return $failure;
                 }
             }
             // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
         } catch (Throwable $unwritten) {
             $this->warnedOfAnUnwrittenCooldown($account, $unwritten);
         }
+
+        return $failure;
     }
 
     // False when the logger throws too: its exception is dropped, because it would replace the job's failure, with which the caller settles the call by its usage and stage, and nothing is left to report it with.

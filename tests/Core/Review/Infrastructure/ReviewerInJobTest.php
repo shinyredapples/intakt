@@ -191,6 +191,8 @@ final class ReviewerInJobTest extends TestCase
     /** @var list<string> */
     private array $loginsSeen = [];
 
+    private ?CodexAccountErrors $accountErrors = null;
+
     public function testTheReviewersVerdictFromTheJobIsTheReviewsVerdict(): void
     {
         $verdict = $this->reviewInJob($this->answering("Looks right.\n\n```json\n".self::APPROVE."\n```"));
@@ -482,15 +484,11 @@ final class ReviewerInJobTest extends TestCase
     public function testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin(): void
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2', 'refresh_token' => 'PLANT-codex-refresh-2']));
-        $accountErrors = $this->createMock(CodexAccountErrors::class);
-        $accountErrors->expects(self::never())->method('coolDownAfter');
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->approvingAsCodex());
 
-        $answer = $this->reviewer(
-            $runner,
-            logins: $this->keptCodexLogin($endpoint),
-            accountErrors: $accountErrors,
-        )->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
 
         self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertStringContainsString('"access_token":"PLANT-codex-access"', $this->loginsSeen[0]);
@@ -504,15 +502,11 @@ final class ReviewerInJobTest extends TestCase
     public function testACodexReviewerWhoseRefreshedTokenExpiresAgainFailsAsAnyFailedReviewer(): void
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
-        $accountErrors = $this->createMock(CodexAccountErrors::class);
-        $accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->expiredAsCodex());
 
-        $answer = $this->reviewer(
-            $runner,
-            logins: $this->keptCodexLogin($endpoint),
-            accountErrors: $accountErrors,
-        )->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
 
         self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertSame('codex.team', $answer->account?->key());
@@ -527,7 +521,7 @@ final class ReviewerInJobTest extends TestCase
         $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->approvingAsCodex());
 
-        $answer = $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint))->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
 
         self::assertSame([1, 1], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/clones'), ['.', '..'])));
@@ -1062,23 +1056,6 @@ final class ReviewerInJobTest extends TestCase
         return $runner;
     }
 
-    // One stream for each job in turn, and the scripted codex fails as the CLI does once the backend expired its token.
-    /**
-     * @param list<array<string, mixed>> ...$streams
-     */
-    private function answeringInTurn(array ...$streams): JobRunner
-    {
-        if (0 === posix_geteuid()) {
-            self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
-        }
-        $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams): JobResult {
-            return $this->ranAsTheJob($spec, array_shift($streams) ?? [], 'cat "$RECORD/answer.txt"; ! grep -q token_expired "$RECORD/answer.txt"');
-        });
-
-        return $runner;
-    }
-
     /**
      * @return list<array<string, mixed>>
      */
@@ -1103,6 +1080,28 @@ final class ReviewerInJobTest extends TestCase
             ['type' => 'item.completed', 'item' => ['id' => 'item_0', 'type' => 'agent_message', 'text' => "```json\n".self::CODEX_APPROVE."\n```"]],
             ['type' => 'turn.completed', 'usage' => ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]],
         ];
+    }
+
+    // One stream for each job in turn, and the scripted codex exits with 1 on an expiry, because that is how the CLI ends once the backend expired its token.
+    /**
+     * @param list<array<string, mixed>> ...$streams
+     */
+    private function answeringInTurn(array ...$streams): JobRunner
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
+        }
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams): JobResult {
+            return $this->ranAsTheJob($spec, array_shift($streams) ?? [], 'cat "$RECORD/answer.txt"; ! grep -q token_expired "$RECORD/answer.txt"');
+        });
+
+        return $runner;
+    }
+
+    private function codexVerdictWithAKeptLogin(JobRunner $runner, MockHttpClient $endpoint): JobVerdict
+    {
+        return $this->reviewer($runner, logins: $this->keptCodexLogin($endpoint))->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
     }
 
     // The kept login is fifty hours old, so the seven-day rule would not refresh it, and only the expiry asks the mocked endpoint for new tokens.
@@ -1276,13 +1275,13 @@ final class ReviewerInJobTest extends TestCase
         return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
-    private function reviewer(JobRunner $runner, Filesystem $clones = new Filesystem(), ?AccountLogins $logins = null, ?CodexAccountErrors $accountErrors = null): ReviewerInJob
+    private function reviewer(JobRunner $runner, Filesystem $clones = new Filesystem(), ?AccountLogins $logins = null): ReviewerInJob
     {
         return new ReviewerInJob(
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones($clones, $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), $accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
             $logins ?? $this->loggedIn(),
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),

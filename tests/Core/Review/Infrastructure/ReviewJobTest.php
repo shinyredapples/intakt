@@ -230,7 +230,9 @@ final class ReviewJobTest extends TestCase
         $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
         $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
 
-        $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry(new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [ReviewJobAnswerTest::EXPIRED]));
+        $expired = CodexTokenExpired::among([ReviewJobAnswerTest::EXPIRED], $failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN)) ?? self::fail('The expiry was not recognized.');
+
+        $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry($expired);
 
         self::assertSame($failure, $given);
     }

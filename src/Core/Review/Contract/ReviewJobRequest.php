@@ -45,7 +45,7 @@ final readonly class ReviewJobRequest implements Redactor
         }
     }
 
-    // The same run with the login refreshed after its access token expired, checked again as the constructor checks any login.
+    // Through the constructor, because a login refreshed after its access token expired must pass the same provider check as the first.
     public function withLogin(#[SensitiveParameter] AccountLogin $login): self
     {
         return new self($this->project, $this->checkout, $this->head, $this->reviewer, $this->model, $this->prompt, $login, $this->seconds, $this->diffFile, $this->probes);

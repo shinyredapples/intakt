@@ -69,6 +69,14 @@ final readonly class CodexLogins implements CodexLoginState
         return true;
     }
 
+    private function refreshedIfDue(string $account): CodexLogin
+    {
+        $login = $this->stored($account);
+        $refreshed = $this->refresh->refreshedIfDue($login);
+
+        return $refreshed instanceof CodexLogin ? $this->kept($account, $refreshed) : $login;
+    }
+
     /**
      * @param Closure(): CodexLogin $current
      */
@@ -91,14 +99,6 @@ final readonly class CodexLogins implements CodexLoginState
         if (1 !== preg_match(Account::NAME_PATTERN, $account)) {
             throw new CodexLoginUnusable('"'.$account.'" is no account name.');
         }
-    }
-
-    private function refreshedIfDue(string $account): CodexLogin
-    {
-        $login = $this->stored($account);
-        $refreshed = $this->refresh->refreshedIfDue($login);
-
-        return $refreshed instanceof CodexLogin ? $this->kept($account, $refreshed) : $login;
     }
 
     private function refreshedUnlessReplaced(string $account, CodexLogin $expired): CodexLogin
