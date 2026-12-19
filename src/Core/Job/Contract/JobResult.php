@@ -19,4 +19,10 @@ final readonly class JobResult
         public array $egressRefusals = [],
     ) {
     }
+
+    // A tunnel only, because the proxy lets nothing else through; the host is compared without case, as the proxy matches it.
+    public function refusedATunnelTo(string $target): bool
+    {
+        return array_any($this->egressRefusals, static fn (EgressRefusal $refusal): bool => 'CONNECT' === $refusal->method && 0 === strcasecmp($target, $refusal->target));
+    }
 }

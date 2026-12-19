@@ -11,7 +11,6 @@ use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
-use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -383,22 +382,11 @@ final readonly class ReviewJob
 
         $errors = ReviewJobAnswer::codexErrorsIn($result->output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
 
-        if ($this->refusedTheRefresh($result->egressRefusals)) {
+        if ($result->refusedATunnelTo($this->accountErrors->refreshTarget())) {
             return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
         }
 
         return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
-    }
-
-    // A tunnel only, because the CLI reaches the refresh endpoint over TLS; the host is compared without case, as a proxy matches it.
-    /**
-     * @param list<EgressRefusal> $refusals
-     */
-    private function refusedTheRefresh(array $refusals): bool
-    {
-        $target = $this->accountErrors->refreshTarget();
-
-        return array_any($refusals, static fn (EgressRefusal $refusal): bool => 'CONNECT' === $refusal->method && 0 === strcasecmp($target, $refusal->target));
     }
 
     // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.

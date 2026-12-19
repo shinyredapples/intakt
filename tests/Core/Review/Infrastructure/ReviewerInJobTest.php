@@ -173,7 +173,7 @@ final class ReviewerInJobTest extends TestCase
 
     private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
 
-    // How the CLI reports a refresh the job's egress refused, which reads as a lost login by itself.
+    // Worded as a lost login on purpose, because only the refusal may keep such a message from taking the account out.
     private const string REFRESH_NOT_REACHED = 'Your access token could not be refreshed because the token endpoint could not be reached.';
 
     private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
@@ -1220,7 +1220,7 @@ final class ReviewerInJobTest extends TestCase
         ];
     }
 
-    // The job's egress proxy refuses the CLI's CONNECT to the refresh endpoint in each run whose CLI tried to refresh, and the scripted codex exits with 1 then.
+    // The refusal is added to the result of each run whose CLI tried to refresh, because the stubbed runner has no proxy whose log would hold it.
     /**
      * @param list<array<string, mixed>> ...$streams
      */

@@ -96,7 +96,7 @@ final class ReviewJobTest extends TestCase
 
     private const string REFRESH_TARGET = 'auth.example:443';
 
-    // How the CLI reports a refresh it could not make, which reads as a lost login by itself.
+    // Worded as a lost login on purpose, because only the refusal may keep such a message from taking the account out.
     private const string REFRESH_NOT_REACHED = 'Your access token could not be refreshed because the token endpoint could not be reached.';
 
     private string $folder = '';
