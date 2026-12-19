@@ -8,6 +8,9 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
+use Intakt\Core\Dashboard\Contract\LiveEvent;
+use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCardsWatcherUpdates;
 use Intakt\Core\Job\Contract\JobImages;
@@ -26,6 +29,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
+use Intakt\Tests\Core\Dashboard\Infrastructure\PublishedLiveEvents;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -60,6 +64,8 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
 
     private RoundFixture $fixture;
 
+    private PublishedLiveEvents $hub;
+
     // A process of its own, so the memory earlier tests of the suite still hold does not count against the limit.
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
@@ -69,7 +75,7 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
             self::markTestSkipped('The out-of-memory passes were seen on SQLite, and the history is written straight to its table on a connection of its own.');
         }
 
-        $history = new LargeLedgerHistory($this->entities()->getConnection());
+        $history = new LargeLedgerHistory($this->entities()->getConnection(), self::PROJECT);
         $history->record($this->fixture->clock->now());
         $this->entities()->clear();
 
@@ -85,6 +91,7 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         self::assertCount(1, $this->fixture->updates->started);
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
         self::assertLessThan(self::MEMORY_LIMIT, $peak, sprintf('The reviewer start and the watcher pass peaked at %d bytes, %d above the %d in use before.', $peak, $peak - $before, $before));
+        self::assertSame([number_format(LargeLedgerHistory::TOKENS), number_format(LargeLedgerHistory::REVIEWS)], $this->publishedFigures(), sprintf('Peaked at %d bytes.', $peak));
     }
 
     protected function setUp(): void
@@ -129,6 +136,8 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         $panels->method('panelForChange')->willReturn(new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All));
         $container->set(Panels::class, $panels);
         $container->set(StatusLabels::class, new RecordedStatusLabels());
+        $this->hub = new PublishedLiveEvents();
+        $container->set(LiveUpdates::class, $this->hub);
     }
 
     private function entities(): EntityManagerInterface
@@ -145,6 +154,21 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         $events = self::getContainer()->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcherInterface::class, $events);
         $events->dispatch(new WorkerMessageHandledEvent(new Envelope(new WatchPullRequests(self::PROJECT)), 'scheduler_watcher'));
+    }
+
+    // The tokens and checked reviews of the project's card as the pass published it, because those are the totals counted within the memory measured.
+    /**
+     * @return list<string>
+     */
+    private function publishedFigures(): array
+    {
+        $card = 'data-project="'.self::PROJECT.'"';
+        $cards = array_filter($this->hub->events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic && str_contains($event->turboStream, $card) && str_contains($event->turboStream, '<dt>Tokens</dt>'));
+        self::assertNotSame([], $cards, 'The pass published no project cards.');
+        $stream = array_last($cards)->turboStream;
+        self::assertSame(1, preg_match('#<dt>Tokens</dt><dd>([0-9,]+)</dd>.*?<dt>Checked</dt><dd>([0-9,]+)</dd>#s', substr($stream, (int) strpos($stream, $card)), $figures));
+
+        return [$figures[1], $figures[2]];
     }
 
     /**
