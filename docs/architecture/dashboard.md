@@ -215,7 +215,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, open owner findings on the listed head, or a parked question to the owner on the listed head) to Waiting on you. The `status:` label and the column both read this one status, so Waiting on you means an owner action exists for the current head and nothing else.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, open owner findings on the listed head, or a parked question to the owner on the listed head) to Waiting on you.
+
+  The `status:` label and the column both read this one status, so Waiting on you means an owner action exists for the current head and nothing else.
 
   <a id="parked-questions-in-the-shared-status"></a>**Parked questions in the shared status (#5178, part 2 of #4922):** before any round state, `StoredLatestRoundStatus` reads the project's parked tasks through `Build\Contract\ParkedQuestions` (`tasksOf()`, then `of()`). When a stored question's `PullRequestHead` names the pull request (`ChangeAddress::sameChange()`) and its head is the listed head, the status is `WaitingOnYou`, also before the first judged round and over red CI. The listing is read only when a question names the pull request.
 
