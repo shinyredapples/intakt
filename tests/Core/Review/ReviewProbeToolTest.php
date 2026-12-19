@@ -184,7 +184,7 @@ final class ReviewProbeToolTest extends TestCase
             $answer = 1 === preg_match('/\Aprobe-([0-9]+)\.json\z/', $name, $number) ? $this->answers.'/answer-'.$number[1].'.json' : null;
 
             if (null !== $answer && !file_exists($answer)) {
-                file_put_contents($answer, '{"text":"the answer to this probe"}');
+                new Filesystem()->dumpFile($answer, '{"text":"the answer to this probe"}');
             }
         }
     }

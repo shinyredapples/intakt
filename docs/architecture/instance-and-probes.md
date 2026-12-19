@@ -31,7 +31,7 @@ How `bin/probe` works:
 
 ## How a probe runs at a commit
 
-`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left, and optionally `withinSeconds`, one limit for the install and the run together (a review job's probe sets it to the job's time left).
+`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left, and optionally `withinSeconds`, one limit for the install and the run together (a review job's probe sets it to the job's time left less a 60-second reserve; the harness read and the export spend it too).
 
 `RunProbeHandler` in the local git forge answers it with `UseCase/RunProbe/ProbeRun`, which never throws: every failure of the step is an outcome.
 

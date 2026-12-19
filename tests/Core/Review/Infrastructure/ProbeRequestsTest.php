@@ -118,8 +118,7 @@ final class ProbeRequestsTest extends TestCase
 
     public function testAnAnswerThatCannotBeWrittenLeavesTheRequestUnansweredWithoutFailingTheLook(): void
     {
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
+        $this->replaceAnswersFolderWithAFile();
 
         $windsDown = $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('First.php')]));
 
@@ -129,8 +128,7 @@ final class ProbeRequestsTest extends TestCase
 
     public function testARequestWhoseAnswerCouldNotBeWrittenIsNotRunAgainAtTheNextLook(): void
     {
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
+        $this->replaceAnswersFolderWithAFile();
         $review = $this->review();
         $watcher = $this->watcher($review);
         $output = OutputFiles::of(['probe-1.json' => $this->request('First.php')]);
@@ -145,8 +143,7 @@ final class ProbeRequestsTest extends TestCase
 
     public function testAnAnswerThatCouldNotBeWrittenIsWrittenAtALaterLookWithoutRunningTheProbeAgain(): void
     {
-        new Filesystem()->remove($this->answers);
-        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
+        $this->replaceAnswersFolderWithAFile();
         $watcher = $this->watcher($this->review());
         $output = OutputFiles::of(['probe-1.json' => $this->request('First.php')]);
 
@@ -220,6 +217,12 @@ final class ProbeRequestsTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->answers);
+    }
+
+    private function replaceAnswersFolderWithAFile(): void
+    {
+        new Filesystem()->remove($this->answers);
+        new Filesystem()->dumpFile($this->answers, 'a file where the folder was');
     }
 
     private function review(): JobProbes

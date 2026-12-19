@@ -950,7 +950,7 @@ A failure with the head's own manifest or lock file (one that differs from main'
 
 A Claude Code or Codex reviewer in a review job can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
 
-When the budget is spent, the review job has no time left, or probes are unavailable (the canary failed at the head, or Intakt has no repository for the round), the reviewer is told so and gets no output. A canary that the review job's time limit cut short does not count as failed: the reviewer is told so, and its next probe runs the canary again. Reviewers inside Intakt, on an install without a container engine, run no probes.
+When the budget is spent, the review job has no time left, or probes are unavailable (the canary failed at the head, or Intakt has no repository for the round or does not trust the head's author), the reviewer is told so and gets no output. A canary that the review job's time limit cut short does not count as failed: the reviewer is told so, and its next probe runs the canary again. Reviewers inside Intakt, on an install without a container engine, run no probes.
 
 ## Walking the user journeys
 
