@@ -44,16 +44,6 @@ final readonly class MainChecks
         }
     }
 
-    // Logged instead of thrown, because the lines are already written and a failed give-back must not stop the tick's heads; the lock's own lifetime frees it.
-    private function released(LockInterface $lock, WatchedProject $project): void
-    {
-        try {
-            $lock->release();
-        } catch (LockReleasingException $failure) {
-            $this->leftToTheNextTick($project, $failure);
-        }
-    }
-
     // Tried without waiting, because a tick has a time budget; a busy lock leaves the runs to the next tick.
     private function acquired(LockInterface $lock, WatchedProject $project): bool
     {
@@ -102,5 +92,15 @@ final readonly class MainChecks
     private function leftToTheNextTick(WatchedProject $project, Throwable $failure): void
     {
         $this->logger->warning('The check durations of the main branch of {project} stay as recorded until the next tick, because they could not be read or recorded.', ['project' => $project->name, 'exception' => $failure]);
+    }
+
+    // Logged instead of thrown, because the lines are already written and a failed give-back must not stop the tick's heads; the lock's own lifetime frees it.
+    private function released(LockInterface $lock, WatchedProject $project): void
+    {
+        try {
+            $lock->release();
+        } catch (LockReleasingException $failure) {
+            $this->leftToTheNextTick($project, $failure);
+        }
     }
 }

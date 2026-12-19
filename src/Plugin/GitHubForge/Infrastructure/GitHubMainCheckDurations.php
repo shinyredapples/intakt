@@ -77,6 +77,18 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
             && GitHubCiGateEvidence::GATE_WORKFLOW === $this->ci->workflowPathOf($run);
     }
 
+    /**
+     * @param array<mixed> $entry
+     *
+     * @throws ForgeReadFailed
+     */
+    private function text(array $entry, string $key): string
+    {
+        $value = $entry[$key] ?? null;
+
+        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', $key));
+    }
+
     // Null for a skipped job, because its start and end are the moment GitHub decided not to run it, and a zero would read as a fast check.
     /**
      * @param array<mixed> $job
@@ -97,17 +109,5 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         $completed = $this->moments->parse($this->text($job, 'completed_at'));
 
         return $completed >= $started ? new MainCheckDuration($completed, $completed->getTimestamp() - $started->getTimestamp()) : throw new ForgeReadFailed(sprintf('GitHub listed the "%s" job as completed before it started.', self::JOB));
-    }
-
-    /**
-     * @param array<mixed> $entry
-     *
-     * @throws ForgeReadFailed
-     */
-    private function text(array $entry, string $key): string
-    {
-        $value = $entry[$key] ?? null;
-
-        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', $key));
     }
 }
