@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\FailedJobsResult;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
@@ -27,7 +28,7 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 
-// Red CI goes back to the builder before any reviewer, with one line giving the number of failed jobs: see docs/plan.md, T57. The excerpt the workflow scan may allow is a later part of #4428, so this step always sends the count.
+// Red CI goes back to the builder before any reviewer with the number of failed jobs, and with the redacted excerpt only when the forge's workflow scan cleared the head: see docs/plan.md, T57.
 final readonly class SendBackRedCi
 {
     public function __construct(
@@ -47,17 +48,17 @@ final readonly class SendBackRedCi
     {
         $cause = CiRunState::Cancelled === $ci->decidingState() ? RedCiCause::CiCancelled : RedCiCause::CiFailed;
         $failedJobs = $this->failedJobsOf($red, $ci);
-        if (null === $failedJobs) {
+        if (!$failedJobs instanceof FailedJobsResult) {
             return;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $this->requests->publishedRequests($red->project, $red->change), $cause))));
+        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt))));
     }
 
-    private function failedJobsOf(ReviewLaneHead $red, CiState $ci): ?int
+    private function failedJobsOf(ReviewLaneHead $red, CiState $ci): ?FailedJobsResult
     {
         try {
-            return $this->jobs->countOf($red->project, new ChangeId($red->change), $ci);
+            return $this->jobs->resultOf($red->project, new ChangeId($red->change), $ci);
         } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
             $this->logger->warning('Could not count the failed CI jobs of a red head, so it stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
 
