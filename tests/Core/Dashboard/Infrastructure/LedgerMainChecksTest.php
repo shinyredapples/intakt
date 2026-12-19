@@ -76,6 +76,8 @@ final class LedgerMainChecksTest extends TestCase
         yield 'run zero' => [['project' => 'alpha', 'run' => 0, 'attempt' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 900]];
         yield 'attempt zero' => [['project' => 'alpha', 'run' => 1, 'attempt' => 0, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 900]];
         yield 'an unreadable end' => [['project' => 'alpha', 'run' => 1, 'attempt' => 1, 'completed_at' => 'yesterday', 'seconds' => 900]];
+        yield 'an end on a day the calendar does not have' => [['project' => 'alpha', 'run' => 1, 'attempt' => 1, 'completed_at' => '2026-02-31T09:00:00+00:00', 'seconds' => 900]];
+        yield 'an end with a null byte' => [['project' => 'alpha', 'run' => 1, 'attempt' => 1, 'completed_at' => "2026-10-28\0T09:00:00+00:00", 'seconds' => 900]];
         yield 'no project' => [['run' => 1, 'attempt' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 900]];
     }
 

@@ -170,6 +170,9 @@ final class GitHubMainCheckDurationsTest extends TestCase
         yield 'an unreadable start' => [[self::jobOf('check', '2026-11-25 09:00:00', '2026-11-25T09:20:00Z')]];
         yield 'no end' => [[['completed_at' => null] + self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:20:00Z')]];
         yield 'two check jobs' => [[self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:20:00Z'), self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:21:00Z')]];
+        yield 'a job without a name beside another job' => [[self::jobOf('main', '2026-11-25T09:00:00Z', '2026-11-25T09:01:00Z'), array_diff_key(self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:20:00Z'), ['name' => true])]];
+        yield 'a job with an empty name' => [[['name' => ''] + self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:20:00Z')]];
+        yield 'a job named by a number' => [[['name' => 7] + self::jobOf('check', '2026-11-25T09:00:00Z', '2026-11-25T09:20:00Z')]];
     }
 
     /**

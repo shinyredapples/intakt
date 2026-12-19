@@ -39,10 +39,11 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         return array_values(array_map($this->runOf(...), array_filter($listed, fn (array $run): bool => $this->isCompletedOn($run, $branch))));
     }
 
+    // Every job's name read as text, because a check job without a readable name would otherwise record the attempt for good as one without a check.
     #[Override]
     public function checkOf(string $project, MainCiRun $run): ?MainCheckDuration
     {
-        $checks = array_values(array_filter($this->ci->jobsOfAttempt($this->repositories->addressOf($project), $run->id, $run->attempt), static fn (array $job): bool => self::JOB === ($job['name'] ?? null)));
+        $checks = array_values(array_filter($this->ci->jobsOfAttempt($this->repositories->addressOf($project), $run->id, $run->attempt), fn (array $job): bool => self::JOB === $this->text($job, 'name')));
 
         if (count($checks) > 1) {
             throw new ForgeReadFailed(sprintf('GitHub listed more than one "%s" job for attempt %d of run %d.', self::JOB, $run->attempt, $run->id));

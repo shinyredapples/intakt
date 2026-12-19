@@ -10,6 +10,7 @@ use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
+use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Throwable;
@@ -39,7 +40,17 @@ final readonly class MainChecks
         } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
             $this->leftToTheNextTick($project, $failure);
         } finally {
+            $this->released($lock, $project);
+        }
+    }
+
+    // Logged instead of thrown, because the lines are already written and a failed give-back must not stop the tick's heads; the lock's own lifetime frees it.
+    private function released(LockInterface $lock, WatchedProject $project): void
+    {
+        try {
             $lock->release();
+        } catch (LockReleasingException $failure) {
+            $this->leftToTheNextTick($project, $failure);
         }
     }
 
@@ -62,11 +73,30 @@ final readonly class MainChecks
      */
     private function recordUnrecorded(WatchedProject $project): void
     {
-        $runs = array_filter($this->durations->completedRunsOn($project->name, $project->source->base), fn (MainCiRun $run): bool => !$this->ledger->mainCheckRecorded($project->name, $run));
-
-        foreach ($runs as $run) {
-            $this->ledger->mainCheckMeasured($project->name, $run, $this->durations->checkOf($project->name, $run));
+        // Asked of the ledger just before each read, so an attempt the listing names twice is recorded once.
+        foreach ($this->durations->completedRunsOn($project->name, $project->source->base) as $run) {
+            if (!$this->ledger->mainCheckRecorded($project->name, $run)) {
+                $this->recordOne($project, $run);
+            }
         }
+    }
+
+    // An attempt whose jobs cannot be read stays unrecorded for the next tick and does not hold back the older attempts; a rate limit still ends the reads, because the forge refuses every further one.
+    /**
+     * @throws ForgeRateLimited
+     * @throws WatcherEventNotRecorded
+     */
+    private function recordOne(WatchedProject $project, MainCiRun $run): void
+    {
+        try {
+            $check = $this->durations->checkOf($project->name, $run);
+        } catch (ForgeReadFailed $failure) {
+            $this->leftToTheNextTick($project, $failure);
+
+            return;
+        }
+
+        $this->ledger->mainCheckMeasured($project->name, $run, $check);
     }
 
     private function leftToTheNextTick(WatchedProject $project, Throwable $failure): void

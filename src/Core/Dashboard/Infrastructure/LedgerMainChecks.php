@@ -28,7 +28,7 @@ final readonly class LedgerMainChecks
             $check = LedgerEventKind::MainCheckMeasured === $recorded->event->kind ? $this->measuredIn(PayloadFields::of($recorded)) : null;
 
             if (null !== $check) {
-                // Keyed by run and attempt, because two overlapping ticks of an older release may have recorded one attempt twice.
+                // Keyed by run and attempt, because the watcher's per-project lock lives in the install's lock store, and watchers that do not share one store may each record the same attempt.
                 $byProject[$check['project']][$check['run'].':'.$check['attempt']] = $check['measured'];
             }
         }
@@ -55,12 +55,12 @@ final readonly class LedgerMainChecks
         return ['project' => $project, 'run' => $run, 'attempt' => $attempt, 'measured' => ['run' => $run, 'attempt' => $attempt, 'completed_at' => $completedAt->format(DATE_ATOM), 'seconds' => $seconds]];
     }
 
-    // In UTC, so the formatted moments order as the moments do.
+    // In UTC, so the formatted moments order as the moments do; a parse with warnings is refused, because PHP moves a day the calendar lacks to another day, and a null byte is refused before the parse, which would throw on it.
     private function momentOf(?string $text): ?DateTimeImmutable
     {
-        $moment = null === $text ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $text, new DateTimeZone('UTC'));
+        $moment = null === $text || str_contains($text, "\0") ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $text, new DateTimeZone('UTC'));
 
-        return false === $moment ? null : $moment->setTimezone(new DateTimeZone('UTC'));
+        return false === $moment || false !== DateTimeImmutable::getLastErrors() ? null : $moment->setTimezone(new DateTimeZone('UTC'));
     }
 
     // Ties broken by run and attempt, so two checks that ended in the same second keep one order.

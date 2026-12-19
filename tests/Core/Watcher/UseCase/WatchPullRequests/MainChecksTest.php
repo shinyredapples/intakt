@@ -13,6 +13,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
@@ -21,6 +22,7 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -112,6 +114,54 @@ final class MainChecksTest extends TestCase
         $this->checks($this->durationsOf(new MainCiRun(30, 1)), new InMemoryLedger(0))->recordNewOf($this->project());
 
         self::assertSame([[30], [self::WARNING]], [$this->reads, array_column($this->logger->logged, 0)]);
+    }
+
+    public function testAnAttemptTheListingNamesTwiceIsReadAndRecordedOnce(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $this->checks($this->durationsOf(new MainCiRun(30, 1), new MainCiRun(30, 1)), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[30], ['main-check:5:alpha:30:1']], [$this->reads, $ledger->subjects()]);
+    }
+
+    public function testAnAttemptWhoseJobsCannotBeReadStaysUnrecordedAndTheOlderAttemptsAreStillRecorded(): void
+    {
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOn')->willReturn([new MainCiRun(31, 1), new MainCiRun(30, 1)]);
+        $durations->method('checkOf')->willReturnCallback(static fn (string $project, MainCiRun $run): MainCheckDuration => 31 === $run->id ? throw new ForgeReadFailed('GitHub answered without "name".') : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([['main-check:5:alpha:30:1'], [self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
+    }
+
+    public function testARateLimitedReadOfAnAttemptStopsTheReadsOfTheOlderAttempts(): void
+    {
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOn')->willReturn([new MainCiRun(31, 1), new MainCiRun(30, 1)]);
+        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): never {
+            $this->reads[] = $run->id;
+
+            throw new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
+        });
+        $ledger = new InMemoryLedger();
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[31], 0, [self::WARNING]], [$this->reads, $ledger->count(), array_column($this->logger->logged, 0)]);
+    }
+
+    public function testALockThatCannotBeGivenBackIsLoggedAndTheAttemptStaysRecorded(): void
+    {
+        $ledger = new InMemoryLedger();
+        $checks = new MainChecks($this->durationsOf(new MainCiRun(30, 1)), new WatcherLedger($ledger), new LockFactory(new ReleaseFailingStore()), $this->logger);
+
+        $checks->recordNewOf($this->project());
+
+        self::assertSame([1, [self::WARNING]], [$ledger->count(), array_column($this->logger->logged, 0)]);
+        self::assertInstanceOf(LockReleasingException::class, $this->logger->logged[0][1]['exception'] ?? null);
     }
 
     protected function setUp(): void
