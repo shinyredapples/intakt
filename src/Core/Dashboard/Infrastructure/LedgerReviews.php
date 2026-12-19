@@ -25,6 +25,14 @@ final readonly class LedgerReviews
         return array_reverse(array_map(static fn (ReviewedRound $round): ReviewSummary => new ReviewSummary($round), $this->pages->listedRoundsInStartOrder()));
     }
 
+    /**
+     * @return list<ReviewedRound>
+     */
+    public function firstRoundOfEachProject(): array
+    {
+        return $this->pages->firstRoundOfEachProject();
+    }
+
     // Every task the board shows, active or ended, from the kept build state, because the filter on every page would otherwise replay each build step the ledger holds.
     /**
      * @return list<string>
