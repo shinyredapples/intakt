@@ -45,6 +45,12 @@ final readonly class ReviewJobRequest implements Redactor
         }
     }
 
+    // Through the constructor, because a login refreshed after its access token expired must pass the same provider check as the first.
+    public function withLogin(#[SensitiveParameter] AccountLogin $login): self
+    {
+        return new self($this->project, $this->checkout, $this->head, $this->reviewer, $this->model, $this->prompt, $login, $this->seconds, $this->diffFile, $this->probes);
+    }
+
     // Only the login's value, not the other shapes of a log line, because a cut header in the answer could take the verdict with it; they are redacted where the verdict is stored.
     public function withoutLogin(#[SensitiveParameter] string $text): string
     {

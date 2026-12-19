@@ -124,7 +124,7 @@ Each change under review is one card, in In review while its latest round runs a
 
 Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, and an approval goes to Done while it waits for CI or the merge.
 
-Only an ask for your approval goes to Waiting on you: of a protected head, or of a finding only you can settle that is open on the pull request's current version.
+Only an action of yours on the pull request's current version goes to Waiting on you: your approval of a protected head, or of a finding only you can settle that is open on it, or your answer to a question a rework of that version parked. A parked question places the card there even while a review round of the pull request is still running.
 
 A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. If the pull request is reopened, the watcher records `head_reopened` and the card goes back to the column of its status. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
 
@@ -136,7 +136,9 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests that wait for your approval (a `status:waiting-on-you` label): a protected head or a finding only you can settle; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you.
+
+Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -946,7 +948,13 @@ The canary runs after main boots, but not when main's result was kept from an ea
 
 When the head's canary fails, the ledger records `probes_unavailable` with the reason, and the head is still reviewed. When the probe path itself is broken, the ledger also records the alert `probe_path_broken`: main's own canary failed, or `composer install` failed with main's `composer.json` and `composer.lock` while main's canary result is kept (`main_canary_passed` when it passed). Without one, the head runs main's canary only by taking over a claim older than 20 minutes, else only main's run raises the alert.
 
-A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts. No reviewer runs probes yet.
+A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts.
+
+A Claude Code or Codex reviewer in a review job (except the Technical writer's, which gets no probe tool) can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
+
+When the budget is spent, the review job has no time left, or probes are unavailable (the canary failed at the head, or Intakt has no repository for the round or does not trust the head's author), the reviewer is told so and gets no output.
+
+A canary that the review job's time limit cut short does not count as failed: the reviewer is told so, and its next probe runs the canary again. Reviewers inside Intakt, on an install without a container engine, run no probes.
 
 ## Walking the user journeys
 
@@ -1594,6 +1602,8 @@ codex: { model: gpt-6.3-astra, effort: high }
 
 The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything else stops Intakt from starting. Before each call Intakt refreshes the login when it was last refreshed seven days ago or more (the `codex` tool would do so itself after eight), writes the new login back to the same file, and then gives the call a read-only copy in the account's own folder `var/codex/homes/<account>/`, which is also the tool's home and working folder. Whatever the call writes there never reaches the kept login, and the next call gets a fresh copy. Like the Claude tool, it gets your `PATH`, its home folder (as `HOME` and `CODEX_HOME`) and, in a review with a round, the review server's credential (`INTAKT_REVIEW_SERVER_BEARER`); every other variable of Intakt's environment reaches it empty. A login that cannot be read or refreshed stops the call with a message saying so.
 
+The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`) gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual.
+
 Every call runs the tool with its shell, web search, browsers, computer use, apps, plugins, other agents, image tools and hooks switched off, in its read-only sandbox, without a saved session and without reading a settings or rules file from its folder. These limits are fixed: neither a project nor a reviewer can lift them. The tool refuses a feature name it does not know, so a `codex` release that renames one makes every call fail with that message instead of leaving the feature on.
 
 A review round's reviewer is the one exception to the saved session: it saves one, so it can go on in the same conversation after a network outage.
@@ -1731,6 +1741,8 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the configured limit in both places) and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. A new commit runs out of cycles too: the change goes to the Maintainer.
 
+  A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
+
 - for a review decision (`success`, or `failure` when the panel asks for changes), first one pull request comment; a withdrawal publishes its `failure` without a comment. The comment is in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, one line `[P1] file:line: text` (or `[P2]`, `[P3]`) per finding on the act list, and a fenced `json` block `{"verdict":"approve"|"changes","head":"<the full head>","summary":"..."}`, followed only by an invisible marker `<!-- intakt-verdict: <round id> -->`, after the `json` block. An owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt) is not part of this comment: each of its parts is a comment of its own. A finding without a line shows only its file, one without a file shows `(no file)`, and line breaks in a finding become spaces. A `<!--` in a finding is written as `&lt;!--`, so it opens no hidden HTML comment that would hide the rest of the comment.
 
   The `json` block also holds `findings`, one entry per finding line in the same order (`[]` when there are none), for example `"findings":[{"id":"F1","severity":"P1","fixable_by":"owner"}]`. `id` is the finding's id on the act list, `severity` is `P1`, `P2` or `P3`, and `fixable_by` is `developer` when a rework can fix it or `owner` when only the owner settles it (for example an approval the dependency policy asks for).
@@ -1827,6 +1839,10 @@ A head that a push moved on before Intakt read the pull request again waits for 
 ### The status label of a pull request
 
 Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
+
+It also means a rework run of the version the pull request is listed at now parked a question for you, whatever round state or CI the pull request has.
+
+Only removing that question (a later run of the issue whose build job passes) or a newer run's question that names no head or another head ends the wait, and the next watcher pass moves the label and the card on, on the same version. A newer rework of the same version that asks again keeps it waiting. Answering on the issue is planned.
 
 A protected head waits on you until your `approve <sha>` comment naming it, given after Intakt's review comment, is read: the watcher pass that reads it moves the label and the card on, on the same version, to `status:in-review` and Done. A newer version listed ends the wait too.
 
@@ -2159,7 +2175,7 @@ The script allows that one regular file, with exactly that name, for Claude Code
 
 It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
 
-Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node` as its only MCP server. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused.
+Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node`, beside the probe tool when the review has probes. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused.
 
 The Codex prompt names the file and tells the reviewer to read the part left out with `read_diff`; it still answers with its `cited` list.
 
@@ -2511,6 +2527,10 @@ Each of these is marked as untrusted text with its source (`task`, `decisions`, 
 
 A task, CI log excerpt or pull request text longer than 100000 bytes is cut to at most 100000 bytes, ending a little earlier when needed so no character is split, and Intakt's own note after the marked text says how much was left out.
 
+Both builds are told, before the task, to aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
+
+A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review. Nothing measures a build against the target yet.
+
 A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
 
 Both are told that, when they need a decision the task does not cover, they must not guess: they write no `PR.md` and end with a question in the file `QUESTION.json` instead, with the question, one or more choices and their recommendation among them ([Running a build](#running-a-build) says what Intakt does with it). `intakt:build:run` gives a Developer these instructions ([Running a build](#running-a-build)). See [Builder prompt](../architecture/builder-prompt.md).
@@ -2581,7 +2601,7 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 
 - **Every figure says how it came to be.** A short word follows it: `measured` for token counts, which the provider reported; `counted` for the round number, the finding counts and the number of calls, which Intakt counts in its own records; `estimated` for the cost, which is worked out from your price list. On the token line, `counted` follows the calls and `measured` follows the token figures. The review never adds figures of different kinds into one total: the tokens and the cost stay on their own lines, side by side. The JSON names the same kinds under `kinds` (`round`, `findings` and `calls` are `counted`, `tokens` is `measured`, `cost` is `estimated`).
 
-- **The probes line** says whether the probe path works; no reviewer runs a probe yet. With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, it reads as above (`"unavailable"`). With any value set, also a refused one, Intakt runs its canary probe at the head after the review. The line then starts `probes: available, the canary probe passed` (`"available"`) or `probes: unavailable, the canary probe failed` (`"canary_failed"`).
+- **The probes line** says whether the probe path works, which reviewers in review jobs need to run probes. With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, it reads as above (`"unavailable"`). With any value set, also a refused one, Intakt runs its canary probe at the head after the review. The line then starts `probes: available, the canary probe passed` (`"available"`) or `probes: unavailable, the canary probe failed` (`"canary_failed"`).
 
 - **The token line** counts every model call of the round, its judge call included. The prompt holds all input tokens, also the ones the provider read from its prompt cache (`cache read`) or wrote to it (`cache write`); each figure above 0 is named in parentheses. A `cached` figure counts the cache tokens the provider does not tell apart: all of them when it reports neither reads nor writes (Claude Code), or, for an Anthropic or Claude Code call that reports a combined cache figure beside reads, writes or both, the part of it beyond them (never below 0), so a line can read `(38000 cache read, 1500 cached)`. A streamed call keeps the input and cache figures the provider reported when the stream began (Anthropic reports them first and only the output tokens at the end), so its prompt is not lost; a figure the provider never reported stays unknown, never 0. The total is always the prompt plus the completion. The dashboard's review page shows the same figures.
 - **The cost line** is what the round's calls cost at the prices you set, in US dollars, to four decimals (`less than 0.0001 USD` when it is above 0 but too small for that), followed by `estimated` and the day of your price list (`prices of 2026-11-13`, or `price date unknown` when you set no `price_date`, and also for a round that made no model call, since nothing was priced). An unknown cost shows no figure, so it carries no `estimated`. When a call used a model you set no price for, also a call that failed before the provider reported any tokens, the line says `cost: unknown, no price for <model>` (naming each such model once) instead of a partial sum or 0. When a call's provider reported no input tokens for it, the line says `cost: unknown` instead of the cost of the output tokens alone (with `, no price for <model>` added when a model also has no price). The dashboard's review page shows the same figure for each round, in its tokens table, and the sum of the rounds in the summary line, with the same `unknown, no price for <model>` wording. On the page, a cost with a figure has the same `prices of 2026-11-13` or `price date unknown` after it, also the round's and the review's cost in the session summary of a running round; the review's cost in the summary line and the "Cost" head of each token table whose cost has a figure carry a small `estimated` label (hover over it to read that it comes from your price list). The page shows the tokens and the cost side by side and never adds them into one total.

@@ -14,4 +14,10 @@ interface ParkedQuestions
      * @return list<ParkedTask>
      */
     public function tasksOf(string $project): array;
+
+    // One read for every parked task of the project, so a reader that only asks which pull request heads wait on the owner does not read a question per task. A row outside the shape the parking writes names no head.
+    /**
+     * @return list<PullRequestHead>
+     */
+    public function headsOf(string $project): array;
 }
