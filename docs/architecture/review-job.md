@@ -111,6 +111,10 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
 **Expired Codex token.** The backend can expire an access token about 50 hours after its refresh, well before the seven-day age rule. When one of those messages is `unexpected status 401 Unauthorized: ` followed by a JSON body whose `error.code` is `token_expired` (`ReviewJobAnswer::anExpiredCodexTokenAmong()`), `ReviewJob` cools nothing down and throws `CodexTokenExpired`. It holds the job's failure, the login and the redacted messages. Any other 401, a nested code or a body that is no JSON stays a lost login.
 
+**Refused Codex refresh.** A CLI whose token expired tries to refresh it itself, and the job's egress refuses that `CONNECT`. Before it reads any message, `ReviewJob` asks `JobResult::refusedATunnelTo()` for `CodexAccountErrors::refreshTarget()` (`auth.openai.com:443`, derived by `CodexTokenRefresh::connectTarget()` from its endpoint; the host compared without case).
+
+It then throws `CodexTokenExpired::afterARefusedRefresh()` with the same three parts, because the CLI's message after that refusal can read as a lost login. Claude Code jobs and jobs without a login ignore refusals.
+
 An `UnreadableJobAnswer` (the CLI exited with 0) becomes `ReviewJobFailure::tokenExpired()` with its usage, so neither end below lets the vendor try again in a new job.
 
 `ReviewerInJob` then asks `AccountLogins::codexRefreshed()` for the same account's login. `CodexLogins::handedOverAfterExpiry()` refreshes the kept login under the account's lock whatever its age, unless its access token already differs from the expired copy's, because another caller refreshed it first; then it hands that one over unrefreshed. The reviewer runs the same request once more with the new copy (`ReviewJobRequest::withLogin()`), on the same clone and with the same time limit, and redacts the answer by the new login.
@@ -375,6 +379,10 @@ For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in
 
 For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `CodexTokenExpired` and cools nothing, that another 401 still cools the account, and that an agent message quoting the expiry asks for no refresh. `ReviewJobAnswerTest` pins which messages count.
 
+For a refused refresh, `ReviewJobTest` shows that a refused `CONNECT` to the refresh target throws `CodexTokenExpired` and cools nothing, whatever the case of its host. Another host, another port or a plain request still cools the account, and a Codex job without a login or a Claude Code job fails as before. `JobResultTest` pins which refusals match.
+
 `ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that fails the reviewer and cools the account once, and a refused refresh that starts no second job.
+
+With a stubbed runner that adds the egress refusal to the job's result, the same holds for a refresh the job's egress refused: one refresh and an approving second job, and a second refusal that fails the reviewer and cools the account once (`testACodexReviewerWhoseRefreshTheJobEgressRefused...`).
 
 Both ends are also run with a `codex` that exits with 0 and still fail the reviewer, not as an unreadable verdict. `CodexLoginsTest` covers the forced refresh under the lock and the second caller that gets the login the first one refreshed.

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Core\Job\Infrastructure;
+namespace Intakt\Core\Job\Contract;
 
 final readonly class EgressRefusal
 {

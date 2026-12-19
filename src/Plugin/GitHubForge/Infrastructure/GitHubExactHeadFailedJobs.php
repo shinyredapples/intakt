@@ -22,12 +22,6 @@ final readonly class GitHubExactHeadFailedJobs implements FailedJobs
     }
 
     #[Override]
-    public function countOf(string $project, ChangeId $change, CiState $ci): int
-    {
-        return $this->failedJobs->countOf($project, $change, $ci);
-    }
-
-    #[Override]
     #[NoDiscard]
     public function resultOf(string $project, ChangeId $change, CiState $ci): FailedJobsResult
     {

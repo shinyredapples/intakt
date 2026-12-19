@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
+use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -17,6 +18,7 @@ use Psr\Log\NullLogger;
 #[CoversClass(CodexCliAccountErrors::class)]
 #[UsesClass(CodexAccountFailure::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(CodexTokenRefresh::class)]
 final class CodexCliAccountErrorsTest extends TestCase
 {
     private const string USAGE_LIMIT = 'You\'ve hit your usage limit. Upgrade to Pro or try again in 3 days.';
@@ -46,6 +48,11 @@ final class CodexCliAccountErrorsTest extends TestCase
     public function testTheSameTextFromAnotherProvidersAccountLeavesItAsItIs(): void
     {
         self::assertFalse($this->withoutAnyCooldown()->coolDownAfter(new Account(Provider::ClaudeCode, 'team'), self::USAGE_LIMIT));
+    }
+
+    public function testTheRefreshTargetIsTheOneTheTokenRefreshConnectsTo(): void
+    {
+        self::assertSame(CodexTokenRefresh::connectTarget(), $this->withoutAnyCooldown()->refreshTarget());
     }
 
     private function codex(): Account

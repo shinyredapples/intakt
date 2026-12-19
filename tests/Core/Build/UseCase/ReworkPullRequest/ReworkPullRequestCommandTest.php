@@ -129,6 +129,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\Opening;
+use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
@@ -531,6 +532,54 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
         self::assertSame([1, false], [preg_match_all("/because its CI run was cancelled and no newer run replaced it \\(a job ran out of time, or someone stopped the run\\), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
+    }
+
+    public function testTheBuildJobOfAHeadSentBackWithAnExcerptGetsItOnceInsideTheCiLogFence(): void
+    {
+        $this->openedHere();
+        $this->sentBackWithExcerpt(self::HEAD, 2, new RedactedCiExcerpt('Run tests', "Error: a test failed\nAuthorization: [REDACTED]"));
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame(1, preg_match_all("/The excerpt of the failed CI log:\n\n<<<UNTRUSTED ci log (fence-[0-9a-f]{16})>>>\nFailed step: Run tests\n\nError: a test failed\nAuthorization: \\[REDACTED\\]\n<<<END \\1>>>/", $prompt));
+        self::assertSame([1, 1], [substr_count($prompt, 'Error: a test failed'), preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n2\n/", $prompt)]);
+    }
+
+    public function testTheBuildJobGetsNoExcerptTheLaneRecordedForAnOlderHead(): void
+    {
+        $this->openedHere();
+        $this->sentBackForRedCi(self::HEAD, 2);
+        $this->sentBackWithExcerpt('0000000000000000000000000000000000000000', 5, new RedactedCiExcerpt('Run tests', 'Error: an older head failed'));
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame([false, false], [str_contains($prompt, 'an older head failed'), str_contains($prompt, '<<<UNTRUSTED ci log')]);
+    }
+
+    public function testANewerCountOnlySendBackOfTheSameHeadSupersedesItsEarlierExcerpt(): void
+    {
+        $this->openedHere();
+        $this->sentBackWithExcerpt(self::HEAD, 1, new RedactedCiExcerpt('Run tests', 'Error: the earlier run failed'));
+        $this->sentBackForRedCi(self::HEAD, 3);
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame([false, 1], [str_contains($prompt, 'the earlier run failed'), preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n3\n/", $prompt)]);
+    }
+
+    public function testASendBackRecordedBeforeExcerptsStillGivesTheFencedCountAlone(): void
+    {
+        $this->openedHere();
+        $payload = ['project' => 'acme', 'change' => self::PULL, 'head' => self::HEAD, 'failed_jobs' => 4, 'requests_before' => 0, 'cause' => 'ci_failed'];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, json_encode($payload, JSON_THROW_ON_ERROR), 'acme'))->succeeded());
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame([1, false], [preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n4\n/", $prompt), str_contains($prompt, '<<<UNTRUSTED ci log')]);
     }
 
     public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void
@@ -1367,8 +1416,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
     private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed): void
     {
-        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $cause), JsonEncoder::FORMAT);
+        $this->recordSentBack(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $cause));
+    }
+
+    private function recordSentBack(RedCiSentBack $sentBack): void
+    {
+        $payload = StoredSerializerFactory::create()->serialize($sentBack, JsonEncoder::FORMAT);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
+    }
+
+    private function sentBackWithExcerpt(string $head, int $failedJobs, RedactedCiExcerpt $excerpt): void
+    {
+        $this->recordSentBack(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, RedCiCause::CiFailed, $excerpt));
     }
 
     // Shaped as PushRecords records an opening, because the opening check reads only those rows.

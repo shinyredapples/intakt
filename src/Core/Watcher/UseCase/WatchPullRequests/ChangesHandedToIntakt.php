@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
+use Intakt\Core\Watcher\Contract\ChangeMentions;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -19,6 +20,8 @@ use Symfony\Component\Messenger\MessageBusInterface;
 // Decided from Intakt's own push records, and from the author the forge sets only where a record does not say, because a pull request's title, labels and branch are text others can shape: docs/architecture/handed-to-intakt.md
 final readonly class ChangesHandedToIntakt
 {
+    private const array RECOGNITION = [LedgerEventKind::ChangeOpened, LedgerEventKind::ChangeNotHandedToIntakt, LedgerEventKind::ChangeHandedToIntakt, LedgerEventKind::HandOverPublicationQueued];
+
     public function __construct(
         private Ledger $ledger,
         private WatcherLedger $records,
@@ -40,8 +43,9 @@ final readonly class ChangesHandedToIntakt
         }
 
         // Every author is read before the first line is appended, because a failure behind an append rolls the tick's transaction back under a line the entity manager still holds, and the ledger's next append then collides with it.
-        [$created, $notCreated] = $this->authorsAmong($project, $open);
-        $unqueued = $this->unqueuedAmong($project, $open);
+        $lines = $this->recognitionLinesOf($project, $open);
+        [$created, $notCreated] = $this->authorsAmong($project, $open, $lines);
+        $unqueued = $this->unqueuedAmong($open, $lines);
 
         foreach ($created as $change) {
             $this->records->changeHandedToIntakt($project, $change);
@@ -59,19 +63,57 @@ final readonly class ChangesHandedToIntakt
         }
     }
 
+    // One read of the recognition lines of the listed pull requests, because each of these kinds holds a line for every pull request the install ever saw, and a tick that read them whole grew with the ledger (#5270); kept by kind, of this project only.
     /**
      * @param list<OpenChange> $open
      *
+     * @return array<string, list<array<mixed>>>
+     */
+    private function recognitionLinesOf(string $project, array $open): array
+    {
+        $mentions = ChangeMentions::of($project, ...array_map(static fn (OpenChange $change): string => $change->id->value, $open));
+        $lines = [];
+
+        foreach ($this->ledger->readOfKindsMentioning($mentions, ...self::RECOGNITION) as $recorded) {
+            $payload = $this->decoded($recorded->event->payload);
+
+            if ($project === ($payload['project'] ?? null)) {
+                $lines[$recorded->event->kind->value][] = $payload;
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function decoded(string $payload): array
+    {
+        try {
+            $decoded = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            // Skipped, because a ledger row is never rewritten and one bad row must not stop a tick.
+            return [];
+        }
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * @param list<OpenChange>                  $open
+     * @param array<string, list<array<mixed>>> $lines
+     *
      * @return array{list<OpenChange>, list<OpenChange>}
      */
-    private function authorsAmong(string $project, array $open): array
+    private function authorsAmong(string $project, array $open, array $lines): array
     {
-        $openings = $this->openingsOf($project);
-        $notHanded = $this->addressesOf($project, LedgerEventKind::ChangeNotHandedToIntakt);
+        $openings = $this->openingsOf($lines);
+        $notHanded = $this->addressesOf($lines, LedgerEventKind::ChangeNotHandedToIntakt);
         $created = [];
         $undecided = [];
 
-        foreach ($this->unhandedAmong($project, $open) as $change) {
+        foreach ($this->unhandedAmong($open, $lines) as $change) {
             match ($this->decidedBy($change, $openings, $notHanded)) {
                 true => $created[] = $change,
                 null => $undecided[] = $change,
@@ -85,14 +127,15 @@ final readonly class ChangesHandedToIntakt
     }
 
     /**
-     * @param list<OpenChange> $open
+     * @param list<OpenChange>                  $open
+     * @param array<string, list<array<mixed>>> $lines
      *
      * @return list<OpenChange>
      */
-    private function unqueuedAmong(string $project, array $open): array
+    private function unqueuedAmong(array $open, array $lines): array
     {
-        $handed = $this->addressesOf($project, LedgerEventKind::ChangeHandedToIntakt);
-        $queued = $this->addressesOf($project, LedgerEventKind::HandOverPublicationQueued);
+        $handed = $this->addressesOf($lines, LedgerEventKind::ChangeHandedToIntakt);
+        $queued = $this->addressesOf($lines, LedgerEventKind::HandOverPublicationQueued);
         $unqueued = [];
 
         foreach ($open as $change) {
@@ -114,13 +157,15 @@ final readonly class ChangesHandedToIntakt
     }
 
     /**
+     * @param array<string, list<array<mixed>>> $lines
+     *
      * @return array<string, list<mixed>>
      */
-    private function openingsOf(string $project): array
+    private function openingsOf(array $lines): array
     {
         $openings = [];
 
-        foreach ($this->payloadsOf($project, LedgerEventKind::ChangeOpened) as $payload) {
+        foreach ($lines[LedgerEventKind::ChangeOpened->value] ?? [] as $payload) {
             $change = $payload['change'] ?? null;
 
             if (is_string($change)) {
@@ -132,13 +177,15 @@ final readonly class ChangesHandedToIntakt
     }
 
     /**
+     * @param array<string, list<array<mixed>>> $lines
+     *
      * @return array<string, true>
      */
-    private function addressesOf(string $project, LedgerEventKind $kind): array
+    private function addressesOf(array $lines, LedgerEventKind $kind): array
     {
         $addresses = [];
 
-        foreach ($this->payloadsOf($project, $kind) as $payload) {
+        foreach ($lines[$kind->value] ?? [] as $payload) {
             $change = $payload['change'] ?? null;
 
             if (is_string($change)) {
@@ -150,13 +197,14 @@ final readonly class ChangesHandedToIntakt
     }
 
     /**
-     * @param list<OpenChange> $open
+     * @param list<OpenChange>                  $open
+     * @param array<string, list<array<mixed>>> $lines
      *
      * @return array<string, OpenChange>
      */
-    private function unhandedAmong(string $project, array $open): array
+    private function unhandedAmong(array $open, array $lines): array
     {
-        $handed = $this->addressesOf($project, LedgerEventKind::ChangeHandedToIntakt);
+        $handed = $this->addressesOf($lines, LedgerEventKind::ChangeHandedToIntakt);
         $unhanded = [];
 
         foreach ($open as $change) {
@@ -217,42 +265,9 @@ final readonly class ChangesHandedToIntakt
         return [$created, $notCreated];
     }
 
-    /**
-     * @return list<array<mixed>>
-     */
-    private function payloadsOf(string $project, LedgerEventKind $kind): array
-    {
-        $payloads = [];
-
-        foreach ($this->ledger->readOfKind($kind) as $recorded) {
-            $payload = $this->decoded($recorded->event->payload);
-
-            if ($project === ($payload['project'] ?? null)) {
-                $payloads[] = $payload;
-            }
-        }
-
-        return $payloads;
-    }
-
     // Without case, because the push names the repository as configured and the listing as the forge spells it, and forge addresses do not tell owners or repositories apart by case.
     private function addressOf(string $change): string
     {
         return strtolower($change);
-    }
-
-    /**
-     * @return array<mixed>
-     */
-    private function decoded(string $payload): array
-    {
-        try {
-            $decoded = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            // Skipped, because a ledger row is never rewritten and one bad row must not stop a tick.
-            return [];
-        }
-
-        return is_array($decoded) ? $decoded : [];
     }
 }

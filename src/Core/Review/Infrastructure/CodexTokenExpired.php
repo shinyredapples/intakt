@@ -36,6 +36,20 @@ final class CodexTokenExpired extends RuntimeException
             return null;
         }
 
-        return new self($failure instanceof UnreadableJobAnswer ? ReviewJobFailure::tokenExpired(Provider::Codex, $failure->usage) : $failure, $login, $errors);
+        return new self(self::failureOf($failure), $login, $errors);
+    }
+
+    // Whatever the CLI's messages say, because its refresh refused by the job's egress means the access token it held was expired, and the message it then writes can read as a lost login that would take the account out (#5272).
+    /**
+     * @param list<string> $errors
+     */
+    public static function afterARefusedRefresh(#[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure, #[SensitiveParameter] AccountLogin $login): self
+    {
+        return new self(self::failureOf($failure), $login, $errors);
+    }
+
+    private static function failureOf(ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure
+    {
+        return $failure instanceof UnreadableJobAnswer ? ReviewJobFailure::tokenExpired(Provider::Codex, $failure->usage) : $failure;
     }
 }

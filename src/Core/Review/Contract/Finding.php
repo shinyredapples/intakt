@@ -20,6 +20,8 @@ final readonly class Finding
 {
     public const string PROPOSAL = 'Proposal:';
 
+    public const string NEEDS_THE_OWNER = 'Needs the owner:';
+
     // One home for the example the schema and the reviewer prompt give, so it cannot drift past the title's own rules.
     public const string TITLE_EXAMPLE = 'A large cart loses its discount';
 
@@ -139,6 +141,23 @@ final readonly class Finding
     public function namesProposal(): bool
     {
         return 0 === stripos(ltrim($this->requirement ?? ''), self::PROPOSAL);
+    }
+
+    // An Evidence item the task marks as the owner's, which the builder cannot produce (docs/design/05-architecture/07-reviews.md, owner-proved evidence).
+    public function namesOwnerEvidence(): bool
+    {
+        return 0 === stripos(ltrim($this->requirement ?? ''), self::NEEDS_THE_OWNER);
+    }
+
+    public function asksTheOwnerForEvidence(): bool
+    {
+        return FixableBy::Owner === $this->fixable_by && $this->namesOwnerEvidence();
+    }
+
+    // One home for an open owner finding, because the publication marks the head as waiting on the owner and the send-back stays silent by the same rule; never a P3, because an owner P3 alone is a suggestion that waits on nobody (issue #5045, decision 3).
+    public function waitsOnTheOwner(): bool
+    {
+        return FixableBy::Owner === $this->fixable_by && Severity::P3 !== $this->severity;
     }
 
     public function withFixableBy(FixableBy $fixableBy): self

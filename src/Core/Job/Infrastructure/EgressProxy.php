@@ -6,6 +6,7 @@ namespace Intakt\Core\Job\Infrastructure;
 
 use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobSpec;
 use Symfony\Component\Clock\ClockInterface;
@@ -29,13 +30,9 @@ final readonly class EgressProxy
 
     // Each resource is removed by the id its create returned and only once that create succeeded, so a create the engine refuses for a name another install uses never removes that install's resource; the proxy and the job attach by that id too, because the engine does not keep network names unique.
     /**
-     * @template T
-     *
-     * @param Closure(EgressRoute): T $run
-     *
-     * @return T
+     * @param Closure(EgressRoute): ContainerEnd $run
      */
-    public function around(JobSpec $spec, Closure $run): mixed
+    public function around(JobSpec $spec, Closure $run): ContainerEnd
     {
         if ($spec->egress->isNone()) {
             return $run(EgressRoute::none());
@@ -64,13 +61,9 @@ final readonly class EgressProxy
 
     // The refusals are read before the proxy is removed, because the engine keeps its log only as long as the proxy.
     /**
-     * @template T
-     *
-     * @param Closure(EgressRoute): T $run
-     *
-     * @return T
+     * @param Closure(EgressRoute): ContainerEnd $run
      */
-    private function throughProxy(JobSpec $spec, string $network, Closure $run): mixed
+    private function throughProxy(JobSpec $spec, string $network, Closure $run): ContainerEnd
     {
         $proxy = $this->proxyOf($spec->id);
         $proxyId = $this->engine->create($proxy, $this->definition->of($spec, $network));
@@ -78,10 +71,9 @@ final readonly class EgressProxy
         try {
             $this->engine->start($proxyId);
             $this->awaitHealthy($proxy);
-            $result = $run(EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT)));
-            $this->recordRefusals($spec, $proxy);
+            $ended = $run(EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT)));
 
-            return $result;
+            return $ended->withEgressRefusals($this->recordedRefusals($spec, $proxy));
         } finally {
             $this->engine->remove($proxyId);
         }
@@ -116,13 +108,19 @@ final readonly class EgressProxy
         }
     }
 
-    private function recordRefusals(JobSpec $spec, string $proxy): void
+    // Returned as well as recorded, because the job's caller may read its failure from a refusal, and the ledger is history, not an answer.
+    /**
+     * @return list<EgressRefusal>
+     */
+    private function recordedRefusals(JobSpec $spec, string $proxy): array
     {
-        $log = $this->engine->logs($proxy, EgressLog::LINES);
+        $refusals = $this->log->refusalsIn($this->engine->logs($proxy, EgressLog::LINES));
 
-        foreach ($this->log->refusalsIn($log) as $refusal) {
+        foreach ($refusals as $refusal) {
             $this->ledger->egressRefused($spec->id, $refusal);
         }
+
+        return $refusals;
     }
 
     // A proxy the engine refused to remove stays attached, so the engine refuses the network too; the first failure is the cause and stays the one reported.

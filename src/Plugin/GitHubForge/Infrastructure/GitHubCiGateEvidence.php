@@ -19,11 +19,11 @@ use Override;
 final readonly class GitHubCiGateEvidence implements CiGateEvidence
 {
     // Every event that runs the gates on a branch's own head: the nightly or a manual run may be the first to meet a new advisory, because a push can reuse a pull request's pass.
-    private const array BRANCH_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
+    public const array BRANCH_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
     // The step of .github/workflows/ci.yml that runs `bin/check`, because a summary printed by any other step or job is no gate's verdict.
     private const string GATE_STEP = 'Run the gates';
     // The workflow that holds the gate step, because a pull request's head can add a workflow of its own with a step of the same name.
-    private const string GATE_WORKFLOW = '.github/workflows/ci.yml';
+    public const string GATE_WORKFLOW = '.github/workflows/ci.yml';
 
     public function __construct(
         private GitHubCiJobs $ci,
