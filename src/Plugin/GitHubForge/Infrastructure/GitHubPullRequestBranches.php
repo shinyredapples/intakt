@@ -60,20 +60,27 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
 
     public function conflictsWithBase(string $project, BranchPullRequest $pull): bool
     {
-        return $this->conflictsAt($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, $pull->number, $pull->head);
+        return $this->conflictsIn($this->openAt($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, $pull->number, $pull->head), $pull->number);
     }
 
-    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled. A pull request into another branch than the default one never counts, because `mergeable` speaks of its own base, so its conflict says nothing about main.
     public function conflictsAtHead(string $project, ChangeId $change, CommitId $head): bool
     {
         $repository = $this->repositories->addressOf($project);
         $address = PullRequestAddress::of($change);
+        if (!$address->isIn($repository)) {
+            throw ChangeNotFound::named($change);
+        }
 
-        return $address->isIn($repository) ? $this->conflictsAt($repository->path().'/pulls/'.$address->number, $address->number, $head) : throw ChangeNotFound::named($change);
+        $answer = $this->openAt($repository->path().'/pulls/'.$address->number, $address->number, $head);
+
+        return $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch') && $this->conflictsIn($answer, $address->number);
     }
 
-    // `mergeable` is null while GitHub still works it out, which a read starts, so the next tick usually has the answer.
-    private function conflictsAt(string $path, int $number, CommitId $head): bool
+    /**
+     * @return array<mixed>
+     */
+    private function openAt(string $path, int $number, CommitId $head): array
     {
         $answer = $this->decode($this->read($path, []));
         // A pull request closed since keeps its head and its last `mergeable`, so only its state tells it is no longer open work.
@@ -85,6 +92,15 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
             throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the one asked about, so whether it conflicts with its base is not known.', $number));
         }
 
+        return $answer;
+    }
+
+    // `mergeable` is null while GitHub still works it out, which a read starts, so the next tick usually has the answer.
+    /**
+     * @param array<mixed> $answer
+     */
+    private function conflictsIn(array $answer, int $number): bool
+    {
         $mergeable = $answer['mergeable'] ?? null;
 
         return is_bool($mergeable) ? !$mergeable : throw new ForgeReadFailed(sprintf('GitHub has not said yet whether pull request #%d merges with its base.', $number));

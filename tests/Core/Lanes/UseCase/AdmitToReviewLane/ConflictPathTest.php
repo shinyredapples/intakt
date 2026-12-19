@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Build\Contract\IssueOfChange;
@@ -76,7 +77,7 @@ use Throwable;
 #[UsesClass(ReviewCycleLimit::class)]
 #[UsesClass(ReviewAdmission::class)]
 #[UsesClass(ReviewLaneHead::class)]
-#[UsesClass(ReviewLaneHeads::class)]
+#[CoversClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(LookedHead::class)]
 #[UsesClass(PushedHead::class)]
@@ -109,6 +110,9 @@ final class ConflictPathTest extends KernelTestCase
     /** @var array<string, array{number: int, body: string}> */
     private array $notices = [];
     private int $posts = 0;
+    /** @var list<string> */
+    private array $alsoShared = [];
+    private ?Closure $duringComparison = null;
 
     public function testAConflictingHeadTakesTheConflictPathWithoutACiReadAndTheSecondQueuedHeadIsReviewedInTheSameTurn(): void
     {
@@ -204,6 +208,61 @@ final class ConflictPathTest extends KernelTestCase
         self::assertSame([null, 1], [$this->queued(self::CONFLICTING), count($this->conflicts())]);
     }
 
+    public function testANoticeOverGitHubsCommentLimitNamesTheFilesThatFitAndCountsTheRestWhileTheLedgerKeepsEveryFile(): void
+    {
+        $this->pushInOrder();
+        $this->conflicting = [$this->head('1')];
+        $this->builtIssue = null;
+        $this->alsoShared = array_map(static fn (int $file): string => sprintf('src/%s/File%04d.php', str_repeat('deep', 15), $file), range(1, 2000));
+
+        $this->admit(1);
+
+        $body = $this->notices['main-conflict-'.$this->head('1')]['body'];
+        self::assertMatchesRegularExpression('/\n- and (\d+) more, which this comment has no room for\n/', $body);
+        preg_match('/- and (\d+) more/', $body, $omitted);
+        self::assertSame(2002, substr_count($body, "\n- `") + (int) $omitted[1]);
+        self::assertGreaterThan(59000, mb_strlen($body));
+        self::assertLessThanOrEqual(60000, mb_strlen($body));
+        self::assertCount(2002, $this->conflicts()[0]['files'] ?? []);
+    }
+
+    public function testANoticeThatFitsListsEveryFileWithoutACountOfOmittedOnes(): void
+    {
+        $this->pushInOrder();
+        $this->conflicting = [$this->head('1')];
+        $this->builtIssue = null;
+
+        $this->admit(1);
+
+        self::assertStringNotContainsString('more, which this comment has no room for', $this->notices['main-conflict-'.$this->head('1')]['body']);
+    }
+
+    public function testAHeadPushedAgainWhileItsFilesAreComparedGetsNoNoticeAndItsNewEntryStaysQueued(): void
+    {
+        $this->pushInOrder();
+        $this->conflicting = [$this->head('1')];
+        $this->builtIssue = null;
+        $this->duringComparison = fn () => $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CONFLICTING), new CommitId($this->head('3'))), $this->clock->now());
+
+        $this->admit(1);
+
+        self::assertSame([0, [], $this->head('3')], [$this->posts, $this->conflicts(), $this->queued(self::CONFLICTING)?->head]);
+    }
+
+    public function testAPullRequestWhoseHeadMovesOnTheForgeWhileItsFilesAreComparedGetsNoNotice(): void
+    {
+        $this->pushInOrder();
+        $this->conflicting = [$this->head('1')];
+        $this->builtIssue = null;
+        $this->duringComparison = function (): void {
+            $this->conflictReadFailure = new ForgeReadFailed('GitHub holds pull request #7 on another head than the one asked about, so whether it conflicts with its base is not known.');
+        };
+
+        $this->admit(1);
+
+        self::assertSame([0, [], $this->head('1')], [$this->posts, $this->conflicts(), $this->queued(self::CONFLICTING)?->head]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -283,9 +342,15 @@ final class ConflictPathTest extends KernelTestCase
                 return null;
             }
 
+            $during = $this->duringComparison;
+            $this->duringComparison = null;
+            if ($during instanceof Closure) {
+                $during();
+            }
+
             $other = self::MAIN === $commits->base->hash ? 'src/Ours.php' : 'src/Theirs.php';
 
-            return new ChangedFiles(new ChangedFile('composer.lock', FileStatus::Modified), new ChangedFile('docs/guide/it```s.md', FileStatus::Modified), new ChangedFile($other, FileStatus::Added));
+            return new ChangedFiles(new ChangedFile('composer.lock', FileStatus::Modified), new ChangedFile('docs/guide/it```s.md', FileStatus::Modified), new ChangedFile($other, FileStatus::Added), ...array_map(static fn (string $path): ChangedFile => new ChangedFile($path, FileStatus::Modified), $this->alsoShared));
         });
 
         return $files;

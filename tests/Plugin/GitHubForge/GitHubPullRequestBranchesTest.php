@@ -133,6 +133,24 @@ final class GitHubPullRequestBranchesTest extends TestCase
         self::assertFalse($api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD)));
     }
 
+    public function testAPullRequestIntoAnotherBranchThanTheDefaultOneDoesNotConflictWithMainThoughItConflictsWithItsBase(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->single(false, base: 'release/1.x')];
+
+        self::assertFalse($api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD)));
+    }
+
+    public function testAnAnswerWithoutItsBaseFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode([...$this->pull(12, 'feat/7'), 'state' => 'open', 'head' => ['ref' => 'feat/7', 'sha' => self::HEAD], 'mergeable' => false], JSON_THROW_ON_ERROR)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a pull request without "base.ref".'));
+
+        $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
+    }
+
     public function testAnAnswerAboutAnotherHeadThanTheQueuedOneFailsTheConflictRead(): void
     {
         $api = new RecordedIssueApi();
@@ -326,9 +344,9 @@ final class GitHubPullRequestBranchesTest extends TestCase
         return ['number' => $number, 'html_url' => 'https://github.com/acme/widgets/pull/'.$number, 'head' => ['ref' => $branch, 'sha' => self::HEAD], 'user' => ['login' => $author], 'updated_at' => '2026-11-10T10:00:00Z', 'body' => 'Closes #7', 'draft' => false];
     }
 
-    private function single(?bool $mergeable, string $head = self::HEAD, string $state = 'open'): string
+    private function single(?bool $mergeable, string $head = self::HEAD, string $state = 'open', string $base = 'main'): string
     {
-        return json_encode([...$this->pull(12, 'feat/7'), 'state' => $state, 'head' => ['ref' => 'feat/7', 'sha' => $head], 'mergeable' => $mergeable], JSON_THROW_ON_ERROR);
+        return json_encode([...$this->pull(12, 'feat/7'), 'state' => $state, 'head' => ['ref' => 'feat/7', 'sha' => $head], 'base' => ['ref' => $base, 'repo' => ['default_branch' => 'main']], 'mergeable' => $mergeable], JSON_THROW_ON_ERROR);
     }
 
     private function listed(): BranchPullRequest

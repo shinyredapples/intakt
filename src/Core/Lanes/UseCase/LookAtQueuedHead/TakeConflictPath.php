@@ -31,6 +31,8 @@ final readonly class TakeConflictPath
     public const string MERGE_MAIN = 'merge_main';
     // A pull request no build of this install opened gets one notice, because Intakt never reworks it.
     public const string NOTICE = 'notice';
+    // Below GitHub's limit of 65,536 characters a comment, with room for the key's marker, because GitHub refuses a longer comment every time and the head would stay due for a notice that never posts; the ledger row keeps every file.
+    private const int NOTICE_MAX_CHARACTERS = 60000;
 
     public function __construct(
         private HeadConflicts $forge,
@@ -78,7 +80,7 @@ final readonly class TakeConflictPath
             return;
         }
 
-        $files = $this->noticed($conflicting);
+        $files = $this->noticed($conflicting, $look);
         if (null !== $files) {
             $this->leaveTheQueue($conflicting, $look, ['route' => self::NOTICE, 'files' => $files]);
         }
@@ -127,7 +129,7 @@ final readonly class TakeConflictPath
     /**
      * @return list<string>|null
      */
-    private function noticed(ReviewLaneHead $conflicting): ?array
+    private function noticed(ReviewLaneHead $conflicting, int $look): ?array
     {
         $number = ChangeAddress::pullRequestNumber($conflicting->change);
 
@@ -135,6 +137,12 @@ final readonly class TakeConflictPath
             $files = null === $number ? null : $this->files->of($conflicting);
             if (null === $number || null === $files) {
                 $this->logger->warning('Could not name the files of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
+
+                return null;
+            }
+
+            if (!$this->stillConflicting($conflicting, $look)) {
+                $this->logger->info('A conflicting pull request changed while its files were compared, so this look posts no notice and the newer look decides.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
 
                 return null;
             }
@@ -149,16 +157,44 @@ final readonly class TakeConflictPath
         return $files;
     }
 
+    // Asked again right before the post, because a push during the comparison replaces the queued entry or moves the pull request's head, and a notice about the old head would ask its author for a push they already made.
+    private function stillConflicting(ReviewLaneHead $conflicting, int $look): bool
+    {
+        return $this->heads->isLatestLook($conflicting, $look) && $this->conflicts($conflicting);
+    }
+
     // Each path in a code span with its backticks and line breaks replaced, because the paths come from the forge and must not end the span or start a new paragraph.
     /**
      * @param list<string> $files
      */
     private static function noticeOf(ReviewLaneHead $conflicting, array $files): string
     {
-        $named = [] === $files
-            ? 'No file was changed on both sides, so Intakt cannot name the conflicting files.'
-            : "Files both this pull request and main changed since they parted:\n\n".implode("\n", array_map(static fn (string $path): string => '- `'.str_replace(['`', "\r", "\n"], ["'", ' ', ' '], $path).'`', $files));
+        $intro = sprintf("This pull request conflicts with main at %s, so its pull request checks do not run and Intakt does not review it.\n\n", $conflicting->head);
+        $outro = "\n\nMerge main into the branch, or rebase it, and push: Intakt reviews the new head.";
+        if ([] === $files) {
+            return $intro.'No file was changed on both sides, so Intakt cannot name the conflicting files.'.$outro;
+        }
 
-        return sprintf("This pull request conflicts with main at %s, so its pull request checks do not run and Intakt does not review it.\n\n%s\n\nMerge main into the branch, or rebase it, and push: Intakt reviews the new head.", $conflicting->head, $named);
+        $heading = "Files both this pull request and main changed since they parted:\n";
+        $room = self::NOTICE_MAX_CHARACTERS - mb_strlen($intro.$heading.$outro.self::omitted(count($files)));
+        $listed = [];
+        foreach ($files as $path) {
+            $line = "\n- `".str_replace(['`', "\r", "\n"], ["'", ' ', ' '], $path).'`';
+            $room -= mb_strlen($line);
+            if ($room < 0) {
+                break;
+            }
+
+            $listed[] = $line;
+        }
+
+        $left = count($files) - count($listed);
+
+        return $intro.$heading.implode('', $listed).(0 === $left ? '' : self::omitted($left)).$outro;
+    }
+
+    private static function omitted(int $left): string
+    {
+        return sprintf("\n- and %d more, which this comment has no room for", $left);
     }
 }
