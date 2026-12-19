@@ -523,9 +523,11 @@ The `status:` label is derived from the round state Intakt stores, never from la
 
 The step first tries a lock keyed by the project and the change id in lower case without waiting, the id first made canonical with `ChangeAddress::canonical()` so every alias of a GitHub pull request takes one lock. A writer that finds it held logs at info level and writes nothing; a lock store that fails is logged as a warning and writes nothing; a release that fails is logged as a warning and the lock expires on its own.
 
-It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`. The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, or owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
+It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`.
 
-A round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
+The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
+
+Without such an owner action, a round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 
 A failed read, of the round or of the forge, is logged as a warning and writes nothing; a failed write can leave earlier label changes in place, and the next pass reconciles.
 

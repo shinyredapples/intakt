@@ -88,7 +88,7 @@ The check mark and comment always agree: an approval still listing a serious fin
 
 Intakt records whether its findings leave you an owner P1 or P2, even under an approval (not an owner P3), and shows waiting on you while open; a posted withdrawal clears it, unless older releases posted it. A command fills older reviews.
 
-It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt asks for your approval ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes that label, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
+It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt needs your approval or answer ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes it, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
 
 It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that as before. To go back, switch the loop to its own Claude reviewer again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
