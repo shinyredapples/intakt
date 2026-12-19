@@ -113,7 +113,7 @@ final readonly class RoundLedgerReading implements RoundCosts
 
     public function tokensOf(string $roundId): RoundTokens
     {
-        $recorded = $this->usageRows();
+        $recorded = $this->usageRowsOf($roundId);
 
         $starts = $this->startsFor($roundId, $recorded);
 
@@ -125,10 +125,10 @@ final readonly class RoundLedgerReading implements RoundCosts
      *
      * @return array<string, ReviewerFigures>
      */
-    // One read of the usage rows and one of the round's rows for all of its reviewers, because a read per reviewer scanned the ledger again for each.
+    // The round's usage rows and its reviewer rows are read once for all of its reviewers, because a read per reviewer scanned the ledger again for each.
     public function figuresOfReviewers(string $roundId, array $reviewerIds): array
     {
-        $recorded = $this->usageRows();
+        $recorded = $this->usageRowsOf($roundId);
         $starts = $this->startsFor($roundId, $recorded);
         $usages = $this->usagesByCall($recorded, $starts);
         $moments = $this->momentsOfReviewers($roundId);
@@ -151,10 +151,10 @@ final readonly class RoundLedgerReading implements RoundCosts
         return $this->costsOf($roundId)->of($roundId);
     }
 
-    // One read of the usage rows for all the rounds, because a review page with several rounds read the ledger once more for each. Priced per call by the model its tier resolved to, because a round's reviewers and its judge may each run on another model, and the vendor's answer names none (Claude Code, Codex) or a dated snapshot. A call without usages, or without an ending row yet, is still priced, because its model's price may be unknown, and that must not read as zero. A usage without input tokens makes the cost unknown, because the output alone would read as the whole cost.
+    // The usage rows of all the rounds are read together, because a review page with several rounds read the ledger once more for each. Priced per call by the model its tier resolved to, because a round's reviewers and its judge may each run on another model, and the vendor's answer names none (Claude Code, Codex) or a dated snapshot. A call without usages, or without an ending row yet, is still priced, because its model's price may be unknown, and that must not read as zero. A usage without input tokens makes the cost unknown, because the output alone would read as the whole cost.
     public function costsOf(string ...$roundIds): RoundCostList
     {
-        return $this->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), ...$roundIds);
+        return $this->costsIn(new RecordedEvents($this->usageRowsOf(...$roundIds)), ...$roundIds);
     }
 
     public function costsIn(RecordedEvents $usage, string ...$roundIds): RoundCostList
@@ -180,9 +180,43 @@ final readonly class RoundLedgerReading implements RoundCosts
     /**
      * @return list<RecordedEvent>
      */
-    private function usageRows(): array
+    // Only the rows of the rounds' calls, in two reads, because only a started row names its round and its ending rows name only the call, and reading the whole kind grew with every round the install ever ran until a worker ran out of memory.
+    private function usageRowsOf(string ...$roundIds): array
     {
-        return iterator_to_array($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), false);
+        $calls = $this->callsStartedIn($roundIds);
+
+        return [] === $calls ? [] : iterator_to_array($this->ledger->readOfKindsMentioning($this->quoted($calls), LedgerEventKind::UsageRecorded), false);
+    }
+
+    /**
+     * @param array<array-key, string> $roundIds
+     *
+     * @return list<string>
+     */
+    // The match is on the payload text, so each started row is decoded and its round checked again before its call counts.
+    private function callsStartedIn(array $roundIds): array
+    {
+        $asked = array_flip($roundIds);
+        $calls = [];
+
+        foreach ($this->ledger->readOfKindsMentioning($this->quoted($roundIds), LedgerEventKind::UsageRecorded) as $row) {
+            $started = $this->payloads->of($row, UsageStarted::class);
+
+            if ('started' === $started?->phase && null !== $started->round && array_key_exists($started->round, $asked)) {
+                $calls[] = $started->call;
+            }
+        }
+
+        return array_values(array_unique($calls));
+    }
+
+    /**
+     * @param array<array-key, string> $ids
+     */
+    // As JSON strings with their quotes, because a bare id would also match a longer id that starts with it.
+    private function quoted(array $ids): Mentions
+    {
+        return new Mentions(...array_values(array_map(static fn (string $id): string => json_encode($id, JSON_THROW_ON_ERROR), $ids)));
     }
 
     /**
