@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\Infrastructure;
+
+use DateTimeImmutable;
+use Intakt\Core\Job\Contract\JobOutput;
+use Intakt\Core\Job\Contract\JobOutputFile;
+use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\Fence;
+use Intakt\Core\Review\Contract\FencedText;
+use Intakt\Core\Review\Contract\JobProbes;
+use Intakt\Core\Review\Contract\ProbeBudget;
+use Intakt\Core\Review\Contract\ProbeCanary;
+use Intakt\Core\Review\Contract\ProbeFile;
+use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeRan;
+use Intakt\Core\Review\Contract\ProbeTarget;
+use Intakt\Core\Review\Contract\RunProbe;
+use Intakt\Core\Review\Infrastructure\ProbeRequests;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Tests\Core\Job\OutputFiles;
+use Override;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
+
+#[CoversClass(ProbeRequests::class)]
+#[UsesClass(ReviewProbes::class)]
+#[UsesClass(JobProbes::class)]
+#[UsesClass(ProbeRan::class)]
+#[UsesClass(ProbeTarget::class)]
+#[UsesClass(BootAt::class)]
+#[UsesClass(ChangeSource::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(Fence::class)]
+#[UsesClass(FencedText::class)]
+#[UsesClass(ProbeBudget::class)]
+#[UsesClass(ProbeCanary::class)]
+#[UsesClass(ProbeFile::class)]
+#[UsesClass(ProbeOutcome::class)]
+#[UsesClass(RunProbe::class)]
+#[UsesClass(JobOutput::class)]
+#[UsesClass(JobOutputFile::class)]
+final class ProbeRequestsTest extends TestCase
+{
+    private const string NOW = '2026-12-12 10:00:00';
+
+    private const string PROBE = "<?php\necho 'total: ', 1 + 2, \"\\n\";\n";
+
+    private string $answers = '';
+
+    /** @var list<string> */
+    private array $ran = [];
+
+    public function testAPathAsTheNameIsRefusedWithoutRunningAnything(): void
+    {
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => '{"name":"../src/Cart.php","content":"<?php"}']));
+
+        self::assertSame([], $this->ran);
+        self::assertSame('{"text":"The probe request was refused: the name is none bin\/probe accepts. No probe ran, and there is no output."}', new Filesystem()->readFile($this->answers.'/answer-1.json'));
+    }
+
+    public function testAFileOfAnotherNameIsNoRequest(): void
+    {
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.part' => $this->request('Half.php'), 'probe-0.json' => $this->request('Zero.php'), 'answer' => $this->request('Answer.php')]));
+
+        self::assertSame([], $this->ran);
+        self::assertSame([], array_values(array_diff((array) scandir($this->answers), ['.', '..'])));
+    }
+
+    #[Override]
+    protected function setUp(): void
+    {
+        $this->answers = sys_get_temp_dir().'/intakt-probe-requests-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->answers);
+    }
+
+    #[Override]
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->answers);
+    }
+
+    private function review(): JobProbes
+    {
+        return new JobProbes(new ProbeTarget(new BootAt('demo', new ChangeSource('/repositories/demo', 'main'), new CommitId(str_repeat('a', 40)), ''), new CommitId(str_repeat('b', 40))));
+    }
+
+    private function watcher(JobProbes $review, ?DateTimeImmutable $deadline = null): ProbeRequests
+    {
+        $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [$this->answered(...)]]))]);
+        $clock = new MockClock(self::NOW);
+
+        return new ProbeRequests(new ReviewProbes($bus), $review, $this->answers, $deadline ?? $clock->now()->modify('+900 seconds'), $clock);
+    }
+
+    private function answered(RunProbe $run): ProbeOutcome
+    {
+        $this->ran[] = $run->probe->name;
+
+        return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, 'total: 3', 1.0);
+    }
+
+    private function request(string $name): string
+    {
+        return json_encode(['name' => $name, 'content' => self::PROBE], JSON_THROW_ON_ERROR);
+    }
+}

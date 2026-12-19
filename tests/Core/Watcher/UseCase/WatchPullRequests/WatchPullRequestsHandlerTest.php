@@ -153,6 +153,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -3397,7 +3398,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);
-        $cycles = new ReviewCycles($requests, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->ledger, $this->logger, self::CYCLE_LIMIT);
+        $cycles = new ReviewCycles($requests, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->ledger, new QueuedCycleHandOvers(), $this->logger, self::CYCLE_LIMIT);
 
         return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock);
     }

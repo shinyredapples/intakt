@@ -7,11 +7,15 @@ namespace Intakt\Tests\Plugin\LocalGitForge;
 use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeBudget;
+use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\ProbeState;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -33,6 +37,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\WorkerDescriptors;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\Infrastructure\ReviewProbesTest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -44,6 +49,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[CoversClass(RunProbeHandler::class)]
 #[CoversClass(CommitSnapshots::class)]
 #[UsesClass(BootAt::class)]
+#[UsesClass(Redaction::class)]
 #[UsesClass(ChangeSource::class)]
 #[UsesClass(ChunkedRun::class)]
 #[UsesClass(ExportRemoval::class)]
@@ -57,9 +63,12 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(LocalGitForge::class)]
 #[UsesClass(LocalRepository::class)]
 #[UsesClass(NameStatusParser::class)]
+#[UsesClass(JobProbes::class)]
 #[UsesClass(ProbeBudget::class)]
+#[UsesClass(ProbeCanary::class)]
 #[UsesClass(ProbeFile::class)]
 #[UsesClass(ProbeOutcome::class)]
+#[UsesClass(ProbeRan::class)]
 #[UsesClass(RunProbe::class)]
 #[UsesClass(ProbeSandbox::class)]
 #[UsesClass(SandboxErrors::class)]
@@ -78,6 +87,40 @@ final class ProbeRunTest extends TestCase
     exit($code);
     PHP_WRAP;
 
+    // Runs the command as bin/instance does, because the test is of bin/probe; a data address answers the canary.
+    private const string READY_INSTANCE = <<<'PHP_WRAP'
+    <?php
+    file_put_contents('php://fd/3', "{\"status\":\"ready\"}\n");
+    putenv('INTAKT_INSTANCE_URL=data:,');
+    passthru(implode(' ', array_map(escapeshellarg(...), array_slice($argv, 2))), $code);
+    exit($code);
+    PHP_WRAP;
+
+    // The real bin/probe with stand-in namespace tools, because CI's profile refuses a nested namespace.
+    private const string REAL_PROBE = <<<'PHP_WRAP'
+    <?php
+    @mkdir(__DIR__.'/tools');
+    file_put_contents(__DIR__.'/tools/unshare', "#!/bin/sh\nwhile [ \"\$1\" != sh ]; do shift; done\nexec \"\$@\"\n");
+    file_put_contents(__DIR__.'/tools/ip', "#!/bin/sh\n");
+    chmod(__DIR__.'/tools/unshare', 0o755);
+    chmod(__DIR__.'/tools/ip', 0o755);
+    putenv('PATH='.__DIR__.'/tools:'.getenv('PATH'));
+    passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__DIR__.'/real-probe').' '.escapeshellarg($argv[1]), $code);
+    exit($code);
+    PHP_WRAP;
+
+    // It loads the bootstrap first and writes its JUnit log only after the tests ran, because PHPUnit does so.
+    private const string TEST_RUNNER = <<<'PHP_WRAP'
+    <?php
+    echo in_array('--version', $argv, true) ? 'checked by running' : '';
+    require $argv[array_search('--bootstrap', $argv, true) + 1];
+    file_put_contents($argv[array_search('--log-junit', $argv, true) + 1], '<testsuites><testsuite name="" tests="1" skipped="'.(int) defined('SKIPPED').'">');
+    echo "F\n";
+    exit(1);
+    PHP_WRAP;
+
+    private const string PACKAGE = 'vendor/phpunit/phpunit/phpunit';
+
     private TemporaryRepository $repository;
     private CommitId $main;
 
@@ -90,6 +133,99 @@ final class ProbeRunTest extends TestCase
         self::assertSame(ProbeState::Ran, $outcome->state);
         self::assertSame(3, $outcome->exitCode);
         self::assertSame("the cart keeps its discount\nexit code: 3\n", $outcome->output);
+    }
+
+    // Harness lines count only right before bin/probe's last line and with the kill's exit, because a probe can print them anywhere; charged either way.
+    #[TestWith(["the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["the command ran longer than 60 seconds and was killed\n", 1, ProbeState::Ran])]
+    #[TestWith(["the instance did not become ready: no status reported\nFailed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
+    #[TestWith(["Failed asserting that 3 is identical to 2.\n", 1, ProbeState::Ran])]
+    #[TestWith(["...the command ran longer than 60 seconds and was killed\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["loading...the instance did not become ready: no status reported\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["cannot start the offline instance\n", 1, ProbeState::PathBroken])]
+    #[TestWith(["PHPUnit ran no test (its bootstrap failed, or the file holds no test)\n", 1, ProbeState::PathBroken])]
+    #[TestWith(['..F', 1, ProbeState::Ran])]
+    #[TestWith(["the command ran longer than 60 seconds and was killed\na child's line in the cleanup\n", 124, ProbeState::TimedOut])]
+    #[TestWith(["it exits with the kill's code itself\n", 124, ProbeState::TimedOut])]
+    public function testOnlyAProbeTheHarnessRanToItsEndIsARun(string $printed, int $exit, ProbeState $state): void
+    {
+        self::assertStringContainsString("'the command ran longer than '", (string) file_get_contents(__DIR__.'/../../../bin/instance'));
+        self::assertStringContainsString("'the instance did not become ready: '", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        self::assertStringContainsString('"cannot start the offline instance\n"', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        self::assertStringContainsString("'PHPUnit ran no test'", (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, sprintf("<?php\nusleep(100000);\nfwrite(STDERR, %s);\nexit(%d);\n", var_export($printed, true), $exit));
+
+        self::assertSame($state, $outcome->state);
+        self::assertGreaterThanOrEqual(0.1, $outcome->seconds);
+    }
+
+    // The cut falls in the secret's first byte, whose bytes before it go along unshown, so the redaction finds it whole.
+    #[TestWith(['opaqueheldvalue0123456789'])]
+    #[TestWith([ReviewProbesTest::PEM])]
+    public function testASecretTheTailIsCutInIsRedactedWhole(string $secret): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, '<?php echo base64_decode('.var_export(base64_encode(str_pad($secret."\n", 8180, 'a')), true).');')->redactedBy(static fn (string $text): string => new Redaction()->redact($text, $secret));
+
+        self::assertStringStartsWith('...'.Redaction::MARKER."\naaa", $outcome->output);
+        self::assertStringNotContainsString(substr($secret, intdiv(strlen($secret), 2), 8), $outcome->output);
+    }
+
+    // The cut's marker only before printed text, because "..." would make a blank run evidence.
+    #[TestWith([8180, ' ', false])]
+    #[TestWith([8180, '.', true])]
+    #[TestWith([3, '.', true])]
+    public function testOnlyPrintedTextMakesALongRunEvidence(int $length, string $printed, bool $evidence): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+
+        $outcome = $this->probeAt($head, sprintf('<?php echo str_repeat(%s, %d);', var_export($printed, true), $length));
+
+        self::assertSame([ProbeState::Ran, $evidence], [$outcome->state, new ProbeRan(new ProbeFile('CartProbe.php', '<?php'), $outcome)->showsTheHead()]);
+    }
+
+    // A stand-in instance, because only bin/probe tells a runner that never started from a failing test.
+    /**
+     * @param array<string, string> $files
+     */
+    #[TestWith([['tests/bootstrap.php' => '<?php', self::PACKAGE => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', self::PACKAGE => self::TEST_RUNNER], false, true])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER], false])]
+    #[TestWith([['vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php throw new RuntimeException("no database");', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
+    #[TestWith([['tests/bootstrap.php' => '<?php', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], true])]
+    #[TestWith([['tests/bootstrap.php' => '<?php const SKIPPED = 1;', 'vendor/bin/phpunit' => self::TEST_RUNNER, self::PACKAGE => '<?php'], false])]
+    public function testATestWhoseRunnerCannotStartAfterAPassingCanaryIsChargedButShowsNothing(array $files, bool $ran, bool $linkedProxy = false): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('bin/instance', self::READY_INSTANCE);
+        $this->main = new CommitId($this->repository->commitFile('bin/probe', self::REAL_PROBE));
+        $this->repository->checkoutNewBranch('runner');
+        $head = $this->repository->commitFile('bin/real-probe', (string) file_get_contents(__DIR__.'/../../../bin/probe'));
+        foreach ($files as $path => $content) {
+            $head = $this->repository->commitFile($path, $content);
+        }
+        if ($linkedProxy) {
+            mkdir($this->repository->path.'/vendor/bin');
+            symlink('../phpunit/phpunit/phpunit', $this->repository->path.'/vendor/bin/phpunit');
+            $head = $this->repository->commitFile('src/Feature.php', '<?php');
+        }
+        $probes = new JobProbes();
+        $probe = new ProbeFile('CartTest.php', '<?php');
+
+        $canary = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, ProbeCanary::file(), ProbeBudget::forOneReview()));
+        $outcome = new ProbeRun()->of(new RunProbe($this->at($head), $this->main, $probe, ProbeBudget::forOneReview()));
+        $run = $probes->keepRun(new ProbeRan($probe, $outcome));
+
+        self::assertNull(ProbeCanary::failureOf($canary));
+        self::assertSame([$ran ? ProbeState::Ran : ProbeState::PathBroken, $ran], [$outcome->state, $probes->shownBy($run) instanceof ProbeRan], $outcome->output);
+        self::assertGreaterThan(0.0, $outcome->seconds);
+        self::assertStringNotContainsString('checked by running', $outcome->output);
+        self::assertSame(9, $probes->budget()->runs);
     }
 
     public function testTheProbeRunsWithMainsBinProbeRatherThanTheHeadsOwn(): void

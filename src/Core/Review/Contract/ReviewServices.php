@@ -19,5 +19,7 @@ final readonly class ReviewServices
 
     public const string PROJECT_FILE = 'intakt.review.project_file';
 
+    public const string PROBE_BUDGETS = 'intakt.review.probe_budgets';
+
     public const string CONVERSATION_DAYS = 'intakt.review.conversation_days';
 }

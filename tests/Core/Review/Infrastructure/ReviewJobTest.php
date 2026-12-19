@@ -25,6 +25,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
@@ -33,6 +34,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewJobStage;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
@@ -49,6 +51,7 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBus;
 use Throwable;
 
 #[CoversClass(ReviewJob::class)]
@@ -724,6 +727,11 @@ final class ReviewJobTest extends TestCase
             $job = $this->reviews(new JobResult($end, OutputFiles::of([])));
             $calls[] = static fn (): ReviewJobAnswer => $job->run($request);
         }
+        // Thrown inside the runner, so its trace holds the probe watcher and the login redaction it keeps.
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static fn (JobSpec $spec): never => throw JobRefused::alreadyRunning($spec->id));
+        $probing = $this->useCase($runner);
+        $calls[] = static fn (): ReviewJobAnswer => $probing->run(new ReviewJobRequest('demo', $request->checkout, self::HEAD, 'correctness', $model, 'PLANT-prompt', probes: new JobProbes()));
 
         foreach ($calls as $number => $call) {
             $shown = $this->shownByAFailureOf($call);
@@ -966,7 +974,7 @@ final class ReviewJobTest extends TestCase
      */
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', $this->logger ?? new NullLogger());
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->logger ?? new NullLogger());
     }
 
     // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.

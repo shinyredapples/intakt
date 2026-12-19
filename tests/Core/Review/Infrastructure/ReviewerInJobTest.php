@@ -25,12 +25,17 @@ use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
+use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
+use Intakt\Core\Review\Contract\ProbeFile;
+use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
@@ -49,6 +54,7 @@ use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
+use Intakt\Core\Review\Infrastructure\ProbeFolder;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitedLine;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
@@ -59,6 +65,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -77,6 +84,7 @@ use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
@@ -102,6 +110,11 @@ use Throwable;
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(JobReview::class)]
+#[UsesClass(JobProbes::class)]
+#[UsesClass(ProbeRan::class)]
+#[UsesClass(ProbeFile::class)]
+#[UsesClass(ProbeOutcome::class)]
+#[UsesClass(Evidence::class)]
 #[UsesClass(JobVerdict::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(ResolvedModel::class)]
@@ -135,6 +148,8 @@ final class ReviewerInJobTest extends TestCase
 
     private const string APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}';
 
+    private const string PROBE = "<?php\necho 'total: ', 1 + 2, \"\\n\";\n";
+
     private const string CODEX_APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"cited":[]}';
 
     // With a context line (line 1) beside the added one (line 2), because only an added line counts as a citation.
@@ -164,6 +179,60 @@ final class ReviewerInJobTest extends TestCase
         $verdict = $this->reviewInJob($this->answering("Looks right.\n\n```json\n".self::APPROVE."\n```"));
 
         self::assertSame(Decision::Approve, $verdict->verdict);
+    }
+
+    public function testAFindingWhoseEvidenceNamesAProbeIntaktRanCarriesThatProbeAndTheOutputIntaktRecorded(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'total: 2')."\n```"), $probes);
+
+        self::assertEquals(new Evidence(self::PROBE, "total: 3\n"), $verdict->findings[0]->evidence);
+    }
+
+    // Two runs of one file can differ, so the finding carries the run it names.
+    public function testAFindingCitingTheFirstOfTwoRunsOfOneProbeCarriesTheOutputOfTheFirst(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(1, "total: 2\n", 0.5)));
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'total: 2')."\n```"), $probes);
+
+        self::assertEquals(new Evidence(self::PROBE, "total: 2\n"), $verdict->findings[0]->evidence);
+    }
+
+    // Redacted, because the reviewer writes the probe and holds the job's login.
+    public function testTheJobsLoginInARecordedProbeIsRedactedFromTheEvidence(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('Leak.php', "<?php\necho '".self::TOKEN."';\n"), ProbeOutcome::ran(0, self::TOKEN."\n", 0.5)));
+
+        $evidence = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'x')."\n```"), $probes)->findings[0]->evidence;
+
+        self::assertNotNull($evidence);
+        self::assertStringNotContainsString(self::TOKEN, $evidence->probe.$evidence->output);
+    }
+
+    public function testAFindingWhoseEvidenceNamesARunThatShowedNothingAboutTheHeadCarriesNoEvidence(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('Broken.php', self::PROBE), ProbeOutcome::pathBroken('install failed')));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'made up')."\n```"), $probes);
+
+        self::assertNull($verdict->findings[0]->evidence);
+    }
+
+    public function testAFindingWhoseEvidenceNamesTheProbesFileInsteadOfItsRunCarriesNoEvidence(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('CartProbe.php', 'total: 3')."\n```"), $probes);
+
+        self::assertNull($verdict->findings[0]->evidence);
     }
 
     public function testAJobWhoseCliReadAFileOfTheCheckoutReportsTheRead(): void
@@ -218,7 +287,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
         self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout, inside the same fence;', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root'], $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testATechnicalWritersClaudeCodeJobFindsTheDocsDiffOfItsLaneInTheFile(): void
@@ -315,7 +384,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame('', $this->seen['root']);
         self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testAClaudeCodeJobWhoseTaskAloneIsCutGetsNoDiffFile(): void
@@ -336,9 +405,9 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
         self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout', $this->seen['prompt']);
-        self::assertStringContainsString('Your one tool is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file '.$this->seen['root'], $this->seen['prompt']);
+        self::assertStringContainsString('Your one tool that reads the change is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file '.$this->seen['root'], $this->seen['prompt']);
         self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER."\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
         self::assertSame($this->seen['diffFile'], $this->mcpCalls()[0]['result']['content'][0]['text']);
     }
 
@@ -358,7 +427,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame('', $this->seen['root']);
         self::assertStringNotContainsString('read_diff', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testACodeLaneFindingThatStartsWithProposalKeepsItsSeverity(): void
@@ -377,7 +446,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame($this->head, $this->seen['head']);
         self::assertSame($this->head, $this->seen['commits']);
         self::assertStringNotContainsString($this->folder, $this->seen['config']);
-        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testACodexReviewerRunsCodexInTheJobWithTheLoginOfItsAccount(): void
@@ -385,7 +454,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("Looks right.\n\n```json\n".self::CODEX_APPROVE."\n```", ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]));
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
         self::assertSame([self::CODEX_LOGIN, self::CODEX_LOGIN], [$this->seen['login'], (string) file_get_contents($this->folder.'/token')]);
         self::assertStringNotContainsString('PLANT-codex', (string) file_get_contents($this->folder.'/arguments'));
         self::assertSame('codex.team', $answer->account?->key());
@@ -1029,6 +1098,16 @@ final class ReviewerInJobTest extends TestCase
         return $this->jobVerdictOf($runner)->verdict();
     }
 
+    private function findingCiting(string $probe, string $output): string
+    {
+        return json_encode(['verdict' => 'changes', 'findings' => [['id' => 'F1', 'severity' => 'P1', 'file' => null, 'line' => null, 'symbol' => null, 'text' => 'The total is off by one.', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => null, 'evidence' => ['probe' => $probe, 'output' => $output], 'regression' => false, 'title' => 'The total is wrong', 'kind' => 'logic']], 'resolved' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR);
+    }
+
+    private function reviewWithProbes(JobRunner $runner, JobProbes $probes): Verdict
+    {
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class), JobReview::LONGEST_SECONDS, $probes), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->verdict();
+    }
+
     // Shaped as Claude Code's stream-json output shows them, because the job counts only those events as a read.
     /**
      * @return list<array<string, mixed>>
@@ -1063,7 +1142,7 @@ final class ReviewerInJobTest extends TestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones($clones, $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts'),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
             $this->loggedIn(),
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
@@ -1103,9 +1182,9 @@ final class ReviewerInJobTest extends TestCase
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
         [, , , , , , , $provider, $model] = [...$spec->command];
-        // The reader's place in the job stands for its copy on this host, because the script runs here without the job's mounts.
-        $readers = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
-        $diffFile = array_map(static fn (string $argument): string => $readers[$argument] ?? $argument, array_slice([...$spec->command], 10));
+        // The job's reader and probe folder paths stand for their host copies, because the script runs here without the job's mounts.
+        $hostPaths = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
+        $diffFile = array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, array_slice([...$spec->command], 10));
         $proxy = 'http://egress-proxy:3128';
         $environment = [
             'HOME' => $this->folder.'/job',

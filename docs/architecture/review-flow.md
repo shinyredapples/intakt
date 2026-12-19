@@ -917,6 +917,8 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
+The `Error` of a head the review lane handed over at its cycle limit belongs to no round, so it records nothing either ([The published hand-over](lanes.md#the-published-hand-over)).
+
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 
 <a id="published-owner-findings"></a>The same record sets `published_owner_findings_at` to the same moment as `published_status_at`, and `published_owner_findings` (issue #5045, part 1 of #5038; migration `Version20261213100000`, both nullable, with no backfill) to the `Domain\OwnerFindings` case of the published act list. `VerdictForTheLoop::publicationOf()` returns it beside the `PublishedVerdict` as a `LoopPublication`, from `LoopReviewComment::ownerFindings()` over the same merged entries the comment lists.

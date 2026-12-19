@@ -70,7 +70,9 @@ First builds and reworks use the labels' tier; no setback or escalation raises i
 
 ## Answering a question
 
-When a Developer needs a decision the task doesn't cover, it doesn't guess: it ends its build with a question, the choices and its recommendation, and Intakt checks that the question is well formed. Today you can read that question on the task's page and in the status; it isn't posted on the issue yet. (Planned:) Intakt posts it on the issue and moves on to other work. Answer on the issue, from any device. Your answer is written into the task as a decision, and the task starts again from there.
+When a Developer needs a decision the task doesn't cover, it doesn't guess: it ends its build with a question, choices and a recommendation, which Intakt checks. Read it on the task's page or in the status. (Planned:) Intakt posts it on the issue, and your answer there becomes a decision in the task, which starts again.
+
+A question from a rework of a sent-back pull request is stored with that pull request and the version (head) being fixed; a later rework whose build job succeeds clears it before pushing ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 ## Changing course
 

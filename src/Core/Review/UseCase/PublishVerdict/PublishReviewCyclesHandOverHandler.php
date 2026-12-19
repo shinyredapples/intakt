@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\UseCase\PublishVerdict;
+
+use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeWrites;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Psr\Log\LoggerInterface;
+
+// Published through the verdict's own path and lock, so a caller matching the review status and comment reads the hand-over as a final answer, and a retry finds the comment an earlier try posted; a failed write is left to Messenger's retries.
+#[AsCommandHandler]
+final readonly class PublishReviewCyclesHandOverHandler
+{
+    // Fixed wording, because the calling loop matches it (issue #5261).
+    private const string DESCRIPTION = 'Review cycles used up (%1$d of %1$d); handed over to the Maintainer';
+
+    public function __construct(
+        private PublishedReviews $published,
+        private ForgeWrites $forge,
+        private ChangePublications $publications,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    public function __invoke(PublishReviewCyclesHandOver $command): void
+    {
+        if (!$this->published->arePublishedFor($command->project, $command->change)) {
+            return;
+        }
+
+        $this->publications->whileHeld($command->project, $command->change, fn () => $this->publish($command));
+    }
+
+    private function publish(PublishReviewCyclesHandOver $command): void
+    {
+        $head = new CommitId($command->head);
+        $description = sprintf(self::DESCRIPTION, $command->limit);
+        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command));
+
+        try {
+            $this->forge->publishVerdict($command->project, new ChangeId($command->change), $verdict);
+        } catch (ChangeNotFound) {
+            // Logged and dropped, because a head of a local branch has no pull request to publish on, and retrying cannot give it one.
+            $this->logger->warning('The hand-over of {head} of {project} at the review cycle limit names no pull request the forge knows, so it is not published.', ['head' => $command->head, 'project' => $command->project]);
+        }
+    }
+
+    // Derived from the handed-over head alone and encoded as a list, so a redelivery finds the comment an earlier try posted and no two heads share a token.
+    private function tokenOf(PublishReviewCyclesHandOver $command): ReviewToken
+    {
+        return new ReviewToken('review-cycles-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
+    }
+}

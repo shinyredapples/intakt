@@ -24,6 +24,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
@@ -86,6 +87,7 @@ final readonly class ReviewJob
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
         #[Autowire('%kernel.project_dir%/var/prompts')]
         private string $promptFolder,
+        private ReviewProbes $probes,
         private LoggerInterface $logger = new NullLogger(),
     ) {
     }
@@ -107,16 +109,18 @@ final readonly class ReviewJob
         $prompt = $this->inputFile(self::PROMPT_PREFIX, '.md', $request->prompt);
         $login = null;
         $reader = null;
+        $probes = ProbeFolder::none();
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $reader = $this->readerFor($request);
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader)];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
+            $probes = $this->probeFolderFor($request);
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
-            return $this->answerOf($request, $this->ranJob($spec));
+            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
         } finally {
-            $this->removeInputs(array_filter([$prompt, $login, $reader]));
+            $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes->paths()]);
         }
     }
 
@@ -149,8 +153,8 @@ final readonly class ReviewJob
             return;
         }
         try {
-            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
-            $this->filesystem->remove(iterator_to_array($leftBehind));
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', ProbeFolder::PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $this->filesystem->remove(ProbeFolder::withFoldersOf(array_keys(iterator_to_array($leftBehind))));
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
         }
@@ -216,6 +220,11 @@ final readonly class ReviewJob
         return Provider::Codex === $request->model->provider && null !== $request->diffFile;
     }
 
+    private function probeFolderFor(#[SensitiveParameter] ReviewJobRequest $request): ProbeFolder
+    {
+        return ProbeFolder::for($request->probes, fn (): SplFileObject => $this->inputFile(ProbeFolder::PREFIX, '', ProbeFolder::HELD), dirname($this->reviewScript).'/'.ProbeFolder::TOOL_FILE);
+    }
+
     /**
      * @return list<JobInput>
      */
@@ -236,9 +245,9 @@ final readonly class ReviewJob
         return new JobId('review-'.substr(hash('sha256', $key), 0, 40));
     }
 
-    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request): JobCommand
+    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request, ProbeFolder $probes): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$this->lastArgumentsOf($request));
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$probes->lastArguments($this->lastArgumentsOf($request)));
     }
 
     // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position; the reader follows the name.
@@ -257,10 +266,10 @@ final readonly class ReviewJob
         };
     }
 
-    private function ranJob(JobSpec $spec): ?JobResult
+    private function ranJob(JobSpec $spec, ?JobWatcher $watcher): ?JobResult
     {
         try {
-            return $this->jobs->run($spec);
+            return $this->jobs->run($spec, $watcher);
         } catch (JobOutputRefused) {
             // No result, because the job wrote what the runner refuses to read.
             return null;
@@ -391,12 +400,12 @@ final readonly class ReviewJob
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.
     /**
-     * @param array<SplFileObject> $held
+     * @param list<string> $paths
      */
-    private function removeInputs(array $held): void
+    private function removeInputs(array $paths): void
     {
         try {
-            $this->filesystem->remove(array_map(static fn (SplFileObject $file): string => $file->getPathname(), $held));
+            $this->filesystem->remove($paths);
         } catch (IOException) {
             // Left to removeInputsLeftBehind(), because it removes a review's inputs once the job's time limit has passed.
         }

@@ -19,9 +19,11 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 // A round runs at most the configured review cycles, then its head goes to the Maintainer: see docs/plan.md, T57. The count is the change's, over every head it pushed, so a new head of a change that ran out runs out too.
 final readonly class ReviewCycles
@@ -33,6 +35,7 @@ final readonly class ReviewCycles
         private PublicationHolds $publications,
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
+        private MessageBusInterface $commands,
         private LoggerInterface $logger,
         #[Autowire(param: LanesServices::REVIEW_CYCLE_LIMIT)]
         int $limit,
@@ -125,7 +128,7 @@ final readonly class ReviewCycles
         return $outOfCycles;
     }
 
-    // The hand-over and its record commit together, so a head never leaves the queue without the cause a reader looks for.
+    // The hand-over, its record and the publication of the hand-over commit together, so a head never leaves the queue without the cause a reader looks for, and a caller waiting on the head gets its answer once the hand-over stands.
     private function handOver(LookedHead $looked, int $cycles, DateTimeImmutable $at): void
     {
         $this->heads->atomically(fn (): bool => $this->heads->handOverInsteadOfChoosing($looked, $at) && $this->recorded($looked->head, $cycles));
@@ -137,9 +140,13 @@ final readonly class ReviewCycles
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, $head->project));
         if (!$recorded->succeeded()) {
             $this->logger->warning('The hand-over of a head whose review cycles ran out was not recorded, so the head stays queued and the next turn hands it over again.', ['project' => $head->project, 'change' => $head->change, 'head' => $head->head, 'reason' => $recorded->failure]);
+
+            return false;
         }
 
-        return $recorded->succeeded();
+        $this->commands->dispatch(new PublishReviewCyclesHandOver($head->project, $head->change, $head->head, $this->limit->cycles));
+
+        return true;
     }
 
     /**

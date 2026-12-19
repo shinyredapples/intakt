@@ -411,6 +411,11 @@ final class GitHubFailedJobsExcerptTest extends TestCase
             {
             }
 
+            public function spellsEachHeldValueWithin(int $bytes): bool
+            {
+                return $this->real->spellsEachHeldValueWithin($bytes);
+            }
+
             public function redact(string $text): string
             {
                 if (!$this->strict) {
