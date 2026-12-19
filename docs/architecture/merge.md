@@ -42,7 +42,7 @@ The `Land` message names the project, the change and the head, and goes to the `
 
 Then it sets `job_started_at` only while the slot still holds that head, and in one transaction frees the slot from that head, records `landing_handed_off`, records the release as `merged` and gives the slot to the oldest ready head. The lock is given back at the end.
 
-A job handed out again after it committed finds the slot no longer holding its head and records nothing, so a crash after the record never records twice (the `test_lanes.py` case). A job killed inside the transaction leaves nothing, and its redelivery records the hand-off once.
+A job handed out again after it committed finds the slot no longer holding its head and records nothing, so a crash after the record never records twice (the `test_lanes.py` case). A job killed inside the transaction leaves nothing, and its redelivery records the hand-off once, also within the second it started: when the update counts no row (MySQL counts changed rows only), `markJobStarted` reads the slot again.
 
 ## The timed check
 
@@ -66,4 +66,4 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 `tests/Core/Merge/` (group `persistence`, on the test database with the mapped schema and the real ledger): `HandReadyHeadTest` (two heads ready at once land one after the other with one hand-off each; each reason hands the slot to the oldest ready head; projects do not block each other).
 
-`LandHandlerTest` (a job handed out again records once; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job), `LandingSlotsTest` (two takes that both read a free slot; a release delivered again), and the command tests. `QueuePushedHeadTest` covers the push's release.
+`LandHandlerTest` (a job handed out again records once, also in the second it started; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job), `LandingSlotsTest` (two takes that both read a free slot; a release delivered again), and the command tests. `QueuePushedHeadTest` covers the push's release.
