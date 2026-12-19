@@ -95,6 +95,32 @@ final readonly class DoctrineLedger implements Ledger
         )));
     }
 
+    // Detached once read, because the entity manager keeps every row it loads until it is cleared, so pages left in it would add up to the whole kind after all.
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+            ->where('event.kind = :kind')
+            ->setParameter('kind', $kind->value)
+            ->orderBy('event.position', 'ASC')
+            ->setMaxResults($limit);
+
+        if ($after instanceof Uuid) {
+            $query->andWhere('event.position > (SELECT bound.position FROM '.EventRecord::class.' bound WHERE bound.id = :after)')->setParameter('after', $after, UuidType::NAME);
+        }
+
+        /** @var list<EventRecord> $records */
+        $records = $query->getQuery()->getResult();
+        $events = $this->eventsOf($records);
+
+        foreach ($records as $record) {
+            $manager->detach($record);
+        }
+
+        return $events;
+    }
+
     // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
     {

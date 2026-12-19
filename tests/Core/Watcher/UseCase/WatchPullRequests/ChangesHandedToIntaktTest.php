@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
+use Intakt\Core\Watcher\Contract\ChangeMentions;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -25,6 +26,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Review\UseCase\ReviewChange\ReadCountingLedger;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -37,6 +39,7 @@ use Symfony\Component\Clock\MockClock;
 #[Group('persistence')]
 #[CoversClass(ChangesHandedToIntakt::class)]
 #[CoversClass(WatcherLedger::class)]
+#[UsesClass(ChangeMentions::class)]
 #[UsesClass(PublishHandedOverChange::class)]
 #[UsesClass(WatcherEventNotRecorded::class)]
 #[UsesClass(DoctrineLedger::class)]
@@ -469,9 +472,45 @@ final class ChangesHandedToIntaktTest extends KernelTestCase
     public function testAnEmptyListingReadsNoLedger(): void
     {
         $ledger = self::createMock(Ledger::class);
-        $ledger->expects(self::never())->method('readOfKind');
+        $ledger->expects(self::never())->method('readOfKindsMentioning');
 
         new ChangesHandedToIntakt($ledger, new WatcherLedger(new InMemoryLedger()), $this->authorship, $this->logger, $this->commands)->recognizeAmong('alpha', []);
+    }
+
+    // Because each recognition kind holds a line for every pull request the install ever saw, and a tick that read them whole ran out of memory once the ledger grew (#5270); the others begin with the listed number, so a mention that did not end at it would read them all.
+    public function testATickReadsOnlyTheRecognitionLinesOfItsListedPullRequests(): void
+    {
+        foreach ([...range(70, 79), ...range(700, 709)] as $number) {
+            $other = 'https://github.com/acme/widgets/pull/'.$number;
+            $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/'.$number, 'head' => str_repeat('a', 40), 'change' => $other, 'opening' => 'created']);
+            $this->record(LedgerEventKind::ChangeHandedToIntakt, ['project' => 'alpha', 'change' => $other, 'head' => str_repeat('a', 40)]);
+            $this->record(LedgerEventKind::HandOverPublicationQueued, ['project' => 'alpha', 'change' => $other, 'head' => str_repeat('a', 40)]);
+            $this->record(LedgerEventKind::ChangeNotHandedToIntakt, ['project' => 'alpha', 'change' => $other, 'head' => str_repeat('a', 40)]);
+        }
+        $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/7', 'head' => str_repeat('a', 40), 'change' => self::PULL, 'opening' => 'created']);
+        $reads = new ReadCountingLedger($this->ledger);
+
+        new ChangesHandedToIntakt($reads, new WatcherLedger($this->ledger), $this->authorship, $this->logger, $this->commands)->recognizeAmong('alpha', [$this->change(self::PULL)]);
+
+        self::assertSame([0, 1, self::PULL], [$reads->wholeKindReads, $reads->rows, array_last(array_column($this->handedToIntakt(), 'change'))]);
+    }
+
+    public function testAPullRequestRecordedWithUnescapedSlashesIsRecognizedFromItsOwnLines(): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => 'alpha', 'branch' => 'feat/7', 'head' => str_repeat('a', 40), 'change' => self::PULL, 'opening' => 'created'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+
+        $this->recognize('alpha', $this->change(self::PULL));
+
+        self::assertSame([self::PULL], array_column($this->handedToIntakt(), 'change'));
+    }
+
+    public function testAChangeThatIsNoPullRequestIsRecognizedInAnotherLetterCaseFromItsProjectsLines(): void
+    {
+        $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/7', 'head' => str_repeat('a', 40), 'change' => 'Widgets#7', 'opening' => 'created']);
+
+        $this->recognize('alpha', $this->change('widgets#7'));
+
+        self::assertSame(['widgets#7'], array_column($this->handedToIntakt(), 'change'));
     }
 
     public function testAnOpeningRecordOfAnotherProjectHandsNoPullRequestOfTheSameAddressToIntakt(): void

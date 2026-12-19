@@ -17,6 +17,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Tests\Support\EventsReadAfter;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use InvalidArgumentException;
 use Override;
@@ -104,6 +105,12 @@ final class UsageLedger implements Ledger
         $at = array_find_key($this->rows, static fn (RecordedEvent $row): bool => $row->id->equals($first));
 
         return new RecordedEvents(null !== $at && in_array(LedgerEventKind::UsageRecorded, $kinds, true) ? array_slice($this->rows, $at) : []);
+    }
+
+    #[Override]
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return new EventsReadAfter($this->readOfKind($kind))->read($after, $limit);
     }
 
     #[Override]

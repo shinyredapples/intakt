@@ -169,7 +169,7 @@ final class CancelledHeadStatusTest extends TestCase
     private function publisher(string $mode, ?string $handedOver = null): CancelledHeadStatus
     {
         $openings = self::createStub(Ledger::class);
-        $openings->method('readOfKind')->willReturn(new RecordedEvents(null === $handedOver ? [] : [$this->handedOver($handedOver)]));
+        $openings->method('readOfKindsMentioning')->willReturn(new RecordedEvents(null === $handedOver ? [] : [$this->handedOver($handedOver)]));
 
         // No stored round, because a head with one is the handler test's case; the publication record is the one the test gives.
         $entities = self::createStub(EntityManagerInterface::class);

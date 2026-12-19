@@ -597,6 +597,10 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
   - `waiting_for_owner`: the changes on the board's Waiting on you column: the pull requests whose status is waiting on the owner (`status:waiting-on-you`, [The status label of a pull request](#the-status-label-of-a-pull-request)).
   - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures, and the tasks handed over to you, with the task number and the cause.
   - `last_outcomes`: the last ended round of each change, newest first by when it was judged or ended (a judging parked in the failure transport without a ledger record still counts as failed when it is among the 500 parked messages Intakt reads there, with `end` `judging_failed`, and sorts by when its round started), at most ten. `end` says how it ended: `judged`, `judging_failed` (the judging failed for good, after the worker's retries; the dashboard shows such a round as **Failed**) or `no_outcome_in_time` (neither judged nor failed in its judging within its upper wait). A judged round has its outcome (`approve`, `changes`, `blocked`, or `null` for a round started before Intakt recorded its quorum policy) and when it was judged; a round that ended without the judge has `null` for both and is placed by when it ended (when its failed judging was recorded, or when its upper wait ran out). Such a round is no longer in `lanes.review`, and it stays the change's outcome while a next round of the change runs. A judging that failed for good is read from the ledger (event `judging_failed`), not from the `failed` queue, which no longer holds it.
+  - `main_checks`: how long the `check` job of `.github/workflows/ci.yml` ran on the project's base branch, one entry per recorded attempt of a finished run (`push`, nightly `schedule` or manual `workflow_dispatch`; a rerun is another attempt of the same run, so `run` alone does not identify an entry), newest first by when the job completed, at most ten.
+    - Each has `run` (GitHub's run id), `attempt`, `completed_at` and `seconds` (whole seconds from the job's start to its end, also for a job that failed or hit its time limit).
+    - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
+    - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
 
 The status carries no secret: a failure cause is redacted like a log line, so a configured key or a token in it shows as `[redacted]`, and holds and back-offs carry no end time.
 
@@ -1623,7 +1627,7 @@ codex: { model: gpt-6.3-astra, effort: high }
 
 The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything else stops Intakt from starting. Before each call Intakt refreshes the login when it was last refreshed seven days ago or more (the `codex` tool would do so itself after eight), writes the new login back to the same file, and then gives the call a read-only copy in the account's own folder `var/codex/homes/<account>/`, which is also the tool's home and working folder. Whatever the call writes there never reaches the kept login, and the next call gets a fresh copy. Like the Claude tool, it gets your `PATH`, its home folder (as `HOME` and `CODEX_HOME`) and, in a review with a round, the review server's credential (`INTAKT_REVIEW_SERVER_BEARER`); every other variable of Intakt's environment reaches it empty. A login that cannot be read or refreshed stops the call with a message saying so.
 
-The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`) gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual.
+The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`), or whose own refresh the job's network refused (`job_egress_refused` for `CONNECT` to the refresh host on port 443), gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual. The job's network still never reaches the refresh host: only Intakt refreshes.
 
 Every call runs the tool with its shell, web search, browsers, computer use, apps, plugins, other agents, image tools and hooks switched off, in its read-only sandbox, without a saved session and without reading a settings or rules file from its folder. These limits are fixed: neither a project nor a reviewer can lift them. The tool refuses a feature name it does not know, so a `codex` release that renames one makes every call fail with that message instead of leaving the feature on.
 
@@ -1760,7 +1764,15 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 
-  A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the configured limit in both places) and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. A new commit runs out of cycles too: the change goes to the Maintainer.
+  A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. Both numbers are the limit in force when the head was handed over, even if `intakt.lanes.review_cycle_limit` changed since.
+
+  A new commit runs out of cycles too: the change goes to the Maintainer.
+
+  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, and a newer hand-over for a CI that never started publishes nothing.
+
+  A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
+
+  Only a later delivery for the head uses a limit you confirm: the skipped delivery is not sent again, and Intakt does not yet look for skipped hand-overs by itself.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
 
@@ -1878,6 +1890,8 @@ When a check holds the head back, it prints `Asked for a fresh round on head ...
 Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
 
 It also means a rework run of the version the pull request is listed at now parked a question for you, whatever round state or CI the pull request has.
+
+A Code reviewer reports an Evidence item the task leaves to you (`(owner)` or `(owner provides)`) with a requirement that starts with `Needs the owner:`, asked for as a P2. Intakt stores such a finding as yours (`fixable_by: owner`) whatever the reviewer wrote, keeps its severity, and keeps that routing on a repeat that drops the marker. A P1 or P2 of this kind puts the pull request in Waiting on you; it is no send-back.
 
 Only removing that question (a later run of the issue whose build job passes) or a newer run's question that names no head or another head ends the wait, and the next watcher pass moves the label and the card on, on the same version. A newer rework of the same version that asks again keeps it waiting. Answering on the issue is planned.
 
@@ -3238,7 +3252,7 @@ Its current head needs a failed CI run of this pull request (the newest run of e
 
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 
-The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
+The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet. A review whose act list holds only findings you settle (at least one P1 or P2 with `fixable_by: owner` and nothing for the builder) asks the builder for nothing: it waits on you, so the request ends as `nothing_to_rework` unless CI is red.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
 
@@ -3250,7 +3264,9 @@ It prints `rework accepted: run <n> of 3`, then the input line and the steps bel
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
-The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the act list of the latest judged round of Intakt's review of the current head, the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+
+The act list is empty when Intakt never reviewed the head. It holds only the entries the builder can fix (`fixable_by: developer`), one per place, P1 first, then P2, then P3.
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 
