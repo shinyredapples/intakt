@@ -12,7 +12,7 @@ if ('report' === $mode) {
 }
 
 if ('signal' === $mode) {
-    posix_kill(getmypid(), 9);
+    posix_kill((int) getmypid(), 9);
     sleep(60);
 }
 
