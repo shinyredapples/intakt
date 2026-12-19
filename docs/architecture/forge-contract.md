@@ -361,7 +361,9 @@ It carries GitHub's `draft` flag as `draft` too (issue #4460), because the in-fl
 
 An answer whose `state` is not `open` (the pull request closed after the listing, keeping its head and its last `mergeable`) fails with `GitHub no longer shows pull request #<n> open, ...`, and one without a `state` with `GitHub listed a pull request without "state".`.
 
-An answer about another `head.sha` than the listed one fails with `GitHub holds pull request #<n> on another head than the branch listing showed, ...`. A `mergeable` that is not a boolean (`null` until GitHub has worked the merge out, which the read starts) fails with `GitHub has not said whether pull request #<n> merges with its base, ...`. All are `ForgeReadFailed`, never a guess.
+An answer about another `head.sha` than the one asked about fails with `GitHub holds pull request #<n> on another head than the one asked about, ...`. A `mergeable` that is not a boolean (`null` until GitHub has worked the merge out, which the read starts) fails with `GitHub has not said yet whether pull request #<n> merges with its base.`. All are `ForgeReadFailed`, never a guess.
+
+`Plugin/Forge/Contract/HeadConflicts::conflictsAtHead(project, ChangeId, CommitId)` (issue #5323, part 1 of #4421) asks the same question for the review lane, about a queued head instead of a listed pull request ([A head that conflicts with main](lanes.md#a-head-that-conflicts-with-main)). `GitHubPullRequestBranches` implements it with the same read and the same failures. A change outside the project's repository is `ChangeNotFound`, with nothing sent.
 
 Like the branch listing it takes no `BudgetReserve` slot, so it never competes with the watcher's listing.
 
