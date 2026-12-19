@@ -31,12 +31,16 @@ use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
+use Intakt\Core\Lanes\UseCase\ReturnHandedOverHead\HandedOverHeadsCommand;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\HandOverToPublish;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
@@ -75,6 +79,10 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 
@@ -114,6 +122,9 @@ use Symfony\Component\Lock\LockInterface;
 #[UsesClass(PublishedReviews::class)]
 #[UsesClass(HandedOverChanges::class)]
 #[UsesClass(ConfiguredProjectModes::class)]
+#[UsesClass(HandOverToPublish::class)]
+#[UsesClass(HandedOverHeadsCommand::class)]
+#[UsesClass(PayloadFields::class)]
 final class AdmitToReviewLaneTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
@@ -482,6 +493,35 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->deliverHandOversTo($github);
 
         self::assertSame([['comments' => 1, 'statuses' => 0, 'status attempts' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
+    }
+
+    // The sequence an outside test ran on the head before issue #5293: the comment stayed at 4 while the status and the record said 5.
+    public function testAHandOverPublishedAtFourPutBackUnderSevenAndAdmittedAgainUnderFiveLeavesTheCommentTheStatusAndTheRecordAtFive(): void
+    {
+        $this->queueChange('spent', self::PULL, self::HEAD);
+        $this->cyclesCompleted(['spent' => 4]);
+        $this->cycleLimit = 4;
+        $github = new ScriptedGitHub();
+        $this->admit(['spent' => self::GREEN], 1);
+        $this->deliverHandOversTo($github);
+        $putBack = new HandedOverHeadsCommand($this->heads(), $this->requests, $this->clock, 7)(new SymfonyStyle(new ArrayInput([]), new BufferedOutput()), 'spent', self::PULL);
+        $this->cyclesCompleted(['spent' => 5]);
+        $this->cycleLimit = 5;
+        $this->clock->sleep(60);
+
+        $this->admit(['spent' => self::GREEN], 1);
+        $this->deliverHandOversTo($github);
+        $first = $this->publicationsOn($github);
+        $this->deliverHandOversTo($github);
+
+        $line = 'Review cycles used up (5 of 5); handed over to the Maintainer';
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, 'review-cycles-'.hash('sha256', json_encode(['spent', self::PULL, self::HEAD, 5], JSON_THROW_ON_ERROR)));
+        self::assertSame([Command::SUCCESS, ['comments' => 2, 'statuses' => 2], ['comments' => 2, 'statuses' => 2]], [$putBack, $first, $this->publicationsOn($github)]);
+        self::assertSame([
+            ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) '.$line."\n\n".$marker]],
+            ['POST '.self::API.'/statuses/'.self::HEAD, ['state' => 'error', 'context' => 'intakt/review', 'description' => $line]],
+        ], array_slice($github->writes, 2));
+        self::assertSame([4, 5], array_map(static fn (RecordedEvent $claim): ?int => PayloadFields::of($claim)->number('limit'), [...$this->ledger->readOfKindAbout(LedgerEventKind::ReviewCyclesHandedOver, 'spent')]));
     }
 
     public function testAHeadAtTheLimitQueuesOneHandOverPublicationWithTheConfiguredLimitThoughMoreCyclesWereCompleted(): void

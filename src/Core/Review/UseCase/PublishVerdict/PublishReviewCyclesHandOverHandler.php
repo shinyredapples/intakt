@@ -44,18 +44,18 @@ final readonly class PublishReviewCyclesHandOverHandler
     // Read under the lock, so a hand-over recorded while an earlier delivery was publishing is the one the next delivery sees.
     private function publishTheNewestHandOver(PublishReviewCyclesHandOver $command): void
     {
-        $limit = $this->handOvers->limitToPublish($command);
-        if (null !== $limit) {
-            $this->publish($command, $limit);
+        $handOver = $this->handOvers->toPublish($command);
+        if ($handOver instanceof HandOverToPublish) {
+            $this->publish($command, $handOver);
         }
     }
 
-    private function publish(PublishReviewCyclesHandOver $command, int $limit): void
+    private function publish(PublishReviewCyclesHandOver $command, HandOverToPublish $handOver): void
     {
         $head = new CommitId($command->head);
-        $description = sprintf(self::DESCRIPTION, $limit);
+        $description = sprintf(self::DESCRIPTION, $handOver->limit);
         // Without repeating its status, so a redelivery that finds both the comment and the status writes nothing, and one cut off after the comment writes only the status (issue #5291).
-        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command))->withoutRepeatingItsStatus();
+        $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command, $handOver))->withoutRepeatingItsStatus();
 
         try {
             $this->forge->publishVerdict($command->project, new ChangeId($command->change), $verdict);
@@ -65,9 +65,14 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
     }
 
-    // Derived from the handed-over head alone and encoded as a list, so a redelivery finds the comment an earlier try or the previous release posted, whatever limit it named, and no two heads share a token. Making a comment that names an older limit match a newer claim is issue #5293.
-    private function tokenOf(PublishReviewCyclesHandOver $command): ReviewToken
+    // Encoded as a list, so no two heads or limits share a token. At the first claim's limit it names the head alone, so a redelivery finds the comment an earlier try or the previous release posted; a later claim at another limit adds that limit, so the head gets one comment stating it before its status changes, and a retry at that limit finds it (issue #5293).
+    private function tokenOf(PublishReviewCyclesHandOver $command, HandOverToPublish $handOver): ReviewToken
     {
-        return new ReviewToken('review-cycles-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
+        $parts = [$command->project, $command->change, $command->head];
+        if ($handOver->changedTheFirstLimit()) {
+            $parts[] = $handOver->limit;
+        }
+
+        return new ReviewToken('review-cycles-'.hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR)));
     }
 }
