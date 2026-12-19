@@ -80,6 +80,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadLocks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadsWithoutRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\LookAtHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
@@ -116,9 +117,11 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckDurations;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusReads;
@@ -129,6 +132,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\OutvotedLabels;
+use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustedPullRequestLabels;
@@ -209,6 +213,29 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private ScriptedGitHub $github;
 
     private BufferingLogger $startLog;
+
+    // None by default, because most tests count every line a tick writes.
+    private string $mainRuns = 'runs_none.json';
+
+    // Evidence E1 of #5287 over recorded GitHub answers and the SQLite ledger, because a build has no forge access: a tick with no open pull request records main's check durations once, and the status command shows the measured one.
+    public function testATickWithoutOpenPullRequestsRecordsMainsCheckDurationsThatTheStatusCommandShows(): void
+    {
+        $this->listing = 'pulls_none.json';
+        $this->mainRuns = 'main_ci_runs.json';
+
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        $status = new CommandTester(new Application(self::bootKernel())->find('intakt:status'));
+        $status->execute([]);
+        $document = json_decode($status->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($document);
+        $projects = is_array($document['projects'] ?? null) ? $document['projects'] : [];
+        $alpha = array_find($projects, static fn (mixed $project): bool => is_array($project) && 'alpha' === ($project['name'] ?? null));
+        self::assertIsArray($alpha);
+        self::assertSame([['run' => 31, 'attempt' => 2, 'completed_at' => '2026-11-02T09:26:20+00:00', 'seconds' => 1475]], $alpha['main_checks']);
+        self::assertSame(2, preg_match_all('/ main_check_measured /', $this->recordedEvents()));
+    }
 
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
@@ -779,7 +806,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
@@ -848,6 +875,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     {
         return match (true) {
             1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
+            str_contains($url, '/actions/workflows/ci.yml/runs?') => new MockResponse($this->fixture($this->mainRuns)),
+            1 === preg_match('#/actions/runs/(\d+)/attempts/(\d+)/jobs\?#', $url, $attempt) => new MockResponse($this->fixture(sprintf('main_ci_jobs_%d_%d.json', $attempt[1], $attempt[2]))),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
@@ -916,6 +945,21 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
 
         return new GitHubStatusLabels(new GitHubStatusReads($wiring->calls, $wiring->tokens), $repositories, $wiring->identities, new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubLabelWrites($wiring->calls, $wiring->tokens));
+    }
+
+    // The real reader over the same recorded answers, so the tick lists main's runs and reads their jobs as it does against GitHub.
+    private function mainCheckDurations(MockClock $clock): GitHubMainCheckDurations
+    {
+        $http = new MockHttpClient(fn (string $method, string $url): ResponseInterface => $this->answer($url), 'https://api.github.com');
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
+        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
+        $readings = FreshReadings::at($clock);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
+        $calls = new PartIssueCalls(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks());
+
+        return new GitHubMainCheckDurations(new GitHubCiJobs($calls, new GitHubMoments()), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments());
     }
 
     private function recordedMirror(RoundFixture $fixture): RoundStatusMirror
