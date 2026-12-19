@@ -111,4 +111,14 @@ Your own scripts can ask the same question. The dashboard serves one JSON docume
 
 It lists the reviews in progress, the last outcome of each change and how many background jobs wait in each queue. It reads only Intakt's database, so it answers even when no worker runs. It never holds a secret. The fields are described in [status.schema.json](status.schema.json).
 
+## How long main's checks take
+
+The `check` job of CI has a time limit. To see whether main's checks come close to it:
+
+1. Read `main_checks` under your project in the status document.
+2. Each entry is one CI run on main, newest first, with `seconds`: how long its `check` job ran. Up to ten are listed.
+3. Compare the figures with the limit in your CI workflow.
+
+The watcher records a run once it has finished, on its next minute. A run whose check was skipped is left out. The list is empty until the watcher has recorded one, and for a project not on GitHub.
+
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)

@@ -217,6 +217,19 @@ A pass is the step's own conclusion, not a log line, and only `ci.yml` can give 
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
+<a id="check-durations-of-main"></a>
+### Check durations of main
+
+`Plugin/Forge/Contract/MainCheckDurations` (issue #5287, part 1 of #5281) gives how long the `check` job of main's recent CI runs took, so the status shows a check that runs close to its time limit. It has two reads, because the watcher lists the runs on every tick but reads the jobs only of an attempt it has not recorded yet. Both throw `ForgeReadFailed` and `ForgeRateLimited`.
+
+- **`completedRunsOn(project, branch)`:** the completed runs of `.github/workflows/ci.yml` on the branch, newest first, as `MainCiRun` (run id and the attempt GitHub lists). It asks `GET .../actions/workflows/ci.yml/runs?branch=<name>&status=completed&per_page=10`, one page only, and keeps a run only when its `status` is `completed`, its `head_branch` is the branch, its `event` is `push`, `schedule` or `workflow_dispatch` (`GitHubCiGateEvidence::BRANCH_EVENTS`) and its `path` is `ci.yml` (`GATE_WORKFLOW`). A project without a `github` repository has none, with nothing read.
+- **`checkOf(project, MainCiRun)`:** the job named exactly `check` of that one attempt (`GET .../actions/runs/<id>/attempts/<attempt>/jobs`, `GitHubCiJobs::jobsOfAttempt()`), as `MainCheckDuration`: its `completed_at` and the whole seconds from `started_at` to `completed_at`. A job that timed out or failed is measured too. It is null when the attempt has no `check` job or the job was skipped (main reuses a pull request's pass), never a zero.
+- **Its failures:** an answer that is not a list of runs or jobs, a run without a positive `id` or `run_attempt`, a job of another run or attempt, a jobs listing GitHub pages, more than one `check` job, an unfinished `check` job, an unreadable moment and an end before the start are `ForgeReadFailed`.
+
+The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), before it looks at the heads, also with no open pull request. Under a per-project lock tried without waiting, it reads the jobs of each listed attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again. A failed read or append is logged as a warning and leaves the rest of the tick as it was. The status shows the recorded lines (see [Status read model](status.md)).
+
+Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded answers), `tests/Core/Watcher/UseCase/WatchPullRequests/MainChecksTest.php`, the two main-check tests of `WatchPullRequestsHandlerTest`, and `WatchTickOverRecordedGitHubTest`.
+
 ### Changed files between two commits
 
 `Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its caller is the lane's blocker detection, which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
