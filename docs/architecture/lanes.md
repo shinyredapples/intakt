@@ -808,7 +808,7 @@ The notice goes out through `GitHubForge/Contract/TaskComments::postOnce()` unde
 
 The notice stays within 60,000 characters, below GitHub's comment limit of 65,536: files beyond that are counted in a last line (`and <n> more, which this comment has no room for`), and the ledger row keeps every file. A file list the forge cannot give whole, or a post that fails, leaves the head queued and due, and the next turn tries again.
 
-Right before the post the step checks again: `ReviewLaneHeads::isLatestLook(entry, look)` must still match the row `sendBack()` would remove, and `conflictsAtHead()` must still report a conflict at the same head. A push during the comparison fails one of them, so the old look posts nothing and leaves the queue alone; the newer look decides.
+Right before the post the step checks again: `ReviewLaneHeads::isLatestLook(entry, look)` must still match the row `sendBack()` would remove, `conflictsAtHead()` must still report a conflict at the same head, and `ConflictingFiles::isMainStillAt()` must find main at the commit the files were compared against (`ComparedFiles::$main`). A push to the pull request or to main during the comparison fails one of them, so the look posts nothing and leaves the queue alone: the entry stays due and a later look compares again.
 
 Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` removes the row (same id, same look count, not handed over) and the step appends `head_conflicts_with_main` (project, change, head, `route`, and `files` for a notice; [Ledger](ledger.md)). A head whose row the ledger already holds for that project, change and head appends nothing again, so a head the watcher queues again records its conflict once. A refused append rolls the removal back.
 

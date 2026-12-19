@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\ComparedFiles;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\ConflictingFiles;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
@@ -70,6 +71,7 @@ use Throwable;
 #[Group('persistence')]
 #[CoversClass(TakeConflictPath::class)]
 #[CoversClass(ConflictingFiles::class)]
+#[CoversClass(ComparedFiles::class)]
 #[CoversClass(LookAtQueuedHead::class)]
 #[CoversClass(HeadLook::class)]
 #[UsesClass(AdmitToReviewLane::class)]
@@ -113,6 +115,7 @@ final class ConflictPathTest extends KernelTestCase
     /** @var list<string> */
     private array $alsoShared = [];
     private ?Closure $duringComparison = null;
+    private string $mainHead = self::MAIN;
 
     public function testAConflictingHeadTakesTheConflictPathWithoutACiReadAndTheSecondQueuedHeadIsReviewedInTheSameTurn(): void
     {
@@ -265,6 +268,21 @@ final class ConflictPathTest extends KernelTestCase
         self::assertSame([0, [], $this->head('1')], [$this->posts, $this->conflicts(), $this->queued(self::CONFLICTING)?->head]);
     }
 
+    public function testAMainThatMovesWhileTheFilesAreComparedLeavesTheConflictingHeadDueWithoutANotice(): void
+    {
+        $this->pushInOrder();
+        $this->conflicting = [$this->head('1')];
+        $this->builtIssue = null;
+        $this->duringComparison = function (): void {
+            $this->mainHead = str_repeat('c', 40);
+        };
+
+        $this->admit(1);
+
+        self::assertSame([0, [], $this->head('1')], [$this->posts, $this->conflicts(), $this->queued(self::CONFLICTING)?->head]);
+        self::assertSame([$this->head('1'), $this->head('2')], array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->due($this->clock->now())));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -328,7 +346,7 @@ final class ConflictPathTest extends KernelTestCase
     private function mainBranch(): ProjectForgeBranches
     {
         $branches = self::createStub(ForgeBranches::class);
-        $branches->method('branches')->willReturn([new ForgeBranch('feat/other', new CommitId(str_repeat('b', 40)), false, false, false), new ForgeBranch('main', new CommitId(self::MAIN), true, true, false)]);
+        $branches->method('branches')->willReturnCallback(fn (): array => [new ForgeBranch('feat/other', new CommitId(str_repeat('b', 40)), false, false, false), new ForgeBranch('main', new CommitId($this->mainHead), true, true, false)]);
         $forge = self::createStub(ProjectForgeBranches::class);
         $forge->method('of')->willReturn($branches);
 

@@ -74,7 +74,10 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
 
         $answer = $this->openAt($repository->path().'/pulls/'.$address->number, $address->number, $head);
 
-        return $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch') && $this->conflictsIn($answer, $address->number);
+        $conflicts = $this->conflictsIn($answer, $address->number);
+        $intoMain = $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch');
+
+        return $conflicts && $intoMain;
     }
 
     /**

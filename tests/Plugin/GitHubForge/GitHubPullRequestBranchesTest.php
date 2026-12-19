@@ -141,6 +141,16 @@ final class GitHubPullRequestBranchesTest extends TestCase
         self::assertFalse($api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD)));
     }
 
+    public function testAPullRequestIntoAnotherBranchThanTheDefaultOneThatGitHubHasNotWorkedOutYetFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode([...$this->pull(12, 'feat/7'), 'state' => 'open', 'head' => ['ref' => 'feat/7', 'sha' => self::HEAD], 'base' => ['ref' => 'release/1.x', 'repo' => ['default_branch' => 'main']], 'mergeable' => null], JSON_THROW_ON_ERROR)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub has not said yet whether pull request #12 merges with its base.'));
+
+        $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
+    }
+
     public function testAnAnswerWithoutItsBaseFailsTheConflictRead(): void
     {
         $api = new RecordedIssueApi();

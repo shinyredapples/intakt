@@ -8,6 +8,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangedFile;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangedFilesBetween;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -30,12 +31,10 @@ final readonly class ConflictingFiles
 
     // Null when main or either side's list cannot be read whole, because a cut-off list would name too few files.
     /**
-     * @return list<string>|null
-     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    public function of(ReviewLaneHead $conflicting): ?array
+    public function of(ReviewLaneHead $conflicting): ?ComparedFiles
     {
         $main = $this->mainOf($conflicting->project);
         if (!$main instanceof ForgeBranch) {
@@ -45,7 +44,16 @@ final readonly class ConflictingFiles
         $ours = $this->pathsOf($conflicting->project, new CommitRange($main->head, $conflicting->commitId()));
         $theirs = null === $ours ? null : $this->pathsOf($conflicting->project, new CommitRange($conflicting->commitId(), $main->head));
 
-        return null === $ours || null === $theirs ? null : array_values(array_intersect($ours, $theirs));
+        return null === $ours || null === $theirs ? null : new ComparedFiles($main->head, array_values(array_intersect($ours, $theirs)));
+    }
+
+    // Read again right before a notice posts, because a main that moved during the comparison may share other files with the head.
+    /**
+     * @throws ForgeReadFailed
+     */
+    public function isMainStillAt(string $project, CommitId $compared): bool
+    {
+        return $this->mainOf($project)?->head->hash === $compared->hash;
     }
 
     /**

@@ -134,19 +134,20 @@ final readonly class TakeConflictPath
         $number = ChangeAddress::pullRequestNumber($conflicting->change);
 
         try {
-            $files = null === $number ? null : $this->files->of($conflicting);
-            if (null === $number || null === $files) {
+            $compared = null === $number ? null : $this->files->of($conflicting);
+            if (null === $number || null === $compared) {
                 $this->logger->warning('Could not name the files of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
 
                 return null;
             }
 
-            if (!$this->stillConflicting($conflicting, $look)) {
-                $this->logger->info('A conflicting pull request changed while its files were compared, so this look posts no notice and the newer look decides.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
+            if (!$this->stillConflicting($conflicting, $look, $compared)) {
+                $this->logger->info('A conflicting pull request or main changed while its files were compared, so this look posts no notice and a later look decides.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
 
                 return null;
             }
 
+            $files = $compared->paths;
             $this->comments->postOnce($conflicting->project, (int) $number, new KeyedComment(self::noticeOf($conflicting, $files), 'main-conflict-'.$conflicting->head));
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
             $this->logger->warning('Could not post the notice of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head, 'reason' => $failure->getMessage()]);
@@ -157,10 +158,10 @@ final readonly class TakeConflictPath
         return $files;
     }
 
-    // Asked again right before the post, because a push during the comparison replaces the queued entry or moves the pull request's head, and a notice about the old head would ask its author for a push they already made.
-    private function stillConflicting(ReviewLaneHead $conflicting, int $look): bool
+    // Asked again right before the post, because a push during the comparison replaces the queued entry or moves the pull request's head, and a notice about the old head would ask its author for a push they already made; a main that moved may share other files with the head, so the notice would name a stale list.
+    private function stillConflicting(ReviewLaneHead $conflicting, int $look, ComparedFiles $compared): bool
     {
-        return $this->heads->isLatestLook($conflicting, $look) && $this->conflicts($conflicting);
+        return $this->heads->isLatestLook($conflicting, $look) && $this->conflicts($conflicting) && $this->files->isMainStillAt($conflicting->project, $compared->main);
     }
 
     // Each path in a code span with its backticks and line breaks replaced, because the paths come from the forge and must not end the span or start a new paragraph.
