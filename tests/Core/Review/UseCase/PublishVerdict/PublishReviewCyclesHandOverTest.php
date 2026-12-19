@@ -269,8 +269,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
         $logs = $this->log->cleanLogs();
-        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM]], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event')]);
-        self::assertStringContainsString('as a number without quotes', $logs[0][1]);
+        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so it is not published; confirm the limit in force at {handed_over_at} and write it there as a number without quotes.']], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event'), array_column($logs, 1)]);
     }
 
     public function testAVerifiedLimitOfZeroWritesNothing(): void
@@ -300,8 +299,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
         $logs = $this->log->cleanLogs();
-        self::assertSame([[], ['warning']], [$this->github->writes, array_column($logs, 0)]);
-        self::assertStringNotContainsString('verified_cycle_limits', $logs[0][1]);
+        self::assertSame([[], ['warning'], ['The hand-over {event} of {head} recorded a review cycle limit that is not a whole number of at least 1, so it is not published and no confirmed limit replaces a recorded one.']], [$this->github->writes, array_column($logs, 0), array_column($logs, 1)]);
     }
 
     public function testTheClaimIsReadWhileTheChangesPublicationLockIsHeld(): void
