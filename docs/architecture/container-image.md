@@ -12,6 +12,8 @@ It runs `doctrine:migrations:migrate`, then, on every start that is not the demo
 
 Each folder is moved aside to a new sibling (`mktemp -d "<folder>.old.XXXXXX"`, then `mv -T`) before `rm -rf` removes it, because a console that boots during the removal (a health check, a `docker exec`) compiles into the folder by its name, and `rm` then stopped the start with "Directory not empty" (#5285); that boot now fills a new folder.
 
+When the move fails (overlayfs answers a rename across image layers with EXDEV, and `mv` then copies and deletes the live folder), the sweep removes the folder in place again, up to five times, a second apart, and removes the copy; the `var/booting` mark keeps the health check out meanwhile.
+
 The entrypoint also writes `var/booting` before the migrations and removes it after the last rebuild (in the demo, after the seed's mark), and the health check fails without booting the console while it exists. `EntrypointSampleSeedTest` forces the order with a stand-in `rm` that writes into the live cache folder between emptying a folder and removing it.
 
 The environment, both folders and `INTAKT_CONTAINER_ENGINE` are read with an inline `php -r` that boots Symfony Runtime's `SymfonyRuntime` with the runtime options `bin/console` gets (`APP_RUNTIME_OPTIONS`, so a `dotenv_path` is followed), the working folder as the project folder: a value in the environment wins, and a value named in a dotenv file (such as `.env.prod.local`) counts too.
