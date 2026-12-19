@@ -34,7 +34,7 @@ A pull request merged or closed before the review reads it or posts its verdict 
 
 ## Out of review cycles
 
-Once its review cycles are used, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Once its review cycles are used, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer", also as a comment ([details](../reference/user-manual.md#reviewer-for-loop-mode)). The numbers are the limit when it was handed over. A head handed over before Intakt posted this, still the pull request's newest commit, gets it on the next watcher pass, once, without a new push.
 
 ## The list To fix
 
