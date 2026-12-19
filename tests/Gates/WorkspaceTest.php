@@ -24,6 +24,20 @@ use Symfony\Component\Finder\Finder;
 #[UsesClass(HardenedGitCall::class)]
 final class WorkspaceTest extends SandboxTestCase
 {
+    private const array COMPANIONS_OF_5190 = [
+        'README.md',
+        'docs/architecture/highlights-page.md',
+        'docs/architecture/journey-page.md',
+        'docs/architecture/requirements.md',
+        'docs/reference/user-manual.md',
+        'ratchet/docs/docs/architecture/highlights-page.md.json',
+        'ratchet/docs/docs/reference/user-manual.md.json',
+        'tests/JourneyPage/PageLinks.php',
+        'tests/JourneyPage/PageLinksFailed.php',
+        'tests/JourneyPage/PageLinksTest.php',
+        'tests/JourneyPage/PagesCommandTest.php',
+    ];
+
     private const string GUARD = 'tests/Gates/WorkspaceTest.php';
     private const string SCRIPTS = 'bin/';
     // Because these lines name a script only in a workflow command a test compares and never read the repository's copy, they are no use of it (decision 2 of #5247); each excuses that one line, once.
@@ -144,6 +158,63 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->commitAll('fix: change the pages script');
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function scriptEditsBesideOtherWork(): iterable
+    {
+        // The outside review's case: main runs the pass for the script edit, and HighlightsRepositoryRowsTest fails the fragment.
+        yield 'a highlight fragment' => [['docs/highlights.d/1616-remove-shadow-mode.md']];
+        yield 'a source file' => [['src/Core/Report/Domain/Report.php']];
+        yield 'a page in a deeper prose folder' => [['docs/architecture/deeper/page.md']];
+        yield 'a fixture below the page tests' => [['tests/JourneyPage/Fixtures/page.php']];
+        yield 'a guide page' => [['docs/guide/the-journey-of-a-task.md']];
+        yield 'the companions of #5190 and one more path' => [[...self::COMPANIONS_OF_5190, 'composer.json.dist']];
+    }
+
+    /**
+     * @param list<string> $others
+     */
+    #[DataProvider('scriptEditsBesideOtherWork')]
+    public function testAScriptEditBesideAnotherPathRunsTheGateTests(array $others): void
+    {
+        $sandbox = $this->branchOffABase('pages');
+        $sandbox->write('bin/pages', "#!/bin/sh\nexit 0\n");
+        foreach ($others as $path) {
+            $sandbox->write($path, "changed\n");
+        }
+        $sandbox->commitAll('fix: change the pages script and more');
+
+        self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    // The paths #5190 changed beside `bin/pages`: their checks run on every check, so the mix skips the pass.
+    public function testAScriptEditBesideCompanionsLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->branchOffABase('pages');
+        $sandbox->write('bin/pages', "#!/bin/sh\nexit 0\n");
+        foreach (self::COMPANIONS_OF_5190 as $path) {
+            $sandbox->write($path, "changed\n");
+        }
+        $sandbox->commitAll('fix: change the pages script and its pages');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
+    }
+
+    // Because a companion skips the pass only while its own check runs on every check: the docs gate reads the prose pages and their lists, and the ordinary PHPUnit pass runs the page tests. Review Workspace::COMPANIONS whenever this fails or the gate tests change.
+    public function testTheCompanionsAreCheckedOnEveryCheck(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $suite = (string) file_get_contents($root.'/phpunit.dist.xml');
+
+        self::assertStringContainsString('<directory>tests</directory>', $suite);
+        self::assertStringNotContainsString('<exclude>tests/JourneyPage', $suite);
+        self::assertStringContainsString('new DocsGate(', (string) file_get_contents($root.'/config/gates/src/CheckCommand.php'));
+        foreach (self::COMPANIONS_OF_5190 as $path) {
+            self::assertMatchesRegularExpression(Workspace::COMPANIONS, $path);
+        }
     }
 
     // Because a gate test or gate that runs or reads a script missing from the gate inputs would be skipped on a change that breaks it.

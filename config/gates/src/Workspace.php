@@ -14,6 +14,8 @@ final readonly class Workspace
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
     private const string IMPORTED_SERVICES = '/services.yaml';
     private const string SCRIPTS = 'bin/';
+    // Because main runs the pass for every `bin/` change, an edit to a script no gate test uses skips it only beside paths whose checks run on every check anyway (#5247, outside review of round 6): the README and the direct pages of the two prose folders with their docs lists, which the docs gate reads, and the direct page tests, which the ordinary PHPUnit pass runs. Any other path beside it runs the pass. Review this list whenever the gate tests change.
+    public const string COMPANIONS = '~^(?:README\.md|docs/(?:architecture|reference)/[^/]+\.md|ratchet/docs/docs/(?:architecture|reference)/[^/]+\.md\.json|tests/JourneyPage/[^/]+\.php)$~';
 
     private Scope $scope;
 
@@ -117,7 +119,7 @@ final readonly class Workspace
             return true;
         }
 
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]) || $this->changesScriptListing($mergeBase);
+        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]) || $this->changesScriptListing($mergeBase) || $this->changesAScriptBesideOtherWork($mergeBase);
     }
 
     public function baseTip(): ?string
@@ -246,6 +248,18 @@ final readonly class Workspace
         }
 
         return str_starts_with($path, $entry);
+    }
+
+    // Because main ran the pass for a script edit beside any other change, such a mix keeps it unless every other path is a companion (see COMPANIONS).
+    private function changesAScriptBesideOtherWork(string $mergeBase): bool
+    {
+        $paths = $this->scope->changedPaths($mergeBase);
+
+        if (!array_any($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS))) {
+            return false;
+        }
+
+        return array_any($paths, static fn (string $path): bool => !str_starts_with($path, self::SCRIPTS) && 1 !== preg_match(self::COMPANIONS, $path));
     }
 
     // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
