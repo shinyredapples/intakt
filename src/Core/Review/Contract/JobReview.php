@@ -23,6 +23,8 @@ final readonly class JobReview
         private JobReviewer $jobs,
         // Less than the most only when the reviewer's hold has less time left, so a verdict never comes in after the hold has ended.
         public int $seconds = self::LONGEST_SECONDS,
+        // The same object in every copy within() makes, so each job of the review spends one probe budget.
+        public JobProbes $probes = new JobProbes(),
     ) {
     }
 

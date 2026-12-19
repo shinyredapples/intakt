@@ -8,6 +8,11 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\ParkedQuestion;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -30,6 +35,7 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
@@ -44,6 +50,11 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(ListedHead::class)]
 #[UsesClass(SeenChange::class)]
 #[UsesClass(WatcherLedger::class)]
+#[UsesClass(StoredParkedQuestions::class)]
+#[UsesClass(ParkedQuestion::class)]
+#[UsesClass(PullRequestHead::class)]
+#[UsesClass(ParkedTaskRecord::class)]
+#[UsesClass(BuildQuestion::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -645,9 +656,130 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
     }
 
+    // Before the first judged round, and under another spelling of the same pull request, because the rework run names the pull request as its decision did.
+    public function testAQuestionParkedOnTheListedHeadWaitsOnYouBeforeAnyRoundIsJudged(): void
+    {
+        $roundId = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $this->listedAt(self::HEAD_A);
+
+        $this->parkedQuestion('https://github.com/Acme/Widgets/pull/7/', self::HEAD_A);
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->latestStatus()->of('alpha', self::PULL), $this->latestStatus()->ofRound('alpha', self::PULL, $roundId)]);
+    }
+
+    // Before red CI, because the builder that would fix it stopped to ask the owner.
+    public function testAQuestionParkedOnTheListedHeadWaitsOnYouOverARequestForChangesAndRedCi(): void
+    {
+        $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL, ['head' => self::HEAD_A]);
+
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    /**
+     * @param array{?string, ?string, string} $question
+     */
+    #[DataProvider('questionsThatDoNotWait')]
+    public function testAQuestionThatDoesNotNameTheListedHeadLeavesTheStatus(array $question): void
+    {
+        $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+
+        $this->parkedQuestion(...$question);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    /**
+     * @return iterable<string, array{array{?string, ?string, string}}>
+     */
+    public static function questionsThatDoNotWait(): iterable
+    {
+        yield 'a first build question without a pull request' => [[null, null, 'alpha']];
+        yield 'a question on another head of the pull request' => [[self::PULL, self::HEAD_B, 'alpha']];
+        yield 'a question on pull request 70' => [[self::PULL.'0', self::HEAD_A, 'alpha']];
+        yield 'a question of another project' => [[self::PULL, self::HEAD_A, 'beta']];
+    }
+
+    public function testAQuestionOnAPullRequestTheListingDoesNotHoldLeavesTheStatus(): void
+    {
+        $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAClearedQuestionGivesTheStatusBackOnTheSameHead(): void
+    {
+        $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+
+        $this->clearedQuestion();
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    /**
+     * @param array{?string, ?string} $replacement
+     */
+    #[DataProvider('replacementQuestions')]
+    public function testANewerQuestionOfTheTaskDecidesTheWait(array $replacement, ReviewStatus $status): void
+    {
+        $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
+
+        $this->clearedQuestion();
+        $this->parkedQuestion(...$replacement);
+
+        self::assertSame($status, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    /**
+     * @return iterable<string, array{array{?string, ?string}, ReviewStatus}>
+     */
+    public static function replacementQuestions(): iterable
+    {
+        yield 'a newer rework run asking again on the same head' => [[self::PULL, self::HEAD_A], ReviewStatus::WaitingOnYou];
+        yield 'a newer run naming no head' => [[null, null], ReviewStatus::WithBuilder];
+        yield 'a newer run on another head' => [[self::PULL, self::HEAD_B], ReviewStatus::WithBuilder];
+    }
+
+    public function testAReplacementHeadEndsTheQuestionsWaitBeforeAnyCiLineOfItArrives(): void
+    {
+        $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $this->listedAt(self::HEAD_A);
+        $this->parkedQuestion(self::PULL, self::HEAD_A);
+
+        $this->listedAt(self::HEAD_B);
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    // Task 7 and stored as the parking writes the row, because the shared status reads it through the Build module's contract as an install does.
+    private function parkedQuestion(?string $change, ?string $head, string $project = 'alpha'): void
+    {
+        $pullRequestHead = null === $change || null === $head ? null : new PullRequestHead(new ChangeId($change), new CommitId($head));
+        $record = new ParkedTaskRecord($project, 7, BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep","drop"],"recommendation":"keep"}'), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')), Uuid::v7()->toRfc4122(), $pullRequestHead);
+
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
+    }
+
+    // Deleted outright, because that is all a later run of the task whose build job built does to the row.
+    private function clearedQuestion(): void
+    {
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->delete(ParkedTaskRecord::TABLE, ['project' => 'alpha', 'task' => 7]);
     }
 
     // At head A by default, because the owner findings wait only at the head the listing holds.

@@ -118,10 +118,8 @@ final class ShellHubTest extends TestCase
     {
         $stream = $this->subscribeToTheShell();
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturn(new RecordedEvents([
-            new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r1","project":"alpha","reviewers":1}'), new DateTimeImmutable('2026-11-10T12:00:00+00:00')),
-        ]));
-        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
+        $start = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r1","project":"alpha","reviewers":1}'), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
+        $ledger->method('readOfKind')->willReturnCallback(static fn (LedgerEventKind $kind): RecordedEvents => new RecordedEvents(LedgerEventKind::ReviewStarted === $kind ? [$start] : []));
         $projects = new FilterProjects(ListedReviews::on($ledger), new ConfiguredProjects(self::createConfiguredStub(TierResolver::class, ['projects' => new ProjectNames()]), []));
         $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 4).'/templates'));
 

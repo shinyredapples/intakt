@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -12,6 +13,7 @@ use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
+use InvalidArgumentException;
 use Override;
 use SensitiveParameter;
 use Symfony\AI\Platform\Exception\AuthenticationException;
@@ -61,7 +63,19 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     {
         $account = $this->pickAmong(Provider::Codex, $this->codexAccountsWithALogin());
 
-        return new AccountLogin($account, $this->handedOver($account));
+        return new AccountLogin($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOver($account->name)));
+    }
+
+    // The same account and no new pick, because the usage of the run that met the expiry is settled on it.
+    #[Override]
+    public function codexRefreshed(AccountLogin $expired): AccountLogin
+    {
+        $account = $expired->account;
+        if (Provider::Codex !== $account->provider) {
+            throw new InvalidArgumentException(sprintf('Only a Codex login is refreshed, not the login of %s.', $account->key()));
+        }
+
+        return new AccountLogin($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOverAfterExpiry($account->name, $expired->token())));
     }
 
     /**
@@ -84,10 +98,13 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     }
 
     // A refused refresh takes the account out as AccountPlatform does for the same refusal in the app's own process, so the next pick skips it.
-    private function handedOver(Account $account): string
+    /**
+     * @param Closure(): string $handOver
+     */
+    private function handedOver(Account $account, Closure $handOver): string
     {
         try {
-            return $this->codexLogins->handedOver($account->name);
+            return $handOver();
         } catch (AuthenticationException $refused) {
             $this->cooldowns->coolDownRejected($account);
 

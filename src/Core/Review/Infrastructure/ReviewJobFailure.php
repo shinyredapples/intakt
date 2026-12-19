@@ -81,6 +81,15 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
         return new self(sprintf('The review job ended with %d and may have run the reviewer\'s CLI %s.', $exitCode, $provider->value), 'the review job failed after the reviewer\'s CLI may have run', $usage, ReviewJobStage::AfterTheCli);
     }
 
+    // A failure even when the CLI ended cleanly, because an expiry that no refresh mended is the account's, and a new job would only meet it again.
+    /**
+     * @param list<TokenUsageInterface> $usage
+     */
+    public static function tokenExpired(Provider $provider, array $usage): self
+    {
+        return new self(sprintf('The reviewer\'s CLI %s was refused because its access token expired.', $provider->value), 'the reviewer\'s CLI in the review job was refused for an expired access token', $usage, ReviewJobStage::AfterTheCli);
+    }
+
     /**
      * @param list<TokenUsageInterface> $usage
      */

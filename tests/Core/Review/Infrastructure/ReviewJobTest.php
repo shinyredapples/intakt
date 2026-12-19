@@ -25,14 +25,17 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewJobStage;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
@@ -49,10 +52,12 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBus;
 use Throwable;
 
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
+#[CoversClass(CodexTokenExpired::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewJobAnswer::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
@@ -180,6 +185,56 @@ final class ReviewJobTest extends TestCase
         $this->expectException(ReviewJobFailure::class);
 
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testACodexJobWhoseAccessTokenExpiredAsksForARefreshAndCoolsNothingDown(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $request = $this->requestWithCodexLogin();
+
+        try {
+            (void) $this->reviews($this->expiredCodexJob())->run($request);
+            self::fail('A job whose access token expired was taken as an answer.');
+        } catch (CodexTokenExpired $expired) {
+            self::assertSame($request->login, $expired->login);
+            self::assertInstanceOf(ReviewJobFailure::class, $expired->failure);
+            self::assertSame('The reviewer\'s CLI codex exited with 1.', $expired->failure->getMessage());
+        }
+    }
+
+    public function testACodexJobWhoseLoginWasRefusedWithAnother401CoolsTheAccountDownAsBefore(): void
+    {
+        $refused = 'unexpected status 401 Unauthorized: {"error":{"message":"Missing bearer authentication.","code":"invalid_api_key"}}';
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $refused)->willReturn(true);
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => json_encode(['type' => 'error', 'message' => $refused], JSON_THROW_ON_ERROR)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    // Only the CLI's own events count, so a reviewer that writes the expiry asks for no refresh.
+    public function testACodexAnswerQuotingAnExpiredTokenAsksForNoRefresh(): void
+    {
+        $quoted = json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => ReviewJobAnswerTest::EXPIRED]], JSON_THROW_ON_ERROR);
+
+        $this->expectException(UnreadableJobAnswer::class);
+
+        (void) $this->reviews($this->answered($quoted."\n", 'codex'))->run($this->requestWithCodexLogin());
+    }
+
+    public function testAnExpiryAfterTheRefreshCoolsTheAccountDownAndGivesTheJobsOwnFailure(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
+
+        $expired = CodexTokenExpired::among([ReviewJobAnswerTest::EXPIRED], $failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN)) ?? self::fail('The expiry was not recognized.');
+
+        $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry($expired);
+
+        self::assertSame($failure, $given);
     }
 
     // Only the CLI's own error events count, so a reviewer that writes an account error's text takes no account out.
@@ -724,6 +779,11 @@ final class ReviewJobTest extends TestCase
             $job = $this->reviews(new JobResult($end, OutputFiles::of([])));
             $calls[] = static fn (): ReviewJobAnswer => $job->run($request);
         }
+        // Thrown inside the runner, so its trace holds the probe watcher and the login redaction it keeps.
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static fn (JobSpec $spec): never => throw JobRefused::alreadyRunning($spec->id));
+        $probing = $this->useCase($runner);
+        $calls[] = static fn (): ReviewJobAnswer => $probing->run(new ReviewJobRequest('demo', $request->checkout, self::HEAD, 'correctness', $model, 'PLANT-prompt', probes: new JobProbes()));
 
         foreach ($calls as $number => $call) {
             $shown = $this->shownByAFailureOf($call);
@@ -908,6 +968,13 @@ final class ReviewJobTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
+    private function expiredCodexJob(): JobResult
+    {
+        $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => ReviewJobAnswerTest::EXPIRED], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => ReviewJobAnswerTest::EXPIRED]], JSON_THROW_ON_ERROR)];
+
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => implode("\n", $events)."\n", ReviewJob::LOG => "codex started\ncodex exited with 1\n"]));
+    }
+
     private function answered(string $answer, string $provider = 'claude_code'): JobResult
     {
         return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer, ReviewJob::LOG => $provider." exited with 0\n"]));
@@ -966,7 +1033,7 @@ final class ReviewJobTest extends TestCase
      */
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', $this->logger ?? new NullLogger());
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->logger ?? new NullLogger());
     }
 
     // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.

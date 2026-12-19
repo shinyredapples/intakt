@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Review\Contract\Evidence;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
@@ -21,6 +25,7 @@ use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Exception\ValidationException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
@@ -66,9 +71,11 @@ final readonly class ReviewerInJob implements JobReviewer
         try {
             $wholeDiff = $this->wholeDiffFor($request, $model);
             $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
+            // None in the docs lane, because it may run no probe (docs/design/05-architecture/14-threat-model.md).
+            $probes = ReviewLane::Docs === $request->conversation->lane ? null : $job->probes;
             $prompt = $this->promptFor($request, $model, $diffFile);
-            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile);
-            $answer = $this->jobs->run($run);
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $probes);
+            [$run, $answer] = $this->answered($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (UnreadableJobAnswer $unreadable) {
             // An unreadable verdict, so the vendor settles its usage and tries again in a new job, as for an answer that is no verdict.
@@ -81,8 +88,9 @@ final readonly class ReviewerInJob implements JobReviewer
         }
 
         $parsed = $this->answerOrRefusal($run, $answer);
+        $verdict = $this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer));
 
-        return new JobVerdict($this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer)), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+        return new JobVerdict($verdict instanceof Verdict ? $this->withRecordedEvidence($verdict, $job->probes, $run) : $verdict, $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
     // The whole diff of the lane, because the prompt cut that one; Claude Code reads its file with its Read tool, Codex through the diff reader the job gives it with the file.
@@ -99,6 +107,7 @@ final readonly class ReviewerInJob implements JobReviewer
     {
         $reviewer = null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
         $job = null === $diffFile ? $this->jobPrompt : $this->jobPrompt->withTheDiffIn($diffFile);
+        $job = ReviewLane::Docs === $request->conversation->lane ? $job->withoutProbes() : $job;
 
         return $job->textOf($reviewer->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
     }
@@ -110,6 +119,51 @@ final readonly class ReviewerInJob implements JobReviewer
     private function formOf(ResolvedModel $model): string
     {
         return Provider::Codex === $model->provider ? CitingVerdict::class : ReviewerAnswer::class;
+    }
+
+    // With the run that answered, because the answer is redacted of that run's login. Run once more on an expired access token, because the backend can expire one days before the age rule refreshes it; the job stays the orchestrator's, so its egress never reaches the login's refresh endpoint.
+    /**
+     * @return array{ReviewJobRequest, ReviewJobAnswer}
+     *
+     * @throws ReviewJobFailure|UnreadableJobAnswer
+     */
+    private function answered(ReviewJobRequest $run): array
+    {
+        try {
+            return [$run, $this->jobs->run($run)];
+        } catch (CodexTokenExpired $expired) {
+            return $this->answeredWithARefreshedLogin($run, $expired);
+        }
+    }
+
+    // Once only, so a login whose fresh token the backend expires again fails the reviewer as any account error does.
+    /**
+     * @return array{ReviewJobRequest, ReviewJobAnswer}
+     *
+     * @throws ReviewJobFailure|UnreadableJobAnswer
+     */
+    private function answeredWithARefreshedLogin(ReviewJobRequest $run, CodexTokenExpired $expired): array
+    {
+        $retry = $run->withLogin($this->refreshed($expired));
+
+        try {
+            return [$retry, $this->jobs->run($retry)];
+        } catch (CodexTokenExpired $again) {
+            throw $this->jobs->failureAfterARepeatedExpiry($again);
+        }
+    }
+
+    // A refused refresh has taken the account out already, so the reviewer fails with what its expired job reported.
+    /**
+     * @throws ReviewJobFailure
+     */
+    private function refreshed(CodexTokenExpired $expired): AccountLogin
+    {
+        try {
+            return $this->logins->codexRefreshed($expired->login);
+        } catch (AuthenticationException) {
+            throw $expired->failure;
+        }
     }
 
     // Caught here, because a check that fails confirms no read and the job's usage still has to settle the call.
@@ -163,6 +217,12 @@ final readonly class ReviewerInJob implements JobReviewer
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
+    }
+
+    // Evidence is replaced by the run Intakt recorded for this review, or dropped, because the model could claim any output.
+    private function withRecordedEvidence(Verdict $verdict, JobProbes $probes, ReviewJobRequest $run): Verdict
+    {
+        return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $finding->evidence instanceof Evidence ? $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence($run->withoutLogin(...))) : $finding, $verdict->findings));
     }
 
     // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite. The two sides stay apart, because one number names different lines in the old and the changed file.

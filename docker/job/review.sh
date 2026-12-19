@@ -1,12 +1,14 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
-# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader>]]]
+# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder>]]]]
 # Refuses with exit 1, before the CLI runs, a login that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
 # The one exception to "differs from it": with a diff file name (the login slot may then be empty), the checkout's root holds that one plain,
 # regular, untracked file with the whole diff of a review whose prompt cut it; any other name, a link, a folder or a path the head holds is refused.
 # Claude Code reads that file with its Read tool; Codex, whose file tools are off, gets the diff reader (docker/job/read-review-diff.mjs, the eighth argument, codex only)
-# as its one MCP server, run with the image's node, whose one tool returns that file alone.
+# as an MCP server, run with the image's node, whose one tool returns that file alone.
+# With a probe folder (the ninth argument; the login, diff file name and diff reader slots may then be empty), either CLI also gets the probe tool
+# (run-review-probe.mjs there, run with the image's node) as an MCP server that writes the probe into INTAKT_JOB_OUTPUT and waits for the answer.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
@@ -62,8 +64,8 @@ refuse() {
     exit 1
 }
 
-if [ "$#" -lt 5 ] || [ "$#" -gt 8 ]; then
-    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader>]]]'
+if [ "$#" -lt 5 ] || [ "$#" -gt 9 ]; then
+    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder>]]]]'
 fi
 
 arguments="$#"
@@ -75,6 +77,7 @@ model="$5"
 login="${6:-}"
 diff_file="${7:-}"
 reader="${8:-}"
+probes="${9:-}"
 index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
@@ -252,16 +255,28 @@ require_a_diff_file_name() {
 # Codex has no tool of its own that reads a file, so it gets the diff only through the reader, and Claude Code, which reads the file itself, never gets a reader.
 require_the_diff_reader() {
     if [ "$provider" = claude_code ]; then
-        if [ "$arguments" -eq 8 ]; then
+        if gives_a_reader; then
             refuse 'a diff reader is given to codex alone'
         fi
         return
     fi
-    if [ "$arguments" -ne 8 ]; then
+    if ! gives_a_reader; then
         refuse 'a diff file for codex needs the diff reader'
     fi
     if [ -L "$reader" ] || [ ! -f "$reader" ] || [ ! -r "$reader" ]; then
         refuse 'the diff reader cannot be read'
+    fi
+}
+
+# Eight arguments give a reader even when the eighth is empty, as before the probe folder; with nine an empty slot is no reader.
+gives_a_reader() {
+    [ "$arguments" -eq 8 ] || [ -n "$reader" ]
+}
+
+# The folder is Intakt's read-only mount of this job alone; the tool in it is checked like the diff reader, so a link cannot stand in for it.
+require_the_probe_tool() {
+    if [ -L "$probes" ] || [ ! -d "$probes" ] || [ -L "$probes/run-review-probe.mjs" ] || [ ! -f "$probes/run-review-probe.mjs" ] || [ ! -r "$probes/run-review-probe.mjs" ]; then
+        refuse 'the probe tool cannot be read'
     fi
 }
 
@@ -309,6 +324,11 @@ run_claude_code() {
         --allowedTools "Read(/$checkout/**)" \
         --disallowedTools "Read(/${login:-/input/login})" "Read(/$prompt)" "Read(/$output/**)" "Read(/$HOME/**)" 'Read(//proc/**)' 'Read(//dev/**)' 'Read(//sys/**)' \
         --setting-sources '' --strict-mcp-config --no-session-persistence
+    # The probe tool is its one MCP server, allowed by its own rule, because dontAsk refuses a tool no rule names; --strict-mcp-config keeps every other server out.
+    if [ -n "$probes" ]; then
+        set -- "$@" --mcp-config "{\"mcpServers\":{\"intakt_probe\":{\"type\":\"stdio\",\"command\":$probe_command,\"args\":[$probe_arguments]}}}" \
+            --allowedTools 'mcp__intakt_probe__run_probe'
+    fi
     # Into the CLI's environment alone, never on a command line and in no other command's environment.
     if [ -n "$login" ]; then
         CLAUDE_CODE_OAUTH_TOKEN="$token" claude "$@"
@@ -332,12 +352,18 @@ run_codex_cli() {
         --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use \
         --disable in_app_browser --disable computer_use --disable multi_agent --disable image_generation \
         --disable view_image --disable hooks --model "$model" --config 'web_search="disabled"'
-    # The reader is the CLI's only MCP server, because its user config, which could name others, is ignored; required, so a reader that cannot start fails the run.
+    # The reader and the probe tool are the only MCP servers, as the user config is ignored; required, so one that cannot start fails the run.
     if [ -n "$diff_file" ]; then
         set -- "$@" --config "mcp_servers.intakt_diff.command=$reader_command" --config "mcp_servers.intakt_diff.args=[$reader_arguments]" \
             --config 'mcp_servers.intakt_diff.enabled_tools=["read_diff"]' --config 'mcp_servers.intakt_diff.required=true'
         # The CLI cuts a tool's result in the model's context to its model's default budget, far below the ceiling a cut diff is over, yet logs it whole up to 1 MiB; at four bytes a token, as the CLI counts, this budget covers every result the log keeps whole, so a logged whole read is one the model got.
         set -- "$@" --config 'tool_output_token_limit=262144'
+    fi
+    # A probe waits for its install and run far past the CLI's tool-call limit, so the job's longest limit is its limit.
+    if [ -n "$probes" ]; then
+        set -- "$@" --config "mcp_servers.intakt_probe.command=$probe_command" --config "mcp_servers.intakt_probe.args=[$probe_arguments]" \
+            --config 'mcp_servers.intakt_probe.enabled_tools=["run_probe"]' --config 'mcp_servers.intakt_probe.required=true' \
+            --config "mcp_servers.intakt_probe.tool_timeout_sec=$probe_seconds"
     fi
     codex "$@" -
 }
@@ -360,14 +386,35 @@ prepare_the_diff_reader() {
         /*) reader_path="$reader" ;;
         *) reader_path="$PWD/$reader" ;;
     esac
+    find_node
+    reader_command="$(toml_string "$node")" && reader_file="$(toml_string "$reader_path")" && diff_argument="$(toml_string "$diff_path")" \
+        || refuse 'the diff reader cannot be given a path with a quote, a backslash or a control character'
+    reader_arguments="$reader_file,$diff_argument"
+}
+
+find_node() {
     node="$(command -v node)"
     case "$node" in
         /*) ;;
         *) refuse 'the image has no node' ;;
     esac
-    reader_command="$(toml_string "$node")" && reader_file="$(toml_string "$reader_path")" && diff_argument="$(toml_string "$diff_path")" \
-        || refuse 'the diff reader cannot be given a path with a quote, a backslash or a control character'
-    reader_arguments="$reader_file,$diff_argument"
+}
+
+# The same strings serve Claude Code's JSON and Codex's TOML, because a path with no quote, backslash or control character is written alike in both.
+# MCP_TOOL_TIMEOUT is Claude Code's limit for a tool call, in milliseconds; the job's time limit ends a probe that waits longer.
+prepare_the_probe_tool() {
+    case "$probes" in
+        /*) probes_path="$probes" ;;
+        *) probes_path="$PWD/$probes" ;;
+    esac
+    find_node
+    probe_command="$(toml_string "$node")" && probe_tool="$(toml_string "$probes_path/run-review-probe.mjs")" && probe_folder="$(toml_string "$probes_path")" \
+        && probe_output="$(toml_string "$output")" \
+        || refuse 'the probe tool cannot be given a path with a quote, a backslash or a control character'
+    probe_arguments="$probe_tool,$probe_folder,$probe_output"
+    probe_seconds=1800
+    MCP_TOOL_TIMEOUT=$((probe_seconds * 1000))
+    export MCP_TOOL_TIMEOUT
 }
 
 # The last step that can refuse, so what is opened here is what the CLI gets, and nothing but the start line stands between this and the CLI.
@@ -382,6 +429,9 @@ prepare_the_cli() {
     fi
     if [ "$provider" = codex ] && [ -n "$diff_file" ]; then
         prepare_the_diff_reader
+    fi
+    if [ -n "$probes" ]; then
+        prepare_the_probe_tool
     fi
     command exec < "$prompt" || refuse 'the prompt cannot be read'
     cd -- "$checkout" || refuse 'the checkout cannot be entered'
@@ -410,9 +460,15 @@ fi
 if { [ "$#" -eq 6 ] || [ -n "$login" ]; } && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
     refuse 'the login cannot be read'
 fi
-if [ "$#" -ge 7 ]; then
+# With a probe folder the diff file name and the reader may be empty, but a reader still needs a diff file.
+if [ "$#" -ge 7 ] && { [ "$#" -lt 9 ] || [ -n "$diff_file" ]; }; then
     require_a_diff_file_name
     require_the_diff_reader
+elif [ -n "$reader" ]; then
+    refuse 'a diff reader needs a diff file'
+fi
+if [ "$#" -eq 9 ]; then
+    require_the_probe_tool
 fi
 require_a_recent_git
 prepare_empty_git_files

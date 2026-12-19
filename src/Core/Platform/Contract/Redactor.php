@@ -11,4 +11,7 @@ interface Redactor
 {
     #[NoDiscard]
     public function redact(string $text): string;
+
+    // Because a text cut short can start inside a held value, only one spelled within the bytes kept before the cut is found whole.
+    public function spellsEachHeldValueWithin(int $bytes): bool;
 }
