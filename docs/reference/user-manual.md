@@ -67,7 +67,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   Before reading a head's CI, the step asks GitHub whether the pull request conflicts with main. A conflicting head reads no CI and leaves the queue at once, so the other heads of the pass are picked as usual. A pull request a build of this install opened goes back to be merged with main; any other pull request gets one comment naming the files both it and main changed since they parted.
 
-  When GitHub cannot say yet (its `mergeable` is still unknown) or the read fails, the head's CI decides as before (see [A head that conflicts with main](../architecture/lanes.md#a-head-that-conflicts-with-main)).
+  A very long file list is cut to fit one comment, with a count of the files left out. A pull request into another branch than the default branch never takes this path. When GitHub cannot say yet (its `mergeable` is still unknown) or the read fails, the head's CI decides as before (see [A head that conflicts with main](../architecture/lanes.md#a-head-that-conflicts-with-main)).
 - Review slots: at most `intakt.lanes.review_slots` reviews run at once across all projects (a whole number of 1 or more in `config/services.yaml`, the number of build slots by default; any other value stops Intakt from starting). While every slot holds a review, a head with finished, green CI stays queued and is picked on a later pass.
 
   A review frees its slot when it ends: its verdict is saved, its judging fails for good, a newer push replaces its head, its pull request closes or merges, its head is handed over, or it runs past its time limit (each reviewer's limit plus the judge's) (see [Review slots](../architecture/lanes.md#review-slots)).

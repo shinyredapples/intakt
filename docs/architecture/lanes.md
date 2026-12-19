@@ -797,18 +797,24 @@ Built in issue #5323 (part 1 of #4421). A forge runs no pull request workflow on
 
 The step asks the Forge contract `HeadConflicts::conflictsAtHead()` about the exact queued head ([Forge contract](forge-contract.md)). A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ChangeIdEmpty`), GitHub's `mergeable` still `null` included, is logged as a warning and counts as no conflict, so the CI read decides as before.
 
+A pull request into another branch than the project's default branch never counts as conflicting, because GitHub's `mergeable` speaks of the pull request's own base and says nothing about main; its CI decides.
+
 A conflicting head is `Conflicting`, reads no CI and is never admitted, so the turn goes on with the other due heads and admits them as usual. A look without a number writes nothing. Otherwise the Build contract `IssueOfChange::issueOf()` picks the route:
 
 - A pull request a build of this install opened goes back to the builder for a merge of main (route `merge_main`). The work source already ranks its task as a merge of main ([Work intake](work-intake.md)).
 - Any other pull request gets one notice. `ConflictingFiles` reads main's head from `ProjectForgeBranches` and lists, through `ChangedFilesBetween`, the files both sides changed since they parted: the forge names no conflicting file, and a conflict lies only in a file both changed.
 
-The notice goes out through `GitHubForge/Contract/TaskComments::postOnce()` under the key `main-conflict-<head>`, so a retry never posts it twice. It names each file in a code span, with backticks and line breaks replaced. A file list the forge cannot give whole, or a post that fails, leaves the head queued and due, and the next turn tries again.
+The notice goes out through `GitHubForge/Contract/TaskComments::postOnce()` under the key `main-conflict-<head>`, so a retry never posts it twice. It names each file in a code span, with backticks and line breaks replaced.
+
+The notice stays within 60,000 characters, below GitHub's comment limit of 65,536: files beyond that are counted in a last line (`and <n> more, which this comment has no room for`), and the ledger row keeps every file. A file list the forge cannot give whole, or a post that fails, leaves the head queued and due, and the next turn tries again.
+
+Right before the post the step checks again: `ReviewLaneHeads::isLatestLook(entry, look)` must still match the row `sendBack()` would remove, and `conflictsAtHead()` must still report a conflict at the same head. A push during the comparison fails one of them, so the old look posts nothing and leaves the queue alone; the newer look decides.
 
 Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` removes the row (same id, same look count, not handed over) and the step appends `head_conflicts_with_main` (project, change, head, `route`, and `files` for a notice; [Ledger](ledger.md)). A head whose row the ledger already holds for that project, change and head appends nothing again, so a head the watcher queues again records its conflict once. A refused append rolls the removal back.
 
 Nothing reads `head_conflicts_with_main` yet. The registry-file merge, the Maintainer route and the dependency-bot wait of the [design](../design/05-architecture/08-merge.md#waiting-for-ci) are not built.
 
-Tests: `tests/Core/Lanes/UseCase/AdmitToReviewLane/ConflictPathTest.php`, on SQLite, with recorded GitHub runs, scripted forge answers and a controlled clock. A conflicting head due before a head that merges reads no CI and leaves the queue with its `merge_main` row, while the second head is admitted in the same turn.
+Tests: `tests/Core/Lanes/UseCase/AdmitToReviewLane/ConflictPathTest.php`, on SQLite, with recorded GitHub runs, scripted forge answers and a controlled clock. A conflicting head due before a head that merges reads no CI and leaves the queue with its `merge_main` row, while the second head is admitted in the same turn. A notice over the limit lists what fits and counts the rest, and a push during the comparison, in the queue or on the forge, stops the post. `GitHubPullRequestBranchesTest` covers a pull request into another branch.
 
 Also there: a pull request no build opened gets one notice naming only the files both sides changed (a name holding backticks included); the same head queued again posts and records nothing more; a failed conflict read falls through to the CI read; a refused post or a cut-off file list leaves the head queued and due; a refused record leaves it queued, and the next turn records it once.
 
