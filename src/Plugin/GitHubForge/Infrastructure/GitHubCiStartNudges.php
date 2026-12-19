@@ -37,7 +37,21 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
      */
     public function stateAt(PullRequestAddress $address): BranchChangeState
     {
-        return $address->stateIn($this->decoded($this->calls->readInPlace($address->pullRequestPath(), [])->body));
+        return $address->stateIn($this->pullRequestAt($address));
+    }
+
+    // The state and the head from one answer, because a hand-over is published only on the open pull request's current head, and two reads could pair a state with a head it never had.
+    /**
+     * @return array{BranchChangeState, ?string}
+     *
+     * @throws ForgeReadFailed
+     */
+    public function stateAndHeadAt(PullRequestAddress $address): array
+    {
+        $pull = $this->pullRequestAt($address);
+        $head = is_array($pull['head'] ?? null) ? ($pull['head']['sha'] ?? null) : null;
+
+        return [$address->stateIn($pull), is_string($head) ? $head : null];
     }
 
     // Closed and reopened, because GitHub sends a reopened event that starts the pull request's workflows, and nothing else of the pull request changes. The reopen is sent also when the close failed, because GitHub may have closed it anyway, and a pull request left closed would never be reviewed.
@@ -83,6 +97,16 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
 
         // `[]` decodes to the same empty array as `{}`, so only the answer's first character tells a pull request from a list.
         return is_array($pull) && str_starts_with(ltrim($answer), '{') ? $pull : throw new ForgeReadFailed('GitHub answered the read of a pull request with something other than a pull request.');
+    }
+
+    /**
+     * @return array<mixed>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function pullRequestAt(PullRequestAddress $address): array
+    {
+        return $this->decoded($this->calls->readInPlace($address->pullRequestPath(), [])->body);
     }
 
     /**

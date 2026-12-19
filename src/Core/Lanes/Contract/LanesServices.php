@@ -12,4 +12,5 @@ final readonly class LanesServices
     public const string REVIEW_CAP = 'intakt.lanes.review_cap';
     public const string REVIEW_CYCLE_LIMIT = 'intakt.lanes.review_cycle_limit';
     public const string REVIEW_SLOTS = 'intakt.lanes.review_slots';
+    public const string UNRECORDED_REVIEW_CYCLE_LIMIT = 'intakt.lanes.unrecorded_review_cycle_limit';
 }

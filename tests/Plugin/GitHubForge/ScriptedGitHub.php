@@ -79,11 +79,18 @@ final class ScriptedGitHub
 
     public bool $pullMerged = false;
 
+    // Answers a read of a commit's combined status with a 502, because a status that could not be read must never count as missing.
+    public bool $statusesUnreadable = false;
+
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
 
     /** @var list<array<mixed>> */
     private array $comments = [];
+
+    // The statuses GitHub took, per commit and newest last, so a read of a commit's combined status shows what earlier writes left.
+    /** @var array<string, list<array<mixed>>> */
+    private array $statuses = [];
 
     /** @var array<string, int> */
     private array $refusals = [];
@@ -202,6 +209,10 @@ final class ScriptedGitHub
             return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...$this->pull ?? []]);
         }
 
+        if (1 === preg_match('~/commits/([0-9a-f]+)/status$~', $path, $commit)) {
+            return $this->combinedStatus($commit[1]);
+        }
+
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
@@ -225,6 +236,21 @@ final class ScriptedGitHub
         $page = max(1, (int) ($query['page'] ?? 1));
 
         return array_slice($this->openPulls, ($page - 1) * $size, $size);
+    }
+
+    // The newest status of each context, as GitHub's combined status lists them.
+    private function combinedStatus(string $commit): ResponseInterface
+    {
+        if ($this->statusesUnreadable) {
+            return new MockResponse('{"message":"Bad gateway"}', ['http_code' => 502]);
+        }
+
+        $newest = [];
+        foreach ($this->statuses[$commit] ?? [] as $status) {
+            $newest[(string) ($status['context'] ?? '')] = $status;
+        }
+
+        return new MockResponse(json_encode(['sha' => $commit, 'statuses' => array_values($newest)], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     /**
@@ -259,6 +285,10 @@ final class ScriptedGitHub
         // Stamped with the App's id, because GitHub stamps a comment posted with an installation token so, and a retry counts only such a comment as its own.
         if (str_ends_with($url, '/comments')) {
             $this->comments[] = [...$payload, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
+        }
+
+        if (1 === preg_match('~/statuses/([0-9a-f]+)$~', $url, $commit)) {
+            $this->statuses[$commit[1]][] = $payload;
         }
 
         if ('PATCH' === $method && isset($payload['body'])) {

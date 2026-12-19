@@ -18,6 +18,7 @@ final readonly class PublishedVerdict
         public CommentBodies $ownerAsks = new CommentBodies(),
         // The findings an approval leaves open, for the forge's own section of the pull request text, so a reader of the pull request sees them beside the approval; null leaves the text as it is.
         public ?string $openFindings = null,
+        public VerdictPublication $publication = VerdictPublication::Verdict,
     ) {
         if ('' === trim($description)) {
             throw new InvalidArgumentException('A published verdict has a description.');

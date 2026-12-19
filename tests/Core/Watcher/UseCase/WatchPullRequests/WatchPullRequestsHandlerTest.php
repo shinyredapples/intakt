@@ -320,6 +320,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private RecordingForgeWrites $forgeWrites;
     // A project whose heads get Intakt's status, unless a test is about one that gets none.
     private string $mode = 'reviewer-for-loop';
+    private RecordedCatchUps $catchUps;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -1968,6 +1969,24 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
     }
 
+    public function testEveryPassOverAnUnchangedReviewerForLoopProjectCatchesUpItsHandOvers(): void
+    {
+        $this->tick();
+        $this->tick();
+
+        self::assertSame(['alpha', 'alpha'], $this->catchUps->projects);
+    }
+
+    public function testAPassOverALiveProjectCatchesUpNoHandOver(): void
+    {
+        $this->mode = 'live';
+        $this->handler = $this->handler();
+
+        $this->tick();
+
+        self::assertSame([], $this->catchUps->projects);
+    }
+
     public function testARedHeadWhoseSettlingFailedWritesItsRedLineAgainOnItsNextRead(): void
     {
         $this->startRoundOnGreenHead();
@@ -2978,7 +2997,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertSame([[], 0], [$this->commands->started, $this->entities->getRepository(StartedRound::class)->count([])]);
         self::assertNotNull($this->queuedInTheReviewLane('7')->handedOverAt);
-        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat(self::GREEN, 40), 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT]], $this->cycleHandOvers());
+        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat(self::GREEN, 40), 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT, 'limit' => self::CYCLE_LIMIT]], $this->cycleHandOvers());
     }
 
     public function testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound(): void
@@ -3200,6 +3219,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->stalledRounds = new StalledRounds();
+        $this->catchUps = new RecordedCatchUps();
         $this->listing = new RecordedForge();
         $this->checks = new RecordedChecks([str_repeat(self::PENDING, 40) => 'pending', str_repeat(self::GREEN, 40) => 'green', str_repeat(self::RED, 40) => 'red', str_repeat(self::NEXT_GREEN, 40) => 'rerun']);
         $this->laneReads = new LaneReadsOfRecordedChecks($this->checks);
@@ -3635,7 +3655,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, $this->catchUps, new ConfiguredProjectModes(['alpha' => $this->mode]));
     }
 
     /**

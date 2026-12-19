@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Lanes\Contract\CycleHandOverCatchUp;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -21,6 +24,8 @@ final readonly class WatchPullRequestsHandler
         private LookAtHeads $heads,
         private StatusMirrors $statuses,
         private Connectivity $connectivity,
+        private CycleHandOverCatchUp $handOvers,
+        private ProjectModes $modes,
     ) {
     }
 
@@ -38,6 +43,7 @@ final readonly class WatchPullRequestsHandler
         $project = $this->projects->named($tick->project);
 
         $this->statuses->reconcileAfter($project, fn () => $this->lookAtHeads($project));
+        $this->catchUpHandOvers($project);
     }
 
     // The whole tick waits, because every read of it goes to the forge and would only fail; the heads stay due as they were and the next tick after the outage looks at them.
@@ -58,5 +64,13 @@ final readonly class WatchPullRequestsHandler
         }
 
         $this->heads->lookAtDue($project);
+    }
+
+    // On every pass and apart from the looks, because a head handed over before its publication was built gets no push, no free slot and no look that would bring its answer.
+    private function catchUpHandOvers(WatchedProject $project): void
+    {
+        if (ProjectMode::ReviewerForLoop === $this->modes->of($project->name)) {
+            $this->handOvers->catchUpIn($project->name);
+        }
     }
 }

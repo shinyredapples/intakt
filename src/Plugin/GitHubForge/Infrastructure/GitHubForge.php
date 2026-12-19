@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\RoundStale;
+use Intakt\Plugin\Forge\Contract\VerdictPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
@@ -44,7 +45,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     // Public, because GitHubOwnerApprovals counts only an owner's approval posted after the verdict comment this marker finds.
     public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
     private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
-    private const string STATUS_CONTEXT = 'intakt/review';
+    // Public, because ShownReviewStatus finds the status a hand-over wrote by it.
+    public const string STATUS_CONTEXT = 'intakt/review';
     private const string JSON = 'application/vnd.github+json';
     private const string DIFF = 'application/vnd.github.diff';
     private const string RAW = 'application/vnd.github.raw+json';
@@ -61,6 +63,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         private PullRequestOpenFindings $openFindings,
         private VerdictsWhileOpen $whileOpen,
         private WatchedRepositories $repositories,
+        private ShownReviewStatus $shownStatus,
     ) {
     }
 
@@ -190,7 +193,25 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         $address = PullRequestAddress::of($change);
         $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
 
+        if (VerdictPublication::HandOver === $verdict->publication) {
+            return $this->publishHandOver($change, $verdict, $bodies);
+        }
+
         return $this->whileOpen->postedWhileOpen($change, $verdict->head, fn () => $this->postVerdict($address, $verdict, $bodies));
+    }
+
+    // The status read before the pull request, so the head and the state are still the last read before the first post; each part is checked on its own, so an earlier try that stopped after the comment gets only its status.
+    /**
+     * @param list<string> $bodies
+     */
+    private function publishHandOver(ChangeId $change, PublishedVerdict $verdict, array $bodies): bool
+    {
+        $address = PullRequestAddress::of($change);
+        $post = $this->shownStatus->shows($address, $verdict)
+            ? fn () => $this->postComments($address, $bodies)
+            : fn () => $this->postVerdict($address, $verdict, $bodies);
+
+        return $this->whileOpen->postedOnCurrentHead($change, $verdict->head, $post);
     }
 
     /**
@@ -198,9 +219,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
      */
     private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $bodies): void
     {
-        foreach ($bodies as $body) {
-            $this->post($address->issuePath().'/comments', ['body' => $body]);
-        }
+        $this->postComments($address, $bodies);
 
         // Before the status, so a head never shows the approval without the findings it leaves open.
         $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
@@ -210,6 +229,16 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
             'context' => self::STATUS_CONTEXT,
             'description' => $verdict->description,
         ]);
+    }
+
+    /**
+     * @param list<string> $bodies
+     */
+    private function postComments(PullRequestAddress $address, array $bodies): void
+    {
+        foreach ($bodies as $body) {
+            $this->post($address->issuePath().'/comments', ['body' => $body]);
+        }
     }
 
     private function isStale(Change $change): bool

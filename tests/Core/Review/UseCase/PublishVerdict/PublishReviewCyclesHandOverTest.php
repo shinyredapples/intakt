@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
@@ -19,12 +20,17 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\VerdictPublication;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\ShownReviewStatus;
+use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
+use Intakt\Tests\Support\KernelTestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -32,13 +38,16 @@ use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(PublishReviewCyclesHandOverHandler::class)]
 #[CoversClass(PublishReviewCyclesHandOver::class)]
+#[CoversClass(ShownReviewStatus::class)]
+#[CoversClass(VerdictsWhileOpen::class)]
+#[CoversClass(VerdictPublication::class)]
 #[UsesClass(LoopReviewComment::class)]
 #[UsesClass(ChangePublications::class)]
 #[UsesClass(PublicationBusy::class)]
 #[UsesClass(PublishedReviews::class)]
 #[UsesClass(HandedOverChanges::class)]
 #[UsesClass(ConfiguredProjectModes::class)]
-final class PublishReviewCyclesHandOverTest extends TestCase
+final class PublishReviewCyclesHandOverTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string API = 'https://api.github.com/repos/acme/widgets';
@@ -47,9 +56,10 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     private const string STATUS = 'POST '.self::API.'/statuses/'.self::HEAD;
     private const string COMMENT = 'POST '.self::API.'/issues/7/comments';
 
+    private RoundFixture $fixture;
     private ScriptedGitHub $github;
     private LockFactory $locks;
-    private Ledger $ledger;
+    private Ledger $handedToIntakt;
     private BufferingLogger $log;
 
     public function testAHandedOverHeadGetsOneLineCommentThenAnErrorStatusNamingTheLimit(): void
@@ -62,17 +72,17 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         ], $this->github->writes);
     }
 
-    public function testARedeliveredHandOverPostsNoSecondComment(): void
+    public function testARedeliveredHandOverWritesNeitherASecondCommentNorASecondStatus(): void
     {
         $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
 
         $handler($this->handOver());
         $handler($this->handOver());
 
-        self::assertSame([self::COMMENT, self::STATUS, self::STATUS], array_column($this->github->writes, 0));
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
     }
 
-    public function testARedeliveryAfterARefusedStatusPostsTheStatusAndReusesTheComment(): void
+    public function testARedeliveryAfterARefusedStatusPostsOnlyTheStatus(): void
     {
         $handler = $this->handler(['alpha' => 'reviewer-for-loop']);
         $this->github->refuseOnce('/statuses/'.self::HEAD, 502);
@@ -87,11 +97,98 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([self::COMMENT, self::STATUS, self::STATUS], array_column($this->github->writes, 0));
     }
 
-    public function testTheDescriptionNamesTheConfiguredLimitInBothPlaces(): void
+    public function testAnUnreadableStatusFailsThePublicationBeforeAnyWrite(): void
+    {
+        $this->github->statusesUnreadable = true;
+
+        $this->expectException(ForgeWriteFailed::class);
+        try {
+            $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+        } finally {
+            self::assertSame([], $this->github->writes);
+        }
+    }
+
+    public function testTheDescriptionNamesTheLimitTheHandOverCarriesInBothPlaces(): void
     {
         $this->handler(['alpha' => 'reviewer-for-loop'])(new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 7));
 
         self::assertSame('Review cycles used up (7 of 7); handed over to the Maintainer', $this->github->writes[1][1]['description'] ?? null);
+    }
+
+    public function testAPublishedHandOverIsRecordedWithItsLimit(): void
+    {
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        $recorded = $this->fixture->ledger()->newestOfKind(LedgerEventKind::ReviewCyclesHandOverPublished);
+        self::assertSame(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'limit' => 4], json_decode((string) $recorded?->event->payload, true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    public function testAHeadThatMovedOnGetsNoWrite(): void
+    {
+        $this->github->pull = ['head' => ['sha' => str_repeat('b', 40)]];
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[], null], [$this->github->writes, $this->fixture->ledger()->newestOfKind(LedgerEventKind::ReviewCyclesHandOverPublished)]);
+        self::assertSame(['info'], array_column($this->github->log->cleanLogs(), 0));
+    }
+
+    public function testAClosedPullRequestGetsNoWrite(): void
+    {
+        $this->github->pullState = 'closed';
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[], ['info']], [$this->github->writes, array_column($this->github->log->cleanLogs(), 0)]);
+    }
+
+    public function testAHeadWithAVerdictPublishedAfterItsHandOverGetsNoWrite(): void
+    {
+        $this->fixture->clock->sleep(60);
+        $this->publishedVerdictOnTheHead();
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[], ['info']], [$this->github->writes, array_column($this->log->cleanLogs(), 0)]);
+    }
+
+    public function testAVerdictPublishedBeforeTheHandOverLeavesItToBePublished(): void
+    {
+        $this->publishedVerdictOnTheHead();
+        $this->fixture->clock->sleep(60);
+        $this->recordHandOver();
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
+    public function testAHandOverWithoutItsLedgerRowIsLoggedAndPublishesNothing(): void
+    {
+        $this->handler(['alpha' => 'reviewer-for-loop'])(new PublishReviewCyclesHandOver('alpha', self::PULL, str_repeat('c', 40), 4));
+
+        self::assertSame([[], ['warning']], [$this->github->writes, array_column($this->log->cleanLogs(), 0)]);
+    }
+
+    public function testTwoOverlappingDeliveriesLeaveOneCommentAndOneStatus(): void
+    {
+        $first = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $second = $this->handler(['alpha' => 'reviewer-for-loop']);
+        $refused = false;
+        $this->github->duringPullRead = function () use ($second, &$refused): void {
+            $this->github->duringPullRead = null;
+            try {
+                $second($this->handOver());
+            } catch (PublicationBusy) {
+                $refused = true;
+            }
+        };
+
+        $first($this->handOver());
+        $second($this->handOver());
+
+        self::assertSame([true, [self::COMMENT, self::STATUS]], [$refused, array_column($this->github->writes, 0)]);
     }
 
     public function testAHeadOfALiveProjectWhosePullRequestIsNotHandedToIntaktGetsNoWrite(): void
@@ -106,7 +203,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $handedOver = new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD], JSON_THROW_ON_ERROR));
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readOfKind')->willReturn(new RecordedEvents([new RecordedEvent(Uuid::v7(), $handedOver, new DateTimeImmutable('2026-12-18T10:00:00Z'))]));
-        $this->ledger = $ledger;
+        $this->handedToIntakt = $ledger;
 
         $this->handler([])($this->handOver());
 
@@ -115,6 +212,8 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     public function testAHeadOfALocalBranchIsLoggedAndPublishesNothing(): void
     {
+        $this->recordHandOverOf('feature/widgets');
+
         $this->handler(['alpha' => 'reviewer-for-loop'])(new PublishReviewCyclesHandOver('alpha', 'feature/widgets', self::HEAD, 4));
 
         self::assertSame([], $this->github->writes);
@@ -139,10 +238,13 @@ final class PublishReviewCyclesHandOverTest extends TestCase
 
     protected function setUp(): void
     {
+        $this->fixture = new RoundFixture(self::getContainer());
         $this->github = new ScriptedGitHub();
+        $this->github->pull = ['head' => ['sha' => self::HEAD]];
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->ledger = new InMemoryLedger();
+        $this->handedToIntakt = new InMemoryLedger();
         $this->log = new BufferingLogger();
+        $this->recordHandOver();
     }
 
     /**
@@ -150,14 +252,32 @@ final class PublishReviewCyclesHandOverTest extends TestCase
      */
     private function handler(array $modes): PublishReviewCyclesHandOverHandler
     {
-        $published = new PublishedReviews(new ConfiguredProjectModes($modes), new HandedOverChanges($this->ledger));
+        $published = new PublishedReviews(new ConfiguredProjectModes($modes), new HandedOverChanges($this->handedToIntakt));
 
-        return new PublishReviewCyclesHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), $this->log);
+        return new PublishReviewCyclesHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), $this->fixture->transactions(), $this->fixture->ledger(), $this->log);
     }
 
     private function handOver(): PublishReviewCyclesHandOver
     {
         return new PublishReviewCyclesHandOver('alpha', self::PULL, self::HEAD, 4);
+    }
+
+    private function recordHandOver(): void
+    {
+        $this->recordHandOverOf(self::PULL);
+    }
+
+    // Appended as the lane appends it, at the fixture's time, so a verdict published a minute later is after the hand-over.
+    private function recordHandOverOf(string $change): void
+    {
+        $payload = json_encode(['project' => 'alpha', 'change' => $change, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 4, 'limit' => 4], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, 'alpha'))->succeeded());
+    }
+
+    private function publishedVerdictOnTheHead(): void
+    {
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($this->fixture->startAtHead(self::PULL, self::HEAD)), HeadStatus::Failure, OwnerFindings::None);
     }
 
     private function marker(): string

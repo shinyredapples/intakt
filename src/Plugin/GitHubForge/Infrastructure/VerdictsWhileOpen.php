@@ -41,6 +41,26 @@ final readonly class VerdictsWhileOpen
         return true;
     }
 
+    // As postedWhileOpen(), and only while the head is still the pull request's current one, because a hand-over answers for that head alone and a later push starts a new answer.
+    /**
+     * @param Closure(): void $post
+     *
+     * @throws ForgeWriteFailed
+     */
+    public function postedOnCurrentHead(ChangeId $change, CommitId $head, Closure $post): bool
+    {
+        [$state, $current] = $this->stateAndHeadBeforeTheVerdict(PullRequestAddress::of($change));
+        if (BranchChangeState::Open !== $state || $head->hash !== $current) {
+            $this->logger->info('The pull request {change} is {state} at {current}, so the hand-over of {head} is not published.', ['change' => $change->value, 'state' => $state->value, 'current' => $current, 'head' => $head->hash]);
+
+            return false;
+        }
+
+        $post();
+
+        return true;
+    }
+
     // A failed write, because the publication is what failed, and its delivery is tried again as after a refused post.
     private function stateBeforeTheVerdict(PullRequestAddress $address): BranchChangeState
     {
@@ -48,6 +68,18 @@ final readonly class VerdictsWhileOpen
             return $this->pulls->stateAt($address);
         } catch (ForgeReadFailed $failure) {
             throw new ForgeWriteFailed('The pull request could not be read before the verdict: '.$failure->getMessage(), 0, $failure);
+        }
+    }
+
+    /**
+     * @return array{BranchChangeState, ?string}
+     */
+    private function stateAndHeadBeforeTheVerdict(PullRequestAddress $address): array
+    {
+        try {
+            return $this->pulls->stateAndHeadAt($address);
+        } catch (ForgeReadFailed $failure) {
+            throw new ForgeWriteFailed('The pull request could not be read before the hand-over: '.$failure->getMessage(), 0, $failure);
         }
     }
 }

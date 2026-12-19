@@ -14,6 +14,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\ShownReviewStatus;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -62,6 +63,7 @@ final readonly class GitHubForges
             new PullRequestOpenFindings($calls, $checked),
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
             new WatchedRepositories([]),
+            new ShownReviewStatus(new PartIssueCalls($calls, $checked, new NextLinks())),
         );
     }
 }

@@ -164,6 +164,12 @@ final readonly class ReviewRounds
         return $this->newestFirst($rounds, static fn (ReviewRound $round): string => $round->change(), $change);
     }
 
+    // Any spelling of the change, because a hand-over names the change as the lane queued it, and a verdict on its head after the hand-over is the newer answer.
+    public function publishedOnHeadAfter(string $project, string $change, string $head, DateTimeImmutable $at): bool
+    {
+        return array_any($this->ofEverySpelling($project, $change), static fn (ReviewRound $round): bool => $head === $round->headHash() && ($round->publishedAt() ?? $at) > $at);
+    }
+
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
      * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null
