@@ -12,6 +12,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\PublishedStatuses;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
@@ -57,6 +58,7 @@ final readonly class GitHubForges
             $checked,
             new SecretScan(dirname(__DIR__, 3), 'gitleaks'),
             new PostedComments($calls, $checked, self::APP_ID),
+            new PublishedStatuses(new PartIssueCalls($calls, $checked, new NextLinks())),
             new VerdictLocks($this->locks),
             $this->app,
             new PullRequestOpenFindings($calls, $checked),
