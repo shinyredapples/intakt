@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Forge\Contract\HeadReview;
 
@@ -28,6 +29,11 @@ final readonly class DeveloperPrompt
 
         A task, review, CI log or pull request text that is too long is cut. A note from Intakt after the fence says how many bytes were left out; its sentence on approvals is for reviewers and does not concern you.
         TEXT;
+
+    // Well below the review size limit, so a review never spends a round moving work out to make room.
+    private const int TARGET_CHARACTERS = 120000;
+
+    private const string SIZE = 'Aim for a change of at most %d characters of diff against the base branch, measured as the review measures its size. The review size limit (%d characters unless the project sets another) stays the hard ceiling above that target. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues.';
 
     private const string FIRST_BUILD = 'When the change is complete, write the pull request text to PR.md in the checkout root: a title in Conventional Commits form on the first line, a blank line, then the body.';
 
@@ -56,6 +62,7 @@ final readonly class DeveloperPrompt
     {
         return $this->assembly->document(
             new PromptPart(self::INSTRUCTIONS),
+            new PromptPart(sprintf(self::SIZE, self::TARGET_CHARACTERS, ReviewSizeLimit::DEFAULT_CHARACTERS)),
             new PromptPart('The task:', $this->cut->fenced(UntrustedSource::Task, $brief->task)),
             ...$this->decisionsOf($brief),
             ...$this->testFirstOf($brief->kind),
