@@ -24,6 +24,7 @@ use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerEvidence;
 use Intakt\Core\Review\Domain\OwnerProposals;
+use Intakt\Core\Review\Domain\OwnerRouting;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
@@ -42,6 +43,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(DocsPartOfDiff::class)]
 #[UsesClass(OwnerProposals::class)]
 #[UsesClass(OwnerEvidence::class)]
+#[UsesClass(OwnerRouting::class)]
 #[UsesClass(Panel::class)]
 #[UsesClass(PanelReviewer::class)]
 final class TechnicalWriterLaneTest extends KernelTestCase
