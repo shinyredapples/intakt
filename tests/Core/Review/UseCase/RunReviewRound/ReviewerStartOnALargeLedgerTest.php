@@ -71,6 +71,11 @@ final class ReviewerStartOnALargeLedgerTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
+    private function connection(): Connection
+    {
+        return $this->fixture->entities->getConnection();
+    }
+
     // Appended through the ledger, because the round's own call must be found the way the vendor records it: a started row naming the round and a settled row with its tokens.
     private function recordCallOfRound(string $round): void
     {
@@ -106,11 +111,6 @@ final class ReviewerStartOnALargeLedgerTest extends KernelTestCase
 
         $connection->commit();
         $connection->close();
-    }
-
-    private function connection(): Connection
-    {
-        return $this->fixture->entities->getConnection();
     }
 
     private function insertUsage(Connection $connection, string $payload): void

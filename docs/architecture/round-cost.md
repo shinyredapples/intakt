@@ -35,4 +35,4 @@ What a review round's model calls cost, from a price per model in the owner's co
 
   `RoundLedgerReadingTest` also prices several rounds from two reads, each by its own calls, with an unknown kept to its own round. One round among 2,000 calls of other rounds fetches only its own six rows and reads no whole kind, for its cost, its tokens and its reviewers' figures; a round without calls looks up no call; a row of another round or call that mentions an asked id adds nothing.
 
-  `tests/Core/Review/UseCase/RunReviewRound/ReviewerStartOnALargeLedgerTest.php` starts a reviewer on SQLite beside 50,000 usage rows of other rounds and prices its session summary during the start, with the process under 128M.
+  `tests/Core/Review/UseCase/RunReviewRound/ReviewerStartOnALargeLedgerTest.php` starts a reviewer on SQLite beside 50,000 usage rows of other rounds and prices its session summary during the start, with the process under 128M. It skips on the other engines.
