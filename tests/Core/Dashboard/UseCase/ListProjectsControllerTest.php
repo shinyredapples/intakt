@@ -191,7 +191,7 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
     }
 
     // Because a watcher pass publishes the cards, and a whole read of a long-running install's ledger ran its worker out of memory (#5270).
-    public function testTheCardsReadNeitherTheWholeLedgerNorEveryUsageRow(): void
+    public function testTheCardsReadUsageRowsPageByPageAndNeitherTheWholeLedgerNorAWholeUsageKind(): void
     {
         $this->ledger->startRoundOf('feat/a', 'round-1', 1);
         $this->ledger->startRoundOf('feat/b', 'round-2', 1);

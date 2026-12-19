@@ -67,7 +67,8 @@ final readonly class ProjectCards
     {
         $placing = $this->ledger->readOfKinds(...BoardCardRows::PLACING);
         $cards = $this->reviewPages->cardReadOf($placing);
-        $reviews = $this->spentOn($this->withReviewersOfTheShown($cards, $this->checkedLastFirst($this->reviewsOf($cards->board()), $placing)));
+        $ordered = $this->checkedLastFirst($this->reviewsOf($cards->board()), $placing);
+        $reviews = $this->spentOn($this->withReviewersOfTheShown($cards, $ordered));
         $failing = $this->failingHeads->in($this->ledger->readOfKinds(...WatcherLines::ALL));
 
         return array_map(fn (string $name): ProjectCard => $this->cardOf(
@@ -161,12 +162,30 @@ final readonly class ProjectCards
      */
     private function spentOn(array $reviews): array
     {
-        $spent = $this->spending->of(array_values(array_unique(array_merge([], ...array_map(static fn (Review $review): array => array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds), array_values($reviews))))));
+        $spent = $this->spending->of($this->roundsOf($reviews));
 
         return array_map(static fn (Review $review): Review => $review->withRounds(array_map(
             static fn (ReviewedRound $round): ReviewedRound => $round->withTokens($spent[$round->round][0] ?? TokenFigures::none())->withCost($spent[$round->round][1] ?? Cost::none()),
             $review->rounds,
         )), $reviews);
+    }
+
+    /**
+     * @param array<int, Review> $reviews
+     *
+     * @return list<string>
+     */
+    private function roundsOf(array $reviews): array
+    {
+        $rounds = [];
+
+        foreach ($reviews as $review) {
+            foreach ($review->rounds as $round) {
+                $rounds[$round->round] = true;
+            }
+        }
+
+        return array_map(strval(...), array_keys($rounds));
     }
 
     /**
