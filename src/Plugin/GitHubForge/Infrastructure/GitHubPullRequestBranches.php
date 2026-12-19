@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
@@ -18,8 +21,8 @@ use Intakt\Plugin\GitHubForge\Contract\PullRequestBranches;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-// No listing slot, because the budget reserve paces the one routine listing of each tick and intake asks this whenever it queues a task; the pick's conflict reads take none either, so the watcher's listing and the pick never hold each other back.
-final readonly class GitHubPullRequestBranches implements PullRequestBranches, BaseConflicts
+// No listing slot, because the budget reserve paces the one routine listing of each tick and intake asks this whenever it queues a task; the pick's and the review lane's conflict reads take none either, so the watcher's listing and the pick never hold each other back.
+final readonly class GitHubPullRequestBranches implements PullRequestBranches, BaseConflicts, HeadConflicts
 {
     private const int PAGE_SIZE = 100;
     // A listing of more pages than this fails, because reading on has no end a tick could wait for.
@@ -55,22 +58,36 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         throw new ForgeReadFailed('GitHub lists more open pull requests than this forge reads.');
     }
 
-    // `mergeable` is null while GitHub still works it out, which a read starts, so the next tick usually has the answer.
     public function conflictsWithBase(string $project, BranchPullRequest $pull): bool
     {
-        $answer = $this->decode($this->read($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, []));
-        // A pull request closed after the listing keeps its head and its last `mergeable`, so only its state tells it is no longer work to rank.
+        return $this->conflictsAt($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, $pull->number, $pull->head);
+    }
+
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    public function conflictsAtHead(string $project, ChangeId $change, CommitId $head): bool
+    {
+        $repository = $this->repositories->addressOf($project);
+        $address = PullRequestAddress::of($change);
+
+        return $address->isIn($repository) ? $this->conflictsAt($repository->path().'/pulls/'.$address->number, $address->number, $head) : throw ChangeNotFound::named($change);
+    }
+
+    // `mergeable` is null while GitHub still works it out, which a read starts, so the next tick usually has the answer.
+    private function conflictsAt(string $path, int $number, CommitId $head): bool
+    {
+        $answer = $this->decode($this->read($path, []));
+        // A pull request closed since keeps its head and its last `mergeable`, so only its state tells it is no longer open work.
         if ('open' !== $this->text($answer, 'state')) {
-            throw new ForgeReadFailed(sprintf('GitHub no longer shows pull request #%d open, so its work cannot be ranked.', $pull->number));
+            throw new ForgeReadFailed(sprintf('GitHub no longer shows pull request #%d open, so whether it conflicts with its base is not known.', $number));
         }
 
-        if ($this->text($answer, 'head', 'sha') !== $pull->head->hash) {
-            throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the branch listing showed, so its work cannot be ranked.', $pull->number));
+        if ($this->text($answer, 'head', 'sha') !== $head->hash) {
+            throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the one asked about, so whether it conflicts with its base is not known.', $number));
         }
 
         $mergeable = $answer['mergeable'] ?? null;
 
-        return is_bool($mergeable) ? !$mergeable : throw new ForgeReadFailed(sprintf('GitHub has not said whether pull request #%d merges with its base, so its work cannot be ranked.', $pull->number));
+        return is_bool($mergeable) ? !$mergeable : throw new ForgeReadFailed(sprintf('GitHub has not said yet whether pull request #%d merges with its base.', $number));
     }
 
     /**

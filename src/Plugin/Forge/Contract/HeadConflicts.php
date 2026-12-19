@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\Forge\Contract;
+
+// Read before the CI of a queued head, because a forge starts no pull request workflow on a pull request that conflicts with its base, so that CI would never come: see docs/design/05-architecture/08-merge.md#waiting-for-ci.
+interface HeadConflicts
+{
+    // Answered only for the exact head of an open pull request, because an answer about another head, or a guess while the forge has not worked the answer out yet, would skip the CI of a head that merges; each of those fails the read instead.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ChangeNotFound
+     */
+    public function conflictsAtHead(string $project, ChangeId $change, CommitId $head): bool;
+}
