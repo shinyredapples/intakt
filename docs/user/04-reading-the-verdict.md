@@ -34,7 +34,7 @@ A pull request merged or closed before its verdict is posted gets no comment or 
 
 ## Out of review cycles
 
-Out of cycles, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and the same comment, each once even on a retry. The numbers are the limit when the commit was handed over, even if you changed it since. An older hand-over without a recorded limit waits until you confirm it; the log names it ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Out of cycles, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and the same comment once; older hand-overs await your confirmed limit ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
