@@ -126,7 +126,7 @@ final class StoredChangeRequestsTest extends KernelTestCase
     public function testPublishedSendBacksOnTwoHeadsCountAsTwoCycles(): void
     {
         $this->judgedAt(SampleIdentity::HEAD, $this->changes());
-        $this->judgedAt(SampleIdentity::NEW_HEAD, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, true, null, null)], [], []));
+        $this->judgedAt(SampleIdentity::NEW_HEAD, new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, true, null, null)], [], []));
 
         self::assertSame(2, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
     }
@@ -268,7 +268,7 @@ final class StoredChangeRequestsTest extends KernelTestCase
 
     private function changes(): Verdict
     {
-        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
+        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
     }
 
     // Published as PublishVerdictHandler records a write the forge took, because only a published round asks for changes.
@@ -305,6 +305,6 @@ final class StoredChangeRequestsTest extends KernelTestCase
     // As a reviewer writes it, routed to the owner by the reviewer step (OwnerEvidence), so the test goes through the same path a round takes.
     private function ownerEvidence(): Finding
     {
-        return new Finding('B', Severity::P2, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Builder, false, Finding::NEEDS_THE_OWNER.' E2', null);
+        return new Finding('B', Severity::P2, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Developer, false, Finding::NEEDS_THE_OWNER.' E2', null);
     }
 }

@@ -45,9 +45,9 @@ final class StoredHeadActListTest extends KernelTestCase
     public function testTheActListHoldsOnlyWhatTheBuilderCanActOnWithTheP1First(): void
     {
         $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Changes, [
-            new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null),
-            new Finding('B', Severity::P1, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Builder, false, Finding::NEEDS_THE_OWNER.' E2', null),
-            new Finding('C', Severity::P1, 'src/Other.php', 40, null, 'Close the hole.', FixableBy::Builder, false, null, null),
+            new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null),
+            new Finding('B', Severity::P1, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Developer, false, Finding::NEEDS_THE_OWNER.' E2', null),
+            new Finding('C', Severity::P1, 'src/Other.php', 40, null, 'Close the hole.', FixableBy::Developer, false, null, null),
         ], [], []));
 
         $list = $this->actList()->of('alpha', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD));
@@ -83,7 +83,7 @@ final class StoredHeadActListTest extends KernelTestCase
 
     private function changes(): Verdict
     {
-        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
+        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
     }
 
     // Published as PublishVerdictHandler records a write the forge took, because only a published round asks for changes.

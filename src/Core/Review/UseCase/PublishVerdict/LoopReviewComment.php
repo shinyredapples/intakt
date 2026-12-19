@@ -8,7 +8,6 @@ use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -80,10 +79,10 @@ final readonly class LoopReviewComment
         return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
     }
 
-    // From every published entry, not only from a request for changes, because a split approval can leave an owner P2 open under its success; never from a P3, because an owner P3 alone is a suggestion that waits on nobody (issue #5045, decision 3).
+    // From every published entry, not only from a request for changes, because a split approval can leave an owner P2 open under its success.
     public function ownerFindings(): OwnerFindings
     {
-        $open = array_any($this->findings, static fn (Finding $finding): bool => FixableBy::Owner === $finding->fixable_by && Severity::P3 !== $finding->severity);
+        $open = array_any($this->findings, static fn (Finding $finding): bool => $finding->waitsOnTheOwner());
 
         return $open ? OwnerFindings::Open : OwnerFindings::None;
     }

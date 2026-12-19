@@ -154,6 +154,12 @@ final readonly class Finding
         return FixableBy::Owner === $this->fixable_by && $this->namesOwnerEvidence();
     }
 
+    // One home for an open owner finding, because the publication marks the head as waiting on the owner and the send-back stays silent by the same rule; never a P3, because an owner P3 alone is a suggestion that waits on nobody (issue #5045, decision 3).
+    public function waitsOnTheOwner(): bool
+    {
+        return FixableBy::Owner === $this->fixable_by && Severity::P3 !== $this->severity;
+    }
+
     public function withFixableBy(FixableBy $fixableBy): self
     {
         return clone ($this, ['fixable_by' => $fixableBy]);

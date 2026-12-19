@@ -28,13 +28,13 @@ final readonly class BuilderFeedback
         return $builders;
     }
 
-    // Only with an owner P1 or P2, as the published owner findings count it (LoopReviewComment::ownerFindings()), because an owner P3 alone waits on nobody and a request without entries stays the builder's to answer.
+    // A request without entries stays the builder's to answer.
     /**
      * @param list<Finding> $actList
      */
     public function waitsOnlyOnTheOwner(array $actList): bool
     {
         return [] === $this->actListOf($actList)
-            && array_any($actList, static fn (Finding $entry): bool => FixableBy::Owner === $entry->fixable_by && Severity::P3 !== $entry->severity);
+            && array_any($actList, static fn (Finding $entry): bool => $entry->waitsOnTheOwner());
     }
 }
