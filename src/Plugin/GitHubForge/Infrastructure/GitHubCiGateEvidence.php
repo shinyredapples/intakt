@@ -73,7 +73,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $repository = $this->repositories->addressOf($project);
         $runsAtHead = $this->ci->runsAt($repository, $head);
         $gates = [];
-        foreach ($this->ci->newest($this->ci->countedForChange($repository, $change, $runsAtHead)) as $run) {
+        // Every run, not the newest of each workflow, because the head's CI verdict keeps counting a failed run after a newer run of its workflow passed.
+        foreach ($this->ci->countedForChange($repository, $change, $runsAtHead) as $run) {
             $failed = $this->gatesThatAloneFailed($repository, $run);
             if (null === $failed) {
                 return null;
