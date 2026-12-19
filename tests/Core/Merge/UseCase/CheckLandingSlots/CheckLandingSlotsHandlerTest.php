@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge\UseCase\CheckLandingSlots;
 
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
@@ -31,6 +32,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LandingJobLocks::class)]
 #[UsesClass(Land::class)]
 #[UsesClass(LandingSlot::class)]
+#[UsesClass(ChangeHead::class)]
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(LandingRelease::class)]
 final class CheckLandingSlotsHandlerTest extends KernelTestCase
@@ -64,7 +66,7 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     public function testAHolderWhoseStartedJobDiedGivesTheSlotToTheNextHead(): void
     {
         $this->twoHeadsReady();
-        $this->rig->slots()->markJobStarted('alpha', '7', self::FIRST, $this->rig->clock->now());
+        $this->rig->slots()->markJobStarted(new ChangeHead('alpha', '7', self::FIRST), $this->rig->clock->now());
 
         $this->rig->check()();
 
@@ -75,7 +77,7 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     public function testAHolderWhoseJobStillRunsKeepsTheSlot(): void
     {
         $this->twoHeadsReady();
-        $this->rig->slots()->markJobStarted('alpha', '7', self::FIRST, $this->rig->clock->now());
+        $this->rig->slots()->markJobStarted(new ChangeHead('alpha', '7', self::FIRST), $this->rig->clock->now());
         $running = new LandingJobLocks($this->rig->lockFactory)->acquireFor('alpha');
 
         try {

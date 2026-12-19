@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge\UseCase\HandReadyHead;
 
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(Land::class)]
 #[UsesClass(LandingJobLocks::class)]
 #[UsesClass(LandingSlot::class)]
+#[UsesClass(ChangeHead::class)]
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(LandingRelease::class)]
 final class HandReadyHeadTest extends KernelTestCase

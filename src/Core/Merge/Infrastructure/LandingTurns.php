@@ -8,6 +8,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
@@ -26,24 +27,24 @@ final readonly class LandingTurns
     }
 
     // Takes the change's head out of the queue; when it held the slot, the oldest ready head takes it next. The head is matched only when named, so a release that read an older holder leaves a newer one alone. The slot is written before anything else, because on SQLite only the write lock of the first write keeps another release out until the commit.
-    public function release(string $project, string $change, ?string $head, LandingRelease $why): bool
+    public function release(ChangeHead $released, LandingRelease $why): bool
     {
-        $holder = $this->slots->holderOf($project);
-        if (!$holder instanceof LandingSlot || $holder->change !== $change || !$this->slots->free($project, $change, $head ?? $holder->head)) {
-            return $this->slots->forget($project, $change, $head);
+        $holder = $this->slots->holderOf($released->project);
+        if (!$holder instanceof LandingSlot || $holder->change !== $released->change || !$this->slots->free($released->project, $released->change, $released->head ?? $holder->head)) {
+            return $this->slots->forget($released->project, $released->change, $released->head);
         }
 
-        $this->handOnFreed($project, $change, (string) $holder->head, $why);
+        $this->handOnFreed(new ChangeHead($released->project, $released->change, $holder->head), $why);
 
         return true;
     }
 
-    // Called right after the slot was freed from this head in the caller's transaction.
-    public function handOnFreed(string $project, string $change, string $head, LandingRelease $why): void
+    // Runs inside the caller's transaction that freed the slot, so the release, its ledger line and the next holder's take commit together or not at all.
+    public function handOnFreed(ChangeHead $freed, LandingRelease $why): void
     {
-        $this->slots->forget($project, $change, $head);
-        $this->record(LedgerEventKind::LandingSlotReleased, $project, ['change' => $change, 'head' => $head, 'reason' => $why->value]);
-        $this->giveToTheOldest($project);
+        $this->slots->forget($freed->project, $freed->change, $freed->head);
+        $this->record(LedgerEventKind::LandingSlotReleased, $freed->project, ['change' => $freed->change, 'head' => (string) $freed->head, 'reason' => $why->value]);
+        $this->giveToTheOldest($freed->project);
     }
 
     // Queued in the transaction that took the slot, because the Doctrine transport writes on the same connection, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.

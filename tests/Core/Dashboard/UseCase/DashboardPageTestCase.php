@@ -162,7 +162,7 @@ abstract class DashboardPageTestCase extends WebTestCase
         $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $slots->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
         $container->set(BuildSlots::class, new BuildSlots($slots));
-        // The landing slots beside them, for the same reason: the project pages show the landing holder and queue.
+        // The landing tables beside them, because the project pages read the landing holder and queue from them.
         $slots->executeStatement('CREATE TABLE landing_slot (project TEXT PRIMARY KEY, change_id TEXT, head TEXT, taken_at TEXT, job_started_at TEXT)');
         $slots->executeStatement('CREATE TABLE landing_head (project TEXT, change_id TEXT, head TEXT, ready_at TEXT, PRIMARY KEY (project, change_id))');
         $this->landing = new LandingSlots($slots);

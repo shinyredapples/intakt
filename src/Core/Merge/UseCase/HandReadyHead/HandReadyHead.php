@@ -6,6 +6,7 @@ namespace Intakt\Core\Merge\UseCase\HandReadyHead;
 
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
@@ -37,7 +38,7 @@ final readonly class HandReadyHead implements LandingQueue
 
     public function release(string $project, ChangeId $change, LandingRelease $why): bool
     {
-        return $this->slots->inOneTransaction(fn (): bool => $this->turns->release($project, $change->value, null, $why));
+        return $this->slots->inOneTransaction(fn (): bool => $this->turns->release(new ChangeHead($project, $change->value), $why));
     }
 
     // A newer head of the change that holds the slot means the holder is no longer what was approved, so it gives the slot back before the newer head queues.
@@ -48,6 +49,6 @@ final readonly class HandReadyHead implements LandingQueue
             return;
         }
 
-        $this->turns->release($project, $change, $holder->head, LandingRelease::NoLongerReady);
+        $this->turns->release(new ChangeHead($project, $change, $holder->head), LandingRelease::NoLongerReady);
     }
 }

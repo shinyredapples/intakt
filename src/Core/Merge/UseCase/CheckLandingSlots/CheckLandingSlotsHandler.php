@@ -6,6 +6,7 @@ namespace Intakt\Core\Merge\UseCase\CheckLandingSlots;
 
 use DateTimeImmutable;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
@@ -44,7 +45,7 @@ final readonly class CheckLandingSlotsHandler
 
     private function release(LandingSlot $holder, LandingRelease $why): void
     {
-        $this->slots->inOneTransaction(fn (): bool => $this->turns->release($holder->project, (string) $holder->change, $holder->head, $why));
+        $this->slots->inOneTransaction(fn (): bool => $this->turns->release(new ChangeHead($holder->project, (string) $holder->change, $holder->head), $why));
     }
 
     // Only a job that started counts, because a landing job still queued behind other work holds no lock yet and has not died; a lock another worker holds is a job still running.

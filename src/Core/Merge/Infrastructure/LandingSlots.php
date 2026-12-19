@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 
@@ -101,11 +102,11 @@ final readonly class LandingSlots
     }
 
     // Only while the slot still holds this head, so a landing job handed out again after its head gave the slot back starts nothing.
-    public function markJobStarted(string $project, string $change, string $head, DateTimeImmutable $at): bool
+    public function markJobStarted(ChangeHead $landing, DateTimeImmutable $at): bool
     {
         return 1 === $this->connection->executeStatement(
             'UPDATE landing_slot SET job_started_at = ? WHERE project = ? AND change_id = ? AND head = ?',
-            [$at, $project, $change, $head],
+            [$at, $landing->project, $landing->change, $landing->head],
             [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );
     }

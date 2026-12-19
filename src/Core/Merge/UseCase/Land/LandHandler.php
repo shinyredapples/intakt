@@ -6,13 +6,14 @@ namespace Intakt\Core\Merge\UseCase\Land;
 
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Symfony\Component\Clock\ClockInterface;
 
-// The landing step as a stub: it records the hand-off and gives the slot back as merged, while the re-read, the merge of main and the fast-forward arrive with the later parts of #344.
+// A stub that records the hand-off and gives the slot back as merged, because the re-read, the merge of main and the fast-forward arrive with the later parts of #344.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {
@@ -29,7 +30,7 @@ final readonly class LandHandler
         $lock = $this->locks->acquireFor($land->project);
 
         try {
-            if (!$this->slots->markJobStarted($land->project, $land->change, $land->head, $this->clock->now())) {
+            if (!$this->slots->markJobStarted(new ChangeHead($land->project, $land->change, $land->head), $this->clock->now())) {
                 return;
             }
 
@@ -47,6 +48,6 @@ final readonly class LandHandler
         }
 
         $this->turns->record(LedgerEventKind::LandingHandedOff, $land->project, ['change' => $land->change, 'head' => $land->head]);
-        $this->turns->handOnFreed($land->project, $land->change, $land->head, LandingRelease::Merged);
+        $this->turns->handOnFreed(new ChangeHead($land->project, $land->change, $land->head), LandingRelease::Merged);
     }
 }
