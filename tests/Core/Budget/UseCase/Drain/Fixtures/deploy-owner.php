@@ -8,6 +8,7 @@ use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
@@ -25,7 +26,7 @@ use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
-// A process of the install for DeployDrainTest, in one of five roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it, places its drain until <end> and, with --wait-idle, waits until no held build claim runs and closes review admission (with --pause-in-the-idle-read, it stops inside that read until the test's word); a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does; a build (--hold-a-build=parked|running) that claims build slot 2 for task 7 and, when running, holds that claim's run marker until the test's word; or a round (--start-a-round) that asks the container's review slots to start one review round.
+// A process of the install for DeployDrainTest and DeployProcessesOnTheInstallTest, in one of five roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it, places its drain until <end> and, with --wait-idle, waits until no held build claim runs and closes review admission (with --pause-in-the-idle-read, it stops inside that read until the test's word), and with --run-deploy runs the command after "--" as the deploy's command, so the supervision is proved in a process of a migrated install; a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does; a build (--hold-a-build=parked|running) that claims build slot 2 for task 7 and, when running, holds that claim's run marker until the test's word; or a round (--start-a-round) that asks the container's review slots to start one review round.
 require dirname(__DIR__, 6).'/vendor/autoload.php';
 
 new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
@@ -33,8 +34,11 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round']);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy'], $rest);
 assert(false !== $options);
+$arguments = $_SERVER['argv'] ?? [];
+assert(is_array($arguments));
+$command = array_values(array_filter(array_slice($arguments, $rest), is_string(...)));
 
 // Told to end through a line on stdin, so the test decides when the claim is given back.
 $holdTheClaim = static function () use ($options): void {
@@ -135,12 +139,22 @@ if (array_key_exists('deploy', $options)) {
     );
 
     try {
-        $ownership->claim(static function () use ($services, $end, $holdTheClaim, $options, $idle): void {
+        $ownership->claim(static function () use ($services, $end, $holdTheClaim, $options, $idle, $command): void {
             $drain = $services->get(DeployReviewAdmissionMark::class)->placeTheDeploysDrain($end);
             echo "claimed\n";
 
             if (array_key_exists('wait-idle', $options)) {
                 echo $idle->closeReviewAdmissionOnceIdle(600, $drain, static fn (): bool => false)->value, "\n";
+            }
+
+            if (array_key_exists('run-deploy', $options)) {
+                assert([] !== $command);
+                $run = new DeployProcesses()->run($command, static function (string $type, string $data): void {
+                    echo $data;
+                });
+                echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";
+
+                return;
             }
 
             $holdTheClaim();
