@@ -52,17 +52,7 @@ final readonly class SendBackRedCi
             return;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, $failedJobs, $cause));
-    }
-
-    private function sentBackAtomically(ReviewLaneHead $red, int $look, FailedJobsResult $failedJobs, RedCiCause $cause): bool
-    {
-        return $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($this->recordOf($red, $failedJobs, $cause)));
-    }
-
-    private function recordOf(ReviewLaneHead $red, FailedJobsResult $failedJobs, RedCiCause $cause): RedCiSentBack
-    {
-        return new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt);
+        $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, fn (): RedCiSentBack => $this->recordOf($red, $failedJobs, $cause)));
     }
 
     private function failedJobsOf(ReviewLaneHead $red, CiState $ci): ?FailedJobsResult
@@ -74,6 +64,17 @@ final readonly class SendBackRedCi
 
             return null;
         }
+    }
+
+    private function recordOf(ReviewLaneHead $red, FailedJobsResult $failedJobs, RedCiCause $cause): RedCiSentBack
+    {
+        return new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt);
+    }
+
+    /** @param Closure(): RedCiSentBack $record */
+    private function sentBackAtomically(ReviewLaneHead $red, int $look, Closure $record): bool
+    {
+        return $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($record()));
     }
 
     // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
