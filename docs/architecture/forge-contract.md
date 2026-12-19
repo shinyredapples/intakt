@@ -157,7 +157,7 @@ A private key block already open when the selected lines start gives no excerpt,
 
 The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `countOf()` for each red look (issue #4672, part 2 of #4428; [Lanes](lanes.md#sending-red-ci-back)); any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
 
-`GitHubFailedJobs::countOf()` and `GitHubExactHeadFailedJobs` implement it through `GitHubCiJobs`, which reads through `PartIssueCalls` and which the gate evidence read below shares, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
+`GitHubFailedJobs::countOf()` and `GitHubExactHeadFailedJobs` implement it through `GitHubCiJobs`, which reads through `PartIssueCalls` and which the gate evidence read and the check durations of main below share, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
 
 A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
 
@@ -226,7 +226,9 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 - **`checkOf(project, MainCiRun)`:** the job named exactly `check` of that one attempt (`GET .../actions/runs/<id>/attempts/<attempt>/jobs`, `GitHubCiJobs::jobsOfAttempt()`), as `MainCheckDuration`: its `completed_at` and the whole seconds from `started_at` to `completed_at`. A job that timed out or failed is measured too. It is null when the attempt has no `check` job or the job was skipped (main reuses a pull request's pass), never a zero.
 - **Its failures:** an answer that is not a list of runs or jobs, a run without a positive `id` or `run_attempt`, a job of another run or attempt, a jobs listing GitHub pages, more than one `check` job, an unfinished `check` job, an unreadable moment and an end before the start are `ForgeReadFailed`.
 
-The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), before it looks at the heads, also with no open pull request. Under a per-project lock tried without waiting, it reads the jobs of each listed attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again. A failed read or append is logged as a warning and leaves the rest of the tick as it was. The status shows the recorded lines (see [Status read model](status.md)).
+The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), after the connectivity check and before it looks at the heads, also with no open pull request; an offline tick reads nothing.
+
+Under a per-project lock tried without waiting, it reads the jobs of each listed attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again. A failed read or append is logged as a warning and leaves the rest of the tick as it was. The status shows the recorded lines (see [Status read model](status.md)).
 
 Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded answers), `tests/Core/Watcher/UseCase/WatchPullRequests/MainChecksTest.php`, the two main-check tests of `WatchPullRequestsHandlerTest`, and `WatchTickOverRecordedGitHubTest`.
 
