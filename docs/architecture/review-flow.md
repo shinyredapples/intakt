@@ -915,6 +915,14 @@ The refusal itself happens in the watcher, before any round of the head opens: t
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
+## Retrying a head
+
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` reads `ReviewRounds::ofEverySpelling()` (newest first) and takes the first round whose head is that commit and whose `publishedAt()` is set, so a later round of another head or an unpublished round of the same head hides nothing. With none, the head is unpublished; otherwise its `ReviewRound::publishedStatus()` is the status.
+
+`HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
+
+The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group).
+
 ## A closed pull request
 
 A pull request merged or closed under its review gets no verdict (#5088, part 1 of #4981). The state is read afresh at two points, because the watcher's listing can be stale by the time either runs.

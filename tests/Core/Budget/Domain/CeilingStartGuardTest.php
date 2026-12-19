@@ -559,6 +559,27 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame(StartDecision::AtCeiling, $this->pooledGuard()->decide($this->account(), 0));
     }
 
+    // At 08:00 the account's 10% is behind its pace of about 15.5, while the peer's 80% read at 10:00 would put the pool far ahead and drop the short ceiling to about 43.9.
+    public function testAPeerWeeklyReadingTakenAfterTheDecisionDoesNotPaceIt(): void
+    {
+        $decidedAt = new MockClock($this->clock->now());
+        $this->read(82.0, 10.0);
+        $this->clock->sleep(7200);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(80.0, $decidedAt->now()->modify('+5 days'))));
+
+        self::assertSame(StartDecision::Start, $this->pooledGuardOn($decidedAt)->decide($this->account(), 0));
+    }
+
+    public function testTheAccountsOwnWeeklyReadingTakenAfterTheDecisionDoesNotPaceIt(): void
+    {
+        $decidedAt = new MockClock($this->clock->now());
+        $this->readWindow(UsageWindow::FiveHour, 82.0, $this->fiveHourReset());
+        $this->clock->sleep(7200);
+        $this->readWindow(UsageWindow::Weekly, 80.0, $this->weekResets);
+
+        self::assertSame(StartDecision::Start, $this->pooledGuardOn($decidedAt)->decide($this->account(), 0));
+    }
+
     public function testAPeerReadingExactlyAtItsTrustLimitStillCountsWhenTheClockMovesOnEachRead(): void
     {
         $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(60.0, $this->weekResets)));
