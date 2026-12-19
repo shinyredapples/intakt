@@ -203,7 +203,7 @@ final class CatchUpCycleHandOversTest extends KernelTestCase
     /**
      * @return array{int, int}
      */
-    private function pass(?int $confirmed = null): array
+    private function pass(int $confirmed = 0): array
     {
         $before = [$this->writesEndingIn('/comments'), $this->writesEndingIn('/statuses/'.self::HEAD)];
         $this->catchUp($confirmed)->catchUpIn('alpha');
@@ -216,7 +216,7 @@ final class CatchUpCycleHandOversTest extends KernelTestCase
         return [$this->writesEndingIn('/comments') - $before[0], $this->writesEndingIn('/statuses/'.self::HEAD) - $before[1]];
     }
 
-    private function catchUp(?int $confirmed = null): CatchUpCycleHandOvers
+    private function catchUp(int $confirmed = 0): CatchUpCycleHandOvers
     {
         return new CatchUpCycleHandOvers(self::getContainer()->get(ReviewLaneHeads::class), $this->ledger, $this->queue, $this->log, $confirmed);
     }

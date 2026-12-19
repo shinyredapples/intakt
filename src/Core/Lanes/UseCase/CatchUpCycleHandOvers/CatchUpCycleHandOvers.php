@@ -26,9 +26,9 @@ final readonly class CatchUpCycleHandOvers implements CycleHandOverCatchUp
         private Ledger $ledger,
         private MessageBusInterface $commands,
         private LoggerInterface $logger,
-        // Confirmed by the operator for the rows written before a hand-over recorded its limit; null when nobody confirmed one.
+        // Confirmed by the operator for the rows written before a hand-over recorded its limit; 0 when nobody confirmed one.
         #[Autowire(param: LanesServices::UNRECORDED_REVIEW_CYCLE_LIMIT)]
-        private ?int $unrecordedLimit,
+        private int $unrecordedLimit,
     ) {
     }
 
