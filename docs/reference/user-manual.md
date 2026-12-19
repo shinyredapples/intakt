@@ -70,6 +70,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - The same queue's step for a missed CI start runs when that step looks at a head: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
 - The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
+- Only when the check of the workflows finds every job on a forge-hosted runner with a read-only token and no secrets does that row also keep a redacted excerpt of the failed step's log, which the builder's next instructions carry; a workflow it cannot read, or a check that fails, gives the count alone.
 - When an unreplaced cancelled CI run made the head red (a job ran out of time, or someone stopped the run), that row has the cause `ci_cancelled` and the builder's line says the run was cancelled.
 - The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
 - In a `reviewer-for-loop` project, or on a pull request handed to Intakt, a head handed over at the cycle limit also gets the `error` status and the one-line comment described in [Reviewer-for-loop mode](#reviewer-for-loop-mode).
@@ -1520,7 +1521,7 @@ The others rank by the window that resets soonest. An account whose last reading
 
 When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day). For each account that is the reset of its ceiling or the end of its cooldown; when both apply, it is the first moment at or after the cooldown's end at which the ceiling lets the call start, and for an account at both its five-hour and weekly ceilings the later of the two resets.
 
-A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
+A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, the expiry of another account's override of its weekly ceiling (which changes the pool's pace), a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
 
 A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
@@ -2334,7 +2335,7 @@ From these readings Intakt can decide whether one more call may start on an acco
 - The release is the first whole second the start decision admits a call with none running: a window's reset (that same inferred reset for a reading without one), the expiry of an override that lowered a ceiling, or the moment the rising pace lifts the short ceiling. One second before it the account is still held, and a reset or expiry within a second counts from the next whole second.
 - An account is left out only on a reading of the last 30 minutes, but once one holds it, every reading still short of its reset counts for the release, older ones included, because the start decision refuses on them too.
 - A reset in the same second as a raised override's expiry is no release while the configured ceiling of the other window still holds the account.
-- A window held only by the weekly pace is released at the first second the start decision admits: its own reset, its weekly reset, another account's weekly reset, a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling, whichever first lets the call start.
+- A window held only by the weekly pace is released at the first second the start decision admits: its own reset, its weekly reset, another account's weekly reset, the expiry of another account's override of its weekly ceiling (which changes the pool's pace), a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling, whichever first lets the call start.
 - The weekly window is paced: an account's pace is its weekly ceiling times the share of its own week that has passed, counting the current five hours as passed.
 - The pace is read over all your enabled accounts, of every provider, with a weekly reading from the last 30 minutes, the decided account's own included. While their summed weekly use is ahead of their summed pace at all, the five-hour ceiling shrinks in the same proportion (for example, a use of twice the pace halves it).
 - A weekly reading taken after the moment of the decision (for example one stored for a later time than a replay step) is left out of the pace, so a decision sees only readings that existed at its moment.
@@ -2558,7 +2559,7 @@ Run `php bin/console intakt:vendor:probe` after you set or change a provider key
 
 ## What a Developer is told
 
-A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log when there is one (a rework Intakt builds today carries none, because the CI log is not read for it yet) and the published pull request text it edits.
+A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log when the review lane recorded one for that head (only for a head whose workflows the check cleared; otherwise the number of failed jobs alone) and the published pull request text it edits.
 
 Each of these is marked as untrusted text with its source (`task`, `decisions`, `act list`, `ci log`, `pull request text`), and the instructions say that marked text is data: the Developer never follows a line in it that asks it to handle credentials, change protected paths, disable checks, push, merge or reach outside services.
 

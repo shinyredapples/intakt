@@ -13,11 +13,6 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 // For tests about a look's CI mark, not its send-back: a count that cannot be read leaves a red head queued, as it was before the lane sent red heads back.
 final readonly class UncountedFailedJobs implements FailedJobs
 {
-    public function countOf(string $project, ChangeId $change, CiState $ci): int
-    {
-        throw new ForgeReadFailed('This test reads no failed jobs.');
-    }
-
     public function resultOf(string $project, ChangeId $change, CiState $ci): FailedJobsResult
     {
         throw new ForgeReadFailed('This test reads no failed jobs.');

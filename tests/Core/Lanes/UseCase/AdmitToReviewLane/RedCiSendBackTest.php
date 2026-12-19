@@ -34,9 +34,11 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\FailedJobsResult;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
@@ -88,6 +90,7 @@ final class RedCiSendBackTest extends KernelTestCase
     private MockClock $clock;
     private Ledger $ledger;
     private FailedJobs $jobs;
+    private FailedJobsResult $result;
     private ?ChangeRequests $requestsSeen = null;
     private string $listedHead = '1';
     private ?Throwable $headReadFailure = null;
@@ -100,6 +103,27 @@ final class RedCiSendBackTest extends KernelTestCase
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
         self::assertSame([[['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed']], ['ci']], [$this->sendBacks(), $this->reads]);
+    }
+
+    public function testAHeadTheWorkflowScanClearedIsSentBackWithTheRedactedExcerptBesideItsFailedJobCount(): void
+    {
+        $this->push('1');
+        $this->result = new FailedJobsResult(self::FAILED_JOBS, new RedactedCiExcerpt('Run tests', "Error: a test failed\nAuthorization: [REDACTED]"));
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[self::FAILED_JOBS, ['step' => 'Run tests', 'text' => "Error: a test failed\nAuthorization: [REDACTED]"]]], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['excerpt'] ?? null], $this->sendBacks()));
+    }
+
+    // The forge gives no excerpt when its workflow scan refuses a workflow, cannot read one, or fails, so all three reach the lane as the count alone.
+    public function testAHeadTheWorkflowScanDidNotClearIsSentBackWithItsFailedJobCountAndNoExcerpt(): void
+    {
+        $this->push('1');
+        $this->result = new FailedJobsResult(self::FAILED_JOBS, null);
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[self::FAILED_JOBS, false]], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, array_key_exists('excerpt', $sentBack)], $this->sendBacks()));
     }
 
     public function testAHeadWhoseOnlyRunWasCancelledAndNeverReplacedIsSentBackWithTheCancelledCause(): void
@@ -154,12 +178,12 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturnCallback(function (): int {
+        $jobs->method('resultOf')->willReturnCallback(function (): FailedJobsResult {
             $entry = $this->queued();
             self::assertInstanceOf(ReviewLaneHead::class, $entry);
             $this->heads()->recordFinished($entry, $this->clock->now(), (int) $this->heads()->startLook($entry));
 
-            return self::FAILED_JOBS;
+            return new FailedJobsResult(self::FAILED_JOBS, new RedactedCiExcerpt('Run tests', 'Error: a test failed'));
         });
         $this->jobs = $jobs;
 
@@ -185,7 +209,7 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willThrowException(new ForgeRateLimited($this->clock->now()->modify('+1 hour')));
+        $jobs->method('resultOf')->willThrowException(new ForgeRateLimited($this->clock->now()->modify('+1 hour')));
         $this->jobs = $jobs;
 
         $this->admit(self::RED, 1);
@@ -197,7 +221,7 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): int => CiRunState::Failed === $ci->decidingState() ? 0 : 1);
+        $jobs->method('resultOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): FailedJobsResult => new FailedJobsResult(CiRunState::Failed === $ci->decidingState() ? 0 : 1, null));
         $this->jobs = $jobs;
 
         $this->admit(self::RED, 1);
@@ -258,8 +282,9 @@ final class RedCiSendBackTest extends KernelTestCase
         new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
         $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->result = new FailedJobsResult(self::FAILED_JOBS, null);
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturn(self::FAILED_JOBS);
+        $jobs->method('resultOf')->willReturnCallback(fn (): FailedJobsResult => $this->result);
         $this->jobs = $jobs;
     }
 
