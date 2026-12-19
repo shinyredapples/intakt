@@ -1828,7 +1828,9 @@ A head that a push moved on before Intakt read the pull request again waits for 
 
 `php bin/console intakt:review:retry <change> [<head>]` asks for a fresh review round on the current head of an open watched pull request. The build loop and the operator call it. `<change>` is the pull request's address as the forge lists it (`https://github.com/<owner>/<repo>/pull/<n>` on GitHub). `<head>`, the full commit hash, is optional; when given, it must be the current head.
 
-The head may be retried only while it has no published verdict, or while its newest published verdict is the status `error`. A head whose newest publication is `success`, `failure` or `pending`, or a publication from before Intakt kept its status, is refused with that reason and exit code 1. So is a change no watched project lists as open, one two projects list, a head that is not the current one, and a moment when that project's listing runs (try again).
+The head may be retried only while it has no published verdict, or while its newest published verdict is the status `error`. A head whose newest publication is `success`, `failure` or `pending`, or a publication from before Intakt kept its status, is refused with that reason and exit code 1.
+
+It also refuses, with exit code 1, a change no watched project lists as open, one two projects list, a head that is not the current one, and a moment when that project's listing runs (try again).
 
 The command then runs one watcher tick of the project. The fresh round passes every check a new head passes: CI, the boot check, the budget, the review lane (a handed-over head stays with the Maintainer), the review cycles and a free review slot. It is no approval. When the tick starts the round, the command prints `Started review round <id> on head <head> of <change> (project <project>).`
 
