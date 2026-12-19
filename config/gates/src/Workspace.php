@@ -15,7 +15,7 @@ final readonly class Workspace
     private const string IMPORTED_SERVICES = '/services.yaml';
     private const string SCRIPTS = 'bin/';
     // Because main runs the pass for every `bin/` change, an edit to a script no gate test uses skips it only beside paths whose checks run on every check anyway (#5247, outside review of round 6): the README and the direct pages of the two prose folders with their docs lists, which the docs gate reads, and the direct page tests, which the ordinary PHPUnit pass runs. Any other path beside it runs the pass. Review this list whenever the gate tests change.
-    public const string COMPANIONS = '~^(?:README\.md|docs/(?:architecture|reference)/[^/]+\.md|ratchet/docs/docs/(?:architecture|reference)/[^/]+\.md\.json|tests/JourneyPage/[^/]+\.php)$~';
+    public const string COMPANIONS = '~^(?:README\.md|docs/(?:architecture|reference)/[^/]+\.md|ratchet/docs/docs/(?:architecture|reference)/[^/]+\.md\.json|tests/JourneyPage/[^/]+\.php)\z~';
 
     private Scope $scope;
 
@@ -119,7 +119,10 @@ final readonly class Workspace
             return true;
         }
 
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]) || $this->changesScriptListing($mergeBase) || $this->changesAScriptBesideOtherWork($mergeBase);
+        // Because reading the changed paths hashes every tracked file, the three questions share one read.
+        $paths = $this->scope->changedPaths($mergeBase);
+
+        return self::changesAnyOf($paths, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]) || $this->changesScriptListing($mergeBase, $paths) || self::changesAScriptBesideOtherWork($paths);
     }
 
     public function baseTip(): ?string
@@ -209,7 +212,7 @@ final readonly class Workspace
 
     private function changesWhatEveryPhpFileDependsOn(string $mergeBase): bool
     {
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::CONTAINER_CONFIGURATION]) || $this->changesImportedServices($mergeBase);
+        return self::changesAnyOf($this->scope->changedPaths($mergeBase), [...self::GATE_DEFINITIONS, ...self::CONTAINER_CONFIGURATION]) || $this->changesImportedServices($mergeBase);
     }
 
     private function changesImportedServices(string $mergeBase): bool
@@ -225,11 +228,12 @@ final readonly class Workspace
     }
 
     /**
+     * @param list<string> $paths
      * @param list<string> $entries
      */
-    private function changesAnyOf(string $mergeBase, array $entries): bool
+    private static function changesAnyOf(array $paths, array $entries): bool
     {
-        foreach ($this->scope->changedPaths($mergeBase) as $path) {
+        foreach ($paths as $path) {
             foreach ($entries as $entry) {
                 if (self::matches($path, $entry)) {
                     return true;
@@ -251,10 +255,11 @@ final readonly class Workspace
     }
 
     // Because main ran the pass for a script edit beside any other change, such a mix keeps it unless every other path is a companion (see COMPANIONS).
-    private function changesAScriptBesideOtherWork(string $mergeBase): bool
+    /**
+     * @param list<string> $paths
+     */
+    private static function changesAScriptBesideOtherWork(array $paths): bool
     {
-        $paths = $this->scope->changedPaths($mergeBase);
-
         if (!array_any($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS))) {
             return false;
         }
@@ -263,9 +268,12 @@ final readonly class Workspace
     }
 
     // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
-    private function changesScriptListing(string $mergeBase): bool
+    /**
+     * @param list<string> $paths
+     */
+    private function changesScriptListing(string $mergeBase, array $paths): bool
     {
-        $scripts = array_filter($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, self::SCRIPTS));
+        $scripts = array_filter($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS));
 
         if ([] === $scripts) {
             return false;
