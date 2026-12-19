@@ -165,7 +165,7 @@ final class WorkspaceTest extends SandboxTestCase
      */
     public static function scriptEditsBesideOtherWork(): iterable
     {
-        // The outside review's case: main runs the pass for the script edit, and HighlightsRepositoryRowsTest fails the fragment.
+        // Because main runs the pass for the script edit and HighlightsRepositoryRowsTest fails this fragment (outside review of #5250), skipping it would be weaker than main.
         yield 'a highlight fragment' => [['docs/highlights.d/1616-remove-shadow-mode.md']];
         yield 'a source file' => [['src/Core/Report/Domain/Report.php']];
         yield 'a page in a deeper prose folder' => [['docs/architecture/deeper/page.md']];
@@ -190,7 +190,7 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertTrue($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
-    // The paths #5190 changed beside `bin/pages`: their checks run on every check, so the mix skips the pass.
+    // Because the paths #5190 changed beside its pages script are all checked on every check, the mix skips the pass.
     public function testAScriptEditBesideCompanionsLeavesTheGateTestsOut(): void
     {
         $sandbox = $this->branchOffABase('pages');

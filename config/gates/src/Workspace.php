@@ -254,19 +254,6 @@ final readonly class Workspace
         return str_starts_with($path, $entry);
     }
 
-    // Because main ran the pass for a script edit beside any other change, such a mix keeps it unless every other path is a companion (see COMPANIONS).
-    /**
-     * @param list<string> $paths
-     */
-    private static function changesAScriptBesideOtherWork(array $paths): bool
-    {
-        if (!array_any($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS))) {
-            return false;
-        }
-
-        return array_any($paths, static fn (string $path): bool => !str_starts_with($path, self::SCRIPTS) && 1 !== preg_match(self::COMPANIONS, $path));
-    }
-
     // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
     /**
      * @param list<string> $paths
@@ -289,6 +276,19 @@ final readonly class Workspace
         $onBase = explode("\0", $atBase->output);
 
         return array_any($scripts, fn (string $path): bool => !in_array($path, $onBase, true) || !file_exists($this->root.'/'.$path));
+    }
+
+    // Because main ran the pass for a script edit beside any other change, such a mix keeps it unless every other path is a companion (see COMPANIONS).
+    /**
+     * @param list<string> $paths
+     */
+    private static function changesAScriptBesideOtherWork(array $paths): bool
+    {
+        if (!array_any($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS))) {
+            return false;
+        }
+
+        return array_any($paths, static fn (string $path): bool => !str_starts_with($path, self::SCRIPTS) && 1 !== preg_match(self::COMPANIONS, $path));
     }
 
     /**
