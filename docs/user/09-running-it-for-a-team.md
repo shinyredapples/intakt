@@ -74,9 +74,9 @@ An account without a reading from the last 30 minutes comes after every account 
 
 When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
 
-The weekly pace looks at all your accounts together, so a five-hour window held back only by that pace is free at the first moment Intakt would let it start. The pace uses only weekly readings that were already taken at the moment of the decision, so in a day replay a reading from later in the day does not change an earlier step.
+The weekly pace looks at all your accounts together, counting readings taken by the decision. A five-hour window held back only by that pace is free at the first moment Intakt would let it start.
 
-To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
+To see the order Intakt would pick on a day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, say by a rate limit, the reviewer moves to the next account as before.
 
 Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. Each measured window shows as a bar; an API key shows its estimated cost today and this week, or "unknown".
 
