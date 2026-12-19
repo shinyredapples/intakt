@@ -178,9 +178,7 @@ final class RetryReviewCommandTest extends KernelTestCase
             $this->recordPullRequest('success', $moved);
         });
 
-        $this->expectExceptionMessageMatches('/^The head of 12 is [0-9a-f]{40}, not '.$this->head.', so no round starts\.$/');
-
-        $retry->retry(self::CHANGE, null);
+        self::assertMatchesRegularExpression('/^The head of 12 is [0-9a-f]{40}, not '.$this->head.', so no round starts\.$/', $this->refusalOf($retry));
     }
 
     // Forced order, because the forge must close the pull request after the command read the recorded listing and before the tick lists it again.
@@ -188,9 +186,7 @@ final class RetryReviewCommandTest extends KernelTestCase
     {
         $retry = $this->retryReviewBeforeTheTick(fn () => new Filesystem()->dumpFile($this->recording, json_encode(['pulls' => [], 'workflow_runs' => []], JSON_THROW_ON_ERROR)));
 
-        $this->expectExceptionMessage('No watched project lists 12 as an open pull request, so no round starts.');
-
-        $retry->retry(self::CHANGE, null);
+        self::assertSame('No watched project lists 12 as an open pull request, so no round starts.', $this->refusalOf($retry));
     }
 
     // A running round still holds its review slot and may still publish, so a fresh round must not take its row.
@@ -324,14 +320,19 @@ final class RetryReviewCommandTest extends KernelTestCase
 
     private function assertRefusedByAVerdictPublishedSince(RetryReview $retry): void
     {
+        self::assertStringContainsString('was published before the fresh round could start', $this->refusalOf($retry));
+        self::assertSame([$this->first, 1, false], [$this->roundOfTheHead(), $this->storedRounds(), $this->storedRound()->retryWasRequested()]);
+    }
+
+    private function refusalOf(RetryReview $retry): string
+    {
         try {
             $retry->retry(self::CHANGE, null);
-            self::fail('A retry whose head got a verdict meanwhile must be refused.');
         } catch (ReviewRetryRefused $refused) {
-            self::assertStringContainsString('was published before the fresh round could start', $refused->getMessage());
+            return $refused->getMessage();
         }
 
-        self::assertSame([$this->first, 1, false], [$this->roundOfTheHead(), $this->storedRounds(), $this->storedRound()->retryWasRequested()]);
+        self::fail('The retry must be refused.');
     }
 
     private function roundOfTheHead(): string
