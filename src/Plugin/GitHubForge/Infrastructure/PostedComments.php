@@ -71,11 +71,8 @@ final readonly class PostedComments
         $ids = [];
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             $comments = $this->page($address, $page);
-            foreach ($comments as $posted) {
-                if ($this->isOwnCommentWith($posted, $marker) && !$this->reads($posted, self::marked($comment, $marker))) {
-                    $ids[] = $this->idOf($posted);
-                }
-            }
+            $others = array_filter($comments, fn (mixed $posted): bool => $this->isOwnCommentWith($posted, $marker) && !$this->reads($posted, self::marked($comment, $marker)));
+            $ids = [...$ids, ...array_map($this->idOf(...), array_values($others))];
 
             if (count($comments) < self::PAGE_SIZE) {
                 return $ids;

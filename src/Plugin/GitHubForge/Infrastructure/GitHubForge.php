@@ -201,10 +201,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
      */
     private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $bodies): void
     {
-        // Only when nothing is posted, because a comment found by its marker may be an earlier hand-over's of the same head, at another limit.
-        if ([] === $bodies) {
-            $this->handOverComments->rewriteWhereStale($address, $verdict, sprintf(self::VERDICT_MARKER, $verdict->token->value));
-        }
+        // Before any post, because a comment found by its marker may be an earlier hand-over's of the same head, at another limit.
+        $this->handOverComments->rewriteWhereStale($address, $verdict, sprintf(self::VERDICT_MARKER, $verdict->token->value));
 
         foreach ($bodies as $body) {
             $this->post($address->issuePath().'/comments', ['body' => $body]);

@@ -85,8 +85,7 @@ final class PostedCommentsTest extends TestCase
     {
         $older = ['body' => "An older text.\n\n".self::MARKER, 'performed_via_github_app' => ['id' => self::APP_ID]];
 
-        $this->expectException(ForgeWriteFailed::class);
-        $this->expectExceptionMessage('without an id');
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub listed a hand-over comment without an id, so it cannot be brought to the current text.'));
         $this->comments($this->listing([1 => [$older]]))->postedWithAnotherText($this->address(), self::MARKER, self::COMMENT);
     }
 

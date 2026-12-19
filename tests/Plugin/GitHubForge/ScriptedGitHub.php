@@ -307,26 +307,26 @@ final class ScriptedGitHub
             $this->comments[] = [...$payload, 'id' => count($this->comments) + 1, 'performed_via_github_app' => ['id' => (int) self::APP_ID]];
         }
 
-        // Before the pull request's own PATCH below, because an edited comment leaves the pull request's text alone.
-        if ('PATCH' === $method && 1 === preg_match('~/issues/comments/(\d+)$~', $url, $comment)) {
-            $this->comments[(int) $comment[1] - 1]['body'] = $payload['body'] ?? null;
-
-            return $this->created($method, $url);
-        }
-
         if (1 === preg_match('~/statuses/([0-9a-f]+)$~', $url, $commit)) {
             $this->statuses[$commit[1]][] = $payload;
         }
 
         if ('PATCH' === $method && isset($payload['body'])) {
-            $this->patched($payload['body']);
+            $this->patched($url, $payload['body']);
         }
 
         return $this->created($method, $url);
     }
 
-    private function patched(mixed $body): void
+    // A comment's edit first, because it leaves the pull request's text alone.
+    private function patched(string $url, mixed $body): void
     {
+        if (1 === preg_match('~/issues/comments/(\d+)$~', $url, $comment)) {
+            $this->comments[(int) $comment[1] - 1]['body'] = $body;
+
+            return;
+        }
+
         if (null === $this->pull) {
             return;
         }
