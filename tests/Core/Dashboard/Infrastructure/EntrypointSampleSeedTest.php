@@ -1137,7 +1137,7 @@ final class EntrypointSampleSeedTest extends TestCase
         $filesystem = new Filesystem();
         $filesystem->dumpFile($probe.'/php', "#!/bin/bash\necho \"php \$*\" >> \"\$CALLS.probe\"\n");
         $filesystem->dumpFile($probe.'/curl', "#!/bin/bash\necho \"curl \$*\" >> \"\$CALLS.probe\"\n");
-        $filesystem->dumpFile($folder.'/php', "#!/bin/bash\nif [[ \$* == *cache:warmup* ]]; then\n    status=0\n    PATH=".escapeshellarg($probe).":\$PATH bash ".escapeshellarg(dirname(__DIR__, 4).'/docker/healthcheck.sh')." >/dev/null 2>&1 || status=\$?\n    echo \"the health check during the warmup ended with \$status\" >> \"\$CALLS.during-warmup\"\nfi\nexec ".escapeshellarg($this->stubPrograms().'/php')." \"\$@\"\n");
+        $filesystem->dumpFile($folder.'/php', "#!/bin/bash\nif [[ \$* == *cache:warmup* ]]; then\n    status=0\n    PATH=".escapeshellarg($probe).':$PATH bash '.escapeshellarg(dirname(__DIR__, 4).'/docker/healthcheck.sh')." >/dev/null 2>&1 || status=\$?\n    echo \"the health check during the warmup ended with \$status\" >> \"\$CALLS.during-warmup\"\nfi\nexec ".escapeshellarg($this->stubPrograms().'/php')." \"\$@\"\n");
         $filesystem->chmod([$probe.'/php', $probe.'/curl', $folder.'/php'], 0755);
 
         return $folder;
