@@ -1887,6 +1887,8 @@ Intakt keeps one status label on each open pull request that has a round. `statu
 
 It also means a rework run of the version the pull request is listed at now parked a question for you, whatever round state or CI the pull request has.
 
+A Code reviewer reports an Evidence item the task leaves to you (`(owner)` or `(owner provides)`) with a requirement that starts with `Needs the owner:`. Intakt stores such a finding as yours (`fixable_by: owner`) whatever the reviewer wrote, keeps its severity, and keeps that routing on a repeat that drops the marker. A P1 or P2 of this kind puts the pull request in Waiting on you; it is no send-back.
+
 Only removing that question (a later run of the issue whose build job passes) or a newer run's question that names no head or another head ends the wait, and the next watcher pass moves the label and the card on, on the same version. A newer rework of the same version that asks again keeps it waiting. Answering on the issue is planned.
 
 A protected head waits on you until your `approve <sha>` comment naming it, given after Intakt's review comment, is read: the watcher pass that reads it moves the label and the card on, on the same version, to `status:in-review` and Done. A newer version listed ends the wait too.
@@ -3242,7 +3244,7 @@ Its current head needs a failed CI run of this pull request (the newest run of e
 
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 
-The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
+The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet. A review whose act list holds only findings you settle (at least one P1 or P2 with `fixable_by: owner` and nothing for the builder) asks the builder for nothing: it waits on you, so the request ends as `nothing_to_rework` unless CI is red.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
 
@@ -3254,7 +3256,7 @@ It prints `rework accepted: run <n> of 3`, then the input line and the steps bel
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
-The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the act list of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it; only the entries the builder can fix, `fixable_by: developer`, one per place, P1 first, then P2, then P3), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 

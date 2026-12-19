@@ -949,6 +949,16 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
 
+## Rework feedback
+
+A send-back carries only what the builder can act on its branch: the judge's act list and the published pull request text ([The builder input](build-rework.md#the-builder-input)).
+
+- **The act list.** `StoredHeadActList` reads the act list of the head's latest judged round, one entry per place and cause across reviewers (`OnePerPlace`). `Review/Domain/BuilderFeedback::actListOf()` keeps the entries with `fixable_by` `developer` and orders them P1, P2, P3, in panel order within a severity.
+- **Owner evidence.** A Code reviewer reports a missing Evidence item the task leaves to the owner with a requirement that starts with `Needs the owner:` (`Finding::NEEDS_THE_OWNER`). `ReviewWithReviewerHandler` applies `Domain/OwnerEvidence` on every lane, so the stored finding is the owner's with its severity kept. A repeat of such an open finding keeps that routing, also without the marker.
+- **No send-back for the owner.** `StoredChangeRequests::areAskedOn()` answers no for a round whose act list holds no builder entry and an owner P1 or P2 (`BuilderFeedback::waitsOnlyOnTheOwner()`). Its publication records open owner findings, so the pull request reads `waiting-on-you` and shows as a Needs-you card.
+
+Tests: `BuilderFeedbackTest`, `OwnerEvidenceTest`, `StoredHeadActListTest::testTheActListHoldsOnlyWhatTheBuilderCanActOnWithTheP1First`, `StoredChangeRequestsTest::testARoundAskingOnlyForEvidenceTheOwnerProvidesSendsNothingBack`, `TechnicalWriterLaneTest::testACodeReviewersFindingThatNeedsTheOwnerIsRecordedAsTheOwnersWithItsSeverity` and `PublishVerdictTest::testAFindingThatNeedsTheOwnerRecordsOpenOwnerFindingsSoTheHeadWaitsOnTheOwner`.
+
 ## A published verdict
 
 A round records when the forge took its verdict (issue #3899, part 1 of #3879). `PublishVerdictHandler` calls `ReviewRounds::recordPublication()` only after `ForgeWrites::publishVerdict()` returned true for a verdict that is no `HeadStatus::Error`.

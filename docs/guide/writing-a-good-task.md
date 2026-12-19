@@ -107,7 +107,7 @@ Evidence only you or Intakt itself can produce is marked `(owner provides)`. It 
 | a call against `MockPlatformFactory` with a `ScriptedResponse`, or a recorded `HttpCassette` | a run on your own install |
 | the diff, for a change to documentation only | |
 
-An item marked `(owner provides)` still belongs in the list: it tells reviewers what you check before the merge.
+An item marked `(owner provides)` still belongs in the list: it tells reviewers what you check before the merge. When a reviewer finds such an item missing, the pull request waits on you (the Waiting on you column) instead of going back to the Developer.
 
 Planned: when the Tech lead sizes a task, it also checks each evidence item against the [Definition of Ready](#definition-of-ready). If one is something the Developer can't produce and it isn't marked `(owner provides)`, the task comes back to you with one comment naming those items, before any build starts. Fix the item or add the mark, and the task goes on. A marked item is listed for you, and Intakt's reviewers never send the work back for it.
 
