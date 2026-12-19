@@ -1294,6 +1294,14 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([HeadStatus::Success, OwnerFindings::Open], $this->recordedPublication($roundId));
     }
 
+    // Written for the builder, as a reviewer may, so the owner routing the reviewer step gives it decides what the publication records.
+    public function testAFindingThatNeedsTheOwnerRecordsOpenOwnerFindingsSoTheHeadWaitsOnTheOwner(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(new Finding('O1', Severity::P2, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Developer, false, Finding::NEEDS_THE_OWNER.' E2', null))]);
+
+        self::assertSame([HeadStatus::Failure, OwnerFindings::Open], $this->recordedPublication($roundId));
+    }
+
     /**
      * @param Closure(self, string): void $upgrade
      */
