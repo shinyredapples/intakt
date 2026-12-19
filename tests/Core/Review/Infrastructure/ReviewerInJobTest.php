@@ -176,7 +176,7 @@ final class ReviewerInJobTest extends TestCase
     // How the CLI reports a refresh the job's egress refused, which reads as a lost login by itself.
     private const string REFRESH_NOT_REACHED = 'Your access token could not be refreshed because the token endpoint could not be reached.';
 
-    private const string CODEX_LOGIN ='{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
+    private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 
     private string $folder = '';
 
