@@ -995,11 +995,11 @@ A round whose `verdicts_stale` is set keeps its stored status and owner findings
 
 The recovery ignores the stale mark too, so an upgraded round waits the same way (`PublishVerdictTest::testTheRecoveryKeepsTheOpenOwnerFindingsOfAStaleRoundUntilItsWithdrawalIsTaken`). A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
 
-The status, the label and the board read the owner findings and the protected-head ask too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below).
+The status, the label and the board read the owner findings and the protected-head ask too: while a round's open owner findings wait at the listed head, the shared status is waiting on you, as it is while a parked question waits at that head (see `StoredLatestRoundStatus` below).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
-`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `published_status`, `published_status_at`, `published_at`, `published_owner_findings` and `published_owner_findings_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
+`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `published_status`, `published_status_at`, `published_at`, `published_owner_findings` and `published_owner_findings_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It also reads the project's parked questions ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). It writes nothing. A change with no round has none (`null`).
 
 `LatestRoundStatus::ofRound(project, change, round)` gives the same status only when `round` is the id of that latest round, and `null` otherwise (also for a value that is no round id), so the dashboard never shows a newer round's status on a card read from an older ledger snapshot. For a decided round:
 
@@ -1013,6 +1013,8 @@ No ask for the listed head (a replacement head, or an ask the ledger never took)
 
 In the next watcher pass, `OwnerApprovedHeads` asks the forge whether the owner approved the ask's round at the listed head (as for owner findings, also when both are open on one head, each by its own round), records the line under the publication lock, and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
 
+A parked question comes first of all, before the round's state (issue #5178): when a question `Build\Contract\ParkedQuestions` holds for the project names the pull request and the head the newest listing holds (its `PullRequestHead`, which only a rework run sets), the status is `ReviewStatus::WaitingOnYou`, also for a round not judged yet and over red CI. Clearing the row, or a replacement naming no head or another head, ends the wait ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
+
 Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isListedHeadRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes next (issue #4933): without open owner findings at the listed head, a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
@@ -1023,7 +1025,7 @@ The ledger keeps a line's time to the second, so only append order tells a red l
 
 So a newer pending line or queued round, even in the same second, replaces the red one, a failed boot replaces nothing, and a red line from before the round opened does not count, even in the same second.
 
-Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
+Without a parked question at the listed head, every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
 
 Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
 
@@ -1052,6 +1054,8 @@ In `PublishVerdictTest`, a published approval and a published request for change
 In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
+
+The same test covers parked questions (#5178): one on the listed head waits before the first judged round and over red CI, one of a first build, another head, pull request 70, another project or an unlisted pull request does not, and clearing it, a replacement head or a replacement naming no head or another head ends the wait while a same-head replacement keeps it.
 
 The same test covers a protected ask at the listed head (waiting on you, approved by the owner's approval of its round and not by one of another head or round, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
 
