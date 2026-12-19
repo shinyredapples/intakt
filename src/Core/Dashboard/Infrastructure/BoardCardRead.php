@@ -51,6 +51,19 @@ final readonly class BoardCardRead
         return new Board($this->now, array_map(static fn (Review $card): Review => $completed[spl_object_id($card)] ?? $card, $this->cards), $this->tasks);
     }
 
+    // The given cards of board() with their reviewers and the panel's decision, neither priced nor marked, so a project card can word an outcome and name who works without reading a usage row.
+    /**
+     * @param list<Review> $cards
+     *
+     * @return list<Review>
+     */
+    public function withReviewers(array $cards): array
+    {
+        $this->rows->readReviewersOf($cards);
+
+        return $this->rounds->withHistory($cards);
+    }
+
     /**
      * @param list<Review> $cards
      *

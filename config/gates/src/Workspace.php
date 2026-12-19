@@ -7,12 +7,15 @@ namespace Intakt\Gates;
 final readonly class Workspace
 {
     private const array DEFAULT_BASES = ['origin/main', 'main'];
-    private const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
-    // Because the gate tests also read these: the CI image and workflows, the showcase script, the executables and the forge's copy of the hardened git call.
-    private const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/', 'src/Core/Git/'];
+    public const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
+    // Because the gate tests also read these: the CI image and workflows, the showcase script, the forge's copy of the hardened git call and only the executables the gate tests or gates read or run, so an edit to another script skips the pass (WorkspaceTest fails when gate code names a script missing here).
+    public const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/check-result', 'bin/console', 'bin/highlights', 'bin/instance', 'bin/probe', 'src/Core/Git/'];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
     private const string IMPORTED_SERVICES = '/services.yaml';
+    private const string SCRIPTS = 'bin/';
+    // Because main runs the pass for every `bin/` change, an edit to a script no gate test uses skips it only beside paths whose checks run on every check anyway (#5247, outside review of round 6): the README and the direct pages of the two prose folders with their docs lists, which the docs gate reads, and the direct page tests, which the ordinary PHPUnit pass runs. Any other path beside it runs the pass. Review this list whenever the gate tests change.
+    public const string COMPANIONS = '~^(?:README\.md|docs/(?:architecture|reference)/[^/]+\.md|ratchet/docs/docs/(?:architecture|reference)/[^/]+\.md\.json|tests/JourneyPage/[^/]+\.php)\z~';
 
     private Scope $scope;
 
@@ -116,7 +119,10 @@ final readonly class Workspace
             return true;
         }
 
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]);
+        // Because reading the changed paths hashes every tracked file, the three questions share one read.
+        $paths = $this->scope->changedPaths($mergeBase);
+
+        return self::changesAnyOf($paths, [...self::GATE_DEFINITIONS, ...self::GATE_TEST_INPUTS]) || $this->changesScriptListing($mergeBase, $paths) || self::changesAScriptBesideOtherWork($paths);
     }
 
     public function baseTip(): ?string
@@ -206,7 +212,7 @@ final readonly class Workspace
 
     private function changesWhatEveryPhpFileDependsOn(string $mergeBase): bool
     {
-        return $this->changesAnyOf($mergeBase, [...self::GATE_DEFINITIONS, ...self::CONTAINER_CONFIGURATION]) || $this->changesImportedServices($mergeBase);
+        return self::changesAnyOf($this->scope->changedPaths($mergeBase), [...self::GATE_DEFINITIONS, ...self::CONTAINER_CONFIGURATION]) || $this->changesImportedServices($mergeBase);
     }
 
     private function changesImportedServices(string $mergeBase): bool
@@ -222,19 +228,67 @@ final readonly class Workspace
     }
 
     /**
-     * @param list<string> $prefixes
+     * @param list<string> $paths
+     * @param list<string> $entries
      */
-    private function changesAnyOf(string $mergeBase, array $prefixes): bool
+    private static function changesAnyOf(array $paths, array $entries): bool
     {
-        foreach ($this->scope->changedPaths($mergeBase) as $path) {
-            foreach ($prefixes as $prefix) {
-                if (str_starts_with($path, $prefix)) {
+        foreach ($paths as $path) {
+            foreach ($entries as $entry) {
+                if (self::matches($path, $entry)) {
                     return true;
                 }
             }
         }
 
         return false;
+    }
+
+    // Because script names share beginnings (`bin/check` and `bin/check-result`), a listed script matches only itself; a folder and every other entry match as a prefix, as before.
+    private static function matches(string $path, string $entry): bool
+    {
+        if (str_starts_with($entry, self::SCRIPTS) && !str_ends_with($entry, '/')) {
+            return $path === $entry;
+        }
+
+        return str_starts_with($path, $entry);
+    }
+
+    // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
+    /**
+     * @param list<string> $paths
+     */
+    private function changesScriptListing(string $mergeBase, array $paths): bool
+    {
+        $scripts = array_filter($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS));
+
+        if ([] === $scripts) {
+            return false;
+        }
+
+        $atBase = $this->git(['ls-tree', '-r', '--name-only', '-z', $mergeBase, '--', self::SCRIPTS]);
+
+        // Because a listing that cannot be read cannot show a script is unchanged, it runs the pass.
+        if (!$atBase->succeeded()) {
+            return true;
+        }
+
+        $onBase = explode("\0", $atBase->output);
+
+        return array_any($scripts, fn (string $path): bool => !in_array($path, $onBase, true) || !file_exists($this->root.'/'.$path));
+    }
+
+    // Because main ran the pass for a script edit beside any other change, such a mix keeps it unless every other path is a companion (see COMPANIONS).
+    /**
+     * @param list<string> $paths
+     */
+    private static function changesAScriptBesideOtherWork(array $paths): bool
+    {
+        if (!array_any($paths, static fn (string $path): bool => str_starts_with($path, self::SCRIPTS))) {
+            return false;
+        }
+
+        return array_any($paths, static fn (string $path): bool => !str_starts_with($path, self::SCRIPTS) && 1 !== preg_match(self::COMPANIONS, $path));
     }
 
     /**

@@ -325,7 +325,6 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     {
         $lockFreeDuringRead = null;
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
         $ledger->method('readOfKindsMentioning')->willReturnCallback(function () use (&$lockFreeDuringRead): RecordedEvents {
             $lockFreeDuringRead = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL) instanceof LockInterface;
 
@@ -349,8 +348,9 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     {
         $handedOver = new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD], JSON_THROW_ON_ERROR));
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readOfKind')->willReturn(new RecordedEvents([new RecordedEvent(Uuid::v7(), $handedOver, new DateTimeImmutable('2026-12-18T10:00:00Z'))]));
-        $ledger->method('readOfKindsMentioning')->willReturnCallback(fn (Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents => $this->claims->readOfKindsMentioning($texts, ...$kinds));
+        $ledger->method('readOfKindsMentioning')->willReturnCallback(fn (Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents => [LedgerEventKind::ChangeHandedToIntakt] === $kinds
+            ? new RecordedEvents([new RecordedEvent(Uuid::v7(), $handedOver, new DateTimeImmutable('2026-12-18T10:00:00Z'))])
+            : $this->claims->readOfKindsMentioning($texts, ...$kinds));
         $this->ledger = $ledger;
 
         $this->handler([])($this->handOver());
@@ -434,8 +434,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => 6];
         $claim = new RecordedEvent(Uuid::fromString(self::LEGACY_CLAIM), new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, json_encode($payload, JSON_THROW_ON_ERROR), 'alpha'), new DateTimeImmutable('2026-12-01T09:30:00Z'));
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readOfKind')->willReturn(new RecordedEvents([]));
-        $ledger->method('readOfKindsMentioning')->willReturn(new RecordedEvents([$claim]));
+        $ledger->method('readOfKindsMentioning')->willReturnCallback(static fn (Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents => new RecordedEvents(in_array(LedgerEventKind::ReviewCyclesHandedOver, $kinds, true) ? [$claim] : []));
 
         return $ledger;
     }
