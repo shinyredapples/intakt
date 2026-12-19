@@ -85,7 +85,7 @@ The ledger names a fallback's model and the one it stood in for ([details](../re
 
 ## Reading the cost
 
-Every review page shows the tokens and the cost of each round. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
+Every review page shows the tokens and the cost of each round. Intakt reads only that round's calls to count them, however long your install has run. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
 
 1. Open the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
 2. Under `budget.prices`, add each model with its `input` and `output` price.

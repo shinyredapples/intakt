@@ -118,7 +118,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It prices only the rounds of the review asked for on a review page and in a judged round's live update, the rounds of the cards the board page and its push show (#4858), every round on the Projects page and the Trends page, and none for the lists (tests `MercureRoundUpdatesTest`, `LedgerReviewsTest`).
 
-  Pricing a review page's rounds scans the usage rows once, decoding and pricing one call's ending at a time and skipping the endings of calls no asked round started (test `RoundLedgerReadingTest`); the token totals (`LedgerTokens`) come from the same rows, and the session summary (`StoredSessionSummaries`, through `costOf()`) does its own read.
+  Pricing a review page's rounds scans the usage rows once, decoding and pricing one call's ending at a time and skipping the endings of calls no asked round started (test `RoundLedgerReadingTest`); the token totals (`LedgerTokens`) come from the same rows, and the session summary (`StoredSessionSummaries`, through `costOf()`) does its own reads, which fetch only that round's usage rows ([Round cost](round-cost.md)).
 
   `ReviewedRound::$cost` is shown in the round's token table; `Review::cost()` adds the rounds with `Cost::plus()` for the header's meta line. Both read through `Cost::reading()`, the one wording: `0.0459 USD`, `less than 0.0001 USD`, or `unknown, no price for <models>` when a call's model has no price (`unknown` when a call's usage has no input tokens), never 0 ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md)).
 
