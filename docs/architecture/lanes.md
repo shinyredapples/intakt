@@ -753,7 +753,7 @@ It is routed to the `async` transport (`config/packages/messenger.yaml`), so it 
 
 `Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverHandler` publishes only where a verdict would be published (`PublishedReviews::arePublishedFor()`: a `reviewer-for-loop` project or a pull request handed to Intakt). It holds the change's publication lock (`ChangePublications::whileHeld()`, refused for Messenger to retry while busy).
 
-**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::limitToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
+**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::toPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
 
 A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
 
@@ -763,9 +763,11 @@ A recorded limit below 1 writes nothing too, with its own warning, since a recor
 
 It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
 
-The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, so a redelivery finds the posted comment, one the previous release posted included, and never posts a second one.
+The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, while the newest claim's limit equals the head's first cycle claim's limit, so a redelivery finds the posted comment, one the previous release posted included, and never posts a second one.
 
-A retry after a newer claim changed the limit (a status refused at 4, then a claim at 7) finds the comment at 4 and writes only the status at 7; making that comment match the newer claim is issue #5293.
+**A second claim on the same head.** Built in issue #5293 (part 3 of #5262). A head put back and handed over again at another limit (4, put back under 7, handed over under 5) gets one new comment stating that limit before its new status. `toPublish()` returns `HandOverToPublish`: the newest claim's limit and the first cycle claim's.
+
+When the two differ, the limit joins the token's JSON list, because the forge finds a comment by its marker alone and would keep the comment at 4 beside a status and a record of 5. A retry at 5 finds that comment and writes nothing, or only the missing status. A claim back at the first limit finds the first comment. A first claim whose limit is unknown keeps the head-only token.
 
 Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
 

@@ -54,6 +54,8 @@ It sends the body-only `PATCH` only when the text changes. The section is recogn
 
 Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`; only the review cycle hand-over ([Lanes](lanes.md#the-published-hand-over)), a further caller of `publishVerdict()`, uses it. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
 
+Comments are found by their marker only, never by their visible text. So the hand-over adds the new limit to its token when a later claim of the same head changes it (#5293, [Lanes](lanes.md#the-published-hand-over)); the forge then posts that comment, and the status skip still compares state and description.
+
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
 `PublishedStatuses` decodes keeping objects: a non-JSON answer, a missing `statuses` list, an object in its place, a row that is no object or more than 30 pages throw `ForgeReadFailed` before any write.
