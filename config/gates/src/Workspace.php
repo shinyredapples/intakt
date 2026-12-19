@@ -215,27 +215,6 @@ final readonly class Workspace
         return array_any($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, 'tests/') && str_ends_with($path, self::IMPORTED_SERVICES));
     }
 
-    // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
-    private function changesScriptListing(string $mergeBase): bool
-    {
-        $scripts = array_filter($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, self::SCRIPTS));
-
-        if ([] === $scripts) {
-            return false;
-        }
-
-        $atBase = $this->git(['ls-tree', '-r', '--name-only', '-z', $mergeBase, '--', self::SCRIPTS]);
-
-        // Because a listing that cannot be read cannot show a script is unchanged, it runs the pass.
-        if (!$atBase->succeeded()) {
-            return true;
-        }
-
-        $onBase = explode("\0", $atBase->output);
-
-        return array_any($scripts, fn (string $path): bool => !in_array($path, $onBase, true) || !file_exists($this->root.'/'.$path));
-    }
-
     private function isHead(string $commit): bool
     {
         $head = $this->git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
@@ -267,6 +246,27 @@ final readonly class Workspace
         }
 
         return str_starts_with($path, $entry);
+    }
+
+    // Because the gate tests read which files exist in `bin/` (decision 1 of #5247), a script missing at the base or in the tree (added, deleted, or either side of a rename) runs the pass; an edit to one present on both sides does not.
+    private function changesScriptListing(string $mergeBase): bool
+    {
+        $scripts = array_filter($this->scope->changedPaths($mergeBase), static fn (string $path): bool => str_starts_with($path, self::SCRIPTS));
+
+        if ([] === $scripts) {
+            return false;
+        }
+
+        $atBase = $this->git(['ls-tree', '-r', '--name-only', '-z', $mergeBase, '--', self::SCRIPTS]);
+
+        // Because a listing that cannot be read cannot show a script is unchanged, it runs the pass.
+        if (!$atBase->succeeded()) {
+            return true;
+        }
+
+        $onBase = explode("\0", $atBase->output);
+
+        return array_any($scripts, fn (string $path): bool => !in_array($path, $onBase, true) || !file_exists($this->root.'/'.$path));
     }
 
     /**
