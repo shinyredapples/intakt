@@ -325,7 +325,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Tests: `BoardLedgerReadOnSqliteTest` (late steps of an older run, legacy rows, an ended build's project, a shared read with no build step, the placing rows and banner lines in append order without the reviewer, usage or other rows, the kept state read instead of a replay, and a review, banner lines and a build committed after the catch-up shown together).
 
-  `BoardPageQueriesTest` asserts that twice the history before the shown reviews leaves the board's queries and the shared read's rows unchanged, and that no query reads a stored round's diff (#5268).
+  `BoardPageQueriesTest` asserts that twice the history before the shown reviews leaves the board's queries and the shared read's rows unchanged, and that no query reads a stored round's diff, by name or through a wildcard projection on `review_round` (`tests/Support/DiffRead.php`, which `measure-board.php` uses too) (#5268).
 
   A row with `in_flight` and both positions null is a task whose latest run shows no step and is left out; a kept row missing only some of them, or without a text project and task, fails the read with a `LogicException` instead of guessing a task. Test: `CurrentBuildTasksOnSqliteTest` compares it with `LedgerBuildSteps::in()` case by case.
 

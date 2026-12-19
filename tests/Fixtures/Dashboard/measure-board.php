@@ -33,6 +33,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Kernel;
+use Intakt\Tests\Support\DiffRead;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Dotenv\Dotenv;
@@ -140,8 +141,8 @@ printf("median %.0f ms over %d runs\n", $times[intdiv(count($times), 2)], count(
 printf("displayed: %s\n", $displayed);
 
 $review = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'review_round'));
-$diffs = array_filter($review, static fn (array $query): bool => 1 === preg_match('/\bdiff\b/', $query[0]));
-printf("queries %d, on review_round %d (%.1f ms), selecting diff %d\n", count($queries), count($review), array_sum(array_column($review, 1)), count($diffs));
+$diffs = array_filter($queries, static fn (array $query): bool => DiffRead::isMadeBy($query[0]));
+printf("queries %d, on review_round %d (%.1f ms), reading a diff %d\n", count($queries), count($review), array_sum(array_column($review, 1)), count($diffs));
 
 foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";

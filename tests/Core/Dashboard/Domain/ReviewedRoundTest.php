@@ -118,12 +118,12 @@ final class ReviewedRoundTest extends TestCase
     {
         $old = $this->roundOf('r-1', 'https://github.com/Acme/Widgets/pull/7');
 
-        self::assertTrue($old->isOfTheSameReviewAs($this->roundOf('r-2', 'https://github.com/acme/widgets/pull/7')));
+        self::assertSame($old->reviewKey(), $this->roundOf('r-2', 'https://github.com/acme/widgets/pull/7')->reviewKey());
     }
 
     public function testRoundsOfTwoBranchesWhoseNamesDifferOnlyInLetterCaseAreOfTwoReviews(): void
     {
-        self::assertFalse($this->roundOf('r-1', 'feat/Widget')->isOfTheSameReviewAs($this->roundOf('r-2', 'feat/widget')));
+        self::assertNotSame($this->roundOf('r-1', 'feat/Widget')->reviewKey(), $this->roundOf('r-2', 'feat/widget')->reviewKey());
     }
 
     public function testRoundsOfTwoProjectsWhoseNameAndChangeJoinToTheSameTextAreOfTwoReviews(): void
@@ -131,17 +131,17 @@ final class ReviewedRoundTest extends TestCase
         $one = new ReviewedRound(new RoundStart('r-1', 'alpha', 2), new RoundPlace('beta/x', 1), new DateTimeImmutable('2026-10-28T11:00:00+00:00'), null);
         $other = new ReviewedRound(new RoundStart('r-2', 'alphabeta', 2), new RoundPlace('/x', 1), new DateTimeImmutable('2026-10-28T11:00:00+00:00'), null);
 
-        self::assertFalse($one->isOfTheSameReviewAs($other));
+        self::assertNotSame($one->reviewKey(), $other->reviewKey());
     }
 
     public function testTwoRoundsWithoutAChangeNameAreOfTwoReviews(): void
     {
-        self::assertFalse($this->roundOf('r-1', '')->isOfTheSameReviewAs($this->roundOf('r-2', '')));
+        self::assertNotSame($this->roundOf('r-1', '')->reviewKey(), $this->roundOf('r-2', '')->reviewKey());
     }
 
     public function testRoundsOfOneBranchInOneProjectAreOfTheSameReview(): void
     {
-        self::assertTrue($this->roundOf('r-1', 'feat/widget')->isOfTheSameReviewAs($this->roundOf('r-2', 'feat/widget')));
+        self::assertSame($this->roundOf('r-1', 'feat/widget')->reviewKey(), $this->roundOf('r-2', 'feat/widget')->reviewKey());
     }
 
     public function testTwoReviewersWhoBothAskForChangesAreSaidToAgree(): void

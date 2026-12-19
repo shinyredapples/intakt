@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Infrastructure\BoardLedgerRead;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\DiffRead;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -57,7 +58,7 @@ final class BoardPageQueriesTest extends WebTestCase
     {
         $this->givenReviewsWithTheirReviewersAndCalls();
 
-        $diffReads = array_filter($this->queriesOfTheBoard(), static fn (array $query): bool => 1 === preg_match('/\bdiff\b/i', $query['sql']));
+        $diffReads = array_filter($this->queriesOfTheBoard(), static fn (array $query): bool => DiffRead::isMadeBy($query['sql']));
 
         self::assertSame([], array_values($diffReads));
     }
@@ -159,12 +160,9 @@ final class BoardPageQueriesTest extends WebTestCase
         }
     }
 
-    /**
-     * @param list<string> $parameters
-     */
-    private function number(string $sql, array $parameters = []): int
+    private function number(string $sql): int
     {
-        $number = $this->connection->fetchOne($sql, $parameters);
+        $number = $this->connection->fetchOne($sql);
 
         return is_numeric($number) ? (int) $number : 0;
     }
