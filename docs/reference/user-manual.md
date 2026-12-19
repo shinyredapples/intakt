@@ -124,7 +124,7 @@ Each change under review is one card, in In review while its latest round runs a
 
 Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, and an approval goes to Done while it waits for CI or the merge.
 
-Only an ask for your approval goes to Waiting on you: of a protected head, or of a finding only you can settle that is open on the pull request's current version.
+Only an action of yours on the pull request's current version goes to Waiting on you: your approval of a protected head, or of a finding only you can settle that is open on it, or your answer to a question a rework of that version parked. A parked question places the card there even while a review round of the pull request is still running.
 
 A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. If the pull request is reopened, the watcher records `head_reopened` and the card goes back to the column of its status. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
 
@@ -136,7 +136,7 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests that wait for your approval (a `status:waiting-on-you` label): a protected head or a finding only you can settle; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -1827,6 +1827,8 @@ A head that a push moved on before Intakt read the pull request again waits for 
 ### The status label of a pull request
 
 Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
+
+It also means a rework run of the version the pull request is listed at now parked a question for you, whatever round state or CI the pull request has. Only removing that question (a later run of the issue whose build job passes) or a newer run's question that names no head or another head ends the wait, and the next watcher pass moves the label and the card on, on the same version. A newer rework of the same version that asks again keeps it waiting. Answering on the issue is planned.
 
 A protected head waits on you until your `approve <sha>` comment naming it, given after Intakt's review comment, is read: the watcher pass that reads it moves the label and the card on, on the same version, to `status:in-review` and Done. A newer version listed ends the wait too.
 

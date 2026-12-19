@@ -207,7 +207,7 @@ Each round of a demo project, a recording played back rather than a real review 
 
 A card carries a **Replay** label when the round it shows (its latest) is a replay, and on the review page each replayed round carries the label beside its heading: those verdicts were never given on the change, and Intakt never counts them as one. Only when every round of a review is a replay does the review page also say so under its title.
 
-**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds pull requests awaiting your approval; the rest is on the Waiting on you page.
+**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds pull requests whose current version awaits your approval or your answer to a question its builder asked, also while a review of it is still running; the rest is on the Waiting on you page.
 
 The board always shows **Waiting on you**, **In review** and **Done**. The other six (**Backlog**, **Ready**, **Planned**, **Building**, **Checking** and **Merging**) belong to parts of Intakt that do not run yet, so while one of them is empty it is left out, and a single line above the columns, with a small **Coming next** label in front, lists them instead: "Backlog, Ready, Planned, Building, Checking and Merging show here once a task is in one of them".
 

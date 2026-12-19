@@ -1009,6 +1009,8 @@ No ask for the listed head (a replacement head, or an ask the ledger never took)
 
 In the next watcher pass, `OwnerApprovedHeads` asks the forge whether the owner approved the ask's round at the listed head (as for owner findings, also when both are open on one head, each by its own round), records the line under the publication lock, and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
 
+A parked question comes first of all, before the round's state (issue #5178): when a question `Build\Contract\ParkedQuestions` holds for the project names the pull request and the head the newest listing holds (its `PullRequestHead`, which only a rework run sets), the status is `ReviewStatus::WaitingOnYou`, also for a round not judged yet and over red CI. Clearing the row, or a replacement naming no head or another head, ends the wait ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
+
 Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isListedHeadRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes next (issue #4933): without open owner findings at the listed head, a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
@@ -1019,7 +1021,7 @@ The ledger keeps a line's time to the second, so only append order tells a red l
 
 So a newer pending line or queued round, even in the same second, replaces the red one, a failed boot replaces nothing, and a red line from before the round opened does not count, even in the same second.
 
-Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
+Without a parked question at the listed head, every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
 
 Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
 
