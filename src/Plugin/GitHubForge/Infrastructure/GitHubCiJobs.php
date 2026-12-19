@@ -54,22 +54,15 @@ final readonly class GitHubCiJobs
         return $this->runsOf($repository, $head, []);
     }
 
-    // Each suite at the head with its conclusion (null while it still goes), because the suites at a commit are shared by every pull request with that head and the caller decides which run explains each.
+    // Every suite listed at the head, each row as GitHub gave it, because the suites at a commit are shared by every pull request with that head and the caller checks every row, a repeated one too.
     /**
-     * @return array<int, ?string>
+     * @return list<array<mixed>>
      *
      * @throws ForgeReadFailed
      */
-    public function suiteConclusionsAt(RepositoryAddress $repository, CommitId $head): array
+    public function suitesAt(RepositoryAddress $repository, CommitId $head): array
     {
-        $conclusions = [];
-        foreach ($this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites') as $suite) {
-            if (strtolower($this->text($suite, 'head_sha')) === $head->hash) {
-                $conclusions[$this->positive($suite, 'id')] = 'completed' === $this->text($suite, 'status') ? $this->text($suite, 'conclusion') : null;
-            }
-        }
-
-        return $conclusions;
+        return $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.

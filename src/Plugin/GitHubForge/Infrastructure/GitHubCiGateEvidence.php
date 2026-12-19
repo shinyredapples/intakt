@@ -85,7 +85,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $named = array_values(array_unique($gates));
 
         // The suites last, because most red heads are settled by their runs and need no further read.
-        return 1 === count($named) && !SuitesAtHead::anyUnexplained($this->ci->suiteConclusionsAt($repository, $head), $runsAtHead) ? $named[0] : null;
+        return 1 === count($named) && !SuitesAtHead::anyUnexplained($this->ci->suitesAt($repository, $head), $head, $runsAtHead) ? $named[0] : null;
     }
 
     /**

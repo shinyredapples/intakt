@@ -712,6 +712,30 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertNull($this->soleFailedGate());
     }
 
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function ordersOfARepeatedSuite(): iterable
+    {
+        yield 'the failure first' => [['failure', 'success']];
+        yield 'the pass first' => [['success', 'failure']];
+    }
+
+    /**
+     * @param list<string> $conclusions
+     */
+    #[DataProvider('ordersOfARepeatedSuite')]
+    public function testASuiteListedTwiceTakesTheSoleFailedGateAwayInEitherOrder(array $conclusions): void
+    {
+        $this->answers = [
+            ...$this->candidateFailing($this->fixture('audit_failed.log')),
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(822, 'failure'), 'check_suite_id' => 7001]]),
+            'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7001, 'failure'), ...array_map(fn (string $conclusion): array => $this->suite(7002, $conclusion), $conclusions)]),
+        ];
+
+        self::assertNull($this->soleFailedGate());
+    }
+
     public function testAPassingSuiteNoRunLinksLeavesTheSoleFailedGate(): void
     {
         $this->answers = [...$this->candidateFailing($this->fixture('audit_failed.log')), 'suites/'.self::SHARED_HEAD => $this->listing('check_suites', [$this->suite(7002, 'success')])];
