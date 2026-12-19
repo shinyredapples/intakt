@@ -1760,7 +1760,13 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 
-  A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the configured limit in both places) and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. A new commit runs out of cycles too: the change goes to the Maintainer.
+  A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. Both numbers are the limit in force when the head was handed over, even if `intakt.lanes.review_cycle_limit` changed since.
+
+  A new commit runs out of cycles too: the change goes to the Maintainer.
+
+  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, and a newer hand-over for a CI that never started publishes nothing.
+
+  A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning). Only a later delivery for the head uses it: the skipped delivery is not sent again, and Intakt does not yet look for skipped hand-overs by itself.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
 

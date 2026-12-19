@@ -2978,7 +2978,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertSame([[], 0], [$this->commands->started, $this->entities->getRepository(StartedRound::class)->count([])]);
         self::assertNotNull($this->queuedInTheReviewLane('7')->handedOverAt);
-        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat(self::GREEN, 40), 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT]], $this->cycleHandOvers());
+        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat(self::GREEN, 40), 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT, 'limit' => self::CYCLE_LIMIT]], $this->cycleHandOvers());
     }
 
     public function testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound(): void
