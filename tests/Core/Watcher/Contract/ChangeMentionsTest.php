@@ -73,7 +73,7 @@ final class ChangeMentionsTest extends KernelTestCase
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return list<array<mixed>>
      */
     private function readFor(string $project, string $change): array
     {

@@ -32,6 +32,17 @@ final readonly class ChangeMentions
     /**
      * @return list<string>
      */
+    private static function projectTexts(string $project): array
+    {
+        return [
+            '"project":'.json_encode($project, JSON_THROW_ON_ERROR),
+            '"project":'.json_encode($project, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
     private static function numberTexts(string $number): array
     {
         $texts = [];
@@ -43,16 +54,5 @@ final readonly class ChangeMentions
         }
 
         return $texts;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function projectTexts(string $project): array
-    {
-        return [
-            '"project":'.json_encode($project, JSON_THROW_ON_ERROR),
-            '"project":'.json_encode($project, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-        ];
     }
 }

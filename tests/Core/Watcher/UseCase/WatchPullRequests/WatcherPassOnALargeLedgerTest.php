@@ -156,21 +156,6 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         $events->dispatch(new WorkerMessageHandledEvent(new Envelope(new WatchPullRequests(self::PROJECT)), 'scheduler_watcher'));
     }
 
-    // The tokens and checked reviews of the project's card as the pass published it, because those are the totals counted within the memory measured.
-    /**
-     * @return list<string>
-     */
-    private function publishedFigures(): array
-    {
-        $card = 'data-project="'.self::PROJECT.'"';
-        $cards = array_filter($this->hub->events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic && str_contains($event->turboStream, $card) && str_contains($event->turboStream, '<dt>Tokens</dt>'));
-        self::assertNotSame([], $cards, 'The pass published no project cards.');
-        $stream = array_last($cards)->turboStream;
-        self::assertSame(1, preg_match('#<dt>Tokens</dt><dd>([0-9,]+)</dd>.*?<dt>Checked</dt><dd>([0-9,]+)</dd>#s', substr($stream, (int) strpos($stream, $card)), $figures));
-
-        return [$figures[1], $figures[2]];
-    }
-
     /**
      * @return list<mixed>
      */
@@ -180,5 +165,23 @@ final class WatcherPassOnALargeLedgerTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
 
         return array_map(static fn ($recorded): mixed => json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR), iterator_to_array($ledger->readOfKind($kind), false));
+    }
+
+    // The tokens and checked reviews of the project's card as the pass published it, because those are the totals counted within the memory measured.
+    /**
+     * @return list<string>
+     */
+    private function publishedFigures(): array
+    {
+        $card = 'data-project="'.self::PROJECT.'"';
+        $last = array_last(array_filter($this->hub->events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic && str_contains($event->turboStream, $card) && str_contains($event->turboStream, '<dt>Tokens</dt>')));
+        self::assertNotNull($last, 'The pass published no project cards.');
+        $stream = $last->turboStream;
+
+        if (1 !== preg_match('#<dt>Tokens</dt><dd>([0-9,]+)</dd>.*?<dt>Checked</dt><dd>([0-9,]+)</dd>#s', substr($stream, (int) strpos($stream, $card)), $figures)) {
+            self::fail('The published card shows no tokens and checked reviews.');
+        }
+
+        return [$figures[1], $figures[2]];
     }
 }

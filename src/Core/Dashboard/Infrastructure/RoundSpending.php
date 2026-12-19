@@ -90,32 +90,6 @@ final readonly class RoundSpending
         return [$open, $ended];
     }
 
-    // One start for each round and model, because a call without an ending adds no tokens and is priced by its model alone, so a whole read prices the others of the same round and model the same and the pricing stays as small as the rounds and their models.
-    /**
-     * @param array<string, list<string>> $open
-     *
-     * @return list<RecordedEvent>
-     */
-    private function cutOff(array $open, RecordedEvent $last): array
-    {
-        $kept = [];
-
-        foreach ($open as $starts) {
-            foreach ($starts as $start) {
-                [, $round, , $model] = $this->namesIn($start);
-                $kept[json_encode([$round, $model], JSON_THROW_ON_ERROR)] ??= self::stamped($start, $last);
-            }
-        }
-
-        return array_values($kept);
-    }
-
-    // With the id and time of a row read, because a start is held as its payload text and the pricing reads only the payload.
-    private static function stamped(string $start, RecordedEvent $row): RecordedEvent
-    {
-        return new RecordedEvent($row->id, new LedgerEvent(LedgerEventKind::UsageRecorded, $start), $row->recordedAt);
-    }
-
     /**
      * @return array{?string, ?string, ?string, ?string}
      */
@@ -163,6 +137,12 @@ final readonly class RoundSpending
         return null !== $call && isset($open[$call]) && in_array($phase, self::ENDINGS, true);
     }
 
+    // With the id and time of a row read, because a start is held as its payload text and the pricing reads only the payload.
+    private static function stamped(string $start, RecordedEvent $row): RecordedEvent
+    {
+        return new RecordedEvent($row->id, new LedgerEvent(LedgerEventKind::UsageRecorded, $start), $row->recordedAt);
+    }
+
     /**
      * @param array<string, array{TokenFigures, Cost}> $spent
      * @param list<RecordedEvent>                      $rows
@@ -195,5 +175,25 @@ final readonly class RoundSpending
         }
 
         return $spent;
+    }
+
+    // One start for each round and model, because a call without an ending adds no tokens and is priced by its model alone, so a whole read prices the others of the same round and model the same and the pricing stays as small as the rounds and their models.
+    /**
+     * @param array<string, list<string>> $open
+     *
+     * @return list<RecordedEvent>
+     */
+    private function cutOff(array $open, RecordedEvent $last): array
+    {
+        $kept = [];
+
+        foreach ($open as $starts) {
+            foreach ($starts as $start) {
+                [, $round, , $model] = $this->namesIn($start);
+                $kept[json_encode([$round, $model], JSON_THROW_ON_ERROR)] ??= self::stamped($start, $last);
+            }
+        }
+
+        return array_values($kept);
     }
 }
