@@ -63,6 +63,10 @@ const BUILD_TASKS = 25;
 const OLD_BUILD_RUNS = [1, 40];
 // Five boot lines each, so the boot banner is measured over 10,000 lines of main's boot history on top of the board's own ledger.
 const BOOT_CYCLES = 2000;
+// The pull request numbers of the older reviews --double-reviews seeds, apart from the default ones and from the watcher history's.
+const OLDER_CHANGES_FROM = 10001;
+// The rows the default history writes (a start, three rows a reviewer and two a call per round, and a judge call for each round but the unjudged last round of every tenth change), so --double-history doubles them.
+const DEFAULT_ROWS = CHANGES * ROUNDS_PER_CHANGE * (2 + 3 * REVIEWERS + 2 * CALLS_PER_ROUND) - CHANGES / 10;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -81,6 +85,15 @@ if (0 === $seed->number('SELECT COUNT(*) FROM ledger_event')) {
     // Seeding writes synthetic reviews, so it needs the caller to say the database is a scratch one.
     if ('1' !== ($_SERVER['MEASURE_BOARD_SEED'] ?? null)) {
         throw new RuntimeException('The ledger is empty. Set MEASURE_BOARD_SEED=1 to seed it, only on a scratch database (for example the one bin/instance creates).');
+    }
+
+    // Seeded first, so the older history holds the ledger's first positions as it would on an install that grew; older than every default round, so the board shows the same cards and the same reviews in progress (#5268). --double-history writes as many rows as the default history of work no card or banner shows (calls and account picks), so every column also keeps its count; --double-reviews writes as many judged reviews of other pull requests, which add cards to the later Done pages.
+    if (in_array('--double-history', (array) ($_SERVER['argv'] ?? []), true)) {
+        $seed->olderCalls();
+    }
+
+    if (in_array('--double-reviews', (array) ($_SERVER['argv'] ?? []), true)) {
+        $seed->olderReviews();
     }
 
     $seed->all();
@@ -108,6 +121,11 @@ for ($run = 0; $run <= RUNS; ++$run) {
     $elapsed = (hrtime(true) - $started) / 1e6;
     $kernel->terminate($request, $response);
 
+    // Refused, so no figure of an error page is reported as the board's.
+    if (!$response->isSuccessful()) {
+        throw new RuntimeException(sprintf('The board answered %d.', $response->getStatusCode()));
+    }
+
     if (0 < $run) {
         $times[] = $elapsed;
         $queries = queriesOf($container->get('profiler'), $response);
@@ -117,6 +135,7 @@ for ($run = 0; $run <= RUNS; ++$run) {
 
 sort($times);
 printf("median %.0f ms over %d runs\n", $times[intdiv(count($times), 2)], count($times));
+printf("displayed: %s\n", displayedLoad($response));
 
 $review = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'review_round'));
 $diffs = array_filter($review, static fn (array $query): bool => 1 === preg_match('/\bdiff\b/', $query[0]));
@@ -126,7 +145,7 @@ foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";
 }
 
-// Every ledger read of the request; one without a condition reads the whole ledger, which no read of the board does since #5267, the project filter reading the review starts by kind and the banners every kind but the build steps.
+// Every ledger read of the request; one without a condition reads the whole ledger, which no read of the board does since #5267, the project filter reading the review starts by kind and the shared read only the placing rows and the banners' lines (#5268).
 $ledgerReads = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'FROM ledger_event'));
 $wholeReads = array_filter($ledgerReads, static fn (array $query): bool => !str_contains($query[0], ' WHERE '));
 printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", count($ledgerReads), array_sum(array_column($ledgerReads, 1)), count($wholeReads));
@@ -135,6 +154,7 @@ printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", co
 $controller = $container->get(ShowBoardController::class);
 $boardRead = new ReflectionProperty($controller, 'boardRead')->getValue($controller);
 assert($boardRead instanceof BoardLedgerRead);
+printf("shared read: %d rows, %.1f ms\n", count([...$boardRead->now()->events]), median($boardRead->now(...)));
 $ledger = new ReflectionProperty($boardRead, 'ledger')->getValue($boardRead);
 $buildTasks = new ReflectionProperty($boardRead, 'buildTasks')->getValue($boardRead);
 $pages = new ReflectionProperty($controller, 'reviewPages')->getValue($controller);
@@ -268,6 +288,16 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 
         printf("  rolled back, default fixture unchanged: %s\n", $after);
     }
+}
+
+// The cards the column pages show and the reviews in progress, with a digest of the shown cards' titles, so two runs can be compared at the same displayed load.
+function displayedLoad(Response $response): string
+{
+    $page = new Crawler((string) $response->getContent());
+    $cards = $page->filter('.col-cards > article:not([data-off-page])')->each(static fn (Crawler $card): string => $card->attr('data-project').' '.$card->filter('.title')->text());
+    $working = $page->filter('#working-now .w-count');
+
+    return sprintf('%d cards on the column pages (digest %s), %s working now', count($cards), hash('xxh128', implode("\n", $cards)), 0 === $working->count() ? '0' : $working->text());
 }
 
 // Refused unless the board answers, so no mode prints the figures of an error page.
@@ -568,6 +598,40 @@ final class LedgerSeed
         $this->connection->commit();
     }
 
+    // As many rows as the default history writes, a call's two usage rows and its account pick per step, three days before it.
+    public function olderCalls(): void
+    {
+        $this->at = new DateTimeImmutable('2026-11-28 08:00:00', new DateTimeZone('UTC'));
+        $this->connection->beginTransaction();
+
+        for ($row = 0; $row < DEFAULT_ROWS; $row += 3) {
+            $this->at = $this->at->modify('+1 second');
+            $call = Uuid::v7()->toRfc4122();
+            $this->append('account_picked', ['account' => 'account-a', 'call' => $call]);
+            $this->append('usage_recorded', ['call' => $call, 'phase' => 'started', 'project' => 'widgets', 'tier' => 'standard', 'model' => 'model-a']);
+            $this->append('usage_recorded', ['call' => $call, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 4000, 'completion' => 600, 'total' => 4600]]]);
+        }
+
+        $this->connection->commit();
+        $this->at = new DateTimeImmutable('2026-12-01 08:00:00', new DateTimeZone('UTC'));
+    }
+
+    // As many judged reviews of other pull requests as the default history, three days before it and before the quieter project, so they fill only later Done pages.
+    public function olderReviews(): void
+    {
+        $this->at = new DateTimeImmutable('2026-11-28 08:00:00', new DateTimeZone('UTC'));
+        $this->connection->beginTransaction();
+
+        for ($change = OLDER_CHANGES_FROM; $change < OLDER_CHANGES_FROM + CHANGES; ++$change) {
+            for ($number = 1; $number <= ROUNDS_PER_CHANGE; ++$number) {
+                $this->round($change, $number);
+            }
+        }
+
+        $this->connection->commit();
+        $this->at = new DateTimeImmutable('2026-12-01 08:00:00', new DateTimeZone('UTC'));
+    }
+
     // A day before the busy project's first round, so the first Done page across every project holds none of these.
     public function quieterProject(): void
     {
@@ -685,11 +749,11 @@ final class LedgerSeed
         $this->buildRun($task, $started, BuildStep::BuildJob);
     }
 
-    // The last round of every tenth change stays unjudged, so In review holds cards too.
+    // The last round of every tenth change of the default history stays unjudged, so In review holds cards too; the older history is all judged.
     private function round(int $change, int $number): void
     {
         $this->at = $this->at->modify('+1 minute');
-        $judged = 0 !== $change % 10 || ROUNDS_PER_CHANGE !== $number;
+        $judged = $change >= OLDER_CHANGES_FROM || 0 !== $change % 10 || ROUNDS_PER_CHANGE !== $number;
         $round = Uuid::v7();
         $id = $round->toRfc4122();
         $address = 'https://github.com/acme/widgets/pull/'.$change;

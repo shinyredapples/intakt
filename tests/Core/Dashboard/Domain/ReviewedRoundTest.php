@@ -126,6 +126,24 @@ final class ReviewedRoundTest extends TestCase
         self::assertFalse($this->roundOf('r-1', 'feat/Widget')->isOfTheSameReviewAs($this->roundOf('r-2', 'feat/widget')));
     }
 
+    public function testRoundsOfTwoProjectsWhoseNameAndChangeJoinToTheSameTextAreOfTwoReviews(): void
+    {
+        $one = new ReviewedRound(new RoundStart('r-1', 'alpha', 2), new RoundPlace('beta/x', 1), new DateTimeImmutable('2026-10-28T11:00:00+00:00'), null);
+        $other = new ReviewedRound(new RoundStart('r-2', 'alphabeta', 2), new RoundPlace('/x', 1), new DateTimeImmutable('2026-10-28T11:00:00+00:00'), null);
+
+        self::assertFalse($one->isOfTheSameReviewAs($other));
+    }
+
+    public function testTwoRoundsWithoutAChangeNameAreOfTwoReviews(): void
+    {
+        self::assertFalse($this->roundOf('r-1', '')->isOfTheSameReviewAs($this->roundOf('r-2', '')));
+    }
+
+    public function testRoundsOfOneBranchInOneProjectAreOfTheSameReview(): void
+    {
+        self::assertTrue($this->roundOf('r-1', 'feat/widget')->isOfTheSameReviewAs($this->roundOf('r-2', 'feat/widget')));
+    }
+
     public function testTwoReviewersWhoBothAskForChangesAreSaidToAgree(): void
     {
         $round = $this->round()->withOutcomes([$this->answered('a', Decision::Changes), $this->answered('b', Decision::Changes)]);
