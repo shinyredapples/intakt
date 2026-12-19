@@ -61,6 +61,15 @@ final readonly class LedgerReviewPages
         return $this->rounds($this->ledger->readOfKind(LedgerEventKind::ReviewStarted))->firstRound();
     }
 
+    // Read from the starts alone, because the project filter on every page needs only each project's name and first round, never a round's outcome or diff (#5267).
+    /**
+     * @return list<ReviewedRound>
+     */
+    public function firstRoundOfEachProject(): array
+    {
+        return $this->rounds($this->ledger->readOfKind(LedgerEventKind::ReviewStarted))->firstOfEachProject();
+    }
+
     // Null on a fresh install, because then no review has run.
     public function firstReview(): ?Review
     {

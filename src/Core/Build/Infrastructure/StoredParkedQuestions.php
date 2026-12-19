@@ -52,6 +52,27 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         return array_map(static fn (mixed $task): ParkedTask => new ParkedTask(is_int($task) || is_string($task) ? (int) $task : 0), $tasks);
     }
 
+    public function headsOf(string $project): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            sprintf('SELECT question, choices, recommendation, parked_at, run, change_id, head_hash FROM %s WHERE project = ? ORDER BY task', ParkedTaskRecord::TABLE),
+            [$project],
+            [ParameterType::STRING],
+        );
+
+        $heads = [];
+
+        foreach ($rows as $row) {
+            $head = $this->questionIn($row)?->pullRequestHead;
+
+            if ($head instanceof PullRequestHead) {
+                $heads[] = $head;
+            }
+        }
+
+        return $heads;
+    }
+
     /**
      * @param array<string, mixed> $row
      */

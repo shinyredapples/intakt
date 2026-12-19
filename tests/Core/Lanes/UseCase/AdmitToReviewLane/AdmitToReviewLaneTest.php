@@ -52,6 +52,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
@@ -418,6 +419,39 @@ final class AdmitToReviewLaneTest extends KernelTestCase
             ['POST '.self::API.'/issues/7/comments', ['body' => '**Review by Intakt** (head 111111111111) Review cycles used up (2 of 2); handed over to the Maintainer'."\n\n".$marker]],
             ['POST '.self::API.'/statuses/'.self::HEAD, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Review cycles used up (2 of 2); handed over to the Maintainer']],
         ], $github->writes);
+    }
+
+    public function testTwoDeliveriesOfTheSameHandOverLeaveOneCommentAndOneStatus(): void
+    {
+        $this->queueChange('spent', self::PULL, self::HEAD);
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+        $github = new ScriptedGitHub();
+        $this->admit(['spent' => self::GREEN], 1);
+
+        $this->deliverHandOversTo($github);
+        $first = $this->publicationsOn($github);
+        $this->deliverHandOversTo($github);
+
+        self::assertSame([['comments' => 1, 'statuses' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
+    }
+
+    public function testAHandOverCutOffAfterItsCommentGetsOnlyTheMissingStatusOnTheNextDelivery(): void
+    {
+        $this->queueChange('spent', self::PULL, self::HEAD);
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+        $github = new ScriptedGitHub();
+        $this->admit(['spent' => self::GREEN], 1);
+        $github->refuseOnce('/statuses/'.self::HEAD, 502);
+
+        try {
+            $this->deliverHandOversTo($github);
+            self::fail('A refused status must fail the delivery for Messenger to retry.');
+        } catch (ForgeWriteFailed) {
+        }
+        $first = [...$this->publicationsOn($github), 'status attempts' => count(array_filter(array_column($github->writes, 0), static fn (string $write): bool => str_contains($write, '/statuses/')))];
+        $this->deliverHandOversTo($github);
+
+        self::assertSame([['comments' => 1, 'statuses' => 0, 'status attempts' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
     }
 
     public function testAHeadAtTheLimitQueuesOneHandOverPublicationWithTheConfiguredLimitThoughMoreCyclesWereCompleted(): void
@@ -1185,6 +1219,18 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         foreach ($this->handOvers->queued as $handOver) {
             $handler($handOver);
         }
+    }
+
+    // From the writes GitHub stored and apart for the comment and the status, because a refused write shows nothing on the head and each of the two may be repeated alone.
+    /**
+     * @return array{comments: int, statuses: int}
+     */
+    private function publicationsOn(ScriptedGitHub $github): array
+    {
+        return [
+            'comments' => count(array_filter($github->stored, static fn (string $write): bool => $write === 'POST '.self::API.'/issues/7/comments')),
+            'statuses' => count(array_filter($github->stored, static fn (string $write): bool => $write === 'POST '.self::API.'/statuses/'.self::HEAD)),
+        ];
     }
 
     /**

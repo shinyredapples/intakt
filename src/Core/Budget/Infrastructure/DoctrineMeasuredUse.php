@@ -59,15 +59,30 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
     #[Override]
     public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
     {
-        $latest = $this->entities->getRepository(WindowReadingRecord::class)->findOneBy(
-            ['provider' => $account->provider, 'account' => $account->name, 'usageWindow' => $window],
-            ['takenAt' => 'DESC', 'position' => 'DESC'],
-        );
+        $moment = $at ?? $this->clock->now();
+        // Bounded by the decided moment, because a replayed decision must see the latest reading that existed then, not one taken after it.
+        /** @var WindowReadingRecord|null $latest */
+        $latest = $this->entities->createQueryBuilder()
+            ->select('reading')
+            ->from(WindowReadingRecord::class, 'reading')
+            ->where('reading.provider = :provider')
+            ->andWhere('reading.account = :account')
+            ->andWhere('reading.usageWindow = :window')
+            ->andWhere('reading.takenAt <= :moment')
+            ->orderBy('reading.takenAt', 'DESC')
+            ->addOrderBy('reading.position', 'DESC')
+            ->setMaxResults(1)
+            ->setParameter('provider', $account->provider)
+            ->setParameter('account', $account->name)
+            ->setParameter('window', $window)
+            ->setParameter('moment', $moment, 'utc_datetime_immutable')
+            ->getQuery()
+            ->getOneOrNullResult();
         if (null === $latest) {
             return null;
         }
 
-        $age = ($at ?? $this->clock->now())->getTimestamp() - $latest->takenAt->getTimestamp();
+        $age = $moment->getTimestamp() - $latest->takenAt->getTimestamp();
 
         return new WindowUse($latest->usage(), $latest->takenAt, max(0, $age));
     }
