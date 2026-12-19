@@ -27,6 +27,7 @@ final readonly class PublishReviewCyclesHandOverHandler
         private PublishedReviews $published,
         private ForgeWrites $forge,
         private ChangePublications $publications,
+        private ReviewCycleHandOvers $handOvers,
         private LoggerInterface $logger,
     ) {
     }
@@ -37,13 +38,22 @@ final readonly class PublishReviewCyclesHandOverHandler
             return;
         }
 
-        $this->publications->whileHeld($command->project, $command->change, fn () => $this->publish($command));
+        $this->publications->whileHeld($command->project, $command->change, fn () => $this->publishTheNewestHandOver($command));
     }
 
-    private function publish(PublishReviewCyclesHandOver $command): void
+    // Read under the lock, so a hand-over recorded while an earlier delivery was publishing is the one the next delivery sees.
+    private function publishTheNewestHandOver(PublishReviewCyclesHandOver $command): void
+    {
+        $limit = $this->handOvers->limitToPublish($command);
+        if (null !== $limit) {
+            $this->publish($command, $limit);
+        }
+    }
+
+    private function publish(PublishReviewCyclesHandOver $command, int $limit): void
     {
         $head = new CommitId($command->head);
-        $description = sprintf(self::DESCRIPTION, $command->limit);
+        $description = sprintf(self::DESCRIPTION, $limit);
         // Without repeating its status, so a redelivery that finds both the comment and the status writes nothing, and one cut off after the comment writes only the status (issue #5291).
         $verdict = new PublishedVerdict($head, HeadStatus::Error, $description, LoopReviewComment::headingOf($head).' '.$description, $this->tokenOf($command))->withoutRepeatingItsStatus();
 

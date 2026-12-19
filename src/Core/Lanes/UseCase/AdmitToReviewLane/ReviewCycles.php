@@ -136,7 +136,7 @@ final readonly class ReviewCycles
 
     private function recorded(ReviewLaneHead $head, int $cycles): bool
     {
-        $payload = json_encode(['project' => $head->project, 'change' => $head->change, 'head' => $head->head, 'cause' => OutcomeCause::ReviewCycles->value, 'cycles' => $cycles], JSON_THROW_ON_ERROR);
+        $payload = json_encode(['project' => $head->project, 'change' => $head->change, 'head' => $head->head, 'cause' => OutcomeCause::ReviewCycles->value, 'cycles' => $cycles, 'limit' => $this->limit->cycles], JSON_THROW_ON_ERROR);
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, $head->project));
         if (!$recorded->succeeded()) {
             $this->logger->warning('The hand-over of a head whose review cycles ran out was not recorded, so the head stays queued and the next turn hands it over again.', ['project' => $head->project, 'change' => $head->change, 'head' => $head->head, 'reason' => $recorded->failure]);

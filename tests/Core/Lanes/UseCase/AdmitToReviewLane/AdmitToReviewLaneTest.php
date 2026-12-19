@@ -40,6 +40,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleHandOvers;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
@@ -108,6 +109,7 @@ use Symfony\Component\Lock\LockInterface;
 #[UsesClass(PublicationBusy::class)]
 #[UsesClass(PublishReviewCyclesHandOver::class)]
 #[UsesClass(PublishReviewCyclesHandOverHandler::class)]
+#[UsesClass(ReviewCycleHandOvers::class)]
 #[UsesClass(LoopReviewComment::class)]
 #[UsesClass(PublishedReviews::class)]
 #[UsesClass(HandedOverChanges::class)]
@@ -134,6 +136,8 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private array $asked = [];
     private ?ReviewLaneAdmission $issuer = null;
     private int $completedCycles = 0;
+    // The setting the lane runs with, changed by a test that shows a published hand-over keeps the limit it was handed over at.
+    private int $cycleLimit = self::CYCLE_LIMIT;
     // None by default, because most tests judge admission without a blocker; when set, the scripted detection confirms that project's head as the advisory case's fix.
     private ?string $blocker = null;
 
@@ -400,7 +404,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $taken = $this->admit(['spent' => self::GREEN], 1);
 
         self::assertSame([[], '10:00:05', ['spent']], [$taken, $this->queued('spent')->handedOverAt?->format('H:i:s'), $this->stillQueued()]);
-        self::assertSame(['project' => 'spent', 'change' => '7', 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT], json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame(['project' => 'spent', 'change' => '7', 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT, 'limit' => self::CYCLE_LIMIT], json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR));
         self::assertSame([], $this->admit(['spent' => self::GREEN], 1), 'A head handed over is no longer due.');
     }
 
@@ -433,6 +437,28 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->deliverHandOversTo($github);
 
         self::assertSame([['comments' => 1, 'statuses' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
+    }
+
+    public function testSixCyclesCompletedUnderALimitOfFourPublishFourOfFourOnceTheSettingChangedToSeven(): void
+    {
+        $this->queueChange('spent', self::PULL, self::HEAD);
+        $this->cyclesCompleted(['spent' => 6]);
+        $ledger = self::getContainer()->get(Ledger::class);
+        $this->recordsTo = $ledger;
+        $this->cycleLimit = 4;
+        $this->admit(['spent' => self::GREEN], 1);
+        $this->cycleLimit = 7;
+        $github = new ScriptedGitHub();
+
+        $this->admit(['spent' => self::GREEN], 1);
+        $this->deliverHandOversTo($github);
+        $first = $this->publicationsOn($github);
+        $this->deliverHandOversTo($github);
+
+        $line = 'Review cycles used up (4 of 4); handed over to the Maintainer';
+        self::assertSame([1, ['cycles' => 6, 'limit' => 4]], [count([...$ledger->readOfKind(LedgerEventKind::ReviewCyclesHandedOver)]), array_slice((array) json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR), 4)]);
+        self::assertSame([['comments' => 1, 'statuses' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
+        self::assertSame(['**Review by Intakt** (head 111111111111) '.$line, $line], [strstr((string) ($github->writes[0][1]['body'] ?? ''), "\n", true), $github->writes[1][1]['description'] ?? null]);
     }
 
     public function testAHandOverCutOffAfterItsCommentGetsOnlyTheMissingStatusOnTheNextDelivery(): void
@@ -861,7 +887,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
         self::assertSame([false, '10:00:05', ['widgets']], [$started, $this->queued('widgets')->handedOverAt?->format('H:i:s'), $this->stillQueued()]);
         self::assertSame([LedgerEventKind::ReviewCyclesHandedOver], $this->ledger->kinds());
-        self::assertSame(['project' => 'widgets', 'change' => '7', 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT], $this->ledger->payloads()[0]);
+        self::assertSame(['project' => 'widgets', 'change' => '7', 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT, 'limit' => self::CYCLE_LIMIT], $this->ledger->payloads()[0]);
     }
 
     public function testACycleUsedAfterTheAdmissionQueuesOneHandOverPublicationAtTheStart(): void
@@ -1053,7 +1079,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function cycles(): ReviewCycles
     {
-        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, $this->handOvers, new NullLogger(), self::CYCLE_LIMIT);
+        return new ReviewCycles($this->requests, $this->publications(), $this->heads(), $this->recordsTo, $this->handOvers, new NullLogger(), $this->cycleLimit);
     }
 
     private function publications(): ChangePublications
@@ -1211,11 +1237,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->heads()->queue(new PushedHead($project, new ChangeId($change), new CommitId($head)), $this->clock->now());
     }
 
-    // Delivered after the admission returned, because a worker takes them only once the hand-over committed; reviewer-for-loop, so the publication policy lets them through.
+    // Delivered after the admission returned, because a worker takes them only once the hand-over committed; reviewer-for-loop, so the publication policy lets them through; read from the ledger the hand-over was recorded in, because the delivery publishes the limit the ledger holds.
     private function deliverHandOversTo(ScriptedGitHub $github): void
     {
         $published = new PublishedReviews(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new HandedOverChanges(new InMemoryLedger()));
-        $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), new NullLogger());
+        $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), new ReviewCycleHandOvers($this->recordsTo, new NullLogger(), []), new NullLogger());
         foreach ($this->handOvers->queued as $handOver) {
             $handler($handOver);
         }
