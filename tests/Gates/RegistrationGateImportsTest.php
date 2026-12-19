@@ -45,7 +45,15 @@ final class RegistrationGateImportsTest extends RegistrationGateTestCase
         yield 'the file' => ["probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
         yield 'the class' => ["probe_import:\n    resource: '".self::CONTROLLER."'\n    type: attribute\n"];
         yield 'after a config route the import replaces' => ["probe_show_probe:\n    path: /config-only\n    controller: ".self::CONTROLLER."::raw\nprobe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
-        yield 'beside a vendor route whose name ends with an attribute route\'s name' => ["probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nlegacy_probe_show_probe:\n    path: /legacy\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n"];
+    }
+
+    public function testAVendorRouteBesideASecondBareImportOfTheSameControllerFailsTheGateClosedAsLost(): void
+    {
+        // Because the second import's routes take the first one's names, the first import's route objects are served nowhere, which is also what config leaves when it renames a place's marked alias onto a name a second import of the class serves and replaces the route, so the place is untracked and the gate fails closed.
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nlegacy_probe_show_probe:\n    path: /legacy\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n");
+
+        self::assertSame([sprintf(self::LOST_ANYWHERE, 'legacy_probe_show_probe')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testAnAttributeRouteThatDeclaresANullCanonicalRoutePassesTheGate(): void
