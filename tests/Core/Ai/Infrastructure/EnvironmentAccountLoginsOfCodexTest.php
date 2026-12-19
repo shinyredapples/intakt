@@ -27,6 +27,7 @@ use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -122,6 +123,46 @@ final class EnvironmentAccountLoginsOfCodexTest extends TestCase
         }
 
         self::assertTrue($this->cooldowns->isRejected(new Account(Provider::Codex, 'team')));
+    }
+
+    public function testAnExpiredLoginIsRefreshedForTheSameAccountThoughAnotherWouldBePickedFirst(): void
+    {
+        $this->keptLoginOf('default', self::RECENT);
+        $this->keptLoginOf('team', self::RECENT);
+        $this->tokenEndpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'access-2']));
+
+        $login = $this->logins()->codexRefreshed(new AccountLogin(new Account(Provider::Codex, 'team'), CodexLoginTest::json(self::RECENT)));
+
+        self::assertSame('codex.team', $login->account->key());
+        self::assertStringContainsString('access-2', $login->token());
+        self::assertSame(1, $this->tokenEndpoint->getRequestsCount());
+    }
+
+    public function testARefusedRefreshAfterAnExpiryTakesTheAccountOut(): void
+    {
+        $this->keptLoginOf('team', self::RECENT);
+        $this->tokenEndpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+
+        try {
+            $this->logins()->codexRefreshed(new AccountLogin(new Account(Provider::Codex, 'team'), CodexLoginTest::json(self::RECENT)));
+            self::fail('A login whose refresh was refused was handed over.');
+        } catch (AuthenticationException) {
+        }
+
+        self::assertTrue($this->cooldowns->isRejected(new Account(Provider::Codex, 'team')));
+    }
+
+    public function testALoginOfAnotherProviderIsNeverRefreshedAsACodexLogin(): void
+    {
+        $this->keptLoginOf('team', self::RECENT);
+
+        try {
+            $this->logins()->codexRefreshed(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), CodexLoginTest::json(self::RECENT)));
+            self::fail('A Claude Code login was refreshed as a Codex login.');
+        } catch (InvalidArgumentException) {
+        }
+
+        self::assertSame(0, $this->tokenEndpoint->getRequestsCount());
     }
 
     // Shared with the tests of Claude Code's logins, because they never reach a Codex login and still have to build one.
