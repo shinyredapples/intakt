@@ -27,7 +27,7 @@ use Psr\Log\LoggerInterface;
 // A conflicting head leaves the queue at once, before any CI read, because a forge runs no pull request workflow on it and the lane must not wait for CI that never comes: see docs/design/05-architecture/08-merge.md#waiting-for-ci.
 final readonly class TakeConflictPath
 {
-    // A head a build of this install pushed goes back to the builder for a merge of main.
+    // A head a build of this install pushed goes back to the builder, because the work source ranks its task as a merge of main.
     public const string MERGE_MAIN = 'merge_main';
     // A pull request no build of this install opened gets one notice, because Intakt never reworks it.
     public const string NOTICE = 'notice';
@@ -84,45 +84,6 @@ final readonly class TakeConflictPath
         }
     }
 
-    // Posted before the head leaves the queue and keyed by the head, so a turn that fails after the post posts nothing again; a notice that cannot be posted, or whose files cannot be listed whole, leaves the head queued and due.
-    /**
-     * @return list<string>|null
-     */
-    private function noticed(ReviewLaneHead $conflicting): ?array
-    {
-        $number = ChangeAddress::pullRequestNumber($conflicting->change);
-
-        try {
-            $files = null === $number ? null : $this->files->of($conflicting);
-            if (null === $number || null === $files) {
-                $this->logger->warning('Could not name the files of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
-
-                return null;
-            }
-
-            $this->comments->postOnce($conflicting->project, (int) $number, new KeyedComment(self::noticeOf($conflicting, $files), 'main-conflict-'.$conflicting->head));
-        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('Could not post the notice of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head, 'reason' => $failure->getMessage()]);
-
-            return null;
-        }
-
-        return $files;
-    }
-
-    // Each path in a code span with its backticks and line breaks replaced, because the paths come from the forge and must not end the span or start a new paragraph.
-    /**
-     * @param list<string> $files
-     */
-    private static function noticeOf(ReviewLaneHead $conflicting, array $files): string
-    {
-        $named = [] === $files
-            ? 'No file was changed on both sides, so Intakt cannot name the conflicting files.'
-            : "Files both this pull request and main changed since they parted:\n\n".implode("\n", array_map(static fn (string $path): string => '- `'.str_replace(['`', "\r", "\n"], ["'", ' ', ' '], $path).'`', $files));
-
-        return sprintf("This pull request conflicts with main at %s, so its pull request checks do not run and Intakt does not review it.\n\n%s\n\nMerge main into the branch, or rebase it, and push: Intakt reviews the new head.", $conflicting->head, $named);
-    }
-
     /**
      * @param array{route: string, files?: list<string>} $route
      */
@@ -160,5 +121,44 @@ final readonly class TakeConflictPath
         }
 
         return false;
+    }
+
+    // Posted before the head leaves the queue and keyed by the head, so a turn that fails after the post posts nothing again; a notice that cannot be posted, or whose files cannot be listed whole, leaves the head queued and due.
+    /**
+     * @return list<string>|null
+     */
+    private function noticed(ReviewLaneHead $conflicting): ?array
+    {
+        $number = ChangeAddress::pullRequestNumber($conflicting->change);
+
+        try {
+            $files = null === $number ? null : $this->files->of($conflicting);
+            if (null === $number || null === $files) {
+                $this->logger->warning('Could not name the files of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head]);
+
+                return null;
+            }
+
+            $this->comments->postOnce($conflicting->project, (int) $number, new KeyedComment(self::noticeOf($conflicting, $files), 'main-conflict-'.$conflicting->head));
+        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('Could not post the notice of a conflicting pull request, so it stays queued and the next turn tries again.', ['project' => $conflicting->project, 'change' => $conflicting->change, 'head' => $conflicting->head, 'reason' => $failure->getMessage()]);
+
+            return null;
+        }
+
+        return $files;
+    }
+
+    // Each path in a code span with its backticks and line breaks replaced, because the paths come from the forge and must not end the span or start a new paragraph.
+    /**
+     * @param list<string> $files
+     */
+    private static function noticeOf(ReviewLaneHead $conflicting, array $files): string
+    {
+        $named = [] === $files
+            ? 'No file was changed on both sides, so Intakt cannot name the conflicting files.'
+            : "Files both this pull request and main changed since they parted:\n\n".implode("\n", array_map(static fn (string $path): string => '- `'.str_replace(['`', "\r", "\n"], ["'", ' ', ' '], $path).'`', $files));
+
+        return sprintf("This pull request conflicts with main at %s, so its pull request checks do not run and Intakt does not review it.\n\n%s\n\nMerge main into the branch, or rebase it, and push: Intakt reviews the new head.", $conflicting->head, $named);
     }
 }

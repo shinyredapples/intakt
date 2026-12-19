@@ -98,15 +98,15 @@ final class ConflictPathTest extends KernelTestCase
 
     private MockClock $clock;
     private Ledger $ledger;
-    /** @var list<string> the heads whose CI was read, in order */
+    /** @var list<string> */
     private array $ciReads = [];
-    /** @var list<string> the heads the forge reports in conflict with main */
+    /** @var list<string> */
     private array $conflicting = [];
     private ?Throwable $conflictReadFailure = null;
     private ?int $builtIssue = 7;
     private bool $listsWhole = true;
     private ?Throwable $postFailure = null;
-    /** @var array<string, array{number: int, body: string}> the notices on the forge, by key */
+    /** @var array<string, array{number: int, body: string}> */
     private array $notices = [];
     private int $posts = 0;
 
@@ -220,6 +220,16 @@ final class ConflictPathTest extends KernelTestCase
         $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::MERGING), new CommitId($this->head('2'))), $this->clock->now());
     }
 
+    private function heads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+    }
+
+    private function head(string $digit): string
+    {
+        return str_repeat($digit, 40);
+    }
+
     /**
      * @return list<AdmittedHead>
      */
@@ -230,22 +240,6 @@ final class ConflictPathTest extends KernelTestCase
         $cycles = new ReviewCycles(self::getContainer()->get(ChangeRequests::class), new ChangePublications(self::getContainer()->get(LockFactory::class)), $this->heads(), new InMemoryLedger(), new QueuedCycleHandOvers(), new NullLogger(), 3);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
-    }
-
-    // Replays GitHub's recorded green runs through the real mapping, moved to the head asked about.
-    private function greenCi(): HeadChecks
-    {
-        $forge = self::createStub(HeadChecks::class);
-        $forge->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head): CiState {
-            $this->ciReads[] = $head->hash;
-            $runs = $this->fixture('runs_green.json');
-            self::assertIsArray($runs['workflow_runs']);
-            $runs['workflow_runs'] = array_map(static fn (mixed $run): mixed => is_array($run) ? ['head_sha' => $head->hash] + $run : $run, $runs['workflow_runs']);
-
-            return new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $runs, 'check_suites' => $this->fixture('suites_none.json')]));
-        });
-
-        return $forge;
     }
 
     private function conflictReads(): HeadConflicts
@@ -280,7 +274,7 @@ final class ConflictPathTest extends KernelTestCase
         return $forge;
     }
 
-    // The pull request changed composer.lock, a guide page whose name holds backticks, and src/Ours.php; main changed composer.lock, the guide page and src/Theirs.php.
+    // Each side changed one file of its own, because the notice must name only the files both changed; one shared name holds backticks, because names come from the forge.
     private function comparisons(): ChangedFilesBetween
     {
         $files = self::createStub(ChangedFilesBetween::class);
@@ -313,6 +307,22 @@ final class ConflictPathTest extends KernelTestCase
         return $comments;
     }
 
+    // GitHub's recorded green runs moved to the head asked about, because then only the conflict read can keep a head from review.
+    private function greenCi(): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head): CiState {
+            $this->ciReads[] = $head->hash;
+            $runs = $this->fixture('runs_green.json');
+            self::assertIsArray($runs['workflow_runs']);
+            $runs['workflow_runs'] = array_map(static fn (mixed $run): mixed => is_array($run) ? ['head_sha' => $head->hash] + $run : $run, $runs['workflow_runs']);
+
+            return new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $runs, 'check_suites' => $this->fixture('suites_none.json')]));
+        });
+
+        return $forge;
+    }
+
     /**
      * @return array<mixed>
      */
@@ -331,11 +341,6 @@ final class ConflictPathTest extends KernelTestCase
         return $this->heads()->queued('widgets', new ChangeId($change));
     }
 
-    private function head(string $digit): string
-    {
-        return str_repeat($digit, 40);
-    }
-
     /**
      * @return list<array<mixed>>
      */
@@ -349,10 +354,5 @@ final class ConflictPathTest extends KernelTestCase
         }
 
         return $payloads;
-    }
-
-    private function heads(): ReviewLaneHeads
-    {
-        return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
     }
 }
