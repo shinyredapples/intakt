@@ -12,7 +12,7 @@ final readonly class DeployLaunch
 {
     private ?int $newestStartBefore;
 
-    // The outsiders found while the group was there become the session's only trusted members once a signal found the group gone; null until then.
+    // Null until a signal found the group gone, because only from then on may the session's number belong to an unrelated process.
     /**
      * @param array<int, int>      $startTimesBefore
      * @param array<int, int>      $outsidersFound
