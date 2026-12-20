@@ -176,7 +176,7 @@ final readonly class ReworkPullRequestCommand
         }
 
         try {
-            $assembled = $this->input->assemble(new ReworkRequest($input->project, $input->number), $decision->change, $decision->failedChecks, $decision->mergeMain);
+            $assembled = $this->input->assemble(new ReworkRequest($input->project, $input->number), $decision->change, $decision);
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ReworkInputNotAssembled $failure) {
             $io->writeln('rework input not assembled: '.$failure->getMessage());
 

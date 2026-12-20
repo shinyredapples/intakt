@@ -19,17 +19,28 @@ final readonly class ReworkDecision
         public int $run,
         public ?OpenChange $change = null,
         public array $failedChecks = [],
-        public bool $mergeMain = false,
+        public ?string $release = null,
     ) {
     }
 
-    // With the pull request, the failed checks and the release it was decided on, because the input is assembled for exactly that head and that CI answer, and only this run spends the release.
+    // With the pull request and the failed checks it was decided on, because the input is assembled for exactly that head and that CI answer.
     /**
      * @param list<FailedCheck> $failedChecks
      */
-    public static function accepted(int $run, OpenChange $change, array $failedChecks, bool $mergeMain = false): self
+    public static function accepted(int $run, OpenChange $change, array $failedChecks): self
     {
-        return new self(null, $run, $change, $failedChecks, $mergeMain);
+        return new self(null, $run, $change, $failedChecks);
+    }
+
+    // The id of the hold release this run spends, so only this run merges main and no later run of the unchanged head reuses it.
+    public function spending(?string $release): self
+    {
+        return new self($this->refusal, $this->run, $this->change, $this->failedChecks, $release);
+    }
+
+    public function mergesMain(): bool
+    {
+        return null !== $this->release;
     }
 
     public static function refused(ReworkRefusal $refusal): self

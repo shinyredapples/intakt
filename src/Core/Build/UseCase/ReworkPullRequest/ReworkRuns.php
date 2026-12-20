@@ -47,9 +47,9 @@ final readonly class ReworkRuns
      * @throws ReworkNotDecided
      */
     // With the release the run spends, so that release lets no later run merge main.
-    public function recordAccepted(ReworkRequest $request, OpenChange $change, int $run, ?string $release = null): void
+    public function recordAccepted(ReworkRequest $request, OpenChange $change, ReworkDecision $accepted): void
     {
-        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $run, ...(null === $release ? [] : ['release' => $release])]);
+        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $accepted->run, ...(null === $accepted->release ? [] : ['release' => $accepted->release])]);
     }
 
     /**

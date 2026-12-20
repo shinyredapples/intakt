@@ -1283,7 +1283,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         $this->expectException(ReworkInputNotAssembled::class);
         $this->expectExceptionMessageMatches('/did not record the rework input/');
-        $input->assemble(new ReworkRequest('acme', 7), $change, []);
+        $input->assemble(new ReworkRequest('acme', 7), $change, ReworkDecision::accepted(1, $change, []));
     }
 
     public function testTheInputKeepsTheFailedCheckTheDecisionSawThoughARerunPassedSince(): void

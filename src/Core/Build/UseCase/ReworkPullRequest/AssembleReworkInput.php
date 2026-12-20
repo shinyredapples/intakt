@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
-use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -36,18 +35,16 @@ final readonly class AssembleReworkInput
     ) {
     }
 
-    // The failed checks and the merge of main the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix, and only the decision that spent a release may let its run merge main.
+    // The failed checks and the release the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix, and only the decision that spent a release may let its run merge main.
     /**
-     * @param list<FailedCheck> $failedChecks
-     *
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ReworkInputNotAssembled
      */
-    public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks, bool $mergeMain = false): ReworkInput
+    public function assemble(ReworkRequest $request, OpenChange $change, ReworkDecision $accepted): ReworkInput
     {
-        $rework = $this->reworkOf($request, $change, $failedChecks, $mergeMain);
+        $rework = $this->reworkOf($request, $change, $accepted);
         $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, new PullRequestHead($change->id, $change->head));
 
         $this->record($request, $change, $rework);
@@ -56,12 +53,10 @@ final readonly class AssembleReworkInput
     }
 
     /**
-     * @param list<FailedCheck> $failedChecks
-     *
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      */
-    private function reworkOf(ReworkRequest $request, OpenChange $change, array $failedChecks, bool $mergeMain): Rework
+    private function reworkOf(ReworkRequest $request, OpenChange $change, ReworkDecision $accepted): Rework
     {
         $published = $this->texts->publishedOf($request->project, $change->id);
         $sentBack = $this->sentBackOf($request, $change);
@@ -70,11 +65,11 @@ final readonly class AssembleReworkInput
             $this->actLists->of($request->project, $change->id->value, $change->head),
             $this->excerptOf($sentBack),
             $published->title."\n\n".$published->body,
-            $failedChecks,
+            $accepted->failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
             $sentBack?->failedJobs,
             $sentBack->cause ?? RedCiCause::CiFailed,
-            $mergeMain,
+            $accepted->mergesMain(),
         );
     }
 

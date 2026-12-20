@@ -10,6 +10,7 @@ use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\HoldNotRecorded;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -38,6 +39,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(MainHead::class)]
 #[CoversClass(HoldNotRecorded::class)]
 #[UsesClass(ReworkRequest::class)]
+#[UsesClass(ReworkDecision::class)]
 #[UsesClass(ReworkRuns::class)]
 #[UsesClass(PullRequestHead::class)]
 #[Group('persistence')]
@@ -104,7 +106,7 @@ final class HeldHeadsTest extends KernelTestCase
         $this->holds()->releaseWhereMainMoved('acme');
         $release = $this->holds()->unspentReleaseOf('acme', $this->open(self::HEAD));
 
-        new ReworkRuns($this->ledger)->recordAccepted($this->request(), $this->open(self::HEAD), 2, $release);
+        new ReworkRuns($this->ledger)->recordAccepted($this->request(), $this->open(self::HEAD), ReworkDecision::accepted(2, $this->open(self::HEAD), [])->spending($release));
 
         self::assertNull($this->holds()->unspentReleaseOf('acme', $this->open(self::HEAD)));
         self::assertFalse($this->holds()->isHeld('acme', $this->open(self::HEAD)));

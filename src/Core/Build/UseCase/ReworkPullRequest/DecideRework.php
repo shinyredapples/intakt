@@ -97,10 +97,10 @@ final readonly class DecideRework
             return ReworkDecision::limitReached($change);
         }
 
-        $release = $this->holds->unspentReleaseOf($request->project, $change);
-        $this->runs->recordAccepted($request, $change, $runs + 1, $release);
+        $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
+        $this->runs->recordAccepted($request, $change, $accepted);
 
-        return ReworkDecision::accepted($runs + 1, $change, $failedChecks, null !== $release);
+        return $accepted;
     }
 
     // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
