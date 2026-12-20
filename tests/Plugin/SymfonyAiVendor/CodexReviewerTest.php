@@ -394,6 +394,24 @@ final class CodexReviewerTest extends KernelTestCase
         self::assertContains('--ignore-user-config', $arguments);
     }
 
+    public function testTheCliStartedWithTheReviewServerPassesTheModelEveryToolResultItLogsWhole(): void
+    {
+        $this->replaying('review-server-read');
+
+        $this->review($this->servers(), $this->requestInRound());
+
+        self::assertContains('tool_output_token_limit=262144', $this->arguments());
+    }
+
+    public function testTheCliStartedWithoutTheReviewServerKeepsItsOwnToolResultLimit(): void
+    {
+        $this->replaying('review-server-read');
+
+        $this->review($this->servers());
+
+        self::assertSame([], array_filter($this->arguments(), static fn (string $argument): bool => str_starts_with($argument, 'tool_output_token_limit=')));
+    }
+
     public function testACutDiffApprovalCountsAsReadOnceTheCliReadEveryChangedFileThroughTheReviewServer(): void
     {
         $this->replaying('review-server-all-files');
