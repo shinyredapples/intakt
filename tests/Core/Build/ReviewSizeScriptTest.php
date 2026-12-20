@@ -64,6 +64,9 @@ final class ReviewSizeScriptTest extends TestCase
         yield 'a short file with CRLF' => [['file.php', '', "abcde\r\n"], '', 128];
     }
 
+    /**
+     * @param array{string, string, string} $change
+     */
     #[DataProvider('loopCounts')]
     public function testTheMeasureEqualsTheLoopsCountOfTheRenderedDiff(array $change, string $attributes, int $expected): void
     {
