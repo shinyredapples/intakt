@@ -54,18 +54,28 @@ final readonly class OtherProjectReferences
         $references = [];
 
         foreach (new MarkdownVisibleText()->of($paragraph) as $number => [$line, $comments]) {
-            // Because a code span or comment blanked inside an address would split its run, the run is read on the line as written; blanking keeps the length, and a line that does not line up counts as one run.
             $written = $paragraph[$number] ?? '';
-            $before = strlen($written) === strlen($line) ? $openAddresses[$number] ?? '' : null;
+            $before = $this->runBefore($written, $line, $openAddresses[$number] ?? '');
 
             foreach ($this->optedIn($comments) ? [] : $this->referencesOn($line, $before, $written) as $reference) {
                 $references[] = [$number, $reference];
             }
 
-            $openAddresses[$number] = null === $before || $this->sharesARun($before.$written) ? self::OPEN_ADDRESS : '';
+            $openAddresses[$number] = $this->leavesARunOpen($before, $written) ? self::OPEN_ADDRESS : '';
         }
 
         return [$references, $openAddresses];
+    }
+
+    // Because a code span or comment blanked inside an address would split its run, the run is read on the line as written; blanking keeps the length, and a line that does not line up is null: one run.
+    private function runBefore(string $written, string $visible, string $open): ?string
+    {
+        return strlen($written) === strlen($visible) ? $open : null;
+    }
+
+    private function leavesARunOpen(?string $before, string $written): bool
+    {
+        return null === $before || $this->sharesARun($before.$written);
     }
 
     /**

@@ -1464,7 +1464,7 @@ On a pull request, GitHub checks out a merge of the branch into the base branch,
 
 GitHub turns a plain `owner/repo#123`, `owner/repo@<sha>` or `github.com/<owner>/<repo>/issues/<number>`, `/pull/<number>` or `/commit/<sha>` address into a link and puts an entry on that project's timeline. The `commits` gate fails a commit of your branch whose subject or body holds one for another repository, and names the commit, the line and the reference: the repository and the number or hash only, never the rest of an address.
 
-A reference that follows an address without white space between them (after a link's closing parenthesis, in the next table cell, or inside a query string, also one with backticks in it), or that is part of a query or a link destination without a scheme (after a `?`, `=` or `&`, such as `[docs](/help?token=...)`), is reported without its text, as `a reference right after an address`, since it may be part of a query string: put the address in backticks. References to this repository stay as they are.
+A reference that follows an address without white space between them (after a link's closing parenthesis, in the next table cell, or inside a query string, also one with backticks in it) is reported without its text, as `a reference right after an address`, since it may be part of a query string: put the address in backticks. So is one after a `?`, `=` or `&` in its run, such as in `[docs](/help?token=...)`. References to this repository stay as they are.
 
 A subject finding names the commit and the rule it breaks, not the subject text. A line the gate cannot read for references also fails, without its text: shorten or simplify it.
 
