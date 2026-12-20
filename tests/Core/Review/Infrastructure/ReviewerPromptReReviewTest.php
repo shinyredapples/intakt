@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
+use Intakt\Core\Review\Infrastructure\ReReviewMessages;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -31,6 +32,7 @@ use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\Component\Uid\UuidV7;
 
 #[CoversClass(ReviewerPrompt::class)]
+#[CoversClass(ReReviewMessages::class)]
 #[UsesClass(ReviewBrief::class)]
 #[UsesClass(ScopedReReview::class)]
 #[UsesClass(Verdict::class)]
