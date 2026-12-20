@@ -17,7 +17,7 @@ final readonly class DeployGroupCleanup
 
     private const float SECONDS_BETWEEN_SCANS = 0.05;
 
-    // Members get this long to end on SIGTERM before every later round sends SIGKILL.
+    // A member that handles SIGTERM needs time to act on it before SIGKILL, which cannot be handled, ends it.
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
     private const int SECONDS_UNTIL_THE_DEADLINE = 10;
