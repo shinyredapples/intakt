@@ -176,7 +176,6 @@ if ('fake-members' === $mode) {
     $uids = static fn (int $uid): string => sprintf("Name:\ta b\nUid:\t%d\t%d\t%d\t%d\n", $uid, $uid, $uid, $uid);
     $group = (int) getmypid();
 
-    /** @var array<int, array<string, string|null>> $processes */
     $processes = match ($members) {
         'none' => [],
         'unreadable' => [4242 => ['stat' => null]],
@@ -189,10 +188,16 @@ if ('fake-members' === $mode) {
     };
 
     foreach ($processes as $pid => $files) {
-        is_dir($table.'/'.$pid) || mkdir($table.'/'.$pid);
+        if (!is_dir($table.'/'.$pid)) {
+            mkdir($table.'/'.$pid);
+        }
         foreach ($files as $name => $content) {
             // A folder stands for a file that cannot be read, because reading it fails.
-            null === $content ? (is_dir($table.'/'.$pid.'/'.$name) || mkdir($table.'/'.$pid.'/'.$name)) : file_put_contents($table.'/'.$pid.'/'.$name, $content);
+            if (null !== $content) {
+                file_put_contents($table.'/'.$pid.'/'.$name, $content);
+            } elseif (!is_dir($table.'/'.$pid.'/'.$name)) {
+                mkdir($table.'/'.$pid.'/'.$name);
+            }
         }
     }
 
