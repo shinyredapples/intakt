@@ -2,7 +2,7 @@
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
 # Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds>
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
-# The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads.
+# The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
@@ -661,6 +661,14 @@ base="$(git rev-parse HEAD)"
 INTAKT_BUILD_BRANCH="$branch"
 INTAKT_BUILD_BASE="$base"
 export INTAKT_BUILD_BRANCH INTAKT_BUILD_BASE
+# Main's commit for the builder's size measure (precheck.sh size): the one branch of the build clone besides the task's, whatever its name, read before the session can move it; unset when there is not exactly one.
+main_commits="$(git for-each-ref --format='%(objectname) %(refname)' refs/heads/ | while read -r ref_commit ref_name; do [ "$ref_name" = "refs/heads/$branch" ] || printf '%s\n' "$ref_commit"; done)"
+if [ -n "$main_commits" ] && [ "$(printf '%s\n' "$main_commits" | wc -l)" -eq 1 ]; then
+    INTAKT_BUILD_MAIN="$main_commits"
+    export INTAKT_BUILD_MAIN
+else
+    unset INTAKT_BUILD_MAIN
+fi
 # The bytes of a QUESTION.json the checkout already holds, read before the session and kept in a variable the builder cannot write:
 # the checkout's bytes and not the commit's, because a checkout that converts line endings holds other bytes than the commit.
 # Hashed by sha256sum and not by git, because git's hash follows the clone's settings (its object format, its filters), which the builder can write.

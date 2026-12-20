@@ -28,7 +28,7 @@ final class Kernel extends BaseKernel
 
     protected function configureContainer(ContainerConfigurator $container): void
     {
-        $container->extension('framework', ['secret' => 'fixture', 'http_method_override' => false]);
+        $container->extension('framework', ['secret' => 'fixture', 'http_method_override' => false, 'asset_mapper' => false, 'assets' => false, 'csrf_protection' => false, 'html_sanitizer' => false, 'http_client' => false, 'lock' => false, 'mailer' => false, 'messenger' => false, 'notifier' => false, 'property_access' => false, 'property_info' => false, 'rate_limiter' => false, 'scheduler' => false, 'secrets' => false, 'semaphore' => false, 'serializer' => false, 'translator' => false, 'type_info' => false, 'uid' => false, 'validation' => false, 'webhook' => false, 'remote-event' => false, 'php_errors' => ['log' => false]]);
         $container->services()->set('probe.show', 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController')->public();
     }
 

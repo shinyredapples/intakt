@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-Better, split it as you write it: a build aims for at most 120,000 characters of diff, below the review's 200,000 limit.
+Better, split it as you write it: a build measures itself against a 120,000-character target, below the review's 200,000 limit.
 
 Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a task estimated at 700 changed lines or more (or the project's number; at most one AI account caps that at 400, a lower number stays).
 

@@ -1281,9 +1281,21 @@ A controller verification finding names the route and its controller class. Remo
 
 A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller, a function or no controller at all included. This finding names only the route and appears only when no other finding names it.
 
+The name is the one the attribute route ends with after every `name_prefix` of its imports: under `name_prefix: p_`, a route named `p_probe_show` replaces it. A route at the bare name `probe_show` the attribute route was loaded under fails too.
+
+When a loader of your own copies attribute routes into another collection, also beside the import it keeps, or moves them to other names, the gate cannot tell their final names.
+
+A config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`, and every config route does when the moved route is served under no name or when a loader copied any route of the import (`clone`, also by a localized `prefix`).
+
+The same happens when a class is imported twice under the same route names, for example once by the kernel and once more in a route file: the second import's routes take the first one's names, so the first import's routes are served under no name. Import each controller class once.
+
+The gate loads the routes twice, once following copies of attribute routes; route config that registers other routes in that load fails with `differ when the gate follows copies of attribute routes`. So does a route that holds a resource (such as `STDOUT`) among its values, since the gate cannot compare one.
+
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
 
-Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
+Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes.
+
+A config route only that first load registers under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
@@ -2254,6 +2266,12 @@ The job raises Codex's limit on a tool result in the model's context (`tool_outp
 
 Without that read, or when the task was cut too, it stays `blocked` with `cut-approval`. A Codex approval that passes this check still needs a cited changed line, as above.
 
+A `codex` reviewer in Intakt's own process gets no diff file. When only its diff was cut, its approval counts once its CLI's own events show a successful `read_file` call through the round's review server for every file the diff changes that the head still holds, under the path the diff names.
+
+Its prompt lists those files, in several lists when one would pass 100,000 bytes, so none is cut off. Intakt raises that CLI's limit on a tool result in the model's context (`tool_output_token_limit`) too, so a file read whole reached the model whole.
+
+A skipped file, a refused or failed read, a read on another server, a changed text file over 100,000 bytes (the server answers it only in part) or a cut task leaves it `blocked` with `cut-approval`.
+
 ### The review size limit
 
 The size check does not use this setting yet, so changing it does not change what a review accepts today; a later part of the work makes the check use it. Each project can already set how large a change a review will take, as the number of characters of diff, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
@@ -2550,6 +2568,8 @@ Two probes check how Symfony AI behaves when a provider fails, and both still fa
 
 Inside Intakt, the vendor asks the model of a project's capability tier to review a change and gets back a verdict: an approve or changes decision with findings. The reviewer is asked for `approve` or `changes` only; a problem that must stop the change is a finding of severity P1, not a verdict of its own. A reviewer that still answers `blocked` and names at least one finding is recorded as `changes` with those findings (see [Reviewing a branch](#reviewing-a-branch)); `blocked` stays for the cases where Intakt itself holds a review back. The model is a reviewer agent: it gets a role prompt, the task, the diff of the change (what it adds, edits and deletes) and the rules of how code reads, and it may read the files of the head under review with the tools described below before it answers. Each finding names the rule it breaks. The task text, the diff and everything the tools return are marked as untrusted data in the prompt, so text in a task or in the code under review cannot give the reviewer orders. A fence ends only at a closing marker that repeats its own boundary, so a fake closing marker in a file stays data. A reviewer that keeps asking for tools without answering (30 rounds of requests, however many files one round asks for), that makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist), or that answers with something that is not a verdict (also a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`) gave an answer Intakt cannot read as a verdict. Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit; when the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict". When Intakt can say why in its own words without repeating the model's text (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1), the reason goes on after a colon, for example "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."; text from the model's answer is never shown, because it could hold a key. Such an answer never counts as changes or as approval, and it never reaches the judge. One that answers `changes` or `blocked` without naming a finding is asked once more at once, and fails when it does so again. A reviewer stopped from the dashboard still counts as stopped after a malformed request. Only the reviewer's final answer is read as its verdict: the text it writes before a tool request is not, and a final answer written beside the model's thinking (as Anthropic models answer, streamed or not, also after tool requests) is read like any other. A final answer split into two separate pieces of text cannot be read as a verdict, because which piece is the verdict would be a guess; neither can one with no text at all, unless it was streamed, which fails like an answer cut off. A task, a diff or a tool answer longer than 100000 bytes is cut to that size, with a note from Intakt after it that says how much was left out; when anything in a review was cut, an `approve` from the reviewer, or a `changes` with only P3 findings (which can count as approval), becomes `blocked` with the reason `cut-approval` (any other `changes` stays `changes`), so split a change that big or review it yourself. There is no command for it yet; the review loop will use it.
 
+Two cut diffs are exceptions to that rule, when nothing else in the review was cut: one that a review job's reviewer read whole, and one whose `codex` reviewer read every changed file through the round's review server (see [Job images](#job-images)).
+
 A cut review also turns into `cut-approval` a `changes` whose findings are each a P3 or a claim that a name is missing, since a refuted claim can let it count as approval too.
 
 Code that the change adds but nothing in production calls yet is a finding under the rule No overengineering. The one exception is a part of a split whose task text names the later part that adds the caller: the reviewer then writes a follow-up note naming that part instead of a finding, so the part is not sent back for it. A whole task keeps the rule.
@@ -2594,7 +2614,11 @@ A task, CI log excerpt or pull request text longer than 100000 bytes is cut to a
 
 Both builds are told, before the task, to aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
 
-A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review. Nothing measures a build against the target yet.
+A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
+
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff).
+
+It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
 A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
 

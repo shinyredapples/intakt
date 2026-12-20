@@ -101,7 +101,7 @@ Otherwise the script exits with 0, whatever the CLI's status (which `build.log` 
 
 ## The builder's own check
 
-`docker/job/precheck.sh` (POSIX `sh`, `git` and, in a job, `rm`) is mounted read-only at `/input/precheck.sh`, and the [builder prompt](builder-prompt.md) tells the builder to run `sh /input/precheck.sh` before it ends with `PR.md` and to fix each line it prints. It repeats the refusals that plain git decides in the clone, from the checkout's top folder (`git rev-parse --show-toplevel`), against `refs/heads/$INTAKT_BUILD_BRANCH` (the ref step 6 bundles, whatever is checked out) and `$INTAKT_BUILD_BASE`:
+`docker/job/precheck.sh` (POSIX `sh`, `git` and, in a job, `rm`; its [size measure](#the-builders-size-measure) also `awk`, `tr`, `wc` and `mktemp`) is mounted read-only at `/input/precheck.sh`, and the [builder prompt](builder-prompt.md) tells the builder to run `sh /input/precheck.sh` before it ends with `PR.md` and to fix each line it prints. It repeats the refusals that plain git decides in the clone, from the checkout's top folder (`git rev-parse --show-toplevel`), against `refs/heads/$INTAKT_BUILD_BRANCH` (the ref step 6 bundles, whatever is checked out) and `$INTAKT_BUILD_BASE`:
 
 - the branch is missing or still at the base (`git rev-parse --verify --quiet refs/heads/<branch>`, the ref as it is, not peeled to its commit, which would read the object and fail on a damaged one as on a missing branch): `BuildVerdict::NoCommits->reason()`;
 - the branch's head is missing, is no commit (`git cat-file -t <head>`) or its content does not match its ID (the same hash as for the other new objects, below): `HandBackRefusal::Malformed->reason()`, and none of the three checks of the history below runs, because each reads the head and would fail on it with another line;
@@ -113,6 +113,25 @@ Otherwise the script exits with 0, whatever the CLI's status (which `build.log` 
 Once `git rev-parse --show-toplevel` has found the checkout, every later git command of the check runs with `GIT_NO_REPLACE_OBJECTS=1`: a replace ref in the clone makes git read another object's content under an ID, while the bundle packs the objects themselves, so a valid object with a replace ref passes.
 
 Each finding is one fixed line and the script exits with 1; with none it prints `precheck clean` and exits with 0. Without both variables, or outside a git checkout, it prints a fixed line saying nothing was checked and exits with 2. It prints nothing read from the clone, because its output goes back to the model. `PrecheckScriptTest` pins each line to the enum case it repeats, since the script is shell and holds them as literals. The check is advice: `build.sh` never runs it, nothing reads its result, and the [hand-back check](hand-back.md) still decides on the bundle. It does not cover the secret scan, the credential scan or the pull request text's checks (the job image need not carry gitleaks, and the job holds no credential yet), nor a commit whose format git would not write (for example a commit with no author), which the builder's own git does not write.
+
+## The builder's size measure
+
+`sh /input/precheck.sh size <target>` (#5278) measures the change instead of checking the hand-back, also before a commit or `PR.md` exists. The [builder prompt](builder-prompt.md) gives it `DeveloperPrompt::TARGET_CHARACTERS` (120000) as the target. It follows the size rules of [Reviews](../design/05-architecture/07-reviews.md):
+
+- **Main:** before the session, `build.sh` exports `INTAKT_BUILD_MAIN`, the commit of the clone's one branch besides the task's, whatever its name. With none or more than one, it is unset.
+- **Base:** `git merge-base $INTAKT_BUILD_MAIN HEAD`, so a rework counts the commits of its earlier builds, and a main that moved on counts nothing.
+- **Files:** committed, staged, unstaged and new files count, ignored ones do not. The script copies the checkout's index into a file of its own (`GIT_INDEX_FILE`, in a `mktemp -d` folder under `TMPDIR`; `git read-tree HEAD` when there is none), so a file added with `git add -f` despite `.gitignore` still counts, then adds the checkout with `git add --all` and diffs that index against the base. The checkout's index and files stay as they are.
+- **Rendered diff:** the measure is the length of the diff text as git renders it (`git diff --cached --text`, default three lines of context, seven-digit object ids, `a/` and `b/` prefixes): patch headers, context lines, `+`/`-` marks and line ends all count, with no carriage return removed, so a CRLF file counts one more character per line than the same file with LF.
+- **Text:** `--text` makes a path marked `-diff` count as text. The count equals the loop's on the fixtures of `ReviewSizeScriptTest::loopCounts`.
+- **Prose:** `*.md` files anywhere count as a word diff (`--word-diff=plain --word-diff-regex='[^[:space:]]+'`) in which an unchanged line longer than 403 characters counts as 403. Every other file, `.txt` too, counts as the plain diff above.
+- **Moves:** renames are off, so a moved file counts as removed and added. The move check that takes moved `docs/` text out of a pushed head's size is not applied, so the measure is never below the review's for such a change.
+- **Characters:** the rendered text is counted by `wc -m` under `LC_ALL=C.UTF-8`, so a character of several bytes counts once.
+
+It prints one line, `review size: <total> characters against main (code <n>, prose <n>), at or below the target of <target>` with exit 0, or the same line ending `above the target of <target>` with exit 1.
+
+A target that is no positive whole number, an unset `INTAKT_BUILD_MAIN`, a folder outside a checkout, a base git cannot find, a scratch folder that cannot be made, or a git or count that fails prints a fixed line ending `so nothing was measured` and exits with 2, never a count.
+
+It is advice: nothing reads its result, the precheck without `size` is unchanged, and the review size limit stays the hard ceiling.
 
 ## The question
 
@@ -158,6 +177,10 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 - A SHA-256 build clone still hands back a SHA-256 bundle of the branch after its settings are replaced, and settings that cannot be replaced (an `rm` on the path that fails) hand back no bundle and log why.
 
 `BuildScriptTest` also checks that the session sees the branch and its starting commit as `INTAKT_BUILD_BRANCH` and `INTAKT_BUILD_BASE`, and that a scripted CLI that makes a merge commit, runs the builder's own check, gets the `HoldsMerge` line with exit 1, replaces the merge with a linear commit and runs it again to `precheck clean` hands back a bundle with no merge commit.
+
+`BuildScriptTest` also runs the size measure in a scripted session: a change of exactly 120000 characters is `at or below the target` with exit 0, and one more character makes it 120001, `above the target` with exit 1. A rework session whose build clone names main `trunk` gets that branch's commit as `INTAKT_BUILD_MAIN` and counts its earlier commit but not main's newer one; a build clone with two other branches gets none.
+
+`ReviewSizeScriptTest` covers the counting rules above in a temporary clone, each error line, and that a change above the target leaves the plain precheck clean.
 
 `PrecheckScriptTest` runs `docker/job/precheck.sh` with `sh` in a temporary clone:
 

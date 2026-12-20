@@ -223,6 +223,17 @@ final class DeveloperPromptTest extends TestCase
         }
     }
 
+    public function testAFirstBuildAndAReworkAreToldToMeasureTheirChangeAgainstTheTargetBeforeTheTaskFence(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+            $measure = 'run "sh '.DeveloperPrompt::PRECHECK.' size 120000" in the checkout, as often as you like';
+
+            self::assertStringContainsString($measure, $prompt);
+            self::assertLessThan(strpos($prompt, 'The task:'), strpos($prompt, $measure));
+        }
+    }
+
     public function testAFirstBuildAndAReworkAreToldThatALargerChangeIsSplitWhenItsIssueIsWrittenNotDuringReview(): void
     {
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {

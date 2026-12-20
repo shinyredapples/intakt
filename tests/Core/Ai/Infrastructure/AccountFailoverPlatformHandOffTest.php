@@ -10,6 +10,7 @@ use Generator;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ReviewFileReads;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewServerReads;
 use Intakt\Core\Ai\Contract\ReviewTools;
@@ -36,6 +37,7 @@ use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Infrastructure\AccountHandedOff;
 use Intakt\Core\Budget\Infrastructure\AccountPicked;
 use Intakt\Core\Budget\Infrastructure\LedgerAccountPicks;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -71,6 +73,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(ReviewServerAccess::class)]
 #[UsesClass(ReviewTools::class)]
+#[UsesClass(Paths::class)]
 #[UsesClass(CoolingAccounts::class)]
 #[UsesClass(ModelWaits::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
@@ -253,6 +256,26 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
         self::assertInstanceOf(ReviewServerReads::class, $raw);
         self::assertTrue($raw->readThrough($this->reviewServer()));
+    }
+
+    public function testAFileReadOfTheLimitedAccountIsNotCreditedToTheAnswer(): void
+    {
+        $answer = $this->platform(new ClaimingAReviewServerRead(true, new RateLimitExceededException(3600)), new ClaimingAReviewServerRead(false))->invoke('big', 'Review.');
+        $answer->asText();
+        $raw = $answer->getRawResult();
+
+        self::assertInstanceOf(ReviewFileReads::class, $raw);
+        self::assertTrue($raw->filesReadThrough($this->reviewServer(), 'read_file')->isEmpty());
+    }
+
+    public function testAFileReadOfTheContinuingAccountIsCreditedToTheAnswer(): void
+    {
+        $answer = $this->platform(new ClaimingAReviewServerRead(false, new RateLimitExceededException(3600)), new ClaimingAReviewServerRead(true))->invoke('big', 'Review.');
+        $answer->asText();
+        $raw = $answer->getRawResult();
+
+        self::assertInstanceOf(ReviewFileReads::class, $raw);
+        self::assertSame([ReviewServerReadClaim::READ], [...$raw->filesReadThrough($this->reviewServer(), 'read_file')]);
     }
 
     public function testAPickSkippedForAKeyAnotherWorkerRejectedRightBeforeItSentRecordsNoHandOff(): void
