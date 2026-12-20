@@ -1280,6 +1280,8 @@ When a loader of your own copies attribute routes into another collection, also 
 
 A config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`, and every config route does when the moved route is served under no name or when a loader copied any route of the import (`clone`, also by a localized `prefix`).
 
+The same happens when a class is imported twice under the same route names, for example once by the kernel and once more in a route file: the second import's routes take the first one's names, so the first import's routes are served under no name. Import each controller class once.
+
 The gate loads the routes twice, once following copies of attribute routes; route config that registers other routes in that load fails with `differ when the gate follows copies of attribute routes`. So does a route that holds a resource (such as `STDOUT`) among its values, since the gate cannot compare one.
 
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
