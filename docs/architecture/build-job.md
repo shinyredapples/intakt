@@ -120,11 +120,11 @@ Each finding is one fixed line and the script exits with 1; with none it prints 
 
 - **Main:** before the session, `build.sh` exports `INTAKT_BUILD_MAIN`, the commit of the clone's one branch besides the task's, whatever its name. With none or more than one, it is unset.
 - **Base:** `git merge-base $INTAKT_BUILD_MAIN HEAD`, so a rework counts the commits of its earlier builds, and a main that moved on counts nothing.
-- **Files:** committed, staged, unstaged and new files count, ignored ones do not. The script reads `HEAD` into an index file of its own (`GIT_INDEX_FILE`, in a `mktemp -d` folder under `TMPDIR`), adds the checkout with `git add --all` and diffs that index against the base, so the checkout's index and files stay as they are.
-- **Prose:** `*.md` and `*.txt` anywhere count the characters of their changed words (`git diff --word-diff=porcelain --word-diff-regex='[^[:space:]]+' --unified=0`), so the unchanged rest of a line counts nothing.
-- **Code:** every other file counts the characters of its added and removed lines (`--unified=0`), without the `+`/`-` marks and line ends.
+- **Files:** committed, staged, unstaged and new files count, ignored ones do not. The script copies the checkout's index into a file of its own (`GIT_INDEX_FILE`, in a `mktemp -d` folder under `TMPDIR`; `git read-tree HEAD` when there is none), so a file added with `git add -f` despite `.gitignore` still counts, then adds the checkout with `git add --all` and diffs that index against the base. The checkout's index and files stay as they are.
+- **Rendered diff:** the measure is the length of the diff text as git renders it (`git diff --cached --text`, default three lines of context, seven-digit object ids, `a/` and `b/` prefixes): patch headers, context lines, `+`/`-` marks and line ends all count, with no carriage return removed, so a CRLF file counts one more character per line than the same file with LF. `--text` makes a path marked `-diff` count as text. This equals the loop's count on the fixtures of `ReviewSizeScriptTest::loopCounts`.
+- **Prose:** `*.md` files anywhere count as a word diff (`--word-diff=plain --word-diff-regex='[^[:space:]]+'`) in which an unchanged line longer than 403 characters counts as 403. Every other file, `.txt` too, counts as the plain diff above.
 - **Moves:** renames are off, so a moved file counts as removed and added. The move check that takes moved `docs/` text out of a pushed head's size is not applied, so the measure is never below the review's for such a change.
-- **Characters:** counted by `wc -m` under `LC_ALL=C.UTF-8`, so a character of several bytes counts once.
+- **Characters:** the rendered text is counted by `wc -m` under `LC_ALL=C.UTF-8`, so a character of several bytes counts once.
 
 It prints one line, `review size: <total> characters against main (code <n>, prose <n>), at or below the target of <target>` with exit 0, or the same line ending `above the target of <target>` with exit 1.
 

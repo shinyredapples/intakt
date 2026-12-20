@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build;
 
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
@@ -22,7 +23,7 @@ final class ReviewSizeScriptTest extends TestCase
 
     public function testAChangeOfExactlyTheTargetIsAtOrBelowIt(): void
     {
-        $this->history->commitFile('src.php', str_repeat('a', 120000)."\n", 'feat: build the task');
+        $this->history->commitFile('src.php', str_repeat('a', 119881)."\n", 'feat: build the task');
 
         $run = $this->whenTheSizeIsMeasured('120000');
 
@@ -32,12 +33,66 @@ final class ReviewSizeScriptTest extends TestCase
 
     public function testAChangeOneCharacterAboveTheTargetIsAboveIt(): void
     {
-        $this->history->commitFile('src.php', str_repeat('a', 120001)."\n", 'feat: build the task');
+        $this->history->commitFile('src.php', str_repeat('a', 119882)."\n", 'feat: build the task');
 
         $run = $this->whenTheSizeIsMeasured('120000');
 
         self::assertSame(1, $run->getExitCode());
         self::assertSame("review size: 120001 characters against main (code 120001, prose 0), above the target of 120000\n", $run->getOutput());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string, int}>
+     */
+    public static function loopCounts(): iterable
+    {
+        $page = str_repeat('x', 2000)."\n".str_repeat('one ', 200);
+
+        yield 'a new file of 2400 lines of 49 characters' => ['file.php', '', str_repeat(str_repeat('x', 49)."\n", 2400), '', 122525];
+        yield 'a new file of 2400 lines of 50 characters' => ['file.php', '', str_repeat(str_repeat('x', 50)."\n", 2400), '', 124925];
+        yield 'a new file of 4000 lines of 49 characters' => ['file.php', '', str_repeat(str_repeat('x', 49)."\n", 4000), '', 204125];
+        yield 'an edit of one line of code' => ['file.php', "<?php\n\nreturn 1;\n", "<?php\n\nreturn 2;\n", '', 140];
+        yield 'an edit of prose in a markdown file, as a word diff' => ['page.md', $page."cat end\n", $page."dog end\n", '', 1328];
+        yield 'the same edit in a text file, as a plain diff' => ['page.txt', $page."cat end\n", $page."dog end\n", '', 3729];
+        yield 'a new file at the target' => ['src.php', '', str_repeat('a', 119881)."\n", '', 120000];
+        yield 'a new file one character above the target' => ['src.php', '', str_repeat('a', 119882)."\n", '', 120001];
+        yield 'a new file of 40000 short lines' => ['file.php', '', str_repeat("xxx\n", 40000), '', 200126];
+        yield 'a new file marked -diff' => ['file.gen', '', str_repeat("abcdefghij\n", 12000), "*.gen -diff\n", 144126];
+        yield 'a new file with LF at the target' => ['src.php', '', str_repeat('a', 119881)."\n", '', 120000];
+        yield 'a new file with CRLF at the target' => ['src.php', '', str_repeat('a', 119881)."\r\n", '', 120001];
+        yield 'a short file with LF' => ['file.php', '', "abcde\n", '', 127];
+        yield 'a short file with CRLF' => ['file.php', '', "abcde\r\n", '', 128];
+    }
+
+    #[DataProvider('loopCounts')]
+    public function testTheMeasureEqualsTheLoopsCountOfTheRenderedDiff(string $path, string $before, string $after, string $attributes, int $expected): void
+    {
+        if ('' !== $attributes) {
+            $this->main = $this->history->commitFile('.gitattributes', $attributes, 'chore: attributes');
+        }
+        if ('' !== $before) {
+            $this->main = $this->history->commitFile($path, $before, 'feat: start');
+        }
+        $this->write($path, $after);
+
+        $run = $this->whenTheSizeIsMeasured('1000000');
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertStringContainsString('review size: '.$expected.' characters', $run->getOutput());
+    }
+
+    public function testAnIgnoredFileAddedWithForceCountsAndAnIgnoredUntrackedOneDoesNot(): void
+    {
+        $this->main = $this->history->commitFile('.gitignore', "*.php\n", 'chore: ignore php');
+        $this->write('file.php', "abcde\n");
+        $this->write('other.php', "abcde\n");
+        $this->git('add', '-f', 'file.php');
+        $status = $this->git('status', '--porcelain');
+
+        $run = $this->whenTheSizeIsMeasured('1000000');
+
+        self::assertStringContainsString('review size: 127 characters', $run->getOutput());
+        self::assertSame($status, $this->git('status', '--porcelain'));
     }
 
     public function testStagedUnstagedAndNewFilesCountWithoutChangingTheIndexOrTheCheckout(): void
@@ -49,9 +104,9 @@ final class ReviewSizeScriptTest extends TestCase
         $this->write('new.php', "four\n");
         $status = $this->git('status', '--porcelain');
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
-        self::assertSame("review size: 15 characters against main (code 15, prose 0), at or below the target of 100\n", $run->getOutput());
+        self::assertSame("review size: 397 characters against main (code 397, prose 0), at or below the target of 1000\n", $run->getOutput());
         self::assertSame($status, $this->git('status', '--porcelain'));
     }
 
@@ -60,9 +115,9 @@ final class ReviewSizeScriptTest extends TestCase
         $this->history->commitFile('.gitignore', "ignored.php\n", 'chore: ignore a file');
         $this->write('ignored.php', str_repeat('a', 50)."\n");
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
-        self::assertSame("review size: 11 characters against main (code 11, prose 0), at or below the target of 100\n", $run->getOutput());
+        self::assertSame("review size: 139 characters against main (code 139, prose 0), at or below the target of 1000\n", $run->getOutput());
     }
 
     public function testARemovedLineOfCodeCountsLikeAnAddedOne(): void
@@ -71,9 +126,9 @@ final class ReviewSizeScriptTest extends TestCase
         $this->main = $this->history->commit('feat: main moves on');
         $this->history->commitFile('src.php', "keep\n", 'feat: build the task');
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
-        self::assertSame("review size: 4 characters against main (code 4, prose 0), at or below the target of 100\n", $run->getOutput());
+        self::assertSame("review size: 115 characters against main (code 115, prose 0), at or below the target of 1000\n", $run->getOutput());
     }
 
     public function testProseCountsItsChangedWordsAndNotTheUnchangedRestOfTheirLine(): void
@@ -82,20 +137,25 @@ final class ReviewSizeScriptTest extends TestCase
         $this->main = $this->history->commit('docs: main moves on');
         $this->history->commitFile('docs/page.md', "A long unchanged line of prose around a word.\n", 'docs: build the task');
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
-        self::assertSame("review size: 4 characters against main (code 0, prose 4), at or below the target of 100\n", $run->getOutput());
+        self::assertSame("review size: 178 characters against main (code 0, prose 178), at or below the target of 1000\n", $run->getOutput());
     }
 
     public function testAMultibyteCharacterCountsOnceAndProseAndCodeAddUpToOneTotal(): void
     {
-        $this->history->commitFile('notes.txt', "café\n", 'docs: build the task');
-        $this->history->commitFile('src.php', "é\n", 'feat: build the task');
+        $this->history->commitFile('notes.md', "plain\n", 'docs: start');
+        $this->main = $this->history->commit('feat: main moves on');
+        $this->write('notes.md', "café\n");
+        $this->write('src.php', "é\n");
+        $multibyte = $this->whenTheSizeIsMeasured('1000');
+        $this->write('notes.md', "cafe\n");
+        $this->write('src.php', "e\n");
+        $ascii = $this->whenTheSizeIsMeasured('1000');
 
-        $run = $this->whenTheSizeIsMeasured('5');
-
-        self::assertSame(0, $run->getExitCode());
-        self::assertSame("review size: 5 characters against main (code 1, prose 4), at or below the target of 5\n", $run->getOutput());
+        self::assertSame(0, $multibyte->getExitCode());
+        self::assertSame($ascii->getOutput(), $multibyte->getOutput());
+        self::assertMatchesRegularExpression('/\(code [1-9]\d*, prose [1-9]\d*\)/', $multibyte->getOutput());
     }
 
     public function testCommitsOfAnEarlierBuildCountAndALaterMainDoesNot(): void
@@ -106,16 +166,16 @@ final class ReviewSizeScriptTest extends TestCase
         $this->history->checkout('task');
         $this->write('now.php', "now\n");
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
-        self::assertSame("review size: 10 characters against main (code 10, prose 0), at or below the target of 100\n", $run->getOutput());
+        self::assertSame("review size: 260 characters against main (code 260, prose 0), at or below the target of 1000\n", $run->getOutput());
     }
 
     public function testWithoutMainsCommitNothingIsMeasured(): void
     {
         $this->main = '';
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
         self::assertSame(2, $run->getExitCode());
         self::assertSame("review size: main's commit is not set, so nothing was measured\n", $run->getOutput());
@@ -125,7 +185,7 @@ final class ReviewSizeScriptTest extends TestCase
     {
         $this->main = str_repeat('0', 40);
 
-        $run = $this->whenTheSizeIsMeasured('100');
+        $run = $this->whenTheSizeIsMeasured('1000');
 
         self::assertSame(2, $run->getExitCode());
         self::assertSame("review size: the checkout shares no commit with main, so nothing was measured\n", $run->getOutput());

@@ -117,12 +117,12 @@ final class BuildScriptTest extends TestCase
     public function testTheSessionMeasuresAChangeOf120000CharactersAtTheTargetAndOneOf120001AboveIt(): void
     {
         $this->givenTheCli(<<<'SH'
-            awk 'BEGIN { while (n++ < 120000) printf "a"; print "" }' > src.php
+            awk 'BEGIN { while (n++ < 119881) printf "a"; print "" }' > src.php
             sh "$PRECHECK" size 120000 > "$RECORD/at"
             echo "exit $?" >> "$RECORD/at"
             git add src.php
             git commit --quiet -m 'feat: build the task'
-            printf 'b' > more.php
+            awk 'BEGIN { while (n++ < 119882) printf "a"; print "" }' > src.php
             sh "$PRECHECK" size 120000 > "$RECORD/above"
             echo "exit $?" >> "$RECORD/above"
             SH);
@@ -149,7 +149,7 @@ final class BuildScriptTest extends TestCase
         $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
         self::assertSame("{$main}\n", (string) file_get_contents($this->history->folder.'/main'));
-        self::assertSame("review size: 7 characters against main (code 7, prose 0), at or below the target of 120000\n", (string) file_get_contents($this->history->folder.'/size'));
+        self::assertSame("review size: 138 characters against main (code 138, prose 0), at or below the target of 120000\n", (string) file_get_contents($this->history->folder.'/size'));
     }
 
     public function testASessionWhoseBuildCloneHoldsMoreThanOneOtherBranchGetsNoMainToMeasureAgainst(): void

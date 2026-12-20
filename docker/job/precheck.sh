@@ -8,10 +8,8 @@
 set -u
 
 # The review size of everything the checkout holds against main, so the builder sees while it works whether its change stays within the size target.
-# From the commit where the branch left main (INTAKT_BUILD_MAIN, main's commit before the session), so a rework counts its earlier builds and never a later main.
-# Staged, unstaged and new files count, read through an index of its own, so the checkout's index and files stay as they are.
-# Prose (.md and .txt files anywhere) counts the characters of its changed words, every other file the characters of its changed lines, as docs/design/05-architecture/07-reviews.md measures a head.
-# Prints one line of fixed text and numbers and exits with 0 at or below the target, with 1 above it, and with 2 when it cannot measure.
+# It counts the characters of the diff as the review measures it (headers, context, marks and line ends), a word diff for .md files; the base is the commit where the branch left main (INTAKT_BUILD_MAIN), so a later main counts nothing.
+# The index is a copy, so staged additions survive (an ignored file added with -f too) and the checkout's own index and files stay as they are.
 review_size() {
     target="${1:-}"
     case "$target" in
@@ -35,13 +33,20 @@ review_size() {
         exit 2
     fi
     trap 'rm -rf "$scratch"' EXIT
-    # The word pattern is given, because a diff driver of the checkout's attributes could set another one.
-    if ! GIT_INDEX_FILE="$scratch/index" git read-tree HEAD > /dev/null 2>&1 \
-        || ! GIT_INDEX_FILE="$scratch/index" git add --all -- . > /dev/null 2>&1 \
-        || ! GIT_INDEX_FILE="$scratch/index" git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --no-relative --unified=0 "$fork" -- . ':(exclude)*.md' ':(exclude)*.txt' > "$scratch/code" 2> /dev/null \
-        || ! GIT_INDEX_FILE="$scratch/index" git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --no-relative --unified=0 --word-diff=porcelain --word-diff-regex='[^[:space:]]+' "$fork" -- '*.md' '*.txt' > "$scratch/prose" 2> /dev/null \
-        || ! code="$(changed_characters "$scratch/code")" \
-        || ! prose="$(changed_characters "$scratch/prose")"; then
+    if ! real="$(git rev-parse --path-format=absolute --git-path index 2> /dev/null)"; then
+        echo 'review size: git could not read the change, so nothing was measured'
+        exit 2
+    fi
+    export GIT_INDEX_FILE="$scratch/index"
+    # --text, because an attribute that marks a path binary would hide its lines; --abbrev, the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
+    flags='--cached --text --no-color --no-ext-diff --no-textconv --no-renames --no-relative --abbrev=7 --src-prefix=a/ --dst-prefix=b/'
+    if ! { if [ -f "$real" ]; then cp "$real" "$scratch/index"; else git read-tree HEAD > /dev/null 2>&1; fi; } \
+        || ! git add --all -- . > /dev/null 2>&1 \
+        || ! git diff $flags "$fork" -- . ':(exclude)*.md' > "$scratch/code" 2> /dev/null \
+        || ! git diff $flags --word-diff=plain --word-diff-regex='[^[:space:]]+' "$fork" -- '*.md' > "$scratch/prose.raw" 2> /dev/null \
+        || ! trimmed_prose "$scratch/prose.raw" > "$scratch/prose" \
+        || ! code="$(characters "$scratch/code")" \
+        || ! prose="$(characters "$scratch/prose")"; then
         echo 'review size: git could not read the change, so nothing was measured'
         exit 2
     fi
@@ -54,12 +59,18 @@ review_size() {
     exit 0
 }
 
-# The characters of the changed lines of each hunk (the words, in a word diff), without their +/- marks and line ends; the file headers before a hunk are no change.
-changed_characters() {
-    # Into a file first, so a failed awk fails the measure instead of counting nothing.
-    awk '/^diff --git /{ hunk = 0; next } /^@@/{ hunk = 1; next } hunk && /^[-+]/{ print substr($0, 2) }' "$1" > "$1.changed" || return 1
-    # Counted in a UTF-8 locale, so a character of several bytes counts once.
-    count="$(tr -d '\n' < "$1.changed" | LC_ALL=C.UTF-8 wc -m)" || return 1
+# An unchanged line of a word diff longer than 403 characters counts as 403, the way the review trims it; headers and changed lines stay whole.
+trimmed_prose() {
+    LC_ALL=C.UTF-8 awk '
+        /^diff --git / { hunk = 0 }
+        { if (hunk && index($0, "[-") == 0 && index($0, "{+") == 0 && length($0) > 403) { line = sprintf("%403s", ""); gsub(/ /, "x", line); print line } else { print } }
+        /^@@/ { hunk = 1 }
+    ' "$1"
+}
+
+# The characters of a rendered diff, line ends included, counted in a UTF-8 locale so a character of several bytes counts once.
+characters() {
+    count="$(LC_ALL=C.UTF-8 wc -m < "$1")" || return 1
     count="$(printf '%s' "$count" | tr -d ' ')"
     case "$count" in
         '' | *[!0-9]*) return 1 ;;
