@@ -39,16 +39,6 @@ final class MergeMainIntoBranchTest extends TestCase
 {
     private MergeScenario $scenario;
 
-    protected function setUp(): void
-    {
-        $this->scenario = new MergeScenario();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->scenario->remove();
-    }
-
     public function testAHeadThatAlreadyHoldsMainNeedsNoMergeAndNoPush(): void
     {
         $head = $this->scenario->branch('task', 'b.txt', "two\n");
@@ -150,7 +140,7 @@ final class MergeMainIntoBranchTest extends TestCase
         // Both fetched into the mirror, so the refusal is about the ancestry and not a missing commit.
         self::assertInstanceOf(PreparedMerge::class, $this->scenario->merges()->prepare($this->scenario->request('task', $head), $this->scenario->remote));
         self::assertInstanceOf(PreparedMerge::class, $this->scenario->merges()->prepare($this->scenario->request('other', $other), $this->scenario->remote));
-        
+
         $refused = $this->refusalOf(fn () => $this->scenario->merges()->publish(new PreparedMerge(MergeScenario::PROJECT, 'task', $head, $other), $this->scenario->remote));
 
         self::assertStringContainsString('does not build on the head of task', $refused->getMessage());
@@ -179,6 +169,16 @@ final class MergeMainIntoBranchTest extends TestCase
         $refused = $this->refusalOf(fn (): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($this->scenario->request('task..x', $head), $this->scenario->remote));
 
         self::assertStringContainsString('git check-ref-format failed', $refused->getMessage());
+    }
+
+    protected function setUp(): void
+    {
+        $this->scenario = new MergeScenario();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->scenario->remove();
     }
 
     private function refusalOf(callable $call): BranchNotPushed
