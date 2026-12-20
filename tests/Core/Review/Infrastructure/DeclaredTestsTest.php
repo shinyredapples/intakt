@@ -119,11 +119,6 @@ final class DeclaredTestsTest extends TestCase
         new Filesystem()->remove($this->root);
     }
 
-    private function search(string $target): DeclarationSearch
-    {
-        return DeclaredTests::find(new Checkout($this->root), $target);
-    }
-
     private function write(string $path, string $content): void
     {
         $directory = dirname($this->root.'/'.$path);
@@ -131,5 +126,10 @@ final class DeclaredTestsTest extends TestCase
             mkdir($directory, 0o777, true);
         }
         file_put_contents($this->root.'/'.$path, $content);
+    }
+
+    private function search(string $target): DeclarationSearch
+    {
+        return DeclaredTests::find(new Checkout($this->root), $target);
     }
 }

@@ -144,7 +144,7 @@ final readonly class DecidedRounds
         return DeclaredNames::find($checkout, $sought, $citedPath ?? '');
     }
 
-    // Uncertain when the round's checkout is gone, as for a name.
+    // Uncertain when the round's checkout is gone, because only the head's own files and tests may refute a claim.
     public function targetOf(ReviewRound $round, MissingFileOrTestClaim $claim): DeclarationSearch
     {
         try {
