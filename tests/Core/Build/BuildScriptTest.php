@@ -60,6 +60,10 @@ final class BuildScriptTest extends TestCase
     private ?string $systemHead = null;
     private string $systemPath = self::SYSTEM_PATH;
     private ?string $source = null;
+    // The ninth argument, the login file's place; null runs the script without one, as the automated build does.
+    private ?string $login = null;
+    /** @var array<string, string> variables the job image sets */
+    private array $image = [];
 
     public function testACliThatCommitsAndWritesThePullRequestTextLeavesABundleOfTheBranchAndTheText(): void
     {
@@ -2506,6 +2510,78 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->history->folder.'/ran');
     }
 
+    public function testTheCliGetsTheMountedLoginAsItsOnlyLoginWhateverLoginsTheImageSets(): void
+    {
+        $this->givenTheCli('printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${ANTHROPIC_API_KEY-unset}" "${ANTHROPIC_AUTH_TOKEN-unset}" "${ANTHROPIC_BASE_URL-unset}" > "$RECORD/environment"');
+        $this->givenTheLogin("PLANT-login\n");
+        $this->image = ['ANTHROPIC_API_KEY' => 'PLANT-image-key', 'ANTHROPIC_AUTH_TOKEN' => 'PLANT-image-auth', 'ANTHROPIC_BASE_URL' => 'http://localhost:9', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token'];
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("PLANT-login\nunset\nunset\nunset\n", (string) file_get_contents($this->history->folder.'/environment'));
+    }
+
+    public function testTheLoginIsNoArgumentOfTheCliAndStaysOutOfTheEnvironmentOfTheCommandsAfterTheSession(): void
+    {
+        $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"');
+        $this->givenTheLogin('PLANT-login');
+        // The bundle step's git, found in the fixture's system folder, records whether it inherited the login.
+        $git = (string) new ExecutableFinder()->find('git');
+        file_put_contents($this->bin.'/git', "#!/bin/sh\nprintf '%s\\n' \"\${CLAUDE_CODE_OAUTH_TOKEN-unset}\" >> \"\$RECORD/git-environment\"\nexec ".escapeshellarg($git)." \"\$@\"\n");
+        chmod($this->bin.'/git', 0o755);
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(
+            ['-p', '--model', 'claude-opus-5-5', '--max-turns', '7', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions', '--settings', '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"1800000","BASH_MAX_TIMEOUT_MS":"1800000"}}'],
+            explode("\n", trim((string) file_get_contents($this->history->folder.'/arguments'))),
+        );
+        self::assertSame(['unset'], array_values(array_unique(explode("\n", trim((string) file_get_contents($this->history->folder.'/git-environment'))))));
+    }
+
+    public function testATracingShellNeverWritesTheLoginToTheLogOrItsOwnOutput(): void
+    {
+        $this->givenTheCliRecordsThatItRan();
+        $this->givenTheLogin('PLANT-login');
+        $this->preamble = 'set -x';
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertFileExists($this->history->folder.'/ran');
+        self::assertStringNotContainsString('PLANT-login', $this->outputFile('build.log').$run->getOutput().$run->getErrorOutput());
+    }
+
+    #[TestWith(['missing'])]
+    #[TestWith(['empty'])]
+    #[TestWith(['folder'])]
+    public function testALoginThatCannotBeReadEndsTheJobBeforeTheCliRuns(string $kind): void
+    {
+        $this->givenTheCliRecordsThatItRan();
+        $this->login = $this->history->folder.'/login';
+        match ($kind) {
+            'missing' => null,
+            'empty' => file_put_contents($this->login, ''),
+            'folder' => mkdir($this->login),
+        };
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertFileDoesNotExist($this->history->folder.'/ran');
+        self::assertStringEndsWith("the login cannot be read\n", $this->outputFile('build.log'));
+    }
+
+    public function testABuildWithoutALoginLeavesTheCliTheLoginOfTheImage(): void
+    {
+        $this->givenTheCli('printf "%s\n" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$RECORD/environment"');
+        $this->image = ['CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token'];
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("PLANT-image-token\n", (string) file_get_contents($this->history->folder.'/environment'));
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();
@@ -2522,6 +2598,14 @@ final class BuildScriptTest extends TestCase
         // A scripted CLI may take the output's permissions away, which would stop the removal.
         new Filesystem()->chmod($this->output, 0o700);
         $this->history->remove();
+    }
+
+    // Where the job mounts it at RunBuildJob::LOGIN, as the orchestrator writes it.
+    private function givenTheLogin(string $content): void
+    {
+        $this->login = $this->history->folder.'/login';
+        file_put_contents($this->login, $content);
+        chmod($this->login, 0o600);
     }
 
     private function givenTheCli(string $script): void
@@ -2759,7 +2843,7 @@ final class BuildScriptTest extends TestCase
     private function whenTheBuildRuns(string $branch, string $model, int $allowance = 600): Process
     {
         $run = new Process(
-            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, $this->toolTimeLimit],
+            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, $this->toolTimeLimit, ...(null === $this->login ? [] : [$this->login])],
             $this->startFolder,
             $this->environment(),
             timeout: $this->timeout,
@@ -2788,6 +2872,7 @@ final class BuildScriptTest extends TestCase
     {
         // As the container sets them, and without the host's git variables, which would point git at another repository.
         $environment = [
+            ...$this->image,
             'HOME' => $this->workName ?? $this->work,
             'TMPDIR' => $this->workName ?? $this->work,
             'INTAKT_JOB_OUTPUT' => $this->output,
