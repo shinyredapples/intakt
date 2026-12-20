@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\Infrastructure\SlotCurrentBuildClaims;
 use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\AlternatingProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
@@ -36,7 +37,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -151,17 +152,42 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved.
+                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out.
                 $clock = new MockClock();
+                $kills = [];
+                $refused = array_key_exists('cleanup-kill-refused', $options);
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, $refused): int {
+                    if (9 !== $signal) {
+                        return posix_kill($target, $signal) ? 0 : posix_get_last_error();
+                    }
+
+                    $kills[] = $clock->now()->format('U.u');
+                    // A cleanup that never pauses would spin until the test's wait, so it ends here with its count instead.
+                    if (array_count_values($kills)[end($kills)] > 100) {
+                        echo "group kills without a pause\n";
+
+                        exit(1);
+                    }
+
+                    return $refused ? 1 : (posix_kill($target, $signal) ? 0 : posix_get_last_error());
+                };
+                $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
+                if (array_key_exists('cleanup-alternating', $options)) {
+                    stream_wrapper_register(AlternatingProcessTable::SCHEME, AlternatingProcessTable::class);
+                    $table = AlternatingProcessTable::SCHEME.'://'.$table;
+                }
+
                 $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup(
                     clock: $clock,
-                    processTable: is_string($options['cleanup-proc']) ? $options['cleanup-proc'] : '/proc',
+                    processTable: $table,
+                    signal: $signal,
                 ) : new DeployGroupCleanup();
                 $started = $clock->now();
                 $run = new DeployProcesses($cleanup)->run($command, static function (string $type, string $data): void {
                     echo $data;
                 });
                 echo 'cleanup clock moved ', $clock->now()->getTimestamp() - $started->getTimestamp(), " seconds\n";
+                echo 'most group kills at one clock time ', max([0, ...array_count_values($kills)]), "\n";
                 echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";
 
                 return;
