@@ -12,7 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class DeployProcessScan
 {
-    // Each further listing reads only the processes the one before lacked, so a busy host settles in a few; past this many the scan proves nothing and the next round tries again.
+    // A busy host where processes keep ending can keep each listing unsettled; past this many the scan proves nothing and the next round tries again.
     private const int MOST_LISTINGS = 10;
 
     private const int ESRCH = 3;
@@ -26,31 +26,59 @@ final readonly class DeployProcessScan
     ) {
     }
 
-    // The listing and the reads are not atomic: a process that ended after the listing may have forked a child the listing missed. That child was forked before its parent ended, so a fresh listing holds it among the pids the one before lacked; only those are read, until a listing adds no process that ended.
+    // The listing and the reads are not atomic: a process that ended after the listing may have forked a child the listing missed. That child was forked before its parent ended, so a fresh listing holds it. Each listing reads every pid again, because a pid can be reused, and a process counts as the same only with the same start time; the scan settles once a listing shows no process that ended since the one before.
     #[NoDiscard]
     public function scan(DeployLaunch $launch): DeployScan
     {
         $findings = [];
-        $listing = [];
+        $startTimes = [];
 
         for ($listings = 0; $listings < self::MOST_LISTINGS; ++$listings) {
-            $previous = $listing;
             $listing = $this->table->pids();
 
             if (null === $listing) {
-                return DeployScan::unsettled($findings);
+                return DeployScan::unsettled($findings, $startTimes);
             }
 
-            $new = array_values(array_diff($listing, $previous));
-            $pass = array_combine($new, array_map(fn (int $pid): DeployProcessFinding => $this->findingOf($pid, $launch), $new));
-            $findings = array_replace($findings, $pass);
+            [$read, $readStartTimes] = [[], []];
 
-            if (!in_array(DeployProcessFinding::Ended, $pass, true)) {
-                return DeployScan::settled($findings);
+            foreach ($listing as $pid) {
+                $status = $this->table->statusOf($pid);
+                $read[$pid] = $this->findingOf($pid, $status, $launch);
+                $readStartTimes[$pid] = $status?->startedAt;
+            }
+
+            $newlyEnded = self::hasNewlyEnded($read, $readStartTimes, $findings, $startTimes);
+            // A process an earlier listing of this scan showed alive keeps that finding when a later one lacks it, so only a later scan can show it gone.
+            $findings = array_replace($findings, $read);
+            $startTimes = array_replace($startTimes, $readStartTimes);
+
+            if (!$newlyEnded) {
+                return DeployScan::settled($findings, $startTimes);
             }
         }
 
-        return DeployScan::unsettled($findings);
+        return DeployScan::unsettled($findings, $startTimes);
+    }
+
+    // A zombie the listing before already showed ended with the same start time forked nothing since, so it lets the scan settle; a process gone before its read may be a reused pid, so it never does.
+    /**
+     * @param array<int, DeployProcessFinding> $findings
+     * @param array<int, int|null>             $startTimes
+     * @param array<int, DeployProcessFinding> $previous
+     * @param array<int, int|null>             $previousStartTimes
+     */
+    private static function hasNewlyEnded(array $findings, array $startTimes, array $previous, array $previousStartTimes): bool
+    {
+        foreach ($findings as $pid => $finding) {
+            $unchanged = DeployProcessFinding::Ended === ($previous[$pid] ?? null) && null !== $startTimes[$pid] && ($previousStartTimes[$pid] ?? null) === $startTimes[$pid];
+
+            if (DeployProcessFinding::Ended === $finding && !$unchanged) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
@@ -59,17 +87,26 @@ final readonly class DeployProcessScan
         return in_array(($this->signal)($target, $signal), [0, self::ESRCH], true);
     }
 
-    private function findingOf(int $pid, DeployLaunch $launch): DeployProcessFinding
+    // The pid the scan found may have ended and been reused since, so the signal goes only to a live process that still has the start time the scan read; PHP offers no pidfd to close the short gap between this read and kill(2).
+    public function signalTheSame(int $pid, int $startedAt, int $signal): void
     {
-        $status = $this->table->statusOf($pid);
+        $now = $this->table->statusOf($pid);
 
+        if ($now instanceof DeployProcessStatus && !$now->isZombie() && $now->startedAt === $startedAt) {
+            ($this->signal)($pid, $signal);
+        }
+    }
+
+    private function findingOf(int $pid, ?DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding
+    {
         return match (true) {
             !$status instanceof DeployProcessStatus => $this->findingOfAnUnreadStatus($pid),
-            $status->isZombie() => $this->findingOfAZombie($status, $launch),
-            $status->group === $launch->group => DeployProcessFinding::Member,
+            $status->group === $launch->group => $status->isZombie() ? $this->findingOfAZombieMember($pid) : DeployProcessFinding::Member,
             // setsid gave the session the group's id, so a member that moved to another group within it is still found, also with a cleared environment.
-            $status->session === $launch->group => DeployProcessFinding::Outsider,
+            $status->session === $launch->group => $status->isZombie() ? DeployProcessFinding::Ended : DeployProcessFinding::Outsider,
+            // Checked before the zombie state, so a zombie that cannot be the deploy's forces no further listing.
             $launch->startedBefore($status) => DeployProcessFinding::Unrelated,
+            $status->isZombie() => DeployProcessFinding::Ended,
             default => $this->findingByTheMarker($status, $launch),
         };
     }
@@ -80,10 +117,10 @@ final readonly class DeployProcessScan
         return $this->table->hasFolder($pid) || self::ESRCH !== ($this->signal)($pid, 0) ? DeployProcessFinding::Undetermined : DeployProcessFinding::Ended;
     }
 
-    // A zombie of the group the group kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as ended; any other zombie was never meant to be reached by that kill.
-    private function findingOfAZombie(DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding
+    // A zombie of the group the group kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as ended.
+    private function findingOfAZombieMember(int $pid): DeployProcessFinding
     {
-        return $status->group !== $launch->group || $this->signal($status->pid, 0) ? DeployProcessFinding::Ended : DeployProcessFinding::Undetermined;
+        return $this->signal($pid, 0) ? DeployProcessFinding::Ended : DeployProcessFinding::Undetermined;
     }
 
     private function findingByTheMarker(DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding

@@ -87,8 +87,8 @@ final readonly class DeployGroupCleanup
         }
 
         $this->processes->signal(-$group, self::SIGTERM);
-        foreach ($scan->outsiders as $outsider) {
-            $this->processes->signal($outsider, self::SIGTERM);
+        foreach ($scan->outsiders as $pid => $startedAt) {
+            $this->processes->signalTheSame($pid, $startedAt, self::SIGTERM);
         }
     }
 
@@ -102,8 +102,8 @@ final readonly class DeployGroupCleanup
             return false;
         }
 
-        foreach ($scan->outsiders as $outsider) {
-            $this->processes->signal($outsider, self::SIGKILL);
+        foreach ($scan->outsiders as $pid => $startedAt) {
+            $this->processes->signalTheSame($pid, $startedAt, self::SIGKILL);
         }
 
         return $this->killTheGroup($group) && $scan->gone && $this->processes->scan($launch)->gone;
