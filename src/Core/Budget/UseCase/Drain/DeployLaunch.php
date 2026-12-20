@@ -12,10 +12,11 @@ final readonly class DeployLaunch
 {
     private ?int $newestStartBefore;
 
+    // The outsiders found while the group was there become the session's only trusted members once a signal found the group gone; null until then.
     /**
-     * @param array<int, int> $startTimesBefore
+     * @param array<int, int>      $startTimesBefore
      * @param array<int, int>      $outsidersFound
-     * @param array<int, int>|null $sessionOnceTheGroupWasGone null until a signal found the group gone
+     * @param array<int, int>|null $sessionOnceTheGroupWasGone
      */
     public function __construct(
         public ?int $group,
