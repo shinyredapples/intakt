@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Domain\ClaimedTestKind;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Excluded, because it is a static lookup with no container service.
@@ -19,34 +20,48 @@ final readonly class DeclaredTests
     private const array NOT_RUN = [T_PROTECTED, T_PRIVATE, T_ABSTRACT];
 
     // Only a declaration of a PHPUnit-named test class or a public `test…` method of such a class proves a test exists, so a helper or a reference never does; the head's code is read, never loaded.
-    public static function find(Checkout $checkout, string $target): DeclarationSearch
+    public static function find(Checkout $checkout, string $target, ClaimedTestKind $kind = ClaimedTestKind::Either): DeclarationSearch
     {
-        $parts = self::partsOf($target);
+        $parts = self::partsClaimedAs($target, $kind);
 
         if (null === $parts) {
             return DeclarationSearch::Uncertain;
         }
 
-        [$class, $method] = $parts;
-        $sources = DeclaredNames::sourcesMentioning($checkout, [$class ?? $method]);
+        [$class, $member] = $parts;
+        $sources = DeclaredNames::sourcesMentioning($checkout, [$class ?? $member]);
 
         if (null === $sources) {
             return DeclarationSearch::Uncertain;
         }
 
-        $declarations = [];
+        $all = [];
+        $named = [];
 
+        // Per source, because a method belongs to the class-like declared in its own file: a class of the same name in another file says nothing about it.
         foreach ($sources as $source) {
-            array_push($declarations, ...PhpDeclarations::in($source)->all());
+            $declarations = PhpDeclarations::in($source)->all();
+            array_push($all, ...$declarations);
+            array_push($named, ...array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration)));
         }
-
-        $named = array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $method) && self::isOfAClass($declarations, $declaration)));
 
         return match (true) {
             [] === $named => DeclarationSearch::NotFound,
-            1 === count($named) && $named[0]['certain'] && ('' === $method || self::runsEverywhere($sources, $method)) => DeclarationSearch::Declared,
+            1 === count($named) && $named[0]['certain'] && self::isDeclaredOnce($all, self::classOf($named[0])) && ('' === $member || self::runsEverywhere($sources, $member)) => DeclarationSearch::Declared,
             default => DeclarationSearch::Uncertain,
         };
+    }
+
+    // Null when the target reads as another kind than the finding names, because a class proves nothing about a missing method, nor a method about a missing class.
+    /**
+     * @return array{?string, string}|null
+     */
+    private static function partsClaimedAs(string $target, ClaimedTestKind $kind): ?array
+    {
+        $parts = self::partsOf($target);
+        $readAs = '' === ($parts[1] ?? '') ? ClaimedTestKind::TestClass : ClaimedTestKind::TestMethod;
+
+        return null === $parts || ClaimedTestKind::Either === $kind || $kind === $readAs ? $parts : null;
     }
 
     // A leading `\` is kept on the class, because `\CartTest` names the global class and must not match `Shop\CartTest`. A malformed target, or a bare one shaped both like a test class and a test method, has no single reading and gives null.
@@ -94,7 +109,7 @@ final readonly class DeclaredTests
         return 0 === strcasecmp($member, $method) && 1 === preg_match(self::TEST_METHOD, $member) && 1 === preg_match(self::TEST_CLASS, $owner) && (null === $class || self::sameClass($owner, $class));
     }
 
-    // A method's owner must be a class, because an interface or a trait method is never run as it stands.
+    // A method's owner must be a class of the same file, because an interface or a trait method is never run as it stands.
     /**
      * @param list<array{kind: string, name: string, certain: bool}> $declarations
      * @param array{kind: string, name: string, certain: bool}       $declaration
@@ -105,12 +120,29 @@ final readonly class DeclaredTests
             return true;
         }
 
-        $owner = explode('::', $declaration['name'], 2)[0];
+        $owner = self::classOf($declaration);
 
         return array_any($declarations, static fn (array $other): bool => self::CLASS_KIND === $other['kind'] && 0 === strcasecmp($other['name'], $owner));
     }
 
-    // A qualified target must match the whole name; a short one the last part.
+    /**
+     * @param array{kind: string, name: string, certain: bool} $declaration
+     */
+    private static function classOf(array $declaration): string
+    {
+        return explode('::', $declaration['name'], 2)[0];
+    }
+
+    // Across the sources read, because a class and a trait or a second class of the same name in other files leave open which one runs.
+    /**
+     * @param list<array{kind: string, name: string, certain: bool}> $declarations
+     */
+    private static function isDeclaredOnce(array $declarations, string $class): bool
+    {
+        return 1 === count(array_filter($declarations, static fn (array $other): bool => in_array($other['kind'], PhpLooseScan::CLASS_LIKES, true) && 0 === strcasecmp($other['name'], $class)));
+    }
+
+    // A qualified target must match the whole name, because its namespace singles out one class; a short one matches the last part, because the reviewer named no namespace, and two classes of that short name leave the search uncertain.
     private static function sameClass(string $declared, string $class): bool
     {
         if (str_contains($class, '\\')) {

@@ -22,6 +22,7 @@ final readonly class MissingFileOrTestClaim
     public function __construct(
         public SearchTargetKind $kind,
         public string $target,
+        public ClaimedTestKind $testKind = ClaimedTestKind::Either,
     ) {
     }
 
@@ -36,9 +37,19 @@ final readonly class MissingFileOrTestClaim
 
         $nouns = SearchTargetKind::File === $target->kind ? self::FILE_NOUNS : self::TEST_NOUNS;
         $spelled = '`?(?-i:'.preg_quote($target->value, '/').')`?';
-        $absent = '/^\s*(?:the\s+|a\s+|an\s+)?(?:(?:'.$nouns.')\s+)?'.$spelled.'(?:\s+(?:'.$nouns.'))?\s+(?:'.self::ABSENT.')'.self::END.'/i';
-        $none = '/^\s*(?:there\s+is\s+)?no\s+(?:'.$nouns.')\s+(?:named\s+|called\s+)?'.$spelled.self::END.'/i';
+        $absent = '/^\s*(?:the\s+|a\s+|an\s+)?(?:(?<before>'.$nouns.')\s+)?'.$spelled.'(?:\s+(?<after>'.$nouns.'))?\s+(?:'.self::ABSENT.')'.self::END.'/i';
+        $none = '/^\s*(?:there\s+is\s+)?no\s+(?<before>'.$nouns.')\s+(?:named\s+|called\s+)?'.$spelled.self::END.'/i';
 
-        return 1 === preg_match($absent, $finding->text) || 1 === preg_match($none, $finding->text) ? new self($target->kind, $target->value) : null;
+        if (1 !== preg_match($absent, $finding->text, $match) && 1 !== preg_match($none, $finding->text, $match)) {
+            return null;
+        }
+
+        $named = array_values(array_filter(
+            array_map(static fn (string $noun): ?ClaimedTestKind => ClaimedTestKind::tryFrom(strtolower($noun)), [$match['before'] ?? '', $match['after'] ?? '']),
+            static fn (?ClaimedTestKind $named): bool => $named instanceof ClaimedTestKind && ClaimedTestKind::Either !== $named,
+        ));
+
+        // Null for both kinds at once, because no one declaration is both a class and a method.
+        return in_array(ClaimedTestKind::TestClass, $named, true) && in_array(ClaimedTestKind::TestMethod, $named, true) ? null : new self($target->kind, $target->value, $named[0] ?? ClaimedTestKind::Either);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Domain\ClaimedTestKind;
 use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\CheckoutFileNames;
 use Intakt\Core\Review\Infrastructure\DeclarationSearch;
@@ -21,6 +22,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(DeclaredTests::class)]
 #[CoversClass(CheckedOutFile::class)]
+#[UsesClass(ClaimedTestKind::class)]
 #[UsesClass(DeclaredNames::class)]
 #[UsesClass(PhpDeclarations::class)]
 #[UsesClass(PhpNameScope::class)]
@@ -137,6 +139,40 @@ final class DeclaredTestsTest extends TestCase
 
         self::assertSame(DeclarationSearch::Uncertain, $this->search('CartTest'));
         self::assertSame(DeclarationSearch::Declared, $this->search('Shop\Tests\Other\CartTest'));
+    }
+
+    public function testAMethodCountsOnlyForTheClassOfItsOwnFile(): void
+    {
+        $this->write('tests/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class CartTest\n{\n}\n");
+        $this->write('tests/CartTestTrait.php', "<?php\n\nnamespace Shop\\Tests;\n\ntrait CartTest\n{\n    public function testRefunds(): void\n    {\n    }\n}\n");
+
+        self::assertSame(
+            [DeclarationSearch::NotFound, DeclarationSearch::NotFound, DeclarationSearch::Uncertain],
+            [$this->search('CartTest::testRefunds'), $this->search('testRefunds'), $this->search('CartTest')],
+        );
+    }
+
+    public function testAMethodOfAClassDeclaredAgainAsAnotherKindIsUncertain(): void
+    {
+        $this->write('tests/CartTest.php', self::CART_TEST);
+        $this->write('tests/CartTestTrait.php', "<?php\n\nnamespace Shop\\Tests;\n\ntrait CartTest\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('CartTest::testSaves'));
+    }
+
+    public function testATargetReadAsAnotherKindThanTheClaimNamesIsUncertain(): void
+    {
+        $this->write('tests/CartTest.php', self::CART_TEST);
+        $checkout = new Checkout($this->root);
+
+        self::assertSame(
+            [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain],
+            [DeclaredTests::find($checkout, 'CartTest', ClaimedTestKind::TestMethod), DeclaredTests::find($checkout, 'CartTest::testSaves', ClaimedTestKind::TestClass), DeclaredTests::find($checkout, 'testSaves', ClaimedTestKind::TestClass)],
+        );
+        self::assertSame(
+            [DeclarationSearch::Declared, DeclarationSearch::Declared, DeclarationSearch::Declared],
+            [DeclaredTests::find($checkout, 'CartTest', ClaimedTestKind::TestClass), DeclaredTests::find($checkout, 'CartTest::testSaves', ClaimedTestKind::TestMethod), DeclaredTests::find($checkout, 'testSaves', ClaimedTestKind::TestMethod)],
+        );
     }
 
     public function testAnUnparsableFileMakesTheTestUncertain(): void

@@ -153,7 +153,7 @@ final readonly class DecidedRounds
             return DeclarationSearch::Uncertain;
         }
 
-        return SearchTargetKind::File === $claim->kind ? CheckedOutFile::existenceOf($checkout, $claim->target) : DeclaredTests::find($checkout, $claim->target);
+        return SearchTargetKind::File === $claim->kind ? CheckedOutFile::existenceOf($checkout, $claim->target) : DeclaredTests::find($checkout, $claim->target, $claim->testKind);
     }
 
     public function changeOf(ReviewRound $round): string

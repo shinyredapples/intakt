@@ -40,29 +40,6 @@ final readonly class DeclaredNames
         };
     }
 
-    // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
-    /**
-     * @param list<string> $candidates
-     *
-     * @return list<array{kind: string, name: string, certain: bool}>|null
-     */
-    public static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
-    {
-        $sources = self::sourcesMentioning($checkout, $candidates);
-
-        if (null === $sources) {
-            return null;
-        }
-
-        $found = [];
-
-        foreach ($sources as $source) {
-            array_push($found, ...PhpDeclarations::in($source)->all());
-        }
-
-        return $found;
-    }
-
     // Null when a directory or a PHP file cannot be read, because the unread file may hold the declaration.
     /**
      * @param list<string> $candidates
@@ -105,6 +82,29 @@ final readonly class DeclaredNames
     private static function isPhp(string $path): bool
     {
         return str_ends_with(strtolower($path), self::PHP_EXTENSION);
+    }
+
+    // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
+    /**
+     * @param list<string> $candidates
+     *
+     * @return list<array{kind: string, name: string, certain: bool}>|null
+     */
+    private static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
+    {
+        $sources = self::sourcesMentioning($checkout, $candidates);
+
+        if (null === $sources) {
+            return null;
+        }
+
+        $found = [];
+
+        foreach ($sources as $source) {
+            array_push($found, ...PhpDeclarations::in($source)->all());
+        }
+
+        return $found;
     }
 
     /**
