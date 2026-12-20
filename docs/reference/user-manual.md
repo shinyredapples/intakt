@@ -3369,7 +3369,9 @@ When the branch moved or was deleted after the decision, the clone step fails an
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
 
-When the builder makes no commit because a finding needs something outside the pull request, it writes a line starting `Needs outside change:` into `PR.md`. The rework then prints `rework held (<reason>): ...` after the failed build job, exits with 0, pushes nothing and records a `rework_held` event, so the unchanged head gets no new review. The reason is `red_ci` for a red-CI send-back, otherwise `outside_change`. If main cannot be read or the ledger refuses the event, it prints `rework not held: <reason>` and exits with 1.
+When the builder makes no commit because a finding needs something outside the pull request, it writes a line starting `Needs outside change:` into `PR.md`. The rework then prints `rework held (<reason>): ...` after the failed build job, exits with 0, pushes nothing and records a `rework_held` event, so the unchanged head gets no new review.
+
+The reason is `red_ci` for a red-CI send-back, otherwise `outside_change`. If main cannot be read or the ledger refuses the event, it prints `rework not held: <reason>` and exits with 1.
 
 While the head stands held, a request is refused with `held` and counts no run; a new head pushed to the pull request is not held. While a hold stands, the watcher reads main every minute: once main moves, it releases the hold (a `rework_hold_released` event), and the next rework of that head is asked to merge main first and may hand back that one merge.
 
