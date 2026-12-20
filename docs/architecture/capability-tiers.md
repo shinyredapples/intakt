@@ -161,11 +161,15 @@ The same test decodes the block's `reviewers` for a split round (`approve`/`null
 
 It also covers a round whose verdict step failed for good (and none queued while it will be retried), a round whose reviewer messages were all parked, a comment that trips the scan, an approved round of a replay project, a live project, a round reviewed before its project switched to `reviewer-for-loop`, a verdict step delivered again, a local branch, and a refused status and its retry, which posts no second comment.
 
+For a round whose every vote is `blocked` it asserts the comment naming each reviewer's reason (a cut approval and no tools, two parked reviewers, no reason recorded), no `json` block, one comment on a retry and the round left unpublished; a round with an approval but no quorum keeps the bare `Error`.
+
 There the loop's `LoopReviewReader` reads the published comment as the verdict of that head. `tests/Core/Review/UseCase/DecideRound/VerdictStepPublicationTest.php`: the publication queued once for a verdict step that fails for good, and once for one that succeeds; a verdict step that is retried queues no publication.
 
 `tests/Plugin/GitHubForge/PostedCommentsTest.php`: also a marker in a person's or another App's comment, and one quoted in a finding of this App's comment of another round; compared by text, the App's comment under the marker stops the same text and not another one, and another App's comment stops neither (#5293). `tests/Plugin/GitHubForge/GitHubForgeVerdictDeliveriesTest.php`: two deliveries that both reach the read post one comment; a failed post frees the lock.
 
 `tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker; the block's `findings` entries for an owner finding, a developer finding beside an owner one in list order, and an empty list; the block's `reviewers` entries in the order given.
+
+The same test covers `blockedTextOf()`: a reason with a line break, a fence and a quoted verdict marker stays on its line with `<!--` broken, a token-shaped reason is redacted, and no reasons end the text at its sentence.
 
 Since #4609, an approval on a split vote (see [Review flow](review-flow.md)) also carries its open P2s (`PublishedVerdict::$openFindings`), scanned for secrets with the comment. `PullRequestOpenFindings` writes them into the pull request text between the comment and the status, only while the pull request's head is the verdict's head (see [Forge contract](forge-contract.md)). That write reads the head first; the comment and the status still read none, as they name the head they judge.
 
