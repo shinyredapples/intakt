@@ -2759,7 +2759,9 @@ Intakt keeps a list of the findings of a change across its review rounds. Each n
 
 ### A re-review sees what changed
 
-The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged. It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
+The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged.
+
+It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
 
 A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
 
