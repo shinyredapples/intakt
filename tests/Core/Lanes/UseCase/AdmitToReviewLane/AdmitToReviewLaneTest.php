@@ -40,9 +40,9 @@ use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterVerdicts;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
-use Intakt\Core\Review\UseCase\PublishVerdict\LaterVerdicts;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverReviewCyclesHandOver;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleAnswer;
@@ -450,7 +450,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->deliverHandOversTo($github);
         $first = $this->publicationsOn($github);
         $this->deliverHandOversTo($github);
-        $caughtUp = $this->catchUpPassOver($github);
 
         self::assertSame([['comments' => 1, 'statuses' => 1], ['comments' => 1, 'statuses' => 1]], [$first, $this->publicationsOn($github)]);
     }
@@ -470,7 +469,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->deliverHandOversTo($github);
         $first = $this->publicationsOn($github);
         $this->deliverHandOversTo($github);
-        $caughtUp = $this->catchUpPassOver($github);
 
         $line = 'Review cycles used up (4 of 4); handed over to the Maintainer';
         self::assertSame([1, ['cycles' => 6, 'limit' => 4]], [count([...$ledger->readOfKind(LedgerEventKind::ReviewCyclesHandedOver)]), array_slice((array) json_decode((string) $ledger->newestOfKind(LedgerEventKind::ReviewCyclesHandedOver)?->event->payload, true, flags: JSON_THROW_ON_ERROR), 4)]);

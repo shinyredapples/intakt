@@ -9,7 +9,6 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Override;
 
-
 // Keeps each change the pass asked about, in order, and fails for the ones a test names, as a forge read that fails does.
 final class RecordingReviewCycleRecovery implements ReviewCycleRecovery
 {
