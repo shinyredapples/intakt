@@ -245,13 +245,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because the gate judges the collection the boot loaded by what the reload recorded, the two must hold the same routes: each name in both, with the same path, defaults, requirements, options, host, schemes, methods and condition, read from the routes the calls above already returned, before any lookup or compile can change them, so main's calls on the collection stay as they were; the values are read as Route stores them, since a getter of a route subclass may change what main's listing compiles, and the controller counts as the listing shows it; a route that differs fails the gate closed.
             $comparable = static function (Route $route) use ($isPair, $valueOf): array {
                 $stored = array_map(static fn (string $property): mixed => new ReflectionProperty(Route::class, $property)->getValue($route), ['path' => 'path', 'host' => 'host', 'schemes' => 'schemes', 'methods' => 'methods', 'defaults' => 'defaults', 'requirements' => 'requirements', 'options' => 'options', 'condition' => 'condition']);
+                // Because the copied defaults keep any PHP reference among them, the controller is taken out before its listed form goes in, so the write lands in a slot of this copy and never in the value the route and its other defaults share.
+                if (array_key_exists('_controller', $stored['defaults'])) {
+                    $controller = $stored['defaults']['_controller'];
+                    unset($stored['defaults']['_controller']);
+                    $stored['defaults']['_controller'] = is_string($controller) || $isPair($controller) ? $controller : null;
+                }
                 ksort($stored['defaults']);
                 ksort($stored['requirements']);
                 ksort($stored['options']);
-                if (array_key_exists('_controller', $stored['defaults'])) {
-                    $controller = $stored['defaults']['_controller'];
-                    $stored['defaults']['_controller'] = is_string($controller) || $isPair($controller) ? $controller : null;
-                }
 
                 return $valueOf($stored, new SplObjectStorage(), new ArrayObject());
             };

@@ -177,6 +177,48 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    #[DataProvider('outputsThatResembleARedeclaration')]
+    public function testAHookedConsoleThatOnlyPrintsARedeclarationFailsTheGateWithoutRepeatingIt(string $failure): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "if ('' !== ini_get('auto_prepend_file')) {\n    ".$failure."\n}\n\$input = new ArgvInput();");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture_sensitive_value', $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function outputsThatResembleARedeclaration(): iterable
+    {
+        $message = 'PHP Fatal error:  Cannot redeclare function fixture_sensitive_value() in console on line 1';
+
+        yield 'on both outputs' => ["fwrite(STDERR, '".$message."'.PHP_EOL);\n    echo '".$message."', PHP_EOL;\n    exit(255);"];
+        yield 'as the message of an uncaught exception' => ["throw new \\RuntimeException('Cannot redeclare function fixture_sensitive_value()');"];
+    }
+
+    public function testDefaultsThatShareTheControllersReferenceStillCountWhenTheyDifferBetweenLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', $this->sharedControllerRoute('$GLOBALS[\'probe_loads\']'));
+
+        self::assertContains(sprintf(self::CHANGED, '"probe_shared"'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testDefaultsThatShareTheControllersReferenceAndMatchBetweenLoadsAreNotReportedAsChanged(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', $this->sharedControllerRoute('1'));
+
+        self::assertNotContains(sprintf(self::CHANGED, '"probe_shared"'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testRoutesThatNameNoControllerAreListedAndCheckedInTheTwoRunsThatReadTheImports(): void
     {
         $sandbox = $this->routeSandbox();
@@ -343,6 +385,12 @@ final class RegistrationGateTest extends RegistrationGateTestCase
     private function loadRoutesWhileBooting(Sandbox $sandbox): void
     {
         $this->replaceIn($sandbox->root.'/src/Kernel.php', '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+    }
+
+    // Because Route copies the defaults it is given, only a closure bound to the route can make its controller and another default one PHP reference; the value counts the loads, so the boot's load and the reload differ when it is the count.
+    private function sharedControllerRoute(string $value): string
+    {
+        return "<?php\n\$GLOBALS['probe_loads'] = (\$GLOBALS['probe_loads'] ?? 0) + 1;\n\$shared = [".$value.", 'not', 'a pair'];\n\$route = new \\Symfony\\Component\\Routing\\Route('/shared');\n(function () use (&\$shared): void {\n    \$this->defaults = ['_controller' => &\$shared, 'page' => &\$shared];\n})->call(\$route);\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', \$route);\n\nreturn \$collection;\n";
     }
 
     private function loadDifferentRoutesWhileBooting(Sandbox $sandbox): void

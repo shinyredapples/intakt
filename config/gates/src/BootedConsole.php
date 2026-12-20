@@ -34,6 +34,23 @@ final readonly class BootedConsole
 
         PHP;
 
+    // Because PHP may be set to show no error, and anything the console prints may come from the change's code, the hooked run records PHP's last fatal error itself, only a type PHP raises and no script can trigger. A fatal error in the hook's shutdown function skips every later shutdown function, so the record is taken where PHP flushes the output buffers, which it still does after that error.
+    private const string RECORD_FATAL_ERROR = <<<'PHP'
+        <?php
+
+        ob_start(static function (string $buffer, int $phase): string {
+            $error = error_get_last();
+            if (0 !== ($phase & PHP_OUTPUT_HANDLER_FINAL) && null !== $error && in_array($error['type'], [E_ERROR, E_COMPILE_ERROR, E_CORE_ERROR], true)) {
+                file_put_contents(%s, $error['message']);
+            }
+
+            return $buffer;
+        });
+
+        require %s;
+
+        PHP;
+
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
     private const string NO_LISTED_ROUTES = 'the booted console answered no route list in JSON, so the routes cannot be read';
@@ -125,12 +142,14 @@ final readonly class BootedConsole
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
             // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
-            // Because PHP may be set to show no error, which leaves a fatal error in the hook unnamed, the hooked run shows them on the error output, of which only PHP's error for a name declared twice is repeated.
-            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, '-d', 'display_errors=stderr', '-d', 'html_errors=0', $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
+            $fatal = $scratch->path.'/fatal.txt';
+            $recorderFile = $scratch->path.'/recorder.php';
+            file_put_contents($recorderFile, sprintf(self::RECORD_FATAL_ERROR, var_export($fatal, true), var_export($hookFile, true)));
+            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$recorderFile, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
 
-            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated but PHP's own error for a name declared twice, which holds only that name.
+            // Because the hook loads the change's code, which may write a configuration value to either output, nothing the console prints in this run is repeated; only PHP's own error for a name declared twice, as PHP recorded it, is named.
             if (!$booted->succeeded()) {
-                return 'debug:router exited with '.$booted->exitCode.$this->redeclarationIn($booted);
+                return 'debug:router exited with '.$booted->exitCode.$this->redeclarationIn($fatal);
             }
 
             $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
@@ -189,10 +208,11 @@ final readonly class BootedConsole
         return ['APP_CACHE_DIR' => $this->cache->path, 'APP_BUILD_DIR' => $this->cache->path, 'APP_DEBUG' => false, 'SHELL_VERBOSITY' => false];
     }
 
-    // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard, and the place PHP adds after it is a machine path, so it is cut.
-    private function redeclarationIn(ProcessResult $result): string
+    // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard. Only the message PHP itself recorded counts, and only from its start, since an uncaught exception's message would follow "Uncaught"; the place PHP adds after the name is a machine path, so it is cut.
+    private function redeclarationIn(string $fatal): string
     {
-        $found = preg_match('/Fatal error: +(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', $result->errors."\n".$result->output, $error);
+        $message = is_file($fatal) ? (string) file_get_contents($fatal) : '';
+        $found = preg_match('/\A(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', $message, $error);
 
         return 1 === $found ? ': '.$error[1] : '';
     }
