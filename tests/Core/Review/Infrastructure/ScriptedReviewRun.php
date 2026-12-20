@@ -168,13 +168,13 @@ final class ScriptedReviewRun
         $mock = MockPlatformFactory::createPlatform($script, $this->catalog, eventDispatcher: ScriptedReviewer::in($this->container)->dispatcher);
         // Traced only when the call is not streamed, because the tracing platform wraps a stream in a result without the listeners that assemble the verdict.
         $platform = $this->catalog instanceof UnstreamedModelCatalog ? new TraceablePlatform($mock) : $mock;
-        $reading = null === $this->checkoutReads ? $platform : new CheckoutReadsClaim($platform, $this->checkoutReads);
+        $reading = $this->checkoutReads instanceof Paths ? new CheckoutReadsClaim($platform, $this->checkoutReads) : $platform;
         $toolbox = new TraceableToolbox(new ReviewerToolboxFactory()->inCheckout($this->fixture->checkout));
         $reviewer = new ReviewerAgent(RemembersNothing::prompt(), static fn (): TraceableToolbox => $toolbox, new ReviewerRuns($this->conversations, new StreamingFallbacks($this->ledger, new NullLogger()), new LiveProgress($this->updates), new ReviewerStopping(new StopRequests($this->ledger, new LedgerPayloads(StoredSerializerFactory::create())))));
 
         // Collected in finally, so a case whose answer is refused can still count the calls and tool calls it made.
         try {
-            return $reviewer->review(new ReviewRequest($this->fixture->checkout, new ReviewBrief(new ChangeUnderReview('alpha', $task, $this->diff), $this->open, $this->roundNumber), new ReviewerConversation('You review for correctness.', $this->conversation, $this->inARound ? $this->round : null)), $reading, new ResolvedModel(null === $this->checkoutReads ? Provider::Anthropic : Provider::Codex, 'reviewer-model'));
+            return $reviewer->review(new ReviewRequest($this->fixture->checkout, new ReviewBrief(new ChangeUnderReview('alpha', $task, $this->diff), $this->open, $this->roundNumber), new ReviewerConversation('You review for correctness.', $this->conversation, $this->inARound ? $this->round : null)), $reading, new ResolvedModel($this->checkoutReads instanceof Paths ? Provider::Codex : Provider::Anthropic, 'reviewer-model'));
         } finally {
             $collector = new DataCollector($platform instanceof TraceablePlatform ? [$platform] : [], [$toolbox], [$toolbox], [], [], []);
             $collector->lateCollect();
