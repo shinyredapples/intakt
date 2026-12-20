@@ -23,7 +23,7 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
-// Takes no review slot and no lane lock, because a wait for CI holds nothing; it moves no look-again time either, because the admission step decides that: see docs/design/05-architecture/08-merge.md.
+// Takes no review slot and no lane lock, because a wait for CI holds nothing, and a head that conflicts with main never waits for CI at all; it moves no look-again time either, because the admission step decides that: see docs/design/05-architecture/08-merge.md.
 final readonly class LookAtQueuedHead
 {
     public function __construct(
@@ -35,6 +35,8 @@ final readonly class LookAtQueuedHead
         private SendBackRedCi $sendBack,
         private ChangeHeads $changes,
         private MarkConfirmedBlocker $blockers,
+        private HoldForOpenBlocker $holds,
+        private TakeConflictPath $conflictPath,
     ) {
     }
 
@@ -47,6 +49,10 @@ final readonly class LookAtQueuedHead
     {
         // Taken before the read, because a look that starts later sees CI at least as new, so its number orders two looks that write in the other order than they read; times the forge reports cannot, since a re-run on GitHub keeps its creation time.
         $number = $this->heads->startLook($queued);
+        if (($this->conflictPath)($queued, $number)) {
+            return new LookedHead($queued, HeadLook::Conflicting, null, $queued->blocker);
+        }
+
         $ci = $this->read($queued);
 
         // A look without a number found its entry replaced or taken, so it has nothing to write.
@@ -118,7 +124,7 @@ final readonly class LookAtQueuedHead
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
             HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
-            HeadLook::Unread => null,
+            HeadLook::Unread, HeadLook::Conflicting => null,
         };
 
         return null;
@@ -153,10 +159,14 @@ final readonly class LookAtQueuedHead
         return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
-    // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.
+    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due, so the next look decides again and sends it back once the blocker is no longer open.
     private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): void
     {
         $this->heads->recordFailed($queued, $number);
+        if (($this->holds)($queued, $ci)) {
+            return;
+        }
+
         ($this->sendBack)($queued, $number, $ci);
     }
 }

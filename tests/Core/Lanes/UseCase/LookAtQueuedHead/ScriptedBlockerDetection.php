@@ -110,6 +110,11 @@ final class ScriptedBlockerDetection
             {
                 return new DateTimeImmutable('2026-12-06T09:30:00Z');
             }
+
+            public function soleFailedGateOf(string $project, ChangeId $change, CommitId $head): ?string
+            {
+                throw new LogicException('Detection reads no red head.');
+            }
         };
     }
 
@@ -138,6 +143,11 @@ final class ScriptedBlockerDetection
         return new class implements BlockerMarks {
             public function markBlocker(string $project, int $issue, ChangeId $change): void
             {
+            }
+
+            public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
+            {
+                throw new LogicException('Detection reads no open blocker.');
             }
         };
     }

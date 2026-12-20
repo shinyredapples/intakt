@@ -4,7 +4,83 @@
 # Prints one line per refusal and exits with 1, or prints "precheck clean" and exits with 0; exits with 2 when it cannot check.
 # Every line is fixed text, the reason the orchestrator would give (PrecheckScriptTest pins each to its case), and nothing read from the clone, because the output goes back to the model.
 # Advice only: the orchestrator's hand-back check reads the bundle itself and decides, so nothing reads this script's result.
+# With "size <target characters>" it measures the change instead (see review_size below), also before a commit or PR.md exists.
 set -u
+
+# The review size of everything the checkout holds against main, so the builder sees while it works whether its change stays within the size target.
+# It counts the characters of the diff as the review measures it (headers, context, marks and line ends), a word diff for .md files; the base is the commit where the branch left main (INTAKT_BUILD_MAIN), so a later main counts nothing.
+# The index is a copy, so staged additions survive (an ignored file added with -f too) and the checkout's own index and files stay as they are.
+review_size() {
+    target="${1:-}"
+    case "$target" in
+        '' | *[!0-9]* | 0*) echo 'review size: the target is not a positive whole number of characters, so nothing was measured'; exit 2 ;;
+    esac
+    if [ -z "${INTAKT_BUILD_MAIN:-}" ]; then
+        echo 'review size: main'"'"'s commit is not set, so nothing was measured'
+        exit 2
+    fi
+    if ! top="$(git rev-parse --show-toplevel 2> /dev/null)" || ! cd "$top"; then
+        echo 'review size: run it inside the checkout, so nothing was measured'
+        exit 2
+    fi
+    export GIT_NO_REPLACE_OBJECTS=1
+    if ! fork="$(git merge-base "$INTAKT_BUILD_MAIN" HEAD 2> /dev/null)"; then
+        echo 'review size: the checkout shares no commit with main, so nothing was measured'
+        exit 2
+    fi
+    if ! scratch="$(mktemp -d "${TMPDIR:-/tmp}/review-size.XXXXXX")"; then
+        echo 'review size: no scratch folder could be made, so nothing was measured'
+        exit 2
+    fi
+    trap 'rm -rf "$scratch"' EXIT
+    if ! real="$(git rev-parse --path-format=absolute --git-path index 2> /dev/null)"; then
+        echo 'review size: git could not read the change, so nothing was measured'
+        exit 2
+    fi
+    export GIT_INDEX_FILE="$scratch/index"
+    # --text, because an attribute that marks a path binary would hide its lines; --abbrev, the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
+    flags='--cached --text --no-color --no-ext-diff --no-textconv --no-renames --no-relative --abbrev=7 --src-prefix=a/ --dst-prefix=b/'
+    if ! { if [ -f "$real" ]; then cp "$real" "$scratch/index"; else git read-tree HEAD > /dev/null 2>&1; fi; } \
+        || ! git add --all -- . > /dev/null 2>&1 \
+        || ! git diff $flags "$fork" -- . ':(exclude)*.md' > "$scratch/code" 2> /dev/null \
+        || ! git diff $flags --word-diff=plain --word-diff-regex='[^[:space:]]+' "$fork" -- '*.md' > "$scratch/prose.raw" 2> /dev/null \
+        || ! trimmed_prose "$scratch/prose.raw" > "$scratch/prose" \
+        || ! code="$(characters "$scratch/code")" \
+        || ! prose="$(characters "$scratch/prose")"; then
+        echo 'review size: git could not read the change, so nothing was measured'
+        exit 2
+    fi
+    total=$((code + prose))
+    if [ "$total" -gt "$target" ]; then
+        echo "review size: $total characters against main (code $code, prose $prose), above the target of $target"
+        exit 1
+    fi
+    echo "review size: $total characters against main (code $code, prose $prose), at or below the target of $target"
+    exit 0
+}
+
+# An unchanged line of a word diff longer than 403 characters counts as 403, the way the review trims it; headers and changed lines stay whole.
+trimmed_prose() {
+    LC_ALL=C.UTF-8 awk '
+        /^diff --git / { hunk = 0 }
+        { if (hunk && index($0, "[-") == 0 && index($0, "{+") == 0 && length($0) > 403) { line = sprintf("%403s", ""); gsub(/ /, "x", line); print line } else { print } }
+        /^@@/ { hunk = 1 }
+    ' "$1"
+}
+
+# The characters of a rendered diff, line ends included, counted in a UTF-8 locale so a character of several bytes counts once.
+characters() {
+    count="$(LC_ALL=C.UTF-8 wc -m < "$1")" || return 1
+    count="$(printf '%s' "$count" | tr -d ' ')"
+    case "$count" in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    printf '%s\n' "$count"
+}
+
+if [ "${1:-}" = size ]; then
+    review_size "${2:-}"
+fi
 
 branch="${INTAKT_BUILD_BRANCH:-}"
 base="${INTAKT_BUILD_BASE:-}"
