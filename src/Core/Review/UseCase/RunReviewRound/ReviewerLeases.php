@@ -72,16 +72,6 @@ final readonly class ReviewerLeases
         return true === $this->retried(fn (): mixed => $this->sentBackWhenLocked($pending, fn (): mixed => $this->recordOnce($reviewer, $receive, $this->failAtTheCeiling(...))));
     }
 
-    // Read without a lock, because it only finds the reviewer a redelivered answer belongs to; whether that answer may still be stored is decided on the locked row.
-    public function current(string $reviewerId): RoundReviewer
-    {
-        $this->entities->clear();
-        $reviewer = $this->entities->find(RoundReviewer::class, Uuid::fromString($reviewerId)) ?? throw ReviewerNotFound::for($reviewerId);
-        $this->entities->initializeObject($reviewer->round());
-
-        return $reviewer;
-    }
-
     public function recordFailure(RoundReviewer $reviewer, string $failure): void
     {
         $this->record($reviewer, fn (RoundReviewer $stored) => $this->moves->fail($stored, $failure));
@@ -191,24 +181,6 @@ final readonly class ReviewerLeases
     /**
      * @template T
      *
-     * @param Closure(): T $store
-     *
-     * @return T
-     *
-     * @throws VerdictStoreLocked
-     */
-    private function sentBackWhenLocked(PendingVerdict $pending, Closure $store): mixed
-    {
-        try {
-            return $store();
-        } catch (ReviewEventNotRecorded|RetryableException $refused) {
-            throw $refused instanceof ReviewEventNotRecorded && !$refused->wasLockedOut() ? $refused : VerdictStoreLocked::with($pending, $refused);
-        }
-    }
-
-    /**
-     * @template T
-     *
      * @param Closure(RoundReviewer): T        $move
      * @param (Closure(RoundReviewer): T)|null $afterTheCeiling
      *
@@ -225,6 +197,24 @@ final readonly class ReviewerLeases
         $this->moves->fail($stored, self::CEILING_PASSED);
 
         return null;
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $store
+     *
+     * @return T
+     *
+     * @throws VerdictStoreLocked
+     */
+    private function sentBackWhenLocked(PendingVerdict $pending, Closure $store): mixed
+    {
+        try {
+            return $store();
+        } catch (ReviewEventNotRecorded|RetryableException $refused) {
+            throw VerdictStoreLocked::unlessRefused($pending, $refused);
+        }
     }
 
     /**

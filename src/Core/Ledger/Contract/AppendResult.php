@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ledger\Contract;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Uid\Uuid;
 
+#[Exclude]
 final readonly class AppendResult
 {
     private function __construct(

@@ -13,6 +13,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\RetryVerdictStore;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreLocked;
@@ -46,6 +47,7 @@ use Symfony\Component\Messenger\Worker;
 #[CoversClass(VerdictStoreRetried::class)]
 #[CoversClass(VerdictStoreStayedLocked::class)]
 #[CoversClass(ReviewerLeases::class)]
+#[CoversClass(ReviewerVerdicts::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
 final class VerdictStoreRetryTest extends KernelTestCase
@@ -64,7 +66,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
 
         $sentBack = $this->queue->getSent()[2];
         self::assertSame([1, 1], [$sentBack->last(PendingVerdict::class)?->stores, $sentBack->last(RedeliveryStamp::class)?->getRetryCount()]);
-        // The transport's first delay of one second, with the strategy's jitter of a tenth.
+        // Within a tenth of the transport's first delay, because the strategy adds up to that much jitter.
         self::assertEqualsWithDelta(1000, $sentBack->last(DelayStamp::class)?->getDelay(), 100);
         self::assertSame([ReviewerState::Running, ReviewerState::Verdict], $this->states());
         self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
@@ -76,7 +78,9 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertSame(2, $this->reviewers->calls);
         self::assertSame([ReviewerState::Verdict, ReviewerState::Verdict], $this->states());
         self::assertSame([], $this->failed->getSent());
-        self::assertCount(2, $this->judged($round)['votes']);
+        $votes = $this->judged($round)['votes'];
+        self::assertIsArray($votes);
+        self::assertCount(2, $votes);
     }
 
     public function testAVerdictStoreThatStaysLockedPastTheRetriesBlocksTheReviewerWithItsReasonAndPublishesError(): void
@@ -147,7 +151,6 @@ final class VerdictStoreRetryTest extends KernelTestCase
         }
 
         $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.async');
-        assert($strategy instanceof RetryStrategyInterface);
         $handler = $this->fixture->worker($this->fixture->entities, $this->reviewers, $ledger);
         $bus = new MessageBus([new RetryVerdictStore($strategy), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
         $events = new EventDispatcher();
@@ -167,7 +170,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<mixed>
      */
     private function judged(string $round): array
     {
@@ -180,16 +183,17 @@ final class VerdictStoreRetryTest extends KernelTestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<mixed>
      */
     private function payloadOf(LedgerEventKind $kind): array
     {
         $rows = array_filter(iterator_to_array($this->fixture->ledger()->readInOrder()), static fn (RecordedEvent $event): bool => $kind === $event->event->kind);
         self::assertCount(1, $rows);
-        $payload = json_decode(array_first($rows)->event->payload, true, flags: JSON_THROW_ON_ERROR);
-        assert(is_array($payload));
+        $row = array_first($rows);
+        self::assertInstanceOf(RecordedEvent::class, $row);
+        $payload = json_decode($row->event->payload, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
 
-        /* @var array<string, mixed> $payload */
         return $payload;
     }
 

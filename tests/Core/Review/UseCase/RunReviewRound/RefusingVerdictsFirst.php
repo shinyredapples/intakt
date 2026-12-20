@@ -18,7 +18,7 @@ use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
 use Symfony\Component\Uid\Uuid;
 
-// Refuses the first stores of a verdict: as a plain refusal, or as the ledger answers while another writer holds the database.
+// Refuses the first stores of a verdict in one of two ways, because the leases send only a lock back to the queue and retry any other refusal themselves.
 final class RefusingVerdictsFirst implements Ledger
 {
     public private(set) int $refused = 0;

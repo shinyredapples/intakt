@@ -15,8 +15,9 @@ final class VerdictStoreLocked extends RuntimeException
         parent::__construct('Another writer held the database while the reviewer\'s verdict was stored; the verdict is stored again later.', previous: $locked);
     }
 
-    public static function with(PendingVerdict $pending, ReviewEventNotRecorded|RetryableException $locked): self
+    // The refusal itself when it is no lock, so the caller's local retries still take it.
+    public static function unlessRefused(PendingVerdict $pending, ReviewEventNotRecorded|RetryableException $refused): self|ReviewEventNotRecorded
     {
-        return new self($pending, $locked);
+        return $refused instanceof ReviewEventNotRecorded && !$refused->wasLockedOut() ? $refused : new self($pending, $refused);
     }
 }
