@@ -189,7 +189,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         $payload = json_decode(array_first($rows)->event->payload, true, flags: JSON_THROW_ON_ERROR);
         assert(is_array($payload));
 
-        /** @var array<string, mixed> $payload */
+        /* @var array<string, mixed> $payload */
         return $payload;
     }
 
