@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Merge;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -19,6 +20,7 @@ use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -47,6 +49,8 @@ final class LandingRig implements MessageBusInterface
 
     public readonly Ledger $ledger;
 
+    public readonly LandingWorld $world;
+
     private readonly Connection $connection;
 
     public function __construct(TestContainer $container)
@@ -58,6 +62,7 @@ final class LandingRig implements MessageBusInterface
         $this->ledger = $container->get(Ledger::class);
         $this->clock = new MockClock('2026-12-19 10:00:00', 'UTC');
         $this->lockFactory = new LockFactory(new InMemoryStore());
+        $this->world = new LandingWorld();
     }
 
     public function dispatch(object $message, array $stamps = []): Envelope
@@ -84,9 +89,14 @@ final class LandingRig implements MessageBusInterface
         return new HandReadyHead($this->slots(), $this->turns(), $this->clock);
     }
 
-    public function land(): LandHandler
+    public function land(?StartGuard $guard = null): LandHandler
     {
-        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock);
+        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness());
+    }
+
+    public function readiness(): LandingReadiness
+    {
+        return new LandingReadiness($this->world, $this->world, $this->world);
     }
 
     public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler
@@ -99,8 +109,10 @@ final class LandingRig implements MessageBusInterface
         return new StoredLandingBoards($this->slots());
     }
 
+    // Otherwise the re-read sees a moved head, because the checks were confirmed on the handed one.
     public function hand(string $project, string $change, string $head): void
     {
+        $this->world->pullHeads[$change] = $head;
         $this->queue()->handReadyHead($project, new ChangeId($change), new CommitId($head));
     }
 
@@ -133,7 +145,7 @@ final class LandingRig implements MessageBusInterface
     public function lines(): array
     {
         $lines = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingSlotReleased) as $recorded) {
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingSlotReleased) as $recorded) {
             $lines[] = $this->lineOf($recorded);
         }
 

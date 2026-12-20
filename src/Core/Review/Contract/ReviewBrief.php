@@ -28,6 +28,8 @@ final readonly class ReviewBrief
         public array $scoped = [],
         // The open P3 claims the scope lowered when the ledger first recorded them and no longer holds, because a repeat the goalpost rule would hold at the P3 the scope gave it must count at the reviewer's severity again once the scope ended; none on the first round.
         public array $backInScope = [],
+        // The reviewer's own last review of the change when the change's diff is only the delta from that review's head, because the reviewer must be told what it is shown and what it said before; none when it is shown the whole diff.
+        public ?ScopedReReview $since = null,
     ) {
     }
 }

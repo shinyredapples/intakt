@@ -56,6 +56,7 @@ final readonly class ReviewWithReviewerHandler
         private StartGateWait $wait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
+        private ScopedReReviews $reReviews,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -168,7 +169,8 @@ final readonly class ReviewWithReviewerHandler
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
         [$scoped, $backInScope] = $this->scopedOf($round);
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope);
+        $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff));
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since);
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()));
     }

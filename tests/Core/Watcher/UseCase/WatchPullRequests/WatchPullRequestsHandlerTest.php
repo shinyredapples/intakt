@@ -2484,6 +2484,58 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertTrue($this->storedStale(self::GREEN));
     }
 
+    public function testARewrittenPullRequestTextWithdrawsTheApprovalOfTheRoundOnTheUnchangedHead(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->rewriteTheText();
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([WithdrawalCause::TextRewritten], $this->commands->staleCauses);
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertTrue($this->storedStale(self::GREEN));
+    }
+
+    public function testAnEditThatLeavesThePullRequestTextAsReviewedKeepsTheApproval(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->markedStale);
+        self::assertFalse($this->storedStale(self::GREEN));
+        self::assertCount(1, $this->commands->started);
+    }
+
+    public function testAHeadWhoseTextWasRewrittenIsReviewedAgainOnItsNextTick(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->rewriteTheText();
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(2, $this->commands->started);
+        self::assertSame("feat: add the thing\n\nThe body, rewritten by the rework.\n\nReview it.", $this->commands->started[1]->start->task);
+        self::assertFalse($this->storedStale(self::GREEN));
+    }
+
+    public function testARewrittenTextIsWithdrawnOnlyOnce(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->rewriteTheText();
+        $this->tick();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:10:00Z'));
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+    }
+
     public function testAWithdrawalReviewCannotTakeLeavesTheHeadDueAndIsSentAgainOnItsNextTry(): void
     {
         $this->startRoundOnGreenHead();
@@ -3432,6 +3484,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->tick();
+    }
+
+    // The same head listed again under a task whose revision Review reads as changed, because a rework that changes only PR.md leaves the head where it was.
+    private function rewriteTheText(): void
+    {
+        $this->description = 'The body, rewritten by the rework.';
+        $this->queries->termsNow = ReviewTerms::of("feat: add the thing\n\n".$this->description."\n\nReview it.", 'bin/check', $this->panel());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
     }
 
     // As Review appends it with the ask of a protected head, because a pending round waits on the owner only while the ledger holds the ask for the listed head.

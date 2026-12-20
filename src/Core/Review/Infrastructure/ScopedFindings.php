@@ -20,6 +20,7 @@ final readonly class ScopedFindings
         private MissingCallerClaims $claims = new MissingCallerClaims(),
         private SuccessorDecisions $decisions = new SuccessorDecisions(),
         private ProductionCallers $callers = new ProductionCallers(),
+        private UntouchedAfterApproval $untouched = new UntouchedAfterApproval(),
     ) {
     }
 
@@ -79,10 +80,10 @@ final readonly class ScopedFindings
         return array_values(array_map(static fn (TrackedFinding $tracked): Finding => $tracked->latest->withId($tracked->id), $ended));
     }
 
-    // A P3, never dropped, because the claim stays a follow-up for the successor; before the read and cut-input guards and before the verdict is stored, so the guards, the panel and the ledger count the same severities.
+    // A P3, never dropped, because the claim stays a follow-up for the successor; before the read and cut-input guards and before the verdict is stored, so the guards, the panel and the ledger count the same severities. A re-review after the reviewer's own approval is lowered here too, for the same reason.
     public function counted(ReviewBrief $brief, Verdict $answer, GoalpostRule $goalposts): Verdict
     {
-        return $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->open));
+        return $this->untouched->applyTo($brief, $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->open)));
     }
 
     // Only while the successors equal the ones the previous round's decisions named, when it named any, because a decision that names another issue is a changed boundary (decision 2 of #4991); a previous round that named none lets the decision added since hold.
