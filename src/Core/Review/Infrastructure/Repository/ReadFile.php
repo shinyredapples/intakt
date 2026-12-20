@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure\Repository;
 
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\PathNotInCheckout;
+use Intakt\Core\Review\Contract\PathOutsideCheckout;
 use Intakt\Core\Review\Contract\ReviewTool;
 use Intakt\Plugin\Forge\Contract\FileContent;
 use Symfony\AI\Agent\Toolbox\Attribute\AsTool;
@@ -55,6 +57,18 @@ final readonly class ReadFile
         }
 
         return $truncated ? $text."\n[truncated]" : $text;
+    }
+
+    // By the rule contentAt() cuts by, because a read of a file this tool answers only in part showed the reviewer part of it; a path it cannot answer is never read whole.
+    public function answersWhole(string $path): bool
+    {
+        try {
+            $real = $this->checkout->resolve($path);
+
+            return is_file($real) && ($this->sizeOf($real, $path) <= self::MAX_BYTES || $this->holdsANulByte($real, $path));
+        } catch (PathOutsideCheckout|PathNotInCheckout|PathNotReadable) {
+            return false;
+        }
     }
 
     // The whole file, not only the part an answer shows, because the diff names a file binary by a NUL byte anywhere and a read must name it the same.

@@ -1,0 +1,10 @@
+Run vendor/bin/phpunit
+PHPUnit 13.5.2 by Sebastian Bergmann and contributors.
+.....F.........................................................  63 / 812 (  7%)
+There was 1 failure:
+1) Intakt\Tests\Plugin\GitHubForge\GitHubCallsTest::testAnUnreachableForgeFailsTheRead
+Failed asserting that exception message 'Could not resolve host: api.github.com' is equal to 'GitHub could not be reached'.
+tests/Plugin/GitHubForge/GitHubCallsTest.php:41
+FAILURES!
+Tests: 812, Assertions: 2210, Failures: 1.
+##[error]Process completed with exit code 1.
