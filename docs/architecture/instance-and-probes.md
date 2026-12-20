@@ -108,7 +108,9 @@ The image ships the sandbox's `unshare`, `mount` and `setpriv`, and `composer` a
 
 When Intakt itself runs in a Docker container, the sandbox starts inside that container, so its service needs two options ([Requirements](requirements.md)). Docker's default seccomp profile refuses `unshare` without `CAP_SYS_ADMIN`, so the service runs with `seccomp=` naming `docker/seccomp-probe.json`, a copy of CI's profile that allows `unshare` only with `CLONE_NEWUSER`, and `mount`. `ProbeSeccompProfileTest` keeps the two files identical.
 
-The kernel refuses the fresh `/proc` of `--mount-proc` while Docker's masked paths cover parts of the old one, so the service also gets `systempaths=unconfined`. That service already holds the Docker socket, so unmasking `/proc` gives nothing an attacker in it lacks. The host must allow unprivileged user namespaces. Without these, the sandbox does not start and the canary ends in `probes_unavailable`; nothing runs a probe without the namespaces. `ProbeServiceSecurityOptionsTest` checks the documented service and keeps the demo's `compose.yaml` free of them.
+The kernel refuses the fresh `/proc` of `--mount-proc` while Docker's masked paths cover parts of the old one, so the service also gets `systempaths=unconfined`. That service already holds the Docker socket, so unmasking `/proc` gives nothing an attacker in it lacks. The host must allow unprivileged user namespaces.
+
+Without these, the sandbox does not start and the canary ends in `probes_unavailable`; nothing runs a probe without the namespaces. `ProbeServiceSecurityOptionsTest` checks the documented service and keeps the demo's `compose.yaml` free of them.
 
 Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
 
