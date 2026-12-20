@@ -36,7 +36,7 @@ final readonly class DeployProcessTable
         foreach ($this->pids() ?? [] as $pid) {
             $status = $this->statusOf($pid);
 
-            if (null !== $status) {
+            if ($status instanceof DeployProcessStatus) {
                 $startTimes[$pid] = $status->startedAt;
             }
         }

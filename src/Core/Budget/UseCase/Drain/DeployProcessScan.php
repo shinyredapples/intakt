@@ -64,7 +64,7 @@ final readonly class DeployProcessScan
         $status = $this->table->statusOf($pid);
 
         return match (true) {
-            null === $status => $this->findingOfAnUnreadStatus($pid),
+            !$status instanceof DeployProcessStatus => $this->findingOfAnUnreadStatus($pid),
             $status->isZombie() => $this->findingOfAZombie($status, $launch),
             $status->group === $launch->group => DeployProcessFinding::Member,
             // setsid gave the session the group's id, so a member that moved to another group within it is still found, also with a cleared environment.
@@ -98,7 +98,7 @@ final readonly class DeployProcessScan
         $now = $this->table->statusOf($status->pid);
 
         return match (true) {
-            null === $now => $this->findingOfAnUnreadStatus($status->pid),
+            !$now instanceof DeployProcessStatus => $this->findingOfAnUnreadStatus($status->pid),
             $now->isZombie() || $now->startedAt !== $status->startedAt => DeployProcessFinding::Ended,
             null !== $environment => DeployProcessFinding::Unrelated,
             default => $this->findingByTheUser($status->pid),

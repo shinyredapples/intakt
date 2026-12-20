@@ -160,7 +160,9 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    is_dir($table) || mkdir($table, 0777, true);
+    if (!is_dir($table)) {
+        mkdir($table, 0777, true);
+    }
 
     // A listed entry that is no folder stands for a live process whose metadata cannot be read.
     if ('listed-without-folder' === $members) {
@@ -172,7 +174,9 @@ if ('fake-members' === $mode) {
     /** @param array<string, string|null> $files */
     $process = static function (int $pid, string $state, int $group, array $files = []) use ($table, $members): void {
         $folder = $table.'/'.$pid;
-        is_dir($folder) || mkdir($folder);
+        if (!is_dir($folder)) {
+            mkdir($folder);
+        }
         $files += ['stat' => sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $group, $group, str_repeat(' 0', 15), 'newer-listed' === $members ? 600 : 500)];
         foreach ($files as $name => $content) {
             // A folder stands for a file that cannot be read.
