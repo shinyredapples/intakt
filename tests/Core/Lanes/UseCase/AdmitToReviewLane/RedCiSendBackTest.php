@@ -23,7 +23,9 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RetryTransientCi;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -32,8 +34,10 @@ use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
@@ -74,6 +78,7 @@ use Throwable;
 #[CoversClass(CiReruns::class)]
 #[CoversClass(CiRerun::class)]
 #[UsesClass(TransientCiFailure::class)]
+#[UsesClass(HoldForOpenBlocker::class)]
 #[UsesClass(FailedCiRun::class)]
 #[UsesClass(AdmitToReviewLane::class)]
 #[UsesClass(ReviewCycles::class)]
@@ -115,6 +120,8 @@ final class RedCiSendBackTest extends KernelTestCase
     private array $reruns = [];
     private ?Throwable $rerunFailure = null;
     private ?Closure $duringRerun = null;
+    private bool $blockerOpen = false;
+    private bool $ownsReruns = true;
 
     /**
      * @return iterable<string, array{string}>
@@ -163,6 +170,141 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->admit(self::RED, 1);
 
         self::assertSame([['widgets 701#1'], [], $this->head('1')], [$this->reruns, $this->sendBacks(), $this->queued()?->head]);
+    }
+
+    public function testALateReadOfTheAttemptAlreadyRerunIsPendingWithItsFreshRowAndKeepsTheAgeOfTheRerun(): void
+    {
+        $this->push('1');
+        $this->clock->sleep(60);
+        $this->result = $this->failedTransiently('registry-timeout.log', 1);
+        $this->admit(self::RED, 1);
+
+        $this->clock->sleep(120);
+        $looked = $this->lookAtTheQueuedHead(self::RED);
+
+        self::assertSame([HeadLook::Pending, '10:01:00', '10:01:00', ['widgets 701#1']], [$looked->look, $looked->head->pendingSince?->format('H:i:s'), $this->queued()?->pendingSince?->format('H:i:s'), $this->reruns]);
+    }
+
+    public function testARerunWhoseQueueEntryAPushReplacedDuringTheRequestIsNotReportedPending(): void
+    {
+        $this->push('1');
+        $this->result = $this->failedTransiently('runner-lost.log', 1);
+        $this->duringRerun = function (): void {
+            $this->push('2');
+        };
+
+        $looked = $this->lookAtTheQueuedHead(self::RED);
+
+        self::assertSame([HeadLook::Failed, $this->head('1'), ['widgets 701#1'], [], $this->head('2'), null], [$looked->look, $looked->head->head, $this->reruns, $this->sendBacks(), $this->queued()?->head, $this->queued()?->pendingSince]);
+    }
+
+    /**
+     * @return iterable<string, array{FailedJobsResult}>
+     */
+    public static function mixedCauses(): iterable
+    {
+        $excerpt = new RedactedCiExcerpt('Install dependencies', 'Error: The runner has received a shutdown signal.');
+
+        yield 'a transient job beside another failed job' => [new FailedJobsResult(2, $excerpt, [new FailedCiRun('701', 1)])];
+        yield 'a transient job in one of two failed runs' => [new FailedJobsResult(2, $excerpt, [new FailedCiRun('701', 1), new FailedCiRun('702', 1)])];
+    }
+
+    #[DataProvider('mixedCauses')]
+    public function testAFailureWithMixedCausesGoesBackAtOnceWithoutARerun(FailedJobsResult $mixed): void
+    {
+        $this->push('1');
+        $this->result = $mixed;
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[], null, 1], [$this->reruns, $this->queued(), count($this->sendBacks())]);
+    }
+
+    public function testAHeadAnOpenBlockerHoldsIsNeitherRerunNorSentBackAndStaysFailedAndDue(): void
+    {
+        $this->push('1');
+        $this->blockerOpen = true;
+        $this->result = $this->failedTransiently('runner-lost.log', 1);
+
+        $looked = $this->lookAtTheQueuedHead(self::RED);
+
+        self::assertSame([HeadLook::Failed, [], [], [$this->head('1')]], [$looked->look, $this->reruns, $this->sendBacks(), array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->due($this->clock->now()))]);
+        self::assertSame([], $this->admit(self::RED, 1), 'A held head is never admitted.');
+    }
+
+    public function testOnceTheBlockerIsNoLongerOpenTheHeldHeadIsSentBackOnceWithoutARerun(): void
+    {
+        $this->push('1');
+        $this->blockerOpen = true;
+        $this->result = $this->failedTransiently('gate-finding.log', 1);
+        $this->admit(self::RED, 1);
+        self::assertSame($this->head('1'), $this->queued()?->head);
+
+        $this->blockerOpen = false;
+        $this->clock->sleep(60);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[], null, 1], [$this->reruns, $this->queued(), count($this->sendBacks())]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function failuresOfAProjectWhoseRerunsAnotherControllerOwns(): iterable
+    {
+        yield 'a transient failure seen before the other controller reruns it' => ['runner-lost.log'];
+        yield 'a test finding' => ['test-finding-with-network-text.log'];
+        yield 'a failure the list does not name' => ['unknown-crash.log'];
+    }
+
+    #[DataProvider('failuresOfAProjectWhoseRerunsAnotherControllerOwns')]
+    public function testWithIntaktsRerunsOffARedHeadGoesBackAtOnceAndIntaktAsksForNothing(string $log): void
+    {
+        $this->ownsReruns = false;
+        $this->push('1');
+        $this->result = $this->failedTransiently($log, 1);
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[], null, 1], [$this->reruns, $this->queued(), count($this->sendBacks())]);
+    }
+
+    public function testWithIntaktsRerunsOffAHeadWithoutAnExcerptGoesBackAtOnceAndIntaktAsksForNothing(): void
+    {
+        $this->ownsReruns = false;
+        $this->push('1');
+        $this->result = new FailedJobsResult(1, null, [new FailedCiRun('701', 1)]);
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[], null, 1], [$this->reruns, $this->queued(), count($this->sendBacks())]);
+    }
+
+    // The other controller reran first, so Intakt reads the rerun running and waits, then reads its second failure.
+    public function testWithIntaktsRerunsOffARerunAnotherControllerStartedFirstIsWaitedForAndItsSecondFailureGoesBack(): void
+    {
+        $this->ownsReruns = false;
+        $this->push('1');
+        self::assertSame([], $this->admit(self::PENDING, 1));
+        self::assertSame([[], $this->head('1')], [$this->sendBacks(), $this->queued()?->head]);
+
+        $this->clock->sleep(60);
+        $this->result = $this->failedTransiently('runner-lost.log', 2);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[], null, 1], [$this->reruns, $this->queued(), count($this->sendBacks())]);
+    }
+
+    public function testWithIntaktsRerunsOffAHeadAnOpenBlockerHoldsStaysHeldAndIntaktAsksForNothing(): void
+    {
+        $this->ownsReruns = false;
+        $this->blockerOpen = true;
+        $this->push('1');
+        $this->result = $this->failedTransiently('runner-lost.log', 1);
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([[], [], $this->head('1')], [$this->reruns, $this->sendBacks(), $this->queued()?->head]);
     }
 
     /**
@@ -497,11 +639,35 @@ final class RedCiSendBackTest extends KernelTestCase
      */
     private function admit(string $runs, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger(), $this->retry()), $this->listing(), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->heads()));
+        $look = $this->looking($runs);
         // The install's stored change requests, so the red-CI send-backs count against the cap as the shipped count reads them; a limit of one makes the third send-back's cycle the last.
         $cycles = new ReviewCycles($this->changeRequests(), $this->publications(), $this->heads(), $this->ledger, new QueuedCycleHandOvers(), new NullLogger(), 1);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
+    }
+
+    private function looking(string $runs): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger(), $this->retry()), $this->listing(), NoBlockerDetection::create(), $this->holds(), NoMainConflicts::create($this->heads()));
+    }
+
+    private function lookAtTheQueuedHead(string $runs): LookedHead
+    {
+        $queued = $this->queued();
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+
+        return $this->looking($runs)->lookedAt($queued);
+    }
+
+    // While the blocker is open, every failure of the head reads as the audit alone, so the hold answers from the switch only.
+    private function holds(): HoldForOpenBlocker
+    {
+        $marks = self::createStub(BlockerMarks::class);
+        $marks->method('hasOpenBlockerBesides')->willReturnCallback(fn (): bool => $this->blockerOpen);
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('soleFailedGateOf')->willReturn(MarkConfirmedBlocker::ADVISORY_GATE);
+
+        return new HoldForOpenBlocker($marks, $evidence, new NullLogger());
     }
 
     private function publications(): ChangePublications
@@ -544,7 +710,7 @@ final class RedCiSendBackTest extends KernelTestCase
         });
         $entities = self::getContainer()->get(EntityManagerInterface::class);
 
-        return new RetryTransientCi($forge, new CiReruns($entities), $this->heads(), self::getContainer()->get(LockFactory::class), $this->clock, new NullLogger());
+        return new RetryTransientCi($forge, new CiReruns($entities), $this->heads(), self::getContainer()->get(LockFactory::class), $this->clock, new NullLogger(), ['widgets' => $this->ownsReruns]);
     }
 
     private function listing(): ChangeHeads

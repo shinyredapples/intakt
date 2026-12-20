@@ -21,7 +21,7 @@ final class NoTransientRetries
 {
     public static function create(EntityManagerInterface $entities): RetryTransientCi
     {
-        return new RetryTransientCi(self::noReruns(), new CiReruns($entities), new ReviewLaneHeads($entities), new LockFactory(new InMemoryStore()), new MockClock(), new NullLogger());
+        return new RetryTransientCi(self::noReruns(), new CiReruns($entities), new ReviewLaneHeads($entities), new LockFactory(new InMemoryStore()), new MockClock(), new NullLogger(), []);
     }
 
     private static function noReruns(): FailedJobReruns

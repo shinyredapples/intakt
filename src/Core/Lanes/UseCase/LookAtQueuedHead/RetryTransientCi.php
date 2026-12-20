@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\CiRerun;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Domain\TransientCiFailure;
@@ -15,6 +16,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
 
 // One rerun per head, decided under a lock of that head held through the forge's answer, so a second look neither asks again nor sends the head back while the first one's request is on its way: docs/design/05-architecture/08-merge.md.
@@ -22,6 +24,9 @@ final readonly class RetryTransientCi
 {
     private const string LOCK = 'lanes.ci_rerun.';
 
+    /**
+     * @param array<int|string, bool> $owners
+     */
     public function __construct(
         private FailedJobReruns $forge,
         private CiReruns $reruns,
@@ -29,12 +34,15 @@ final readonly class RetryTransientCi
         private LockFactory $locks,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        #[Autowire(param: LanesServices::RERUN_TRANSIENT_CI)]
+        private array $owners,
     ) {
     }
 
     public function __invoke(ReviewLaneHead $red, int $look, FailedJobsResult $failed): RerunDecision
     {
-        if (!TransientCiFailure::of($failed) instanceof TransientCiFailure) {
+        // Checked before anything is read or claimed, because a project whose CI reruns another controller owns must see no request from Intakt in either order of the two.
+        if (!($this->owners[$red->project] ?? true) || !TransientCiFailure::of($failed) instanceof TransientCiFailure) {
             return RerunDecision::GoesBack;
         }
 
