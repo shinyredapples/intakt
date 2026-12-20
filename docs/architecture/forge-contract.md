@@ -56,6 +56,12 @@ Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forg
 
 Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison. The hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
 
+Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
+
+An answer whose head is missing or no full commit hash is no sign of a move: it fails the delivery as `ForgeWriteFailed`, with no write, for Messenger to retry.
+
+`PublishedAnswers::arePublished()` (implemented by `GitHubPublishedAnswers`, through the same `PostedComments` and `PublishedStatuses` reads the publication makes) answers whether the comment and the status are shown without writing, so the watcher's catch-up schedules nothing for a head that shows both ([Lanes](lanes.md#catching-up-a-missing-publication)).
+
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
 `PublishedStatuses` decodes keeping objects: a non-JSON answer, a missing `statuses` list, an object in its place, a row that is no object or more than 30 pages throw `ForgeReadFailed` before any write.
@@ -97,7 +103,9 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 `Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
 
-`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it; `stateAt(PullRequestAddress)` reads the same way without the check against the project's repository, for the read before a verdict.
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it.
+
+`pullAt(PullRequestAddress)` reads the same way without the check against the project's repository and returns the decoded pull request, for the read before a verdict, which checks it with `stateIn()` and takes the head from the same answer.
 
 ### The state of a pull request under review
 

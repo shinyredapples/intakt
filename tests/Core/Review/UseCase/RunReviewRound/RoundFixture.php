@@ -47,6 +47,7 @@ use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Domain\ChangeFindings;
 use Intakt\Core\Review\Domain\GoalpostRule;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
@@ -108,6 +109,7 @@ use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -551,6 +553,23 @@ final readonly class RoundFixture
     public function transactions(): ReviewRounds
     {
         return $this->rounds($this->entities);
+    }
+
+    // Reviewed, judged and published at the clock's time, so a test places a published verdict of the head before or after another event by moving the clock.
+    public function publishedAtHead(string $change, string $head): void
+    {
+        $sent = count($this->bus->messages);
+        $judged = count($this->judgings());
+        $round = $this->startAtHead($change, $head);
+        $vendor = new VerdictPerRole([]);
+        foreach (array_slice($this->bus->messages, $sent) as $message) {
+            $this->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->judgings(), $judged) as $message) {
+            $this->judge($vendor)($message);
+        }
+
+        $this->transactions()->recordPublication($this->round($round), HeadStatus::Pending, OwnerFindings::None);
     }
 
     public function latestStatus(): StoredLatestRoundStatus

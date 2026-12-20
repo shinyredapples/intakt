@@ -1295,7 +1295,7 @@ A route a loader of your own (one outside Symfony) returns under an attribute ro
 
 Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes.
 
-A config route only that first load registers under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
+A config route that first load serves under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`, also when the later load registers the same route again. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
@@ -1795,7 +1795,9 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
 
-  Only a later delivery for the head uses a limit you confirm: the skipped delivery is not sent again, and Intakt does not yet look for skipped hand-overs by itself.
+  Intakt looks for a missing answer on every pass over an open pull request, so a limit you confirm is published on the next pass.
+
+  The same pass publishes the answer for a head handed over before answers were published, once and without a new push; it skips a head the pull request has moved from, a closed pull request and a head with a later verdict, and writes nothing when the comment and the status are already shown. A hand-over for a CI that never started keeps its own behavior.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
 

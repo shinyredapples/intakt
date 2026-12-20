@@ -14,6 +14,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestStates;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
@@ -78,6 +79,9 @@ final class ScriptedGitHub
     public string $pullState = 'open';
 
     public bool $pullMerged = false;
+
+    // The head every read of one pull request names, so a test can push between two steps; null names none, as before.
+    public ?string $pullHead = null;
 
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
@@ -147,6 +151,13 @@ final class ScriptedGitHub
         [$calls, $checked] = $this->stack();
 
         return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
+    }
+
+    public function publishedAnswers(GitHubForges $forges = new GitHubForges()): GitHubPublishedAnswers
+    {
+        [$calls, $checked] = $this->stack();
+
+        return $forges->answersOver($calls, $checked);
     }
 
     // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.
@@ -272,6 +283,8 @@ final class ScriptedGitHub
         if ($this->duringPullRead instanceof Closure) {
             ($this->duringPullRead)();
         }
+
+        $pull += null === $this->pullHead ? [] : ['head' => ['sha' => $this->pullHead]];
 
         return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
