@@ -831,7 +831,7 @@ Before it classifies, `UseCase\LookAtQueuedHead\RetryTransientCi` takes a Symfon
 
 `LookAtQueuedHead` reads a waiting head back (`ReviewLaneHeads::current()`) and returns it as `Pending`; when that row is gone (a push replaced the entry during the request) the look stays `Failed`. A late read of the attempt already rerun keeps the row's `pending_since` from the rerun, so admission sets its look-again time like any pending head. The watcher's own read meanwhile records red CI on the head as before and keeps it queued, so its next read finds the rerun.
 
-Tests: `tests/Core/Lanes/Domain/TransientCiFailureTest.php` (each recorded log under `tests/Core/Lanes/Domain/recorded-ci/`).
+Tests: `tests/Core/Lanes/Domain/TransientCiFailureTest.php` (each recorded log under `tests/Core/Lanes/Domain/recorded-ci/`, and single lines: a refused connection, a registry name in a path, a byte count, an assertion diagnostic, a summary behind `##[error]`). In `RedCiSendBackTest`, among the rerun cases: a look with no excerpt while another look asks for the rerun, a late read without an excerpt, and a restarted wait that could not be written.
 
 `tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (SQLite, `persistence` group) covers the rerun: one rerun per recorded signature and the head waits, a second failure or a re-queued head goes back with no second rerun, a late read waits, findings and cancelled heads go back at once, a refused rerun goes back, a new commit gets its own rerun, and an aged head waits afresh.
 
