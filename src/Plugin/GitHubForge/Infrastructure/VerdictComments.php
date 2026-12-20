@@ -12,4 +12,16 @@ final class VerdictComments
     {
         return str_ends_with(rtrim($body), $marker);
     }
+
+    // The whole posted text, as the post writes it, so a comment under the same marker that states another text does not count.
+    public static function states(string $body, string $comment, string $marker): bool
+    {
+        return rtrim($body) === self::markedBody($comment, $marker);
+    }
+
+    // The one wire format of a verdict comment, because the post and the comparison with posted comments must build the same text.
+    public static function markedBody(string $comment, string $marker): string
+    {
+        return $comment."\n\n".$marker;
+    }
 }

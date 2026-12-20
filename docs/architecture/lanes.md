@@ -612,7 +612,7 @@ Nor is anything marked from runs of another workflow, runs listing no base, a ba
 
 A second green look marks nothing again. An unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 
-`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back).
+`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back), unless an open blocker [holds it](#holding-red-heads-for-an-open-blocker).
 
 That also frees the cap when a head an earlier look found green turns red on the same commit (a rerun, or a workflow that starts late). `Pending`, `NoRuns` and `Unread` keep the mark, because a running rerun or a failed read is no proof of red.
 
@@ -763,9 +763,13 @@ A recorded limit below 1 writes nothing too, with its own warning, since a recor
 
 It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
 
-The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, so a redelivery finds the posted comment, one the previous release posted included, and never posts a second one.
+The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, so every claim of the head shares it, and the comment one the previous release posted carries it too.
 
-A retry after a newer claim changed the limit (a status refused at 4, then a claim at 7) finds the comment at 4 and writes only the status at 7; making that comment match the newer claim is issue #5293.
+**A second claim on the same head.** Built in issue #5293 (part 3 of #5262). A head put back and handed over again at another limit (4, put back under 7, handed over under 5) gets one new comment stating that limit before its new status.
+
+The forge counts a hand-over comment as posted only when one of its own under the token's marker states the same text ([Forge contract](forge-contract.md#forge-writes)), because the marker alone would keep the comment at 4 beside a status and a record of 5.
+
+So a retry at 5 finds that comment and writes nothing, or only the missing status. A claim back at a limit an earlier comment states, one the previous release posted included, finds that comment; whatever limits came before (an unknown one included), a claim at a limit no comment states gets one.
 
 Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
 
@@ -773,7 +777,9 @@ A change that names no pull request (`ChangeNotFound`) is logged and dropped. No
 
 ### Sending red CI back
 
-Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, `LookAtQueuedHead` hands the head, the look's number and its `CiState` to `UseCase\LookAtQueuedHead\SendBackRedCi`, which takes a `Review/Contract/RedCiCause` from it (`CiCancelled` when `CiState::decidingState()` is `Cancelled`, else `CiFailed`), before admission picks any head, so no reviewer starts on red CI. It always sends the failed-job count, and the redacted CI excerpt beside it only when the forge's workflow scan cleared the head (issue #4788).
+Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, and unless an open blocker [holds the head](#holding-red-heads-for-an-open-blocker), `LookAtQueuedHead` hands the head, the look's number and its `CiState` to `UseCase\LookAtQueuedHead\SendBackRedCi`, which takes a `Review/Contract/RedCiCause` from it (`CiCancelled` when `CiState::decidingState()` is `Cancelled`, else `CiFailed`), before admission picks any head, so no reviewer starts on red CI.
+
+It always sends the failed-job count, and the redacted CI excerpt beside it only when the forge's workflow scan cleared the head (issue #4788).
 
 It reads both with one call of the Forge contract `FailedJobs::resultOf()` for the exact project, change and the look's `CiState`: a `FailedJobsResult` with the count and a `RedactedCiExcerpt` or null. The forge gives null whenever the scan refuses a workflow, cannot read one or fails, so those heads go back with the count alone. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
 
@@ -790,6 +796,24 @@ A later look that started during the count read (a rerun found green or running)
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+
+### Holding red heads for an open blocker
+
+Built in issue #5167 (part 1 of #4884; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). After a `Failed` look records its mark, and before `SendBackRedCi`, `LookAtQueuedHead` asks `UseCase\LookAtQueuedHead\HoldForOpenBlocker` with the head and its `CiState`. When it answers true the look sends nothing back: the entry stays queued, `Failed` and due, so it holds no review slot, is never admitted and is looked at again on the next turn.
+
+It answers true only when all of these hold, read in this order:
+
+- `CiState::decidingState()` is `Failed`; a `Cancelled` head is never held and nothing is read.
+- `BlockerMarks::hasOpenBlockerBesides(project, change)`: another open pull request of the project carries the `blocker` label, and Intakt's own App applied it last ([Forge contract](forge-contract.md#open-blockers)); a label a person or another App applied, or one taken off since, holds nothing. The lane's own `blocker` column is not used, because the fix's entry leaves the queue when its round starts.
+- `CiGateEvidence::soleFailedGateOf(project, change, head)` is `MarkConfirmedBlocker::ADVISORY_GATE` (`audit`): every failure of the head's runs, older ones too, is a failed gate step naming only that gate ([Forge contract](forge-contract.md#failed-gates-of-an-exact-head)).
+
+`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound` or `ChangeIdEmpty` from either read is logged as a warning and answers false, so the head takes the ordinary path: a read that keeps failing never holds a head. The first hold of a head is logged at info and later looks at the same head at debug, remembered per process (a restart logs each held head once more), so a long-open blocker does not log every held head on every turn.
+
+The memory holds 1,000 heads; past that it forgets only the head looked at longest ago, so heads still held stay known.
+
+Once no other open pull request carries the label (the blocker merged or closed), the next look sends the head back as before. Asking CI to run again once the blocker merges is planned (part 2 of #4884).
+
+Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
 ### A head that conflicts with main
 
@@ -905,6 +929,9 @@ Tests, on SQLite:
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
 - Also in `AdmitToReviewLaneTest.php`, with a configured limit of 2: a head at or past the limit is handed over with cause `review_cycles` in the install's ledger and not chosen, one cycle below it is chosen; a backup fills the slot; an aged pending head at the limit is not postponed.
 - Also in `AdmitToReviewLaneTest.php`, with blocker detection scripted in the advisory case's shape (`ScriptedBlockerDetection`: main's audit fails, #4870's fix passes after it): an advisory blocker takes the only free slot ahead of an urgent head whose CI finished first, in the turn that marks it and on the next; a blocker at its cycle limit is handed over and the urgent head takes its slot; no free slot admits no blocker; a push that replaces a marked blocker starts unmarked.
+- `BlockerMarkingOnSqliteTest.php` also runs admission with three free slots over three red heads (#4872, #4873, #4874, in `recorded/others-red-on-the-audit.json`) while #4871 is open and labeled: heads failing only the audit stay queued with no `red_ci_sent_back` row.
+- There, one failing the tests beside it, or with a second job failing outside the gates, is sent back; all three go back on the turn after the label's pull request is no longer listed; a head's own label holds only the others; an unreadable listing sends them back with a warning.
+- `HoldForOpenBlockerTest.php` adds that a cancelled head reads nothing, another sole gate holds nothing, a rate-limited read of the marks or of the gate evidence sends the head back with a warning, and a head's first hold logs at info and the next at debug.
 - `BlockerMarkingOnSqliteTest.php` adds that a marked head is recorded and reported, again on a second green look, a half-written mark records nothing, and a write of the mark that SQLite refuses is logged and leaves the head unmarked.
 - `WatchPullRequestsHandlerTest.php` adds that a marked blocker starts its round before a head whose CI finished first.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
@@ -916,6 +943,8 @@ Tests, on SQLite:
 - Also there (issue #5261): a hand-over at or past the limit, at admission or at the start, queues one `PublishReviewCyclesHandOver` with the configured limit; a head with cycles left, a refused record (at admission or at the start) and a replacement pushed before the hand-over queue none.
 - Also there (issue #5292), on the install's SQLite ledger: six cycles completed under a limit of 4, then the setting changed to 7, record `cycles` 6 and `limit` 4 and publish `4 of 4`, one comment and one status after each of two passes.
 - `tests/Core/Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverTest.php`: the comment's one line and the status text, the recorded limit in both places, a live project's pull request not handed to Intakt gets no write while a handed one does, a local branch is logged and writes nothing, and a busy publication lock refuses the publication for Messenger to retry.
+- Also in `PublishReviewCyclesHandOverTest.php`, for a second claim on the same head (#5293): one new comment at the new limit before its status, a redelivery writing nothing, a delivery cut off after the comment getting only the status, an overlapping delivery refused and its retry leaving one new comment and one new status, a claim at the first limit keeping the first comment. `AdmitToReviewLaneTest.php` runs 4, put back under 7, then 5 through admission and publication.
+- Also there (issue #5293): after the upgrade, the previous release's comment at 7 (claims at 4 and 7 before its delivery) is not posted again, and a claim back at 4 gets a comment at 4; claims at 5 and 7 after one without a known limit each get their own comment.
 - Also there (issue #5291): a redelivery posts no second comment and no second status; one after a refused status posts only the status; a head already showing the status gets only the comment; an overlapping delivery, forced during the first one's pull request read, is refused (`PublicationBusy`) and its retry leaves one comment and one status; a `null` status row fails the delivery with no write.
 - Also there (issue #5292), with every claim recorded before the first delivery: a command queued at 4 publishes 7 once a newer cycle claim of the head recorded 7, and the second command adds nothing; a newer missed-CI claim of the head (also in another spelling of the pull request) suppresses the answer, one of another head, project or change does not; a cycle claim after a missed-CI one publishes its own limit.
 - Also there (issue #5292): a row without `limit` publishes its verified limit (4 of 4 though 6 cycles were completed), and without one, or with a recorded limit of 0, writes nothing and logs a warning naming the event; no claim writes nothing; the claim is read while the publication lock is held.
