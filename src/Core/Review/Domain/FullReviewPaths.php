@@ -26,7 +26,7 @@ final readonly class FullReviewPaths
     private function asksForTheWholeDiff(string $path): bool
     {
         $segments = explode('/', $path);
-        $name = (string) array_pop($segments);
+        $name = array_pop($segments);
 
         return [] !== array_intersect($segments, self::FOLDERS)
             || in_array($name, self::FILES, true)
