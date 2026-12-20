@@ -185,7 +185,13 @@ final readonly class RoutesUseTheirAttributes
         }
 
         // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
-        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
+        return $this->isApplicationClass($read, $class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
+    }
+
+    // Because a subclass outside the Intakt\ namespace serves the methods it inherits from an application controller, the booted console answers whether a parent at any depth is in the namespace.
+    private function isApplicationClass(mixed $read, string $class): bool
+    {
+        return $this->isOwn($class) || (is_array($read) && true === ($read['own'] ?? null));
     }
 
     private function classIn(mixed $read): ?string

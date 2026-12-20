@@ -30,6 +30,38 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 {
     private const string UNREADABLE_IN_CONSOLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
 
+    public function testAConfigRouteNamingASubclassOfAnApplicationControllerOutsideTheNamespaceFailsTheGate(): void
+    {
+        $sandbox = $this->subclassOutsideTheNamespace("final class OutsideController extends \\".self::CONTROLLER."\n{\n}");
+        $sandbox->write('config/routes/probe.yaml', "probe_outside_subclass:\n    path: /outside\n    controller: 'Fixture\\OutsideController::raw'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_outside_subclass" of Fixture\OutsideController could not be verified as an attribute route', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteNamingAClassOutsideTheNamespaceWhoseGrandparentIsAnApplicationControllerFailsTheGate(): void
+    {
+        $sandbox = $this->subclassOutsideTheNamespace("class MiddleController extends \\".self::CONTROLLER."\n{\n}\n\nfinal class OutsideController extends MiddleController\n{\n}");
+        $sandbox->write('config/routes/probe.yaml', "probe_outside_grandchild:\n    path: /outside\n    controller: 'fixture\\outsidecontroller'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_outside_grandchild" of Fixture\OutsideController could not be verified as an attribute route', $run->findingsOf('registration'));
+    }
+
+    public function testAnAttributeImportOfASubclassOfAnApplicationControllerOutsideTheNamespacePassesTheGate(): void
+    {
+        $sandbox = $this->subclassOutsideTheNamespace("final class OutsideController extends \\".self::CONTROLLER."\n{\n    #[\\Symfony\\Component\\Routing\\Attribute\\Route('/outside', name: 'probe_outside_own')]\n    public function outside(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('outside');\n    }\n}");
+        $sandbox->write('config/routes/outside.php', "<?php\n\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import('Fixture\\OutsideController', 'attribute');\n};\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
         $run = $this->attributeSandbox()->check('--only=registration');
@@ -439,6 +471,17 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('bin/console not found', $run->findingsOf('registration'));
+    }
+
+    // Because only Composer autoloads the Intakt\ namespace, a class outside it comes from a file the kernel loads, here one beside the application controller.
+    private function subclassOutsideTheNamespace(string $classes): Sandbox
+    {
+        $sandbox = $this->routeSandbox();
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', 'final class ShowProbeController', 'class ShowProbeController');
+        $sandbox->write('src/OutsideController.php', "<?php\n\nnamespace Fixture;\n\n".$classes."\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "require_once __DIR__.'/ShowProbeController.php';", "require_once __DIR__.'/ShowProbeController.php';\nrequire_once __DIR__.'/OutsideController.php';");
+
+        return $sandbox;
     }
 
     private function loadRoutesWhileBooting(Sandbox $sandbox): void
