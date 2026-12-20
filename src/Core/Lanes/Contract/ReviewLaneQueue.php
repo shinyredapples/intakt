@@ -5,16 +5,27 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Contract;
 
 use Doctrine\DBAL\Exception;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 
 interface ReviewLaneQueue
 {
-    // A failed write throws, and the watcher keeps the head pending and tries again on its next tick. Called once per push and outside a caller's transaction, because the queue treats the same head queued after its review as a new turn and retries a lost insert on its own connection.
+    // A failed write throws, and the watcher keeps the head pending and tries again on its next tick; so does a failed release of the change's older head from landing. Called once per push and outside a caller's transaction, because the queue treats the same head queued after its review as a new turn and retries a lost insert on its own connection.
     /**
      * @throws Exception
+     * @throws LandingNotChanged
      */
     public function queue(string $project, ChangeId $change, CommitId $head): void;
+
+    // After each listing, from all its open pull requests, so a failed release is tried again on the next one.
+    /**
+     * @param list<OpenChange> $open
+     *
+     * @throws LandingNotChanged
+     */
+    public function releaseClosed(string $project, array $open): void;
 
     // A stale round must preserve an entry that is already queued, so a newer head queued meanwhile is never replaced. An entry of this same commit that is not due is made due now, because the caller read its CI finished; a hand-over is kept. Callers must run it inside the guard that the change is still open (the watcher's pending row lock, `PendingHeads::whileStillPending()`), in one transaction, because this write does not check that the pull request is open and a listing that closed it meanwhile must not find it queued again.
     /**

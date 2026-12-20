@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(FakeProcessRoot::class)]
 final class ConsumerProcessesCheckTest extends TestCase
 {
-    private const string MISSING_FIX = 'restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention and messenger:consume scheduler_resume';
+    private const string MISSING_FIX = 'restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention scheduler_landing and messenger:consume scheduler_resume';
     private const string CANNOT_RUN_FIX = 'run the doctor inside the container: docker compose exec intakt php bin/console intakt:doctor';
     private const string UNVERIFIED_FIX = 'run the doctor as the user that runs the workers, so it may read their working directory (in the compose stack: docker compose exec intakt php bin/console intakt:doctor)';
     private const string NO_ASYNC = 'no async worker is running, so no review or build moves';

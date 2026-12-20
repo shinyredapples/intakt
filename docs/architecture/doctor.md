@@ -27,7 +27,7 @@ The doctor leaves its own process (`getmypid()`) out of the list, because under 
 
 Failure texts, one per failing receiver joined with `; ` (and their fixes joined the same way): `no async worker is running, so no review or build moves`, `the scheduler worker is not running, so pull requests are not watched` and `the resume worker is not running, so steps an outage interrupted are not resumed`.
 
-Their fix is `restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention and messenger:consume scheduler_resume`. A consumer the entrypoint is restarting at that moment (after its hour-long time limit, about a second) shows as missing.
+Their fix is `restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention scheduler_landing and messenger:consume scheduler_resume`. A consumer the entrypoint is restarting at that moment (after its hour-long time limit, about a second) shows as missing.
 
 A process list that is missing, unreadable, lists no process or lets the doctor read none of its command lines fails as `cannot run (the process list under /proc cannot be read)`, fix `run the doctor inside the container: docker compose exec intakt php bin/console intakt:doctor`.
 

@@ -774,6 +774,9 @@ services:
             - "127.0.0.1:7781:7781"
         group_add:
             - "999" # the group id of the docker group on the host (getent group docker)
+        security_opt:
+            - seccomp=./seccomp-probe.json
+            - systempaths=unconfined
         environment:
             INTAKT_CONTAINER_ENGINE: docker
             INTAKT_CONFIG: /app/var/data/intakt.yaml
@@ -793,6 +796,8 @@ services:
 volumes:
     intakt-data:
 ```
+
+Save `docker/seccomp-probe.json` from the release tag you run (in the repository at that tag) as `seccomp-probe.json` beside the compose file, and run `docker compose` from that folder. The two `security_opt` lines let the probe sandbox start inside this container; [Probes in Intakt's container](#probes-in-intakts-container) says why and what the host needs.
 
 Set `APP_SECRET` and `MERCURE_JWT_SECRET` (at least 32 bytes each) in the shell that runs `docker compose`: the example passes them by name, without values. If one is left unset, the start makes it once and keeps it beside the project file that `INTAKT_CONFIG` names, on the data volume.
 
@@ -961,6 +966,17 @@ The canary runs after main boots, but not when main's result was kept from an ea
 When the head's canary fails, the ledger records `probes_unavailable` with the reason, and the head is still reviewed. When the probe path itself is broken, the ledger also records the alert `probe_path_broken`: main's own canary failed, or `composer install` failed with main's `composer.json` and `composer.lock` while main's canary result is kept (`main_canary_passed` when it passed). Without one, the head runs main's canary only by taking over a claim older than 20 minutes, else only main's run raises the alert.
 
 A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts.
+
+### Probes in Intakt's container
+
+The canary and a reviewer's probes run in Intakt's own service, so when Intakt runs in Docker, that container must let the sandbox create its namespaces. Docker's defaults refuse it, so the sandbox does not start and the ledger records `probes_unavailable` with the reason.
+
+1. Save `docker/seccomp-probe.json` from the release beside your compose file.
+2. Give the service `security_opt: [seccomp=./seccomp-probe.json, systempaths=unconfined]`, as the [job containers example](#running-intakt-in-docker-with-job-containers) does. Never use `seccomp=unconfined`, `privileged` or `cap_add`.
+3. Make sure the host allows unprivileged user namespaces. On Ubuntu 23.10 and later, AppArmor blocks them until `kernel.apparmor_restrict_unprivileged_userns=0` is set. That setting holds for every program on the host, not only Intakt, so set it only on a host you accept that for.
+4. Make sure no AppArmor profile blocks `mount` in Intakt's container. On a host with AppArmor (Ubuntu and Debian, for example), Docker gives every container its `docker-default` profile, which does, and the sysctl above does not change that. Intakt does not lift it (no `apparmor=unconfined`), so such a host is not supported for probes: the sandbox cannot mount its `/proc` and the ledger records `probes_unavailable`. A host without AppArmor (for example one with SELinux) meets this as it is.
+
+The same two host needs apply to [self-hosted CI](self-hosted-ci.md).
 
 A Claude Code or Codex reviewer in a review job (except the Technical writer's, which gets no probe tool) can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
 
@@ -1275,7 +1291,9 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 ## When `bin/check` reports a registration finding
 
-The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config; the replacement check below still refuses a route it serves.
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files.
+
+Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config. The replacement check below still refuses a route it serves, and such a route gets the replacement message only when no other rule already refused it.
 
 A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
@@ -1503,6 +1521,24 @@ When a listed entry is no longer needed, the gate asks you to remove it. A liste
 ## GitHub's test merge and the `commits` gate
 
 On a pull request, GitHub checks out a merge of the branch into the base branch, with a subject such as `Merge <sha> into <sha>`, which is not a Conventional Commit. CI names that merge and the pull request's head with `--test-merge=<merge>:<head>`, and the `commits` gate skips it when its second parent is the pull request's head and its first parent is on the base branch, also when the base branch moved after the pull request's last update. Every other commit, merges included, still needs a conforming subject.
+
+## References to other projects in commit messages
+
+GitHub turns a plain `owner/repo#123`, `owner/repo@<sha>` or `github.com/<owner>/<repo>/issues/<number>`, `/pull/<number>` or `/commit/<sha>` address into a link and puts an entry on that project's timeline. The `commits` gate fails a commit of your branch whose subject or body holds one for another repository, and names the commit, the line and the reference: the repository and the number or hash only, never the rest of an address.
+
+A reference that follows an address without white space between them (after a link's closing parenthesis, in the next table cell, or inside a query string, also one with backticks in it) is reported without its text, as `a reference right after an address`, since it may be part of a query string: put the address in backticks.
+
+A reference after a `?`, `=` or `&` in its run, such as in `[docs](/help?token=...)`, is reported without its text too. References to this repository stay as they are.
+
+A subject finding names the commit and the rule it breaks, not the subject text. A line the gate cannot read for references also fails, without its text: shorten or simplify it.
+
+To fix it before you push, write the reference in backticks (`` `symfony/symfony#68358` ``, also across a line break within one paragraph), in a fenced block, quoted or in a list item too, or in an HTML comment, none of which GitHub links. A comment that opens a line may span blank lines.
+
+Then reword that commit (`git commit --amend`, or an interactive rebase for an older one); a new commit on top does not help, since the gate reads every commit of the branch.
+
+An escaped backtick (`` \` ``) or a backtick without its closing run does not count, nor does an indented code block, a pair of backticks inside an HTML block such as `<div>` (up to its next blank line) or one in another cell or row of a table (a `|` outside a table splits nothing), and a backtick inside an autolink such as `<https://example.com/>` or inline HTML such as `<span title="...">`, `<?...?>` or `<!DOCTYPE ...>` is text that pairs with no other.
+
+Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
 ## Running a probe against an install
 
@@ -3056,6 +3092,8 @@ docker compose up -d --wait
 
 No file needs editing to start: without `.env.local` the dashboard opens, and `docker compose up -d --wait` returns once the container reports healthy, which it does only when the dashboard answers and the sample is seeded. A review needs at least one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `HF_TOKEN` in `.env.local` (copy `.env.dist`; every value in it is optional), or one key or token pasted on the setup wizard's AI account step (below). When `APP_SECRET` or `MERCURE_JWT_SECRET` is empty, the first start makes a random one (64 hex characters) and keeps it in the volume, in `/app/var/data/app-secret` and `/app/var/data/mercure-jwt-secret` (mode 0600, never printed), so a restart keeps it; a value you set in `.env.local` wins and no file is written for it. A start that cannot write the file stops with `intakt: could not make or read APP_SECRET in <file>; ...`. The image is built from the `Dockerfile`, the dashboard answers on `http://localhost:7781` (on this computer only), and the data lives in the volume `intakt-data`.
 
+The demo has no container engine and no Docker socket, so it runs no boot, no probe canary and no probes in review jobs, and `compose.yaml` sets none of the [security options probes need](#probes-in-intakts-container).
+
 The first start seeds the demo, in the volume:
 
 - the sample repository at `/app/var/data/sample-repository`, with the branch `sample-change` to review against `main`;
@@ -3510,6 +3548,16 @@ To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <lo
 No result text, argument or path leaves the job. The file is the Developer's to write, so Intakt accepts only its exact form and records `"reading":"malformed"` otherwise; a line without `context` comes from a job that handed back none (an older build, or one killed during its session). See [Build context](../architecture/build-context.md).
 
 It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). The container does not get your Claude login yet, so a real build cannot sign in; running one is not possible until that part is built.
+
+## Landing approved heads
+
+Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). The landing step itself is a stub for now: it records the hand-off in the ledger and gives the slot to the next head, without merging anything yet.
+
+- `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
+- `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
+- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`.
+
+Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`). On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
 
 ## Checking what a build hands back
 

@@ -26,7 +26,7 @@ final readonly class MarkdownTextLines
         }
 
         $outdented = $this->indents->outdented($line, $innermost);
-        $content = $this->unquoted($outdented);
+        [, $content] = new MarkdownQuotes()->unquoted($outdented);
 
         return match (true) {
             '' === trim($content), null !== $this->fences->fenceAfter($content, null) => MarkdownLineKind::Blank,
@@ -35,15 +35,6 @@ final readonly class MarkdownTextLines
             $content !== $outdented && $this->indents->startsItem($content, $previous, []) => MarkdownLineKind::Break,
             default => MarkdownLineKind::Prose,
         };
-    }
-
-    private function unquoted(string $line): string
-    {
-        while (1 === preg_match(MarkdownPage::QUOTE_MARKER, $line, $marker)) {
-            $line = substr($line, strlen($marker[0]));
-        }
-
-        return $line;
     }
 
     private function startsABlock(string $content): bool

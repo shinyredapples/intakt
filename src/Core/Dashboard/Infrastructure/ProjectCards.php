@@ -24,6 +24,7 @@ use Intakt\Core\Lanes\Contract\OpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Merge\Contract\LandingBoards;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
@@ -44,6 +45,7 @@ final readonly class ProjectCards
         private ConfiguredProjects $configured,
         private RoundPayloads $payloads,
         private OpenPullRequestCounts $openPullRequests,
+        private LandingBoards $landing,
     ) {
     }
 
@@ -212,6 +214,7 @@ final readonly class ProjectCards
             $this->recentOutcomes($reviews),
             $this->tierLines($name),
             $this->openPullRequests->of($name),
+            $this->landing->of($name),
         );
     }
 

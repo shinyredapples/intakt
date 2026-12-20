@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 // A local stand-in for a deploy command, so DeployProcessesOnTheInstallTest sees from inside the deploy what the supervisor gave it: each mode reports before it exits, so the test reads what it saw instead of racing it.
-$mode = $argv[1] ?? '';
+/** @var list<string> $arguments */
+$arguments = $_SERVER['argv'];
+$mode = $arguments[1] ?? '';
 
 if ('report' === $mode) {
     echo 'report ', getmypid(), ' ', posix_getsid(0), ' ', posix_getpgid(0), ' ', getenv('INTAKT_DEPLOY_MARKER'), ' ', getenv('APP_ENV'), "\n";
@@ -17,7 +19,7 @@ if ('signal' === $mode) {
 }
 
 if ('fail' === $mode) {
-    exit((int) ($argv[2] ?? 1));
+    exit((int) ($arguments[2] ?? 1));
 }
 
 if ('leave-a-child' === $mode) {
@@ -29,6 +31,112 @@ if ('leave-a-child' === $mode) {
     assert(false !== $child);
     // Read before the leader exits, so the child is surely in the group when the test looks.
     echo 'child ', trim((string) fgets($pipes[1])), "\n";
+
+    if ('fail' === ($arguments[2] ?? '')) {
+        exit(3);
+    }
+
+    if ('signal' === ($arguments[2] ?? '')) {
+        posix_kill((int) getmypid(), 9);
+        sleep(60);
+    }
+
+    exit(0);
+}
+
+// A zombie in the leader's group whose parent stays outside the group and never reaps it: the leader leaves only once it has seen the state Z, because the test must not race the member's exit.
+if ('leave-a-zombie' === $mode) {
+    $holder = proc_open(
+        [PHP_BINARY, __FILE__, 'hold-a-zombie', (string) getmypid()],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $holder);
+    [$holderPid, $zombie] = explode(' ', trim((string) fgets($pipes[1])));
+
+    do {
+        $stat = (string) file_get_contents('/proc/'.$zombie.'/stat');
+    } while (!str_contains($stat, ') Z '));
+
+    echo 'holder ', $holderPid, ' zombie ', $zombie, "\n";
+
+    exit(0);
+}
+
+// Its own group in the leader's session, so it is not a member of the group it holds the zombie of.
+if ('hold-a-zombie' === $mode) {
+    posix_setpgid(0, 0);
+    $member = proc_open(
+        [PHP_BINARY, '-r', 'if (!posix_setpgid(0, (int) $argv[1])) { exit(3); } echo getmypid(), "\n";', '--', $arguments[2]],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $member);
+    // The member reports its own pid, so this process never calls proc_get_status() and never reaps it.
+    echo getmypid(), ' ', trim((string) fgets($pipes[1])), "\n";
+    sleep(600);
+}
+
+// A child that survives SIGTERM: it records the signal in the given file and keeps running, so only SIGKILL after it ends the child. It reports its pid only once the handler is installed.
+if ('leave-a-child-that-survives-sigterm' === $mode) {
+    $child = proc_open(
+        [PHP_BINARY, '-r', 'pcntl_async_signals(true); pcntl_signal(SIGTERM, static function () use ($argv): void { file_put_contents($argv[1], "SIGTERM\n", FILE_APPEND); }); echo getmypid(), "\n"; while (true) { sleep(1); }', '--', $arguments[2]],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $child);
+    echo 'child ', trim((string) fgets($pipes[1])), "\n";
+
+    exit(0);
+}
+
+// A live child in the group and an empty process table for the cleanup, as a listing taken before a member forked it: the scan never sees the child, so only a signal to the whole group can stop it.
+if ('hide-a-live-child' === $mode) {
+    mkdir($arguments[2], 0777, true);
+    $child = proc_open(
+        [PHP_BINARY, '-r', 'echo getmypid(), "\n"; sleep(600);'],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $child);
+    echo 'child ', trim((string) fgets($pipes[1])), "\n";
+
+    exit(0);
+}
+
+// A process table of its own for the cleanup, with members the command writes before it exits: none, what a live process looks like, one whose status line cannot be read, one listed without a folder, a zombie alone, and a zombie next to a live process. For an unlistable table it writes nothing, so the folder does not exist.
+if ('fake-members' === $mode) {
+    if ('unlistable' === $arguments[3]) {
+        exit(0);
+    }
+
+    if ('none' === $arguments[3]) {
+        mkdir($arguments[2], 0777, true);
+
+        exit(0);
+    }
+
+    // A listed entry that is no folder stands for a live process whose metadata cannot be read.
+    if ('listed-without-folder' === $arguments[3]) {
+        mkdir($arguments[2], 0777, true);
+        touch($arguments[2].'/4242');
+
+        exit(0);
+    }
+
+    $format = static fn (int $pid, string $state): string => sprintf("%d (a b) %s 1 %d %d 0\n", $pid, $state, getmypid(), getmypid());
+    mkdir($arguments[2].'/4242', 0777, true);
+
+    if ('unreadable' === $arguments[3]) {
+        mkdir($arguments[2].'/4242/stat');
+    } else {
+        file_put_contents($arguments[2].'/4242/stat', $format(4242, in_array($arguments[3], ['zombie', 'zombie-and-live'], true) ? 'Z' : 'S'));
+    }
+
+    if ('zombie-and-live' === $arguments[3]) {
+        mkdir($arguments[2].'/4243', 0777, true);
+        file_put_contents($arguments[2].'/4243/stat', $format(4243, 'S'));
+    }
 
     exit(0);
 }

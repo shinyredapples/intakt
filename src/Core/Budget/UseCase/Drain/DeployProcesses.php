@@ -18,6 +18,10 @@ final readonly class DeployProcesses
     // The launcher waits for one line before it becomes setsid, so its pid, which setsid makes the group's id, is read while it surely still runs; "--" keeps a dash-led command name from being read as an option of setsid.
     private const string LAUNCHER = 'read -r _ && exec setsid -- "$@"';
 
+    public function __construct(private DeployGroupCleanup $cleanup = new DeployGroupCleanup())
+    {
+    }
+
     /**
      * @param non-empty-list<string>        $command
      * @param Closure(string, string): void $output
@@ -44,6 +48,11 @@ final readonly class DeployProcesses
             $end = 0 === $launcher->wait() ? DeployEnd::Succeeded : DeployEnd::Failed;
         } catch (ProcessSignaledException) {
             $end = DeployEnd::Failed;
+        }
+
+        // A deploy process that may still run outranks the leader's own end: the caller must not reopen admission while one could still change the install.
+        if (!$this->cleanup->clean($group)) {
+            $end = DeployEnd::NotCleanedUp;
         }
 
         return new DeployRun($end, $group, $marker);
