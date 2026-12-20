@@ -40,13 +40,14 @@ use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
-use Intakt\Core\Review\UseCase\PublishVerdict\LaterVerdicts;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverReviewCyclesHandOver;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleAnswer;
+use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleClaim;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleHandOvers;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
@@ -123,6 +124,8 @@ use Symfony\Component\Lock\LockInterface;
 #[UsesClass(ReviewCycleAnswer::class)]
 #[UsesClass(PublishReviewCyclesHandOverHandler::class)]
 #[UsesClass(ReviewCycleHandOvers::class)]
+#[UsesClass(ReviewCycleClaim::class)]
+#[UsesClass(ReviewRounds::class)]
 #[UsesClass(LoopReviewComment::class)]
 #[UsesClass(PublishedReviews::class)]
 #[UsesClass(HandedOverChanges::class)]
@@ -1317,7 +1320,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $github->pullHead ??= self::HEAD;
         $published = new PublishedReviews(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new HandedOverChanges(new InMemoryLedger()));
-        $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), new ReviewCycleHandOvers($this->recordsTo, new NullLogger(), []), new ReviewCycleAnswer(), $this->noLaterVerdicts(), new NullLogger());
+        $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), $this->cycleHandOvers(), new ReviewCycleAnswer(), new NullLogger());
         foreach ($handOvers ?? $this->handOvers->queued as $handOver) {
             $handler($handOver);
         }
@@ -1330,18 +1333,16 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function catchUpPassOver(ScriptedGitHub $github): array
     {
         $queue = new QueuedCycleHandOvers();
-        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new ReviewCycleHandOvers($this->recordsTo, new NullLogger(), []), new ReviewCycleAnswer(), $this->noLaterVerdicts(), $github->publishedAnswers(), $queue);
+        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), $this->cycleHandOvers(), new ReviewCycleAnswer(), $github->publishedAnswers(), $queue);
         $recovery->recoverFor('spent', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), $this->clock->now()));
 
         return $queue->queued;
     }
 
-    private function noLaterVerdicts(): LaterVerdicts
+    // Over the install's rounds, which hold no published verdict of the head in these tests.
+    private function cycleHandOvers(): ReviewCycleHandOvers
     {
-        $verdicts = self::createStub(LaterVerdicts::class);
-        $verdicts->method('publishedSince')->willReturn(false);
-
-        return $verdicts;
+        return new ReviewCycleHandOvers($this->recordsTo, self::getContainer()->get(ReviewRounds::class), new NullLogger(), []);
     }
 
     // From the writes GitHub stored and apart for the comment and the status, because a refused write shows nothing on the head and each of the two may be repeated alone.

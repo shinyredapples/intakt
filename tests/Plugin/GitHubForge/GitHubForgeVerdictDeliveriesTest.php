@@ -269,9 +269,60 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         self::assertSame([], $this->posts);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function pullRequestsWithoutACommitHash(): iterable
+    {
+        yield 'no head' => ['{"number":7,"state":"open","merged":false}'];
+        yield 'a head that is no object' => ['{"number":7,"state":"open","merged":false,"head":"feat/thing"}'];
+        yield 'a head without a hash' => ['{"number":7,"state":"open","merged":false,"head":{"ref":"feat/thing"}}'];
+        yield 'a hash that is no string' => ['{"number":7,"state":"open","merged":false,"head":{"sha":7}}'];
+        yield 'a short hash' => ['{"number":7,"state":"open","merged":false,"head":{"sha":"1111111"}}'];
+        yield 'a hash with a line break' => ['{"number":7,"state":"open","merged":false,"head":{"sha":"1111111111111111111111111111111111111111\n"}}'];
+    }
+
+    #[DataProvider('pullRequestsWithoutACommitHash')]
+    public function testAnAnswerForTheCurrentHeadWhosePullRequestNamesNoCommitHashFailsAsAWriteAndPostsNothing(string $pull): void
+    {
+        $this->pull = $pull;
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+
+        $failure = $this->failureOf(fn () => $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->currentHeadVerdict()));
+
+        self::assertSame('The pull request could not be read before the verdict: GitHub answered the read of pull request #7 without a commit hash of its head.', $failure->getMessage());
+        self::assertSame([], $this->posts);
+    }
+
+    public function testAnAnswerForTheCurrentHeadOnAPullRequestThatMovedPostsNothingAndIsLogged(): void
+    {
+        $this->pull = '{"number":7,"state":"open","merged":false,"head":{"sha":"2222222222222222222222222222222222222222"}}';
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+
+        $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->currentHeadVerdict());
+
+        self::assertSame([false, []], [$published, $this->posts]);
+        self::assertSame([['info', 'The pull request {change} no longer stands at {head}, so the answer on it is not published.', ['change' => self::PULL, 'head' => self::HEAD]]], $this->log->cleanLogs());
+    }
+
+    public function testAnAnswerForTheCurrentHeadOnAPullRequestStandingAtItIsPosted(): void
+    {
+        $this->pull = '{"number":7,"state":"open","merged":false,"head":{"sha":"'.self::HEAD.'"}}';
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+
+        $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->currentHeadVerdict());
+
+        self::assertSame([true, [self::POST_COMMENT, self::POST_STATUS]], [$published, $this->posts]);
+    }
+
     protected function setUp(): void
     {
         $this->log = new BufferingLogger();
+    }
+
+    private function currentHeadVerdict(): PublishedVerdict
+    {
+        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Error, 'The description.', 'The answer.', new ReviewToken(self::TOKEN))->onlyWhileCurrent();
     }
 
     private function askingVerdict(): PublishedVerdict

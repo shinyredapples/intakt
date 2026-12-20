@@ -22,7 +22,6 @@ final readonly class PublishReviewCyclesHandOverHandler
         private ChangePublications $publications,
         private ReviewCycleHandOvers $handOvers,
         private ReviewCycleAnswer $answer,
-        private LaterVerdicts $rounds,
         private LoggerInterface $logger,
     ) {
     }
@@ -40,23 +39,15 @@ final readonly class PublishReviewCyclesHandOverHandler
     private function publishTheNewestHandOver(PublishReviewCyclesHandOver $command): void
     {
         $claim = $this->handOvers->claimToPublish($command);
-        if (!$claim instanceof ReviewCycleClaim) {
-            return;
+        if ($claim instanceof ReviewCycleClaim) {
+            $this->publish($command, $claim);
         }
-
-        if ($this->rounds->publishedSince($command, $claim->handedOverAt)) {
-            $this->logger->info('A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.', ['head' => $command->head, 'project' => $command->project, 'change' => $command->change]);
-
-            return;
-        }
-
-        $this->publish($command, $claim->limit);
     }
 
-    private function publish(PublishReviewCyclesHandOver $command, int $limit): void
+    private function publish(PublishReviewCyclesHandOver $command, ReviewCycleClaim $claim): void
     {
         try {
-            $this->forge->publishVerdict($command->project, new ChangeId($command->change), $this->answer->of($command, $limit));
+            $this->forge->publishVerdict($command->project, new ChangeId($command->change), $this->answer->of($command, $claim));
         } catch (ChangeNotFound) {
             // Logged and dropped, because a head of a local branch has no pull request to publish on, and retrying cannot give it one.
             $this->logger->warning('The hand-over of {head} of {project} at the review cycle limit names no pull request the forge knows, so it is not published.', ['head' => $command->head, 'project' => $command->project]);

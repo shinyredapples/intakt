@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
-use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\ReviewCycleRecovery;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
@@ -20,7 +19,6 @@ final readonly class RecoverReviewCyclesHandOver implements ReviewCycleRecovery
         private ProjectModes $modes,
         private ReviewCycleHandOvers $handOvers,
         private ReviewCycleAnswer $answer,
-        private LaterVerdicts $rounds,
         private PublishedAnswers $shown,
         private MessageBusInterface $commands,
     ) {
@@ -34,16 +32,9 @@ final readonly class RecoverReviewCyclesHandOver implements ReviewCycleRecovery
         }
 
         $asked = new PublishReviewCyclesHandOver($project, $change->id->value, $change->head->hash, 0);
-        $claim = $this->claimOf($asked);
-        if ($claim instanceof ReviewCycleClaim && !$this->rounds->publishedSince($asked, $claim->handedOverAt) && !$this->shown->arePublished($change->id, $this->answer->of($asked, $claim->limit))) {
+        $claim = $this->handOvers->claimToCatchUp($asked);
+        if ($claim instanceof ReviewCycleClaim && !$this->shown->arePublished($change->id, $this->answer->of($asked, $claim))) {
             $this->commands->dispatch(new PublishReviewCyclesHandOver($project, $change->id->value, $change->head->hash, $claim->limit));
         }
-    }
-
-    private function claimOf(PublishReviewCyclesHandOver $asked): ?ReviewCycleClaim
-    {
-        $newest = $this->handOvers->newestCycleClaimOf($asked);
-
-        return $newest instanceof RecordedEvent ? $this->handOvers->claimOf($newest, $asked) : null;
     }
 }

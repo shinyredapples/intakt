@@ -15,13 +15,13 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
-use Intakt\Core\Review\UseCase\PublishVerdict\LaterVerdicts;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverReviewCyclesHandOver;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleAnswer;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleClaim;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleHandOvers;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
@@ -31,11 +31,12 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -55,7 +56,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ConfiguredProjectModes::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(ChangeAddress::class)]
-final class RecoverReviewCyclesHandOverTest extends TestCase
+#[UsesClass(ReviewRounds::class)]
+final class RecoverReviewCyclesHandOverTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string API = 'https://api.github.com/repos/acme/widgets';
@@ -71,7 +73,7 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
     private Ledger $ledger;
     private QueuedCycleHandOvers $queue;
     private BufferingLogger $log;
-    private bool $verdictAfter = false;
+    private RoundFixture $rounds;
     private int $delivered = 0;
     /** @var array<string, mixed> */
     private array $verified = [];
@@ -170,14 +172,51 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
         self::assertSame(0, count($this->queue->queued));
     }
 
+    // Published a month after the in-memory ledger's hand-over, on the same head.
     public function testAHeadWithALaterVerdictIsLeftAlone(): void
     {
         $this->claimCycles(4, 4);
-        $this->verdictAfter = true;
+        $this->rounds->clock->modify('+60 days');
+        $this->rounds->publishedAtHead(self::PULL, self::HEAD);
 
         $this->passAndDeliver();
 
-        self::assertSame([0, []], [count($this->queue->queued), $this->github->writes]);
+        self::assertSame([0, [], []], [count($this->queue->queued), $this->github->writes, $this->log->cleanLogs()]);
+    }
+
+    public function testAVerdictPublishedLaterAfterThePassStopsTheDeliveryItQueued(): void
+    {
+        $this->claimCycles(4, 4);
+        $this->pass();
+        $this->rounds->clock->modify('+60 days');
+        $this->rounds->publishedAtHead(self::PULL, self::HEAD);
+
+        $this->deliver();
+
+        self::assertSame([1, [], ['A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.']], [count($this->queue->queued), $this->github->writes, array_column($this->log->cleanLogs(), 1)]);
+    }
+
+    // The hand-over and its publication under one spelling, the listing under another that names the same pull request.
+    public function testAListingThatSpellsTheChangeOtherwiseFindsTheAnswerTheHandOverPublishedAndQueuesNothing(): void
+    {
+        $this->claimCycles(4, 4);
+        $this->passAndDeliver();
+
+        $this->pass(listed: self::PULL.'#hand-over');
+        $this->deliver();
+
+        self::assertSame(['comments' => 1, 'statuses' => 1, 'queued' => 1], $this->counts());
+    }
+
+    public function testARedeliveryForAListingSpelledOtherwisePostsNoSecondComment(): void
+    {
+        $this->claimCycles(4, 4);
+        $this->passAndDeliver();
+
+        $this->queue->dispatch(new PublishReviewCyclesHandOver('alpha', self::PULL.'#hand-over', self::HEAD, 4));
+        $this->deliver();
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
     }
 
     public function testAHeadThatMovedBetweenThePassAndTheDeliveryGetsNothing(): void
@@ -215,6 +254,7 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
         self::assertSame('Review cycles used up (7 of 7); handed over to the Maintainer', $this->github->writes[3][1]['description'] ?? null);
     }
 
+    // An empty store of rounds, so no verdict stands after the hand-over unless a test publishes one.
     protected function setUp(): void
     {
         $this->github = new ScriptedGitHub();
@@ -224,6 +264,7 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
         $this->ledger = $this->claims;
         $this->queue = new QueuedCycleHandOvers();
         $this->log = new BufferingLogger();
+        $this->rounds = new RoundFixture(self::getContainer());
     }
 
     private function claimCycles(int $cycles, int $limit, string $head = self::HEAD): void
@@ -238,19 +279,18 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
     }
 
     // One open change at the head the forge lists, because the watcher asks the recovery once per open change on each pass.
-    private function pass(string $mode = 'reviewer-for-loop'): void
+    private function pass(string $mode = 'reviewer-for-loop', string $listed = self::PULL): void
     {
-        $handOvers = new ReviewCycleHandOvers($this->ledger, $this->log, $this->verified);
-        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['alpha' => $mode]), $handOvers, new ReviewCycleAnswer(), $this->laterVerdicts(), $this->github->publishedAnswers(), $this->queue);
+        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['alpha' => $mode]), $this->handOvers(), new ReviewCycleAnswer(), $this->github->publishedAnswers(), $this->queue);
 
-        $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-20T10:00:00Z')));
+        $recovery->recoverFor('alpha', new OpenChange(new ChangeId($listed), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-20T10:00:00Z')));
     }
 
     // Only the commands not yet delivered, because a worker takes each queued command from the queue once.
     private function deliver(string $mode = 'reviewer-for-loop'): void
     {
         $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($this->ledger));
-        $handler = new PublishReviewCyclesHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new ReviewCycleHandOvers($this->ledger, $this->log, $this->verified), new ReviewCycleAnswer(), $this->laterVerdicts(), $this->log);
+        $handler = new PublishReviewCyclesHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), $this->handOvers(), new ReviewCycleAnswer(), $this->log);
         $taken = $this->delivered;
         foreach (array_slice($this->queue->queued, $taken) as $command) {
             $this->delivered = ++$taken;
@@ -258,12 +298,9 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
         }
     }
 
-    private function laterVerdicts(): LaterVerdicts
+    private function handOvers(): ReviewCycleHandOvers
     {
-        $verdicts = self::createStub(LaterVerdicts::class);
-        $verdicts->method('publishedSince')->willReturn($this->verdictAfter);
-
-        return $verdicts;
+        return new ReviewCycleHandOvers($this->ledger, $this->rounds->transactions(), $this->log, $this->verified);
     }
 
     /**
