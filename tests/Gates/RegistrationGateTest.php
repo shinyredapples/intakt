@@ -32,7 +32,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 
     public function testAConfigRouteNamingASubclassOfAnApplicationControllerOutsideTheNamespaceFailsTheGate(): void
     {
-        $sandbox = $this->subclassOutsideTheNamespace("final class OutsideController extends \\".self::CONTROLLER."\n{\n}");
+        $sandbox = $this->subclassOutsideTheNamespace('final class OutsideController extends \\'.self::CONTROLLER."\n{\n}");
         $sandbox->write('config/routes/probe.yaml', "probe_outside_subclass:\n    path: /outside\n    controller: 'Fixture\\OutsideController::raw'\n");
 
         $run = $sandbox->check('--only=registration');
@@ -43,7 +43,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 
     public function testAConfigRouteNamingAClassOutsideTheNamespaceWhoseGrandparentIsAnApplicationControllerFailsTheGate(): void
     {
-        $sandbox = $this->subclassOutsideTheNamespace("class MiddleController extends \\".self::CONTROLLER."\n{\n}\n\nfinal class OutsideController extends MiddleController\n{\n}");
+        $sandbox = $this->subclassOutsideTheNamespace('class MiddleController extends \\'.self::CONTROLLER."\n{\n}\n\nfinal class OutsideController extends MiddleController\n{\n}");
         $sandbox->write('config/routes/probe.yaml', "probe_outside_grandchild:\n    path: /outside\n    controller: 'fixture\\outsidecontroller'\n");
 
         $run = $sandbox->check('--only=registration');
@@ -54,7 +54,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 
     public function testAnAttributeImportOfASubclassOfAnApplicationControllerOutsideTheNamespacePassesTheGate(): void
     {
-        $sandbox = $this->subclassOutsideTheNamespace("final class OutsideController extends \\".self::CONTROLLER."\n{\n    #[\\Symfony\\Component\\Routing\\Attribute\\Route('/outside', name: 'probe_outside_own')]\n    public function outside(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('outside');\n    }\n}");
+        $sandbox = $this->subclassOutsideTheNamespace('final class OutsideController extends \\'.self::CONTROLLER."\n{\n    #[\\Symfony\\Component\\Routing\\Attribute\\Route('/outside', name: 'probe_outside_own')]\n    public function outside(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('outside');\n    }\n}");
         $sandbox->write('config/routes/outside.php', "<?php\n\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import('Fixture\\OutsideController', 'attribute');\n};\n");
 
         $run = $sandbox->check('--only=registration');
