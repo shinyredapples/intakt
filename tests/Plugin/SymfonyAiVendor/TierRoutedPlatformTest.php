@@ -109,6 +109,11 @@ final class TierRoutedPlatformTest extends TestCase
         self::assertFalse($platform->readEveryFileOf(new Paths(ReviewServerReadClaim::READ)));
     }
 
+    private function reviewServer(): ReviewServerAccess
+    {
+        return new ReviewServerAccess('intakt-review', 'http://localhost/mcp', 'round-credential', new ReviewTools('read_file'));
+    }
+
     /**
      * @param array<string, mixed> $options
      */
@@ -120,11 +125,6 @@ final class TierRoutedPlatformTest extends TestCase
         $platform->invoke('big', 'review');
 
         return $platform;
-    }
-
-    private function reviewServer(): ReviewServerAccess
-    {
-        return new ReviewServerAccess('intakt-review', 'http://localhost/mcp', 'round-credential', new ReviewTools('read_file'));
     }
 
     /**

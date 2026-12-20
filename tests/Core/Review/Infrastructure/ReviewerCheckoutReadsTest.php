@@ -83,7 +83,26 @@ final class ReviewerCheckoutReadsTest extends WebTestCase
 
         $this->run->review('Add a cart.', [], ScriptedReviewRun::APPROVE);
 
-        self::assertStringContainsString(ReviewerPrompt::CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ, $this->run->sent[0]);
+        self::assertStringContainsString(ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, $this->run->sent[0]);
+    }
+
+    public function testACodexReviewerWhoseTaskWasCutTooIsNotToldOfTheException(): void
+    {
+        $this->run->checkoutReads = new Paths();
+
+        $this->run->review(str_repeat('t', PromptCut::CEILING_BYTES + 1), [], ScriptedReviewRun::APPROVE);
+
+        self::assertStringNotContainsString(ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, $this->run->sent[0]);
+    }
+
+    public function testACodexReviewerOfAnUncutDiffIsNotToldOfTheException(): void
+    {
+        $this->run->checkoutReads = new Paths();
+        $this->run->diff = 'diff --git a/src/a.php b/src/a.php';
+
+        $this->run->review('Add a cart.', [], ScriptedReviewRun::APPROVE);
+
+        self::assertStringNotContainsString(ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, $this->run->sent[0]);
     }
 
     public function testAnotherReviewerIsStillToldThatAnyCutApprovalIsRefused(): void
@@ -91,7 +110,7 @@ final class ReviewerCheckoutReadsTest extends WebTestCase
         $this->run->review('Add a cart.', [], ScriptedReviewRun::APPROVE);
 
         self::assertStringContainsString(ReviewerPrompt::CUT_APPROVAL_REFUSED, $this->run->sent[0]);
-        self::assertStringNotContainsString(ReviewerPrompt::CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ, $this->run->sent[0]);
+        self::assertStringNotContainsString(ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, $this->run->sent[0]);
     }
 
     protected function setUp(): void

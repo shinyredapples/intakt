@@ -233,7 +233,7 @@ final readonly class CompletedCodexTurn implements RawResultInterface, ReviewSer
     /**
      * @param array<mixed> $item
      */
-    // The argument the review server's file reader takes; a call that names no path as a string opened no file this check can name.
+    // Null unless the path is a string, because a call without one opened no file this check can name.
     private function pathOf(array $item): ?string
     {
         $arguments = $item['arguments'] ?? null;

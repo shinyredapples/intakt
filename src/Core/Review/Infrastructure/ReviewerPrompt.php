@@ -42,7 +42,7 @@ final readonly class ReviewerPrompt
     // Public, because a review job whose CLI can read the file holding a cut diff replaces it.
     public const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
 
-    public const string CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have. When only the diff was cut, an approval counts once you have read every file the diff changes that the head still holds, each with the tool that reads a file, under the path the diff names.';
+    public const string CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ = 'Only the diff of this review was cut, so Intakt counts an approval once you have read every file the diff changes that the head still holds, each with the tool that reads a file, under the path the diff names; until then an approval is refused.';
 
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
@@ -109,6 +109,9 @@ final readonly class ReviewerPrompt
 
     private const int GATE_LINE_BYTES = 2_000;
 
+    /**
+     * @param literal-string|null $cutDiffRule
+     */
     public function __construct(
         private Fence $fence,
         private PromptCut $cut,
@@ -119,8 +122,8 @@ final readonly class ReviewerPrompt
         private PromptAssembly $assembly = new PromptAssembly(),
         // Null in the container's service, because only a review job whose checkout holds the whole diff gets a copy naming the file (withTheDiffIn()).
         private ?string $diffFile = null,
-        // The refusal in the container's service, because only a reviewer whose reads of the changed files plain code can prove gets a copy that names the exception (withEveryChangedFileReadCounted()).
-        private string $cutApproval = self::CUT_APPROVAL_REFUSED,
+        // Null in the container's service, because only a reviewer whose reads of the changed files plain code can prove gets a copy that names the exception (withEveryChangedFileReadCounted()).
+        private ?string $cutDiffRule = null,
     ) {
     }
 
@@ -130,10 +133,10 @@ final readonly class ReviewerPrompt
         return clone ($this, ['diffFile' => $file]);
     }
 
-    // A copy, for the same reason as withTheDiffIn().
+    // A copy, because the service the container shares must keep no rule of one reviewer.
     public function withEveryChangedFileReadCounted(): self
     {
-        return clone ($this, ['cutApproval' => self::CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ]);
+        return clone ($this, ['cutDiffRule' => self::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ]);
     }
 
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
@@ -141,9 +144,10 @@ final readonly class ReviewerPrompt
     {
         $docs = ReviewLane::Docs === $conversation->lane;
         $messages = [
-            $this->assembly->systemWithRole(str_replace(self::CUT_APPROVAL_REFUSED, $this->cutApproval, $docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS), $conversation),
+            $this->assembly->systemWithRole($docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS, $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
             $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief)),
+            ...$this->cutDiffRuleFor($brief),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
@@ -205,6 +209,19 @@ final readonly class ReviewerPrompt
         $diff = $brief->change->diff;
 
         return null === $this->diffFile ? $this->cut->fenced(UntrustedSource::Diff, $diff) : $this->cut->fencedWithCopyIn(UntrustedSource::Diff, $diff, $this->diffFile);
+    }
+
+    // Unfenced, because it is Intakt's own rule, and only when the diff alone was cut, because a cut task keeps the refusal the instructions state.
+    /**
+     * @return list<UserMessage>
+     */
+    private function cutDiffRuleFor(ReviewBrief $brief): array
+    {
+        if (null === $this->cutDiffRule || !$this->cutsTheDiffOf($brief) || $this->cutsTheTaskOf($brief)) {
+            return [];
+        }
+
+        return [$this->assembly->notice($this->cutDiffRule)];
     }
 
     /**

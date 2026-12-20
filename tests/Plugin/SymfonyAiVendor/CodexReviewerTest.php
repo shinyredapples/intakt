@@ -436,7 +436,7 @@ final class CodexReviewerTest extends KernelTestCase
 
         $this->review($this->servers(), $this->requestInRound($this->cutDiff()));
 
-        self::assertStringContainsString(ReviewerPrompt::CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ, (string) array_last($this->arguments()));
+        self::assertStringContainsString(ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, (string) array_last($this->arguments()));
     }
 
     public function testTheRoundsBearerReachesTheCliOnlyThroughItsEnvironment(): void
