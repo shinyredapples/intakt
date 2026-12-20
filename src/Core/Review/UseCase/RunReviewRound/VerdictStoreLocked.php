@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Doctrine\DBAL\Exception\RetryableException;
 use RuntimeException;
 
@@ -15,9 +16,22 @@ final class VerdictStoreLocked extends RuntimeException
         parent::__construct('Another writer held the database while the reviewer\'s verdict was stored; the verdict is stored again later.', previous: $locked);
     }
 
-    // The refusal itself when it is no lock, so the caller's local retries still take it.
-    public static function unlessRefused(PendingVerdict $pending, ReviewEventNotRecorded|RetryableException $refused): self|ReviewEventNotRecorded
+    // A refusal that is no lock passes unchanged, so the caller's local retries still take it.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $store
+     *
+     * @return T
+     *
+     * @throws self
+     */
+    public static function raisedBy(PendingVerdict $pending, Closure $store): mixed
     {
-        return $refused instanceof ReviewEventNotRecorded && !$refused->wasLockedOut() ? $refused : new self($pending, $refused);
+        try {
+            return $store();
+        } catch (ReviewEventNotRecorded|RetryableException $refused) {
+            throw $refused instanceof ReviewEventNotRecorded && !$refused->wasLockedOut() ? $refused : new self($pending, $refused);
+        }
     }
 }

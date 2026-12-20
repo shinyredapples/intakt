@@ -69,7 +69,7 @@ final readonly class ReviewerLeases
     {
         $receive = fn (RoundReviewer $stored): bool => $this->moves->receive($stored, $pending->review);
 
-        return true === $this->retried(fn (): mixed => $this->sentBackWhenLocked($pending, fn (): mixed => $this->recordOnce($reviewer, $receive, $this->failAtTheCeiling(...))));
+        return true === $this->retried(fn (): mixed => VerdictStoreLocked::raisedBy($pending, fn (): mixed => $this->recordOnce($reviewer, $receive, $this->failAtTheCeiling(...))));
     }
 
     public function recordFailure(RoundReviewer $reviewer, string $failure): void
@@ -197,24 +197,6 @@ final readonly class ReviewerLeases
         $this->moves->fail($stored, self::CEILING_PASSED);
 
         return null;
-    }
-
-    /**
-     * @template T
-     *
-     * @param Closure(): T $store
-     *
-     * @return T
-     *
-     * @throws VerdictStoreLocked
-     */
-    private function sentBackWhenLocked(PendingVerdict $pending, Closure $store): mixed
-    {
-        try {
-            return $store();
-        } catch (ReviewEventNotRecorded|RetryableException $refused) {
-            throw VerdictStoreLocked::unlessRefused($pending, $refused);
-        }
     }
 
     /**

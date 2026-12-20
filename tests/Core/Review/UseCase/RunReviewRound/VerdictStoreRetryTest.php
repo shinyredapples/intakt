@@ -199,9 +199,6 @@ final class VerdictStoreRetryTest extends KernelTestCase
 
     private function publication(string $round): HeadStatus
     {
-        $publications = self::getContainer()->get(VerdictForTheLoop::class);
-        assert($publications instanceof VerdictForTheLoop);
-
-        return $publications->of($this->fixture->round($round))->status;
+        return self::getContainer()->get(VerdictForTheLoop::class)->of($this->fixture->round($round))->status;
     }
 }

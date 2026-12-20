@@ -891,7 +891,7 @@ At most 3 calls run at the same time for one provider account (`intakt.vendor_ac
 
 A message that Messenger gives up on, once its tries are used up (it lands in the `failed` queue, shown by `php bin/console messenger:failed:show`), makes its reviewer blocked in the same step, before the message is parked, which counts as finished, so the round still completes.
 
-A reviewer that answered while another writer held the database (SQLite answers such a store with a lock timeout) stays running, and its message goes back to the queue with the answer. After 1 second, then after 2 seconds (the `async` transport's `retry_strategy`), the same answer is stored again; the model is not called again. Earlier waits of the message (a held or rate-limited reviewer) do not use up these tries. While one is pending, the round keeps collecting and publishes no `error`.
+A reviewer that answered while another writer held the database (SQLite answers such a store with a lock timeout) stays running, and its message goes back to the queue with the answer. After 1 second, then 2 seconds (the `async` transport's `retry_strategy`), that answer is stored again without a new model call. Earlier waits of the message (a held or rate-limited reviewer) do not use up these tries. While one is pending, the round keeps collecting and publishes no `error`.
 
 When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's verdict was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
