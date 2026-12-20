@@ -870,7 +870,9 @@ The check runs once, on entry: the re-publication that follows a stale mark comm
 
 Only a recorded publication counts: a refused write, or the `error` status of an unreviewable head, leaves a live round retried. A replay round is never retried, although its publication stays unrecorded too.
 
-Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.php` (a refused status after the comment, a restart after judgment, the 5, 15, 45, 60, 60 minute schedule on a pinned clock, a replacement head, a retry after another worker's record, a stale mark during a retried approval, a message from the release before, an accepted `error` status, the queue entry inside the claim's transaction and a refused one, the entry and the claim stored together on the application's Doctrine transport and both rolled back by a failure after the entry was queued, two passes, an unjudged round, a replay, live mode).
+Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.php` (a refused status after the comment, a restart after judgment, the 5, 15, 45, 60, 60 minute schedule on a pinned clock, a replacement head, a retry after another worker's record, a stale mark during a retried approval, a message from the release before, an accepted `error` status, the queue entry inside the claim's transaction and a refused one, two passes, an unjudged round, a replay, live mode).
+
+The same file builds the application's Doctrine transport (`doctrine://default`) and shows the queue entry and the claim stored together, and both rolled back by a failure after the entry was queued.
 
 Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`. Rounds stranded before judgment stay with #5193 part 2.
 

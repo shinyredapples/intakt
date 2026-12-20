@@ -9,7 +9,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
 
-// Sends every message to one transport, as the command bus's routing sends a publication to the async transport.
+// Without the command bus's routing, because the test environment routes the async messages to memory, and a test needs the queue entry in the table of the round's own connection.
 final readonly class SendingTo implements MessageBusInterface
 {
     public function __construct(

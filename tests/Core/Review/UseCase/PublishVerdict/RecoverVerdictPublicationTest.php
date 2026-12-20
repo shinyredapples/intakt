@@ -452,30 +452,6 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $this->entities()->flush();
     }
 
-    // Read from the database, because the claim changed the loaded round even when its transaction rolled back.
-    private function storedRound(string $roundId): ReviewRound
-    {
-        $this->entities()->clear();
-
-        return $this->fixture->transactions()->stored($roundId);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function retriesOnTheTransport(): array
-    {
-        $retries = [];
-        foreach ($this->transport()->all() as $queued) {
-            $message = $queued->getMessage();
-            if ($message instanceof PublishVerdict && $message->isRetry()) {
-                $retries[] = $message->roundId;
-            }
-        }
-
-        return $retries;
-    }
-
     private function commands(): MessageBusInterface
     {
         return new SendingTo($this->transport());
@@ -494,6 +470,30 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         }
 
         return $this->doctrineQueue;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function retriesOnTheTransport(): array
+    {
+        $retries = [];
+        foreach ($this->transport()->all() as $queued) {
+            $message = $queued->getMessage();
+            if ($message instanceof PublishVerdict && $message->isRetry()) {
+                $retries[] = $message->roundId;
+            }
+        }
+
+        return $retries;
+    }
+
+    // Read from the database, because the claim changed the loaded round even when its transaction rolled back.
+    private function storedRound(string $roundId): ReviewRound
+    {
+        $this->entities()->clear();
+
+        return $this->fixture->transactions()->stored($roundId);
     }
 
     private function entities(): EntityManagerInterface
