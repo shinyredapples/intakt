@@ -236,7 +236,8 @@ Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployPr
 
 **Group cleanup** (issue #5335, part B of #5232). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms for members of the group, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded. The result is conservative:
 
-- A group with no member, or with only zombies (state `Z` or `X` with a thread count of 1 in field 20 of the status line: the process runs nothing and only its parent has not reaped it) that the deploy's user may signal, counts as gone. A process whose main thread ended with `pthread_exit` while other threads run also shows `Z`, but with more than one thread, so it counts as alive and is signaled like any other. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
+- A group with no member, or with only zombies (state `Z` or `X` with a thread count of 1 in field 20 of the status line: the process runs nothing and only its parent has not reaped it) that the deploy's user may signal, counts as gone. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
+- A process whose main thread ended with `pthread_exit` while other threads run also shows `Z`, but with more than one thread, so it counts as alive and is signaled like any other.
 - A member that is alive keeps the scan going. So does a member whose status line cannot be read or parsed while its `/proc` entry still exists, because its liveness is unknown. A listed entry with no folder left is gone only if a signal-zero `kill()` to its pid finds no such process (`ESRCH`), since a folder whose metadata cannot be read looks the same.
 - A process table that cannot be listed shows nothing to be gone, so the scan keeps going too.
 - If the scan has not shown the group to be gone at the deadline, the end is `not_cleaned_up`, whatever the leader's end was.
@@ -262,7 +263,9 @@ Two limits are accepted. A pid reused in the moment between that read and `kill(
 
 Once a signal to the group fails with `ESRCH`, the group has no member left and can gain none, so the cleanup sends it no further signal: its number is free for an unrelated group once no session holds it. The scan for processes outside it goes on.
 
-From then on the session's number may be free too, and an unrelated process that takes it may lead a new session under it. So a process in the session counts as the deploy's only if an earlier scan of the cleanup found it, with the same start time, or it carries the marker. Any other process in the session is never signaled; it may still be a child of one found before, so it counts as undetermined and the cleanup ends `not_cleaned_up` at the deadline unless it ends first.
+From then on the session's number may be free too, and an unrelated process that takes it may lead a new session under it. So a process in the session counts as the deploy's only if an earlier scan of the cleanup found it, with the same start time, or it carries the marker.
+
+Any other process in the session is never signaled; it may still be a child of one found before, so it counts as undetermined and the cleanup ends `not_cleaned_up` at the deadline unless it ends first.
 
 A process listed before the launch with the same start time, or started before the newest one listed, cannot be the deploy's, and needs no read of the leader, which is reaped before the cleanup starts. Another process whose environment cannot be read keeps the scan going unless it holds none of the user's ids (`/proc/<pid>/status`), so it ends `not_cleaned_up` at the deadline.
 

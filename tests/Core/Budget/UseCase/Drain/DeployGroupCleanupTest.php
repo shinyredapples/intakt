@@ -119,11 +119,7 @@ final class DeployGroupCleanupTest extends TestCase
     // The marked process's main thread ended with pthread_exit while a second thread runs, so its status line shows Z with two threads until its SIGKILL ends them.
     public function testAMultithreadedOutsiderWhoseMainThreadExitedIsSignaledBeforeTheSuccess(): void
     {
-        file_put_contents($this->directory.'/4245/stat', $this->stat(
-            500,
-            state: 'Z',
-            threads: 2,
-        ));
+        file_put_contents($this->directory.'/4245/stat', "4245 (a b) Z 1 4245 4245 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 500 0\n");
 
         $clean = $this->clean(function (int $target, int $signal): void {
             if (4245 === $target && 9 === $signal) {
@@ -167,10 +163,10 @@ final class DeployGroupCleanupTest extends TestCase
         file_put_contents($this->directory.'/'.$pid.'/environ', $environment);
     }
 
-    // Each process leads its own group; field 20 is the thread count.
-    private function stat(int $startedAt, int $pid = 4245, int $session = 4245, string $state = 'S', int $threads = 1): string
+    // Each process leads its own group with one thread (field 20), so only its session or its marker can make it the deploy's.
+    private function stat(int $startedAt, int $pid = 4245, int $session = 4245): string
     {
-        return sprintf("%d (a b) %s 1 %d %d%s %d 0 %d 0\n", $pid, $state, $pid, $session, str_repeat(' 0', 13), $threads, $startedAt);
+        return sprintf("%d (a b) S 1 %d %d%s 1 0 %d 0\n", $pid, $pid, $session, str_repeat(' 0', 13), $startedAt);
     }
 
     /**

@@ -10,7 +10,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// A zombie left with one thread counts as gone: it runs nothing, and only its parent has not reaped it.
+// A zombie left with one thread counts as gone, because it runs nothing and only its parent has not reaped it.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -143,7 +143,7 @@ final readonly class DeployGroupCleanup
     // A member can fork after the listing and exit before its read, so its child may be in no scan. Only a scan after a delivered group SIGKILL is trusted, because a killed member forks no more. A group kill that succeeds may still have skipped a member the deploy's user may not signal, so the scan also counts a zombie of the group it may not signal as possibly alive.
     private function killTheGroup(DeployLaunch &$launch, int $group): bool
     {
-        if ($launch->groupIsGone) {
+        if ($launch->isTheGroupGone()) {
             return true;
         }
 
