@@ -33,11 +33,10 @@ final readonly class AssembleReworkInput
         private ChangeTexts $texts,
         private Ledger $ledger,
         private LedgerPayloads $payloads,
-        private HeldHeads $holds,
     ) {
     }
 
-    // The failed checks the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix.
+    // The failed checks and the merge of main the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix, and only the decision that spent a release may let its run merge main.
     /**
      * @param list<FailedCheck> $failedChecks
      *
@@ -46,9 +45,9 @@ final readonly class AssembleReworkInput
      * @throws ForgeRateLimited
      * @throws ReworkInputNotAssembled
      */
-    public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkInput
+    public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks, bool $mergeMain = false): ReworkInput
     {
-        $rework = $this->reworkOf($request, $change, $failedChecks);
+        $rework = $this->reworkOf($request, $change, $failedChecks, $mergeMain);
         $input = new ReworkInput($this->tasks->taskOf($request, $change), $this->branches->branchOf($request, $change), $rework, new PullRequestHead($change->id, $change->head));
 
         $this->record($request, $change, $rework);
@@ -62,7 +61,7 @@ final readonly class AssembleReworkInput
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      */
-    private function reworkOf(ReworkRequest $request, OpenChange $change, array $failedChecks): Rework
+    private function reworkOf(ReworkRequest $request, OpenChange $change, array $failedChecks, bool $mergeMain): Rework
     {
         $published = $this->texts->publishedOf($request->project, $change->id);
         $sentBack = $this->sentBackOf($request, $change);
@@ -75,7 +74,7 @@ final readonly class AssembleReworkInput
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
             $sentBack?->failedJobs,
             $sentBack->cause ?? RedCiCause::CiFailed,
-            $this->holds->isReleased($request->project, $change),
+            $mergeMain,
         );
     }
 

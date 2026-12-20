@@ -1277,7 +1277,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $failing = new InMemoryLedger(0);
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing, new LedgerPayloads(StoredSerializerFactory::create()), new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger()));
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing, new LedgerPayloads(StoredSerializerFactory::create()));
 
         $change = $this->change(self::PULL, self::HEAD);
 
@@ -1484,7 +1484,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()), $holds);
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));
         $build = $this->buildTask();
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);

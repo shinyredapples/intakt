@@ -87,17 +87,39 @@ final class HeldHeadsTest extends KernelTestCase
         self::assertFalse($this->holds()->isHeld('other', $this->open(self::HEAD)));
     }
 
-    public function testAReleasedHoldNoLongerHoldsAndAsksForAMergeOfMainUntilTheHeadIsHeldAgain(): void
+    public function testAReleasedHoldNoLongerHoldsAndOffersItsReleaseToOneRun(): void
     {
         $this->holds()->hold($this->request(), $this->head(self::HEAD), HoldReason::OutsideChange);
         $this->main = self::MOVED;
         $this->holds()->releaseWhereMainMoved('acme');
-        $released = [$this->holds()->isHeld('acme', $this->open(self::HEAD)), $this->holds()->isReleased('acme', $this->open(self::HEAD))];
+
+        self::assertFalse($this->holds()->isHeld('acme', $this->open(self::HEAD)));
+        self::assertSame($this->only(LedgerEventKind::ReworkHoldReleased)->id->toRfc4122(), $this->holds()->unspentReleaseOf('acme', $this->open(self::HEAD)));
+    }
+
+    public function testARunThatSpentTheReleaseLeavesNoMergeOfMainForTheNextRunOfTheUnchangedHead(): void
+    {
+        $this->holds()->hold($this->request(), $this->head(self::HEAD), HoldReason::OutsideChange);
+        $this->main = self::MOVED;
+        $this->holds()->releaseWhereMainMoved('acme');
+        $release = $this->holds()->unspentReleaseOf('acme', $this->open(self::HEAD));
+
+        new ReworkRuns($this->ledger)->recordAccepted($this->request(), $this->open(self::HEAD), 2, $release);
+
+        self::assertNull($this->holds()->unspentReleaseOf('acme', $this->open(self::HEAD)));
+        self::assertFalse($this->holds()->isHeld('acme', $this->open(self::HEAD)));
+    }
+
+    public function testAHeadHeldAgainAfterItsReleaseOffersNoRelease(): void
+    {
+        $this->holds()->hold($this->request(), $this->head(self::HEAD), HoldReason::OutsideChange);
+        $this->main = self::MOVED;
+        $this->holds()->releaseWhereMainMoved('acme');
 
         $this->holds()->hold($this->request(), $this->head(self::HEAD), HoldReason::OutsideChange);
 
-        self::assertSame([false, true], $released);
-        self::assertSame([true, false], [$this->holds()->isHeld('acme', $this->open(self::HEAD)), $this->holds()->isReleased('acme', $this->open(self::HEAD))]);
+        self::assertTrue($this->holds()->isHeld('acme', $this->open(self::HEAD)));
+        self::assertNull($this->holds()->unspentReleaseOf('acme', $this->open(self::HEAD)));
     }
 
     public function testABusyLockLeavesTheHoldToTheNextTick(): void

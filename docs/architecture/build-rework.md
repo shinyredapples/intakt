@@ -106,7 +106,7 @@ A rework that changes nothing while a finding needs something outside the pull r
 - **Refusal:** under the decision lock, after the round budget's check and before `nothing_to_rework` and the run count, `HeldHeads::isHeld()` refuses a head with a `rework_held` row of exactly that head and no `rework_hold_released` row naming it: `rework refused (held)`, no run used. A new head of the pull request, a real code change, is not held.
 - **Release:** every watcher tick calls `Build\Contract\ReworkHolds::releaseWhereMainMoved(<project>)` (`WatchPullRequestsHandler`), also when the listing did not change. With no standing hold of the project in the ledger it reads nothing from the forge.
 - **Release under the lock:** otherwise it reads main once, and for each hold whose `main` differs it takes the decision lock without waiting, checks again that no release names the hold, and appends `rework_hold_released` with `route` `merge_main`. An unreadable main, a lock that fails with an error or a refused append logs a warning and leaves the hold to the next tick; a lock that is only busy, or a project without a default branch, leaves it silently.
-- **After the release:** the next accepted rework of that head gets `Rework::$mergeMain` (`HeldHeads::isReleased()`, the newest hold of the head released), so `DeveloperPrompt::MERGE_MAIN` asks it to merge main first, and `BuildTaskRequest::$mergeMain` lets both hand-back checks (`HandBackFile`) accept that one merge of main. No other build may merge main.
+- **After the release:** under the decision lock, the next accepted rework of that head spends the release: `HeldHeads::unspentReleaseOf()` names the release of the newest hold of the head that no `rework_accepted` row names yet, and `ReworkRuns::recordAccepted()` writes its id as `release`. Only that run gets `Rework::$mergeMain` (through `ReworkDecision::$mergeMain`); a later run of the unchanged head is an ordinary rework. With it, `DeveloperPrompt::MERGE_MAIN` asks it to merge main first, and `BuildTaskRequest::$mergeMain` lets both hand-back checks (`HandBackFile`) accept that one merge of main. No other build may merge main.
 
 ## Counting
 
@@ -124,7 +124,7 @@ A `not_open` row carries `ReworkRequest::key()` instead, `rework-` and the SHA-2
 
 Each decision is one row, and an assembled input adds one more, so a ledger that refuses it leaves no part of it. Each payload holds `project`, `number` (as text), `change` and `head` (both null for `not_open`), plus:
 
-- `rework_accepted`: `run`, the run number.
+- `rework_accepted`: `run`, the run number, and `release`, the id of the `rework_hold_released` row the run spends, only on the run a release lets through.
 - `rework_refused`: `reason`, the `ReworkRefusal` value.
 - `rework_input_assembled`: the counts `act_list`, `other_reviews` and `failed_checks`, never the texts, which are outside text. Appended with the pull request's rework subject after the accepted decision, so a failed append makes the command fail with `ReworkInputNotAssembled`.
 - `task_needs_person`: `reason` (`run_limit_reached`), `cause` (`review_cycles`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.

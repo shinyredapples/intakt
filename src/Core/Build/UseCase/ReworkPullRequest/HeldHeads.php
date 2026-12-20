@@ -84,12 +84,30 @@ final readonly class HeldHeads implements ReworkHolds
         return array_any($this->holdsOf($project, $change), static fn (RecordedEvent $hold): bool => !in_array($hold->id->toRfc4122(), $released, true));
     }
 
-    // The newest hold of this head, released, so the rework the release lets through merges main first, and so does one that tries again after it ended without a push.
-    public function isReleased(string $project, OpenChange $change): bool
+    // The release of the newest hold of this head that no accepted run has spent yet, read under the decision lock, so only the one run it lets through merges main and a later run of the unchanged head cannot reuse it.
+    public function unspentReleaseOf(string $project, OpenChange $change): ?string
     {
         $newest = array_last($this->holdsOf($project, $change));
 
-        return $newest instanceof RecordedEvent && in_array($newest->id->toRfc4122(), $this->releasedHoldsAbout($change->id->value), true);
+        if (!$newest instanceof RecordedEvent) {
+            return null;
+        }
+
+        $release = array_find(
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkHoldReleased, ReworkRuns::subjectOf($change))],
+            static fn (RecordedEvent $release): bool => $newest->id->toRfc4122() === PayloadFields::of($release)->text('hold'),
+        );
+
+        if (!$release instanceof RecordedEvent) {
+            return null;
+        }
+
+        $spent = array_any(
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, ReworkRuns::subjectOf($change))],
+            static fn (RecordedEvent $accepted): bool => $release->id->toRfc4122() === PayloadFields::of($accepted)->text('release'),
+        );
+
+        return $spent ? null : $release->id->toRfc4122();
     }
 
     public function releaseWhereMainMoved(string $project): void

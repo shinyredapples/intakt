@@ -162,6 +162,25 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN, $released->getDisplay());
     }
 
+    public function testOnlyTheFirstRunAfterAReleaseMergesMainSoAFailedOneLeavesTheNextAnOrdinaryRework(): void
+    {
+        $this->leaveTheHeadUnchanged(self::NEEDS_OUTSIDE);
+        $this->rework('first-clone');
+        $this->moveMain();
+        $this->holds()->releaseWhereMainMoved('acme');
+        $this->leaveTheHeadUnchanged("feat(widgets): add the thing\n\nNothing to change here.\n");
+
+        $released = $this->rework('second-clone', OutputInterface::VERBOSITY_VERBOSE);
+        $next = $this->rework('third-clone', OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN, $released->getDisplay());
+        self::assertStringEndsWith("build_job failed: the build made no commit on the task's branch\n", $released->getDisplay());
+        self::assertStringStartsWith("rework accepted: run 3 of 3\n", $next->getDisplay());
+        self::assertStringNotContainsString(DeveloperPrompt::MERGE_MAIN, $next->getDisplay());
+        $accepted = array_map(static fn (RecordedEvent $row): ?string => PayloadFields::of($row)->text('release'), [...$this->ledger()->readOfKind(LedgerEventKind::ReworkAccepted)]);
+        self::assertSame([null, $this->only(LedgerEventKind::ReworkHoldReleased)->id->toRfc4122(), null], $accepted);
+    }
+
     public function testAReleasedReworkMayHandBackAMergeOfMainAndPushesIt(): void
     {
         $this->leaveTheHeadUnchanged(self::NEEDS_OUTSIDE);

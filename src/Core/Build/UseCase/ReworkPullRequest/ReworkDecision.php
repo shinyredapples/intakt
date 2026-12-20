@@ -19,16 +19,17 @@ final readonly class ReworkDecision
         public int $run,
         public ?OpenChange $change = null,
         public array $failedChecks = [],
+        public bool $mergeMain = false,
     ) {
     }
 
-    // With the pull request and the failed checks it was decided on, because the input is assembled for exactly that head and that CI answer.
+    // With the pull request, the failed checks and the release it was decided on, because the input is assembled for exactly that head and that CI answer, and only this run spends the release.
     /**
      * @param list<FailedCheck> $failedChecks
      */
-    public static function accepted(int $run, OpenChange $change, array $failedChecks): self
+    public static function accepted(int $run, OpenChange $change, array $failedChecks, bool $mergeMain = false): self
     {
-        return new self(null, $run, $change, $failedChecks);
+        return new self(null, $run, $change, $failedChecks, $mergeMain);
     }
 
     public static function refused(ReworkRefusal $refusal): self
