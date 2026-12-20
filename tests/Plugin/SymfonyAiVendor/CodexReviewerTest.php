@@ -711,14 +711,6 @@ final class CodexReviewerTest extends KernelTestCase
         return new ReviewRequest($request->checkout, $request->brief, new ReviewerConversation('You review for correctness.', new UuidV7(), new UuidV7()));
     }
 
-    // Two files, the second named only past the prompt's ceiling, so a reviewer that reads what the prompt shows sees one of them.
-    private function cutDiff(): string
-    {
-        $first = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n@@ -1 +1,9001 @@\n-<?php echo 0;\n+<?php echo 1;\n".str_repeat("+// filler line\n", 9_000);
-
-        return $first."diff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n@@ -1 +1 @@\n-<?php echo 0;\n+<?php echo 2;\n";
-    }
-
     // At a head that holds both changed files, because a read counts only for a file the review server answers whole.
     private function cutDiffAtHead(bool $inRound = true, string $firstFile = "<?php echo 1;\n"): ReviewRequest
     {
@@ -728,6 +720,14 @@ final class CodexReviewerTest extends KernelTestCase
         $request = $inRound ? $this->requestInRound($this->cutDiff()) : $this->request($this->cutDiff());
 
         return new ReviewRequest(new Checkout($this->root.'/head'), $request->brief, $request->conversation);
+    }
+
+    // Two files, the second named only past the prompt's ceiling, so a reviewer that reads what the prompt shows sees one of them.
+    private function cutDiff(): string
+    {
+        $first = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n@@ -1 +1,9001 @@\n-<?php echo 0;\n+<?php echo 1;\n".str_repeat("+// filler line\n", 9_000);
+
+        return $first."diff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n@@ -1 +1 @@\n-<?php echo 0;\n+<?php echo 2;\n";
     }
 
     private function vendor(?ReviewServerAccesses $servers): SymfonyAiVendor

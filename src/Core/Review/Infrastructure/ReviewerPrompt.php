@@ -126,6 +126,9 @@ final readonly class ReviewerPrompt
 
     private const int GATE_LINE_BYTES = 2_000;
 
+    /**
+     * @param literal-string|null $cutDiffNotice
+     */
     public function __construct(
         private Fence $fence,
         private PromptCut $cut,
@@ -136,8 +139,8 @@ final readonly class ReviewerPrompt
         private PromptAssembly $assembly = new PromptAssembly(),
         // Null in the container's service, because only a review job whose checkout holds the whole diff gets a copy naming the file (withTheDiffIn()).
         private ?string $diffFile = null,
-        // False in the container's service, because only a reviewer whose reads of the changed files plain code can prove gets a copy that names the exception (withEveryChangedFileReadCounted()).
-        private bool $everyChangedFileReadCounted = false,
+        // Null in the container's service, because only a reviewer whose reads of the changed files plain code can prove gets a copy that names the exception (withEveryChangedFileReadCounted()).
+        private ?string $cutDiffNotice = null,
         // Defaulted, because the paths are read from the diff alone, with no state or settings to wire.
         private DiffPaths $paths = new DiffPaths(),
     ) {
@@ -152,7 +155,7 @@ final readonly class ReviewerPrompt
     // A copy, because the service the container shares must keep no rule of one reviewer.
     public function withEveryChangedFileReadCounted(): self
     {
-        return clone ($this, ['everyChangedFileReadCounted' => true]);
+        return clone ($this, ['cutDiffNotice' => self::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ]);
     }
 
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
@@ -160,7 +163,7 @@ final readonly class ReviewerPrompt
     {
         $docs = ReviewLane::Docs === $conversation->lane;
         $messages = [
-            $this->assembly->systemWithRole($this->instructionsFor($docs, $brief), $conversation),
+            $this->assembly->systemWithRole($this->instructionsFor($conversation->lane, $brief), $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
             $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief)),
             ...$this->cutDiffRuleFor($brief),
@@ -231,23 +234,24 @@ final readonly class ReviewerPrompt
         });
     }
 
+    /**
+     * @return literal-string
+     */
+    private function instructionsFor(ReviewLane $lane, ReviewBrief $brief): string
+    {
+        $counted = $this->countsTheChangedFilesRead($brief);
+
+        return match ($lane) {
+            ReviewLane::Docs => $counted ? self::DOCS_INSTRUCTIONS_COUNTING_THE_FILES_READ : self::TECHNICAL_WRITER_INSTRUCTIONS,
+            default => $counted ? self::CODE_INSTRUCTIONS_COUNTING_THE_FILES_READ : self::INSTRUCTIONS,
+        };
+    }
+
     private function diffOf(ReviewBrief $brief): FencedText
     {
         $diff = $brief->change->diff;
 
         return null === $this->diffFile ? $this->cut->fenced(UntrustedSource::Diff, $diff) : $this->cut->fencedWithCopyIn(UntrustedSource::Diff, $diff, $this->diffFile);
-    }
-
-    /**
-     * @return literal-string
-     */
-    private function instructionsFor(bool $docs, ReviewBrief $brief): string
-    {
-        return match (true) {
-            !$this->countsTheChangedFilesRead($brief) => $docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS,
-            $docs => self::DOCS_INSTRUCTIONS_COUNTING_THE_FILES_READ,
-            default => self::CODE_INSTRUCTIONS_COUNTING_THE_FILES_READ,
-        };
     }
 
     // Only when the diff alone was cut, because a cut task keeps the refusal the instructions state; the paths are fenced, because the diff names them.
@@ -256,18 +260,18 @@ final readonly class ReviewerPrompt
      */
     private function cutDiffRuleFor(ReviewBrief $brief): array
     {
-        if (!$this->countsTheChangedFilesRead($brief)) {
+        if (null === $this->cutDiffNotice || !$this->countsTheChangedFilesRead($brief)) {
             return [];
         }
 
         $paths = json_encode([...$this->changedFilesAtHeadOf($brief)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 
-        return [$this->assembly->user(self::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, $this->cut->fenced(UntrustedSource::ChangedFiles, $paths))];
+        return [$this->assembly->user($this->cutDiffNotice, $this->cut->fenced(UntrustedSource::ChangedFiles, $paths))];
     }
 
     private function countsTheChangedFilesRead(ReviewBrief $brief): bool
     {
-        return $this->everyChangedFileReadCounted && $this->cutsTheDiffOf($brief) && !$this->cutsTheTaskOf($brief);
+        return null !== $this->cutDiffNotice && $this->cutsTheDiffOf($brief) && !$this->cutsTheTaskOf($brief);
     }
 
     /**

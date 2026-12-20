@@ -29,18 +29,6 @@ final readonly class ReadFile
         return $this->contentAt($this->checkout->resolve($path), $path);
     }
 
-    // By the rule contentAt() cuts by, because a read of a file this tool answers only in part showed the reviewer part of it; a path it cannot answer is never read whole.
-    public function answersWhole(string $path): bool
-    {
-        try {
-            $real = $this->checkout->resolve($path);
-
-            return is_file($real) && ($this->sizeOf($real, $path) <= self::MAX_BYTES || $this->holdsANulByte($real, $path));
-        } catch (PathOutsideCheckout|PathNotInCheckout|PathNotReadable) {
-            return false;
-        }
-    }
-
     // Takes the path the checkout resolved, so a caller that records the file reads the very file it records; the asked path is the one a refusal names.
     public function contentAt(string $real, string $path): string
     {
@@ -69,6 +57,18 @@ final readonly class ReadFile
         }
 
         return $truncated ? $text."\n[truncated]" : $text;
+    }
+
+    // By the rule contentAt() cuts by, because a read of a file this tool answers only in part showed the reviewer part of it; a path it cannot answer is never read whole.
+    public function answersWhole(string $path): bool
+    {
+        try {
+            $real = $this->checkout->resolve($path);
+
+            return is_file($real) && ($this->sizeOf($real, $path) <= self::MAX_BYTES || $this->holdsANulByte($real, $path));
+        } catch (PathOutsideCheckout|PathNotInCheckout|PathNotReadable) {
+            return false;
+        }
     }
 
     // The whole file, not only the part an answer shows, because the diff names a file binary by a NUL byte anywhere and a read must name it the same.

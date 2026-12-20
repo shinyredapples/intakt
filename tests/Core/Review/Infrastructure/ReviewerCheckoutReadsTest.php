@@ -170,7 +170,7 @@ final class ReviewerCheckoutReadsTest extends WebTestCase
         $this->run = new ScriptedReviewRun(self::getContainer());
         // Two files, the second named only past the prompt's ceiling, so the prompt shows one of them.
         $this->run->diff = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n@@ -1 +1 @@\n".str_repeat('+x', PromptCut::CEILING_BYTES)."\ndiff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n";
-        // Both at the head, each small enough for one read to return whole.
+        // At the head and small, because a read counts only for a file the review server answers whole.
         $this->run->fixture->write('src/a.php', "<?php echo 1;\n");
         $this->run->fixture->write('src/b.php', "<?php echo 2;\n");
     }
