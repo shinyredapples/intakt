@@ -22,7 +22,7 @@ use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 
-// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672), its CI excerpt when the lane recorded one (#4788) and the branch.
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672), its CI excerpt when the lane recorded one (#4788), whether a move of main released its hold (#5320) and the branch.
 final readonly class AssembleReworkInput
 {
     public function __construct(
@@ -33,6 +33,7 @@ final readonly class AssembleReworkInput
         private ChangeTexts $texts,
         private Ledger $ledger,
         private LedgerPayloads $payloads,
+        private HeldHeads $holds,
     ) {
     }
 
@@ -74,6 +75,7 @@ final readonly class AssembleReworkInput
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
             $sentBack?->failedJobs,
             $sentBack->cause ?? RedCiCause::CiFailed,
+            $this->holds->isReleased($request->project, $change),
         );
     }
 

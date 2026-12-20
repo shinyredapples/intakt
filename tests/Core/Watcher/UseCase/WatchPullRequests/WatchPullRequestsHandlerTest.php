@@ -14,6 +14,15 @@ use Doctrine\ORM\EntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 use Error;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Contract\ReworkHolds;
+use Intakt\Core\Build\Domain\HoldReason;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBranches;
+use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\InstallWideFailures;
 use Intakt\Core\Budget\Contract\SharedHold;
@@ -273,6 +282,10 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(LookedHead::class)]
 #[UsesClass(HeadLook::class)]
 #[UsesClass(ReviewSlots::class)]
+#[UsesClass(HeldHeads::class)]
+#[UsesClass(MainHead::class)]
+#[UsesClass(ReworkRequest::class)]
+#[UsesClass(PullRequestHead::class)]
 final class WatchPullRequestsHandlerTest extends KernelTestCase
 {
     private const string PENDING = 'a';
@@ -337,6 +350,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private MainCheckDurations $mainCheckDurations;
 
     private ?LockFactory $mainCheckLocks = null;
+
+    private ?ReworkHolds $reworkHolds = null;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -522,6 +537,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
+    }
+
+    public function testEveryTickReleasesTheReworkHoldsOfItsProjectAlsoWhenTheListingIsUnchanged(): void
+    {
+        $holds = $this->createMock(ReworkHolds::class);
+        $holds->expects($this->exactly(2))->method('releaseWhereMainMoved')->with('alpha');
+        $this->reworkHolds = $holds;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
     }
 
     public function testATickThatQueuesNoPushedHeadLeavesTheReviewLaneQueueEmpty(): void
@@ -3822,7 +3849,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

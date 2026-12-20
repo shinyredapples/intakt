@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 
 final readonly class BuildTaskOutcome
@@ -14,6 +15,8 @@ final readonly class BuildTaskOutcome
         public BuildStep $last,
         public ?string $failure,
         public ?ListedIssue $task,
+        // Only for a rework whose build job left the head unchanged and named a change outside it, because that head waits instead of failing.
+        public ?HoldReason $hold = null,
     ) {
     }
 

@@ -29,6 +29,7 @@ final readonly class DecideRework
         private ReworkRuns $runs,
         private LockFactory $locks,
         private ChangeEscalations $escalations,
+        private HeldHeads $holds,
     ) {
     }
 
@@ -123,6 +124,11 @@ final readonly class DecideRework
             // Before nothing_to_rework and the run limit, because a later approval leaves the hand-over in force and no build starts while that head is the latest (docs/design/05-architecture/07-reviews.md#review-convergence).
             if ($this->handedOverAtReviewBudget($request, $change)) {
                 return $this->refusedAtReviewBudget($request, $change);
+            }
+
+            // Under the lock a release takes, before the run count, so a held head uses up no run and a hold released meanwhile is read whole.
+            if ($this->holds->isHeld($request->project, $change)) {
+                return $this->refuse($request, $change, ReworkRefusal::Held);
             }
 
             return $decision();

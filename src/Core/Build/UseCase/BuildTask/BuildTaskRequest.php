@@ -22,6 +22,8 @@ final readonly class BuildTaskRequest
         public ?PullRequestHead $pullRequest = null,
         // Only from a lane's claim: the update time of the issue revision the claim check vouched for, so admission refuses any other.
         public ?DateTimeImmutable $revision = null,
+        // Only in a rework a move of main released from its hold, because only that run is asked to merge main, and both hand-back checks must allow exactly that merge.
+        public bool $mergeMain = false,
     ) {
     }
 

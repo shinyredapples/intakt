@@ -24,6 +24,8 @@ final readonly class Rework
         // Null when the review lane did not send this head back for red CI, because only that send-back carries a failed-job count (docs/plan.md, T57).
         public ?int $failedJobs = null,
         public RedCiCause $redCiCause = RedCiCause::CiFailed,
+        // Only once a move of main released a hold of this head, because the held head can only change through a build that merges main first.
+        public bool $mergeMain = false,
     ) {
     }
 }
