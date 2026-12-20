@@ -61,6 +61,22 @@ final readonly class DeployProcessScan
         return DeployScan::unsettled($findings, $startTimes);
     }
 
+    // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
+    public function signal(int $target, int $signal): bool
+    {
+        return in_array(($this->signal)($target, $signal), [0, self::ESRCH], true);
+    }
+
+    // The pid the scan found may have ended and been reused since, so the signal goes only to a live process that still has the start time the scan read; PHP offers no pidfd to close the short gap between this read and kill(2).
+    public function signalTheSame(int $pid, int $startedAt, int $signal): void
+    {
+        $now = $this->table->statusOf($pid);
+
+        if ($now instanceof DeployProcessStatus && !$now->isZombie() && $now->startedAt === $startedAt) {
+            ($this->signal)($pid, $signal);
+        }
+    }
+
     // A zombie the listing before already showed ended with the same start time forked nothing since, so it lets the scan settle; a process gone before its read may be a reused pid, so it never does.
     /**
      * @param array<int, DeployProcessFinding> $findings
@@ -79,22 +95,6 @@ final readonly class DeployProcessScan
         }
 
         return false;
-    }
-
-    // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
-    public function signal(int $target, int $signal): bool
-    {
-        return in_array(($this->signal)($target, $signal), [0, self::ESRCH], true);
-    }
-
-    // The pid the scan found may have ended and been reused since, so the signal goes only to a live process that still has the start time the scan read; PHP offers no pidfd to close the short gap between this read and kill(2).
-    public function signalTheSame(int $pid, int $startedAt, int $signal): void
-    {
-        $now = $this->table->statusOf($pid);
-
-        if ($now instanceof DeployProcessStatus && !$now->isZombie() && $now->startedAt === $startedAt) {
-            ($this->signal)($pid, $signal);
-        }
     }
 
     private function findingOf(int $pid, ?DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding

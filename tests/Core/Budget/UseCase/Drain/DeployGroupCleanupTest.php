@@ -33,22 +33,6 @@ final class DeployGroupCleanupTest extends TestCase
      */
     private array $signals = [];
 
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/deploy-group-cleanup-'.bin2hex(random_bytes(6));
-        mkdir($this->directory);
-        stream_wrapper_register(ScriptedProcessTable::SCHEME, ScriptedProcessTable::class);
-        $this->clock = new MockClock('2026-12-20 10:00:00 UTC');
-        $this->outsider(500, DeployProcesses::MARKER."=marker\0");
-    }
-
-    protected function tearDown(): void
-    {
-        ScriptedProcessTable::$before = null;
-        stream_wrapper_unregister(ScriptedProcessTable::SCHEME);
-        new Filesystem()->remove($this->directory);
-    }
-
     // The marked process ends and an unrelated one gets its pid between the first scan and its SIGTERM, which the group SIGTERM stands in for.
     public function testAnOutsiderWhosePidIsReusedBeforeItsSigtermIsNotSignaled(): void
     {
@@ -97,6 +81,22 @@ final class DeployGroupCleanupTest extends TestCase
 
         self::assertFalse($clean);
         self::assertContains([4245, 9], $this->signals);
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/deploy-group-cleanup-'.bin2hex(random_bytes(6));
+        mkdir($this->directory);
+        stream_wrapper_register(ScriptedProcessTable::SCHEME, ScriptedProcessTable::class);
+        $this->clock = new MockClock('2026-12-20 10:00:00 UTC');
+        $this->outsider(500, DeployProcesses::MARKER."=marker\0");
+    }
+
+    protected function tearDown(): void
+    {
+        ScriptedProcessTable::$before = null;
+        stream_wrapper_unregister(ScriptedProcessTable::SCHEME);
+        new Filesystem()->remove($this->directory);
     }
 
     /**

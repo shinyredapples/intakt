@@ -96,7 +96,7 @@ final class ScriptedProcessTable
 
     private static function tell(string $access): void
     {
-        if (null !== self::$before) {
+        if (self::$before instanceof Closure) {
             (self::$before)($access);
         }
     }

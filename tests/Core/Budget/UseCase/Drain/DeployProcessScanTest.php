@@ -6,8 +6,8 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Closure;
 use Intakt\Core\Budget\UseCase\Drain\DeployLaunch;
-use Intakt\Core\Budget\UseCase\Drain\DeployProcessFinding;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessFinding;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessScan;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessStatus;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessTable;
@@ -30,20 +30,6 @@ final class DeployProcessScanTest extends TestCase
     private string $directory;
 
     private int $listings = 0;
-
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/deploy-process-scan-'.bin2hex(random_bytes(6));
-        mkdir($this->directory);
-        stream_wrapper_register(ScriptedProcessTable::SCHEME, ScriptedProcessTable::class);
-    }
-
-    protected function tearDown(): void
-    {
-        ScriptedProcessTable::$before = null;
-        stream_wrapper_unregister(ScriptedProcessTable::SCHEME);
-        new Filesystem()->remove($this->directory);
-    }
 
     // The parent is a zombie by its read, as one that forked and exited after the listing; its child is in the next listing only, so a scan that trusts one listing misses it.
     public function testAChildOfAProcessThatEndedAfterTheListingIsFoundByTheSameScan(): void
@@ -150,6 +136,20 @@ final class DeployProcessScanTest extends TestCase
 
         self::assertTrue($scan->gone);
         self::assertSame(1, $this->listings);
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/deploy-process-scan-'.bin2hex(random_bytes(6));
+        mkdir($this->directory);
+        stream_wrapper_register(ScriptedProcessTable::SCHEME, ScriptedProcessTable::class);
+    }
+
+    protected function tearDown(): void
+    {
+        ScriptedProcessTable::$before = null;
+        stream_wrapper_unregister(ScriptedProcessTable::SCHEME);
+        new Filesystem()->remove($this->directory);
     }
 
     /**
