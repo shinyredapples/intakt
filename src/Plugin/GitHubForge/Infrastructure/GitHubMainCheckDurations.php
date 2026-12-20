@@ -24,6 +24,7 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         private GitHubCiJobs $ci,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
+        private BudgetReserve $reserve,
     ) {
     }
 
@@ -41,13 +42,15 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         return array_values(array_map($this->runOf(...), array_filter($listed, fn (array $run): bool => $this->isCompletedOn($run, $branch))));
     }
 
-    // Through the read the gate evidence of a pull request uses, so a run counts for the pull request by the same rule.
+    // Through the read the gate evidence of a pull request uses, so a run counts for the pull request by the same rule; held back below the reserve, because one listing per open pull request would spend what the heads need.
     #[Override]
     public function completedRunsOfChange(string $project, OpenChange $change): array
     {
         if (null === $this->repositories->nameOf($project)) {
             return [];
         }
+
+        $this->reserve->admitInformational();
 
         $listed = $this->ci->runsOfChange($this->repositories->addressOf($project), $change->id, $change->head);
 

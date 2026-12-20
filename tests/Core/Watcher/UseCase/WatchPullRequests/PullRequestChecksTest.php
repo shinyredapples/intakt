@@ -31,8 +31,12 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[Group('persistence')]
@@ -59,6 +63,15 @@ final class PullRequestChecksTest extends KernelTestCase
 
     /** @var list<int> */
     private array $reads = [];
+
+    private int $listings = 0;
+
+    private MockClock $clock;
+
+    private ArrayAdapter $listingPool;
+
+    // Kept past the callback that took it, so the other tick's lock is not given back when the callback ends.
+    private ?LockInterface $held = null;
 
     public function testEachOpenPullRequestsCompletedCheckIsRecordedWithItsPullRequestAndHead(): void
     {
@@ -207,8 +220,119 @@ final class PullRequestChecksTest extends KernelTestCase
         self::assertInstanceOf(LockReleasingException::class, $this->logger->logged[0][1]['exception'] ?? null);
     }
 
+    public function testRepeatedTicksListASettledHeadOnlyOncePerListingInterval(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z'));
+        $listed = [];
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static function (string $project, OpenChange $change) use (&$listed): array {
+            $listed[] = $change->id->value;
+
+            return [];
+        });
+        $checks = $this->checks($durations, new InMemoryLedger());
+
+        for ($tick = 0; $tick <= 10; ++$tick) {
+            $checks->recordNewOf($this->project());
+            $this->clock->sleep(60);
+        }
+
+        self::assertSame(['7', '8', '7', '8'], $listed);
+    }
+
+    public function testATickJustBeforeTheListingIntervalEndsListsNothing(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $checks = $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1)]]), new InMemoryLedger());
+        $checks->recordNewOf($this->project());
+        $this->clock->sleep(PullRequestChecks::LISTING_SECONDS - 1);
+        $checks->recordNewOf($this->project());
+        $before = $this->listings;
+        $this->clock->sleep(1);
+
+        $checks->recordNewOf($this->project());
+
+        self::assertSame([1, 2], [$before, $this->listings]);
+    }
+
+    public function testANewHeadIsListedOnItsFirstTick(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $heads = [];
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static function (string $project, OpenChange $change) use (&$heads): array {
+            $heads[] = $change->head->hash[0];
+
+            return [];
+        });
+        $checks = $this->checks($durations, new InMemoryLedger());
+        $checks->recordNewOf($this->project());
+        $this->open(RecordedForge::change('7', 'b', '2026-11-02T09:05:00Z'));
+        $this->clock->sleep(60);
+
+        $checks->recordNewOf($this->project());
+
+        self::assertSame(['a', 'b'], $heads);
+    }
+
+    public function testALockAnotherTickTookAfterItRanOutEndsTheTickWithoutASecondLine(): void
+    {
+        $change = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->open($change);
+        $store = new ExpiringStore();
+        $this->locks = new LockFactory($store);
+        $ledger = new InMemoryLedger();
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturn([new MainCiRun(52, 1), new MainCiRun(51, 1)]);
+        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run) use ($store, $ledger, $change): MainCheckDuration {
+            $this->reads[] = $run->id;
+            $store->expire();
+            $other = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
+            self::assertTrue($other->acquire(false));
+            new WatcherLedger($ledger)->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $change, $run), null);
+            $this->held = $other;
+
+            return new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200);
+        });
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[52], ['pull-request-check:5:alpha:52:1'], [self::WARNING]], [$this->reads, $ledger->subjects(), array_column($this->logger->logged, 0)]);
+        self::assertInstanceOf(LockConflictedException::class, $this->logger->logged[0][1]['exception'] ?? null);
+    }
+
+    public function testALockThatRanOutWhileAnotherTickRecordedTheAttemptAndLeftIsTakenAgainWithoutASecondLine(): void
+    {
+        $change = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->open($change);
+        $store = new ExpiringStore();
+        $this->locks = new LockFactory($store);
+        $ledger = new InMemoryLedger();
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturn([new MainCiRun(52, 1), new MainCiRun(51, 1)]);
+        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run) use ($store, $ledger, $change): MainCheckDuration {
+            $this->reads[] = $run->id;
+
+            if (52 === $run->id) {
+                $store->expire();
+                $other = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
+                self::assertTrue($other->acquire(false));
+                new WatcherLedger($ledger)->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $change, $run), null);
+                $other->release();
+            }
+
+            return new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200);
+        });
+
+        $this->checks($durations, $ledger)->recordNewOf($this->project());
+
+        self::assertSame([[52, 51], ['pull-request-check:5:alpha:52:1', 'pull-request-check:5:alpha:51:1'], []], [$this->reads, $ledger->subjects(), $this->logger->logged]);
+    }
+
     protected function setUp(): void
     {
+        $this->clock = new MockClock('2026-11-02 10:00:00 UTC');
+        $this->listingPool = new ArrayAdapter();
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
@@ -228,7 +352,11 @@ final class PullRequestChecksTest extends KernelTestCase
     private function durationsOf(array $runsByChange): MainCheckDurations
     {
         $durations = self::createStub(MainCheckDurations::class);
-        $durations->method('completedRunsOfChange')->willReturnCallback(static fn (string $project, OpenChange $change): array => $runsByChange[$change->id->value] ?? []);
+        $durations->method('completedRunsOfChange')->willReturnCallback(function (string $project, OpenChange $change) use ($runsByChange): array {
+            ++$this->listings;
+
+            return $runsByChange[$change->id->value] ?? [];
+        });
         $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): MainCheckDuration {
             $this->reads[] = $run->id;
 
@@ -242,7 +370,7 @@ final class PullRequestChecksTest extends KernelTestCase
     {
         $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
 
-        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->logger);
+        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger);
     }
 
     private function project(): WatchedProject

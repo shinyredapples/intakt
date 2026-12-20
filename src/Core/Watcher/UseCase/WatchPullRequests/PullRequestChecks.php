@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
+use Symfony\Component\Lock\Exception\LockConflictedException;
+use Symfony\Component\Lock\Exception\LockExpiredException;
 use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
@@ -20,6 +26,9 @@ use Throwable;
 // The check durations of each open pull request's head, recorded so the status shows them from the database alone; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
 final readonly class PullRequestChecks
 {
+    // Ten ticks, because a check runs for up to twenty minutes and an attempt measured ten minutes late still shows long before the next one; each listing costs a request of the installation's hour that the heads also need.
+    public const int LISTING_SECONDS = 600;
+
     private const string LEFT_TO_THE_NEXT_TICK = 'The check durations of the open pull requests of {project} stay as recorded until the next tick, because they could not be read or recorded.';
 
     public function __construct(
@@ -27,6 +36,9 @@ final readonly class PullRequestChecks
         private FindChangedPullRequests $find,
         private WatcherLedger $ledger,
         private LockFactory $locks,
+        #[Autowire(service: WatcherServices::PULL_REQUEST_CHECK_LISTINGS)]
+        private CacheItemPoolInterface $listings,
+        private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {
     }
@@ -42,9 +54,11 @@ final readonly class PullRequestChecks
 
         try {
             foreach ($this->find->openOf($project->name) as $change) {
-                $this->recordUnrecorded($project, $change);
+                if ($this->isDue($project, $change)) {
+                    $this->recordUnrecorded($lock, $project, $change);
+                }
             }
-        } catch (ForgeRateLimited|WatcherEventNotRecorded $failure) {
+        } catch (ForgeRateLimited|WatcherEventNotRecorded|LockConflictedException|LockExpiredException|LockAcquiringException $failure) {
             $this->leftToTheNextTick($project, $failure);
         } finally {
             $this->released($lock, $project);
@@ -63,12 +77,39 @@ final readonly class PullRequestChecks
         }
     }
 
+    // Once per head in LISTING_SECONDS, so a settled head costs a listing every ten ticks instead of every tick; a new head has a slot of its own and is listed on its first tick. Taken before the listing, so a failing listing is not retried on every tick either.
+    private function isDue(WatchedProject $project, OpenChange $change): bool
+    {
+        $item = $this->listings->getItem(self::listingKey($project->name, $change));
+        $now = $this->clock->now()->getTimestamp();
+        $due = $item->get();
+
+        if ($item->isHit() && is_int($due) && $now < $due) {
+            return false;
+        }
+
+        $this->listings->save($item->set($now + self::LISTING_SECONDS)->expiresAfter(self::LISTING_SECONDS));
+
+        return true;
+    }
+
+    // Length-prefixed, because a project name and a change address both come from outside and a joined key could name another head.
+    private static function listingKey(string $project, OpenChange $change): string
+    {
+        $parts = array_map(static fn (string $part): string => strlen($part).':'.$part, [$project, $change->id->value, $change->head->hash]);
+
+        return 'watcher-pull-request-check-listing-'.hash('sha256', implode('', $parts));
+    }
+
     // A pull request whose runs cannot be listed waits for the next tick without holding back the others; a rate limit still ends the reads, because the forge refuses every further one.
     /**
      * @throws ForgeRateLimited
      * @throws WatcherEventNotRecorded
+     * @throws LockConflictedException
+     * @throws LockExpiredException
+     * @throws LockAcquiringException
      */
-    private function recordUnrecorded(WatchedProject $project, OpenChange $change): void
+    private function recordUnrecorded(LockInterface $lock, WatchedProject $project, OpenChange $change): void
     {
         try {
             $runs = $this->durations->completedRunsOfChange($project->name, $change);
@@ -83,7 +124,7 @@ final readonly class PullRequestChecks
             $attempt = new PullRequestAttempt($project->name, $change, $run);
 
             if (!$this->ledger->pullRequestCheckRecorded($attempt)) {
-                $this->recordOne($project, $attempt);
+                $this->recordOne($lock, $project, $attempt);
             }
         }
     }
@@ -92,8 +133,11 @@ final readonly class PullRequestChecks
     /**
      * @throws ForgeRateLimited
      * @throws WatcherEventNotRecorded
+     * @throws LockConflictedException
+     * @throws LockExpiredException
+     * @throws LockAcquiringException
      */
-    private function recordOne(WatchedProject $project, PullRequestAttempt $attempt): void
+    private function recordOne(LockInterface $lock, WatchedProject $project, PullRequestAttempt $attempt): void
     {
         try {
             $check = $this->durations->checkOf($project->name, $attempt->run);
@@ -103,7 +147,12 @@ final readonly class PullRequestChecks
             return;
         }
 
-        $this->ledger->pullRequestCheckMeasured($attempt, $check);
+        // Renewed after the read, because the traversal of every open pull request can outlast the lock's lifetime; a lock another tick took in the meantime ends this tick, and the ledger is asked again, because that tick may have recorded the attempt and given the lock back.
+        $lock->refresh();
+
+        if (!$this->ledger->pullRequestCheckRecorded($attempt)) {
+            $this->ledger->pullRequestCheckMeasured($attempt, $check);
+        }
     }
 
     private function leftToTheNextTick(WatchedProject $project, Throwable $failure): void

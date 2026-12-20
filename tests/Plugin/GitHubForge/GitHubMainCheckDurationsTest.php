@@ -8,12 +8,15 @@ use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
+use Intakt\Plugin\GitHubForge\Domain\RateLimitReading;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
+use Intakt\Plugin\GitHubForge\Infrastructure\BudgetReserve;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
@@ -26,6 +29,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -55,6 +59,10 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(CommitId::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(ChangeNotFound::class)]
+#[UsesClass(BudgetReserve::class)]
+#[UsesClass(RateLimitReadings::class)]
+#[UsesClass(RateLimitReading::class)]
+#[UsesClass(ForgeRateLimited::class)]
 final class GitHubMainCheckDurationsTest extends TestCase
 {
     private const string RUNS = 'https://api.github.com/repos/acme/widget/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10';
@@ -65,6 +73,8 @@ final class GitHubMainCheckDurationsTest extends TestCase
 
     /** @var array<string, string> */
     private array $answers = [];
+
+    private RateLimitReadings $readings;
 
     public function testTheCompletedRunsOfTheGateWorkflowOnTheBranchAreListedNewestFirst(): void
     {
@@ -161,6 +171,20 @@ final class GitHubMainCheckDurationsTest extends TestCase
         $this->answers[self::HEAD_RUNS] = $this->headRuns([$override + $this->pullRequestRun(52, 1), $this->pullRequestRun(51, 1)]);
 
         self::assertEquals([new MainCiRun(51, 1)], $this->durations()->completedRunsOfChange('widget', $this->pullRequest()));
+    }
+
+    public function testBelowTheReserveThePullRequestsRunsAreNotListed(): void
+    {
+        $this->answers[self::HEAD_RUNS] = $this->headRuns([$this->pullRequestRun(52, 1)]);
+        $durations = $this->durations();
+        $this->readings->observe('678', 200, ['x-ratelimit-remaining' => ['999'], 'x-ratelimit-limit' => ['5000'], 'x-ratelimit-reset' => [(string) new DateTimeImmutable('2026-11-25T10:30:00Z')->getTimestamp()]]);
+
+        try {
+            $durations->completedRunsOfChange('widget', $this->pullRequest());
+            self::fail('The pull request\'s runs were listed below the reserve.');
+        } catch (ForgeRateLimited) {
+            self::assertSame([], $this->requests);
+        }
     }
 
     public function testAPullRequestOfAProjectWithoutAGitHubRepositoryHasNoRunsAndCostsNoRead(): void
@@ -310,11 +334,12 @@ final class GitHubMainCheckDurationsTest extends TestCase
         $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
         $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
         $readings = FreshReadings::at($clock);
+        $this->readings = $readings;
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
         $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
         $partCalls = new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks());
 
-        return new GitHubMainCheckDurations(new GitHubCiJobs($partCalls, new GitHubMoments()), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'local' => []]), new GitHubMoments());
+        return new GitHubMainCheckDurations(new GitHubCiJobs($partCalls, new GitHubMoments()), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'local' => []]), new GitHubMoments(), FreshReadings::reserveOf($readings, $tokens, $clock));
     }
 
     private function answer(string $method, string $url): ResponseInterface
