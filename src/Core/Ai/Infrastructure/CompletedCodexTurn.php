@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Intakt\Core\Ai\Contract\ReviewFileReads;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewServerReads;
+use Intakt\Core\Git\Contract\Paths;
 use Override;
 use Symfony\AI\Platform\Exception\IncompleteStreamException;
 use Symfony\AI\Platform\Exception\RuntimeException;
@@ -13,7 +15,7 @@ use Symfony\AI\Platform\Result\RawResultInterface;
 use Symfony\Component\Process\Process;
 
 // The bridge answers with the last message even when the stream ended before turn.completed, which carries the usage; naming it keeps a cut-off stream from passing for a complete answer, as with Claude Code (FinishedProcessResult; upstream/ai-codex-platform-cut-off-stream).
-final readonly class CompletedCodexTurn implements RawResultInterface, ReviewServerReads
+final readonly class CompletedCodexTurn implements RawResultInterface, ReviewServerReads, ReviewFileReads
 {
     private const string ITEM = 'item';
 
@@ -24,6 +26,8 @@ final readonly class CompletedCodexTurn implements RawResultInterface, ReviewSer
     private const string TYPE = 'type';
 
     private const string MESSAGE = 'message';
+
+    private const string PATH = 'path';
 
     public function __construct(
         private RawResultInterface $inner,
@@ -53,14 +57,22 @@ final readonly class CompletedCodexTurn implements RawResultInterface, ReviewSer
     #[Override]
     public function readThrough(ReviewServerAccess $access): bool
     {
-        foreach ($this->events() as $event) {
-            $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event[self::ITEM] ?? null : null;
-            if (is_array($item) && $this->readOf($item, $access)) {
-                return true;
+        return array_any($this->completedItems(), fn (array $item): bool => $this->readOf($item, $access));
+    }
+
+    // Each path once, by the same rule as readThrough(), because a read refused, failed or made on another server opened no file of this checkout.
+    #[Override]
+    public function filesReadThrough(ReviewServerAccess $access, string $tool): Paths
+    {
+        $paths = [];
+        foreach ($this->completedItems() as $item) {
+            $path = $tool === ($item['tool'] ?? null) && $this->readOf($item, $access) ? $this->pathOf($item) : null;
+            if (null !== $path) {
+                $paths[] = $path;
             }
         }
 
-        return false;
+        return new Paths(...array_unique($paths));
     }
 
     #[Override]
@@ -184,6 +196,22 @@ final readonly class CompletedCodexTurn implements RawResultInterface, ReviewSer
     }
 
     /**
+     * @return list<array<mixed>>
+     */
+    private function completedItems(): array
+    {
+        $items = [];
+        foreach ($this->events() as $event) {
+            $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event[self::ITEM] ?? null : null;
+            if (is_array($item)) {
+                $items[] = $item;
+            }
+        }
+
+        return $items;
+    }
+
+    /**
      * @param array<mixed> $item
      */
     private function readOf(array $item, ReviewServerAccess $access): bool
@@ -200,5 +228,17 @@ final readonly class CompletedCodexTurn implements RawResultInterface, ReviewSer
     private function answered(mixed $result): bool
     {
         return is_array($result) && false === ($result['isError'] ?? false);
+    }
+
+    /**
+     * @param array<mixed> $item
+     */
+    // The argument the review server's file reader takes; a call that names no path as a string opened no file this check can name.
+    private function pathOf(array $item): ?string
+    {
+        $arguments = $item['arguments'] ?? null;
+        $path = is_array($arguments) ? $arguments[self::PATH] ?? null : null;
+
+        return is_string($path) ? $path : null;
     }
 }

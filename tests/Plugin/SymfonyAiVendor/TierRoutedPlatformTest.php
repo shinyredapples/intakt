@@ -7,10 +7,15 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 use ArrayObject;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\ReviewServerAccess;
+use Intakt\Core\Ai\Contract\ReviewTools;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierPart;
 use Intakt\Core\Ai\Contract\TierRequest;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\TierRoutedPlatform;
+use Intakt\Tests\Core\Ai\Infrastructure\ClaimingAReviewServerRead;
+use Intakt\Tests\Core\Ai\Infrastructure\ReviewServerReadClaim;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UnstreamedModelCatalog;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -26,6 +31,9 @@ use Symfony\AI\Platform\Test\MockPlatformFactory;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(TierRequest::class)]
 #[UsesClass(TierPart::class)]
+#[UsesClass(ReviewServerAccess::class)]
+#[UsesClass(ReviewTools::class)]
+#[UsesClass(Paths::class)]
 final class TierRoutedPlatformTest extends TestCase
 {
     public function testAnApiProviderModelCanStream(): void
@@ -71,6 +79,52 @@ final class TierRoutedPlatformTest extends TestCase
     public function testAnEmptyArrayInputReachesThePlatformAsAnEmptyArray(): void
     {
         $this->assertInputReachesThePlatformUnchanged([]);
+    }
+
+    public function testEveryFileACallReadThroughItsOwnReviewServerCountsAsRead(): void
+    {
+        $platform = $this->readingThrough([ReviewServerAccess::OPTION => $this->reviewServer()]);
+
+        self::assertTrue($platform->readEveryFileOf(new Paths(ReviewServerReadClaim::READ)));
+    }
+
+    public function testAFileTheCallNeverReadLeavesTheFilesUnread(): void
+    {
+        $platform = $this->readingThrough([ReviewServerAccess::OPTION => $this->reviewServer()]);
+
+        self::assertFalse($platform->readEveryFileOf(new Paths(ReviewServerReadClaim::READ, 'src/b.php')));
+    }
+
+    public function testNoFilesAreNeverCountedAsRead(): void
+    {
+        $platform = $this->readingThrough([ReviewServerAccess::OPTION => $this->reviewServer()]);
+
+        self::assertFalse($platform->readEveryFileOf(new Paths()));
+    }
+
+    public function testACallGivenNoReviewServerReadNoFileThroughIt(): void
+    {
+        $platform = $this->readingThrough([]);
+
+        self::assertFalse($platform->readEveryFileOf(new Paths(ReviewServerReadClaim::READ)));
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private function readingThrough(array $options): TierRoutedPlatform
+    {
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('invoke')->willReturnCallback(static fn (): DeferredResult => new ClaimingAReviewServerRead(true)->invoke('big', 'review'));
+        $platform = new TierRoutedPlatform($tiers, new ResolvedModel(Provider::Codex, 'big'), $options);
+        $platform->invoke('big', 'review');
+
+        return $platform;
+    }
+
+    private function reviewServer(): ReviewServerAccess
+    {
+        return new ReviewServerAccess('intakt-review', 'http://localhost/mcp', 'round-credential', new ReviewTools('read_file'));
     }
 
     /**

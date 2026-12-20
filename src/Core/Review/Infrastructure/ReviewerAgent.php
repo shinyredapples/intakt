@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Review\Contract\CheckoutReads;
 use Intakt\Core\Review\Contract\ReadAnswer;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Reviewer;
@@ -48,6 +51,7 @@ final readonly class ReviewerAgent implements Reviewer
         private ReviewerRuns $runs,
         // Defaulted, because the checks have no state or settings to wire.
         private OpenFindingIds $ids = new OpenFindingIds(),
+        private DiffPaths $paths = new DiffPaths(),
     ) {
     }
 
@@ -61,7 +65,7 @@ final readonly class ReviewerAgent implements Reviewer
             return Verdict::noTools();
         }
 
-        $conversation = $this->runs->started($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout));
+        $conversation = $this->runs->started($this->promptFor($platform, $model)->messagesFor($request->conversation, $request->brief, $request->checkout));
         $fenced = $this->prompt->fenced(new FaultTolerantToolbox($tools));
         $agent = $this->runs->agent($fenced, $platform, $model->model);
 
@@ -76,15 +80,23 @@ final readonly class ReviewerAgent implements Reviewer
         $this->ids->refuseClaimedFailureIds($verdict);
 
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
+        $cut = $this->stillCut($request->brief, $fenced, $platform);
 
-        if ($this->approvesCutText($counted, $request->brief, $fenced)) {
+        // Plain code refuses it, because the note asking the reviewer to read the rest is only prompt text, and a steered or lazy reviewer could approve code it never saw.
+        if ($cut && $counted->mayCountAsApproval()) {
             return Verdict::cutApproval();
         }
 
         $checked = $this->ids->checkedAgainst($request->brief, $counted);
 
         // Kept as the reviewer's changes, but marked, so a dissent on cut text never converges.
-        return $checked->mayConverge() && ($this->prompt->cutsInputOf($request->brief) || $fenced->cutAnAnswer()) ? $checked->withInputCut() : $checked;
+        return $checked->mayConverge() && $cut ? $checked->withInputCut() : $checked;
+    }
+
+    // Told that a cut diff can be approved only when plain code can prove the reads that lift the refusal, because the others are refused whatever they read.
+    private function promptFor(PlatformInterface $platform, ResolvedModel $model): ReviewerPrompt
+    {
+        return Provider::Codex === $model->provider && $platform instanceof CheckoutReads ? $this->prompt->withEveryChangedFileReadCounted() : $this->prompt;
     }
 
     // Read from the model's catalog entry, never from model text, so the choice to stream is made by plain code.
@@ -121,10 +133,15 @@ final readonly class ReviewerAgent implements Reviewer
         return ReviewLane::Docs === $request->conversation->lane ? new OwnerProposals()->applyToVerdict($verdict) : $verdict;
     }
 
-    // Plain code refuses it, because the note asking the reviewer to read the rest is only prompt text, and a steered or lazy reviewer could approve code it never saw.
-    private function approvesCutText(Verdict $verdict, ReviewBrief $brief, FencedToolbox $fenced): bool
+    // A cut diff stops counting as cut only when the CLI's own events show every file it changes that the head holds read through this call's checkout; a cut task or tool answer stays cut, because no read shows what was left out of it.
+    private function stillCut(ReviewBrief $brief, FencedToolbox $fenced, PlatformInterface $platform): bool
     {
-        return $verdict->mayCountAsApproval() && ($this->prompt->cutsInputOf($brief) || $fenced->cutAnAnswer());
+        return $this->prompt->cutsTheTaskOf($brief) || $fenced->cutAnAnswer() || ($this->prompt->cutsTheDiffOf($brief) && !$this->readEveryChangedFile($brief, $platform));
+    }
+
+    private function readEveryChangedFile(ReviewBrief $brief, PlatformInterface $platform): bool
+    {
+        return $platform instanceof CheckoutReads && $platform->readEveryFileOf(new Paths(...$this->paths->atHead($brief->change->diff)));
     }
 
     private function answerOf(ExecutionInterface $execution, ReviewerConversation $reviewer): Verdict

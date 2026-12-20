@@ -42,6 +42,8 @@ final readonly class ReviewerPrompt
     // Public, because a review job whose CLI can read the file holding a cut diff replaces it.
     public const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
 
+    public const string CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have. When only the diff was cut, an approval counts once you have read every file the diff changes that the head still holds, each with the tool that reads a file, under the path the diff names.';
+
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
         You review one change to a code base. You answer with a verdict: approve or changes. A problem that must stop the change is a finding with severity P1, never a verdict of its own.
@@ -117,6 +119,8 @@ final readonly class ReviewerPrompt
         private PromptAssembly $assembly = new PromptAssembly(),
         // Null in the container's service, because only a review job whose checkout holds the whole diff gets a copy naming the file (withTheDiffIn()).
         private ?string $diffFile = null,
+        // The refusal in the container's service, because only a reviewer whose reads of the changed files plain code can prove gets a copy that names the exception (withEveryChangedFileReadCounted()).
+        private string $cutApproval = self::CUT_APPROVAL_REFUSED,
     ) {
     }
 
@@ -126,12 +130,18 @@ final readonly class ReviewerPrompt
         return clone ($this, ['diffFile' => $file]);
     }
 
+    // A copy, for the same reason as withTheDiffIn().
+    public function withEveryChangedFileReadCounted(): self
+    {
+        return clone ($this, ['cutApproval' => self::CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ]);
+    }
+
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
     public function messagesFor(ReviewerConversation $conversation, ReviewBrief $brief, Checkout $checkout): MessageBag
     {
         $docs = ReviewLane::Docs === $conversation->lane;
         $messages = [
-            $this->assembly->systemWithRole($docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS, $conversation),
+            $this->assembly->systemWithRole(str_replace(self::CUT_APPROVAL_REFUSED, $this->cutApproval, $docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS), $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
             $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief)),
         ];

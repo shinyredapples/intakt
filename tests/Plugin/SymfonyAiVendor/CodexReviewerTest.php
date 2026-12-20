@@ -31,10 +31,12 @@ use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\ProjectModelCatalog;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -51,6 +53,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\FencedToolbox;
 use Intakt\Core\Review\Infrastructure\IssuedReviewServerAccesses;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
@@ -162,6 +165,8 @@ use Throwable;
 #[UsesClass(IssuedReviewServerAccesses::class)]
 #[UsesClass(ReviewCredential::class)]
 #[UsesClass(Kernel::class)]
+#[UsesClass(DiffPaths::class)]
+#[UsesClass(Paths::class)]
 final class CodexReviewerTest extends KernelTestCase
 {
     private const string NOW = '2026-11-02 12:00:00.000 UTC';
@@ -385,6 +390,53 @@ final class CodexReviewerTest extends KernelTestCase
         self::assertContains('model_reasoning_effort="high"', $arguments);
         self::assertContains('web_search="disabled"', $arguments);
         self::assertContains('--ignore-user-config', $arguments);
+    }
+
+    public function testACutDiffApprovalCountsAsReadOnceTheCliReadEveryChangedFileThroughTheReviewServer(): void
+    {
+        $this->replaying('review-server-all-files');
+
+        $verdict = $this->review($this->servers(), $this->requestInRound($this->cutDiff()))->verdict;
+
+        self::assertSame(Decision::Approve, $verdict->verdict);
+        self::assertSame(ApprovalProof::CheckoutRead, $verdict->proof());
+    }
+
+    public function testACutDiffApprovalStaysBlockedWhenTheCliSkippedAChangedFile(): void
+    {
+        $this->replaying('review-server-skipped-file');
+
+        $verdict = $this->review($this->servers(), $this->requestInRound($this->cutDiff()))->verdict;
+
+        self::assertSame(Decision::Blocked, $verdict->verdict);
+        self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
+    }
+
+    public function testACutDiffApprovalStaysBlockedWhenTheOnlyReadsOfAChangedFileWereRefusedUnfinishedOrOnAnotherServer(): void
+    {
+        $this->replaying('review-server-file-refused-or-elsewhere');
+
+        $verdict = $this->review($this->servers(), $this->requestInRound($this->cutDiff()))->verdict;
+
+        self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
+    }
+
+    public function testACutDiffApprovalStaysBlockedWhenTheCliWasGivenNoReviewServer(): void
+    {
+        $this->replaying('review-server-all-files');
+
+        $verdict = $this->review($this->servers(), $this->request($this->cutDiff()))->verdict;
+
+        self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
+    }
+
+    public function testTheCliIsToldThatACutDiffCanBeApprovedOnceItReadEveryChangedFile(): void
+    {
+        $this->replaying('review-server-all-files');
+
+        $this->review($this->servers(), $this->requestInRound($this->cutDiff()));
+
+        self::assertStringContainsString(ReviewerPrompt::CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ, (string) array_last($this->arguments()));
     }
 
     public function testTheRoundsBearerReachesTheCliOnlyThroughItsEnvironment(): void
@@ -641,11 +693,19 @@ final class CodexReviewerTest extends KernelTestCase
         return $this->vendor($servers)->review('alpha', Tier::Strong, $request ?? $this->request());
     }
 
-    private function requestInRound(): ReviewRequest
+    private function requestInRound(string $diff = 'diff --git a/a b/a', string $task = 'Review the change.'): ReviewRequest
     {
-        $request = $this->request();
+        $request = $this->request($diff, $task);
 
         return new ReviewRequest($request->checkout, $request->brief, new ReviewerConversation('You review for correctness.', new UuidV7(), new UuidV7()));
+    }
+
+    // Two files, the second named only past the prompt's ceiling, so a reviewer that reads what the prompt shows sees one of them.
+    private function cutDiff(): string
+    {
+        $first = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n@@ -1 +1,9001 @@\n-<?php echo 0;\n+<?php echo 1;\n".str_repeat("+// filler line\n", 9_000);
+
+        return $first."diff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n@@ -1 +1 @@\n-<?php echo 0;\n+<?php echo 2;\n";
     }
 
     private function vendor(?ReviewServerAccesses $servers): SymfonyAiVendor
@@ -663,9 +723,9 @@ final class CodexReviewerTest extends KernelTestCase
         return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, $this->cooldowns, new NullLogger(), $clock), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($this->ledger, $clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $clock, $servers ?? $this->servers());
     }
 
-    private function request(): ReviewRequest
+    private function request(string $diff = 'diff --git a/a b/a', string $task = 'Review the change.'): ReviewRequest
     {
-        return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$this->openFinding('F1'), $this->openFinding('F2')], 1), new ReviewerConversation('You review for correctness.', new UuidV7()));
+        return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', $task, $diff), [$this->openFinding('F1'), $this->openFinding('F2')], 1), new ReviewerConversation('You review for correctness.', new UuidV7()));
     }
 
     private function openFinding(string $id): Finding
