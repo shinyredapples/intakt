@@ -30,7 +30,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 {
     public const string MAIN = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 
-    /** @var array<string, string> */
+    /** @var array<int|string, string> */
     public array $pullHeads = [];
 
     public ?int $issue = 12;
@@ -70,8 +70,8 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     {
         $this->taskLabels = new Labels('ready');
         $this->pullLabels = new Labels();
-        $this->taskUpdatedAt = new DateTimeImmutable('2026-12-19 09:00:00 UTC');
-        $this->pullUpdatedAt = new DateTimeImmutable('2026-12-19 09:00:00 UTC');
+        $this->taskUpdatedAt = new DateTimeImmutable('2026-12-19T09:00:00+00:00');
+        $this->pullUpdatedAt = new DateTimeImmutable('2026-12-19T09:00:00+00:00');
         $this->mainTip = static fn (): string => self::MAIN;
     }
 
@@ -103,7 +103,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     {
         $this->reads[] = 'ci';
         $this->failIfUnreachable();
-        $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19 09:30:00 UTC')), $this->ci));
+        $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19T09:30:00+00:00')), $this->ci));
 
         if ($this->duringCiRead instanceof Closure) {
             ($this->duringCiRead)();

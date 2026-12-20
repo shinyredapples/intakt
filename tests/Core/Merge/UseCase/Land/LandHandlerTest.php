@@ -165,10 +165,10 @@ final class LandHandlerTest extends KernelTestCase
     {
         yield 'a closed task' => [static function (LandingWorld $world): void { $world->taskOpen = false; }, 'task_closed'];
         yield 'a task a person took over' => [static function (LandingWorld $world): void { $world->taskLabels = new Labels('ready', 'hands-off'); }, 'task_hands_off'];
-        yield 'a task edited after the hand-off' => [static function (LandingWorld $world): void { $world->taskUpdatedAt = new DateTimeImmutable('2026-12-19 10:00:01 UTC'); }, 'task_edited'];
+        yield 'a task edited after the hand-off' => [static function (LandingWorld $world): void { $world->taskUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'task_edited'];
         yield 'a closed pull request' => [static function (LandingWorld $world): void { $world->pullOpen = false; }, 'pull_request_not_open'];
         yield 'a pull request a person took over' => [static function (LandingWorld $world): void { $world->pullLabels = new Labels('hands-off'); }, 'pull_request_hands_off'];
-        yield 'a pull request edited after the hand-off' => [static function (LandingWorld $world): void { $world->pullUpdatedAt = new DateTimeImmutable('2026-12-19 10:00:01 UTC'); }, 'pull_request_edited'];
+        yield 'a pull request edited after the hand-off' => [static function (LandingWorld $world): void { $world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'pull_request_edited'];
         yield 'a push to the pull request' => [static function (LandingWorld $world): void { $world->pullHeads['7'] = LandingRig::THIRD; }, 'head_moved'];
         yield 'a pull request retargeted to another branch' => [static function (LandingWorld $world): void { $world->base = 'release'; }, 'base_not_main'];
         yield 'failed CI' => [static function (LandingWorld $world): void { $world->ci = [CiRunState::Failed]; }, 'ci_not_green'];
@@ -191,7 +191,7 @@ final class LandHandlerTest extends KernelTestCase
         yield 'a failure back-off' => [StartDecision::FailureBackedOff];
     }
 
-    // test_merge_only.py: an approved head with green CI on exactly that head is handed on.
+    // Kept because the merge-only reference case requires green CI on exactly the handed head.
     public function testAnApprovedHeadReadAgainUnchangedIsHandedOff(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
@@ -227,7 +227,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
-    // An edit in the second the head was handed is not after it.
+    // Because the forge reports whole seconds, an edit in the second of the hand-off cannot be told apart from it.
     public function testATaskAndPullRequestLastEditedWhenTheHeadWasHandedStillLand(): void
     {
         $this->rig->world->taskUpdatedAt = $this->rig->clock->now();
@@ -249,7 +249,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame([['main', 'pull request', 'ci', 'main'], 'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
     }
 
-    // test_fixpass_git.py: main moves after the checks, forced between the CI answer and the last read of main.
+    // Forced between the CI answer and the last read of main, because only that order shows main moving after the checks.
     public function testAPushToMainAfterTheChecksStopsTheHandOff(): void
     {
         $main = new TemporaryRepository();

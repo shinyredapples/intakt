@@ -109,7 +109,7 @@ final class LandingRig implements MessageBusInterface
         return new StoredLandingBoards($this->slots());
     }
 
-    // The pull request stands at the handed head, as it did when its checks were confirmed.
+    // Otherwise the re-read sees a moved head, because the checks were confirmed on the handed one.
     public function hand(string $project, string $change, string $head): void
     {
         $this->world->pullHeads[$change] = $head;

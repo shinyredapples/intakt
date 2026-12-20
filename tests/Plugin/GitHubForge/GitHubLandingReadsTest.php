@@ -58,7 +58,7 @@ final class GitHubLandingReadsTest extends TestCase
 
         $pull = $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
 
-        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19 09:00:00 UTC'), new Labels('hands-off')), $pull);
+        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off')), $pull);
     }
 
     public function testAMergedPullRequestIsReadAsMerged(): void
@@ -126,7 +126,7 @@ final class GitHubLandingReadsTest extends TestCase
     {
         $this->recordIssue();
 
-        self::assertEquals(new LandingTask(true, new DateTimeImmutable('2026-12-19 08:30:00 UTC'), new Labels('ready')), $this->github->landingReads()->taskOf('alpha', 12));
+        self::assertEquals(new LandingTask(true, new DateTimeImmutable('2026-12-19T08:30:00+00:00'), new Labels('ready')), $this->github->landingReads()->taskOf('alpha', 12));
     }
 
     public function testAClosedTaskIsReadAsClosed(): void
@@ -220,7 +220,7 @@ final class GitHubLandingReadsTest extends TestCase
         $this->github = new ScriptedGitHub();
     }
 
-    // Trimmed from GitHub's answer to GET /repos/{owner}/{repo}/pulls/{number}.
+    // Trimmed from https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
     /**
      * @param array<string, mixed> $changes
      */
@@ -238,7 +238,7 @@ final class GitHubLandingReadsTest extends TestCase
         ], JSON_THROW_ON_ERROR);
     }
 
-    // Trimmed from GitHub's answer to GET /repos/{owner}/{repo}/issues/{number}.
+    // Trimmed from https://docs.github.com/en/rest/issues/issues#get-an-issue
     /**
      * @param array<string, mixed> $changes
      */
@@ -253,7 +253,7 @@ final class GitHubLandingReadsTest extends TestCase
         ], JSON_THROW_ON_ERROR);
     }
 
-    // Trimmed from GitHub's answers to GET /repos/{owner}/{repo} and GET /repos/{owner}/{repo}/branches/{branch}.
+    // Trimmed from https://docs.github.com/en/rest/branches/branches#get-a-branch
     private function recordMain(string $default, string $answered): void
     {
         $this->github->recorded['/repos/acme/widgets'] = json_encode(['full_name' => 'acme/widgets', 'default_branch' => $default], JSON_THROW_ON_ERROR);
