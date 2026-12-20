@@ -1278,9 +1278,21 @@ A controller verification finding names the route and its controller class. Remo
 
 A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller, a function or no controller at all included. This finding names only the route and appears only when no other finding names it.
 
+The name is the one the attribute route ends with after every `name_prefix` of its imports: under `name_prefix: p_`, a route named `p_probe_show` replaces it. A route at the bare name `probe_show` the attribute route was loaded under fails too.
+
+When a loader of your own copies attribute routes into another collection, also beside the import it keeps, or moves them to other names, the gate cannot tell their final names.
+
+A config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`, and every config route does when the moved route is served under no name or when a loader copied any route of the import (`clone`, also by a localized `prefix`).
+
+The same happens when a class is imported twice under the same route names, for example once by the kernel and once more in a route file: the second import's routes take the first one's names, so the first import's routes are served under no name. Import each controller class once.
+
+The gate loads the routes twice, once following copies of attribute routes; route config that registers other routes in that load fails with `differ when the gate follows copies of attribute routes`. So does a route that holds a resource (such as `STDOUT`) among its values, since the gate cannot compare one.
+
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
 
-Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
+Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes.
+
+A config route only that first load registers under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
@@ -2599,7 +2611,11 @@ A task, CI log excerpt or pull request text longer than 100000 bytes is cut to a
 
 Both builds are told, before the task, to aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
 
-A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review. Nothing measures a build against the target yet.
+A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
+
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff).
+
+It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
 A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
 
