@@ -152,47 +152,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     })->call($router);
                 }
             }
-            $routes = $router->getRouteCollection();
-            $exposed = null === $exposed ? [] : $exposed->getArrayCopy();
-            $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
-            // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
-            $final = $classOf(($booted ?? $routes)->getResources());
-            // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured, and because a loader may drop a class resource main needs, only a class both a wrapped load and the final collection hold verifies routes; a router that is no routing component's keeps the collection's own resources and answers no replacement.
-            $classes = null === $loads ? $final : array_values(array_intersect($final, $classOf(array_merge([], ...array_column($loads->getArrayCopy(), 'resources')))));
-            // Because a config route may replace a route an attribute load past the wrapped loaders produced, under a name no wrapped load recorded, such a load is answered so the gate fails closed.
-            $unobserved = null === $loads ? [] : array_values(array_diff($final, $classes));
-            // Because the recorded route objects are held until the end, no discarded route's ID is reused, so a final route that is none of them is configured.
-            $recorded = new SplObjectStorage();
-            $loadedNames = [];
-            $recordedAt = [];
-            // Because another class may declare a route under the same name, a recorded route counts by its name and the class whose load recorded it.
-            foreach (null === $loads ? [] : $loads->getArrayCopy() as $load => ['routes' => $loadedRoutes, 'class' => $declaring]) {
-                foreach (array_keys($loadedRoutes) as $position => $name) {
-                    $loadedNames[$load.'.'.$position] = (string) $name;
-                    $recorded[$loadedRoutes[$name]] = [(string) $name, $declaring];
-                    $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
-                }
-            }
-            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, in main's order of calls on the collection, holding the same values main holds until its listing: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
-            $recordedNames = array_fill_keys(array_unique($loadedNames), true);
-            $valuesOf = static function (Route $route, ?int $priority): array {
-                [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
-                ksort($defaults);
-                ksort($requirements);
-                ksort($options);
-
-                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
-            };
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
-            // Because the rule reads no default but the controller, and the unnamed list already judges a controller that is neither a string nor a pair of strings, only the controller is listed, as null when it is neither, so no other default (an object that would run the change's code, an array that holds itself) is serialized; a route without a controller lists none, so it stays apart from one whose controller is null.
-            $controllerOf = static function (Route $route) use ($isPair): array {
-                if (!$route->hasDefault('_controller')) {
-                    return [];
-                }
-                $controller = $route->getDefault('_controller');
-
-                return ['_controller' => is_string($controller) || $isPair($controller) ? $controller : null];
-            };
             // Because config may tell the following load's routes from plain ones, the gate compares what each load registered, with priorities and aliases, and refuses routes that differ.
             // Because config may change any value of a route, such as its methods, schemes, condition or a default, or point an alias elsewhere, every value of each route and the target of each alias count, and serialize() keeps every scalar exactly, also a string JSON cannot hold.
             // Because running an object's code would let it answer anything, an object counts by its class and its properties as PHP stores them, read without calling a method of it, each value tagged by its type so no array reads like an object; the hook's own Route subclass counts as Route without its two properties. An object of an internal class or a subclass of one, other than an enum case or a stdClass, keeps state no property shows, so it gets a value drawn for this load and the gate fails closed. The controller counts as the listing shows it, since the unnamed list judges every other one. Because serialize() writes a resource as the number zero, a resource gets a value drawn for this load too, and because it rounds a float to serialize_precision, which config may lower, a float counts by its eight bytes. Because an array may hold itself by reference, a reference counts by the order it was first met in, which both loads share, at its first occurrence too, so every value is read once and in full.
@@ -239,10 +199,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return ['object', $value::class === $followedClass ? Route::class : $value::class, array_map(static fn (mixed $item): array => $valueOf($item, $seen, $references), $properties)];
             };
-            $reloaded = $routes->all();
-            $replaced = array_filter($reloaded, static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH);
-            $bootedRoutes = null === $booted ? [] : $booted->all();
-            // Because the gate judges the collection the boot loaded by what the reload recorded, the two must hold the same routes: each name in both, with the same path, defaults, requirements, options, host, schemes, methods and condition, read from the routes the calls above already returned, before any lookup or compile can change them, so main's calls on the collection stay as they were; the values are read as Route stores them, since a getter of a route subclass may change what main's listing compiles, and the controller counts as the listing shows it; a route that differs fails the gate closed.
+            // Because the gate judges the collection the boot loaded by what the reload recorded, the two must hold the same routes: each name in both, with the same path, defaults, requirements, options, host, schemes, methods and condition; the values are read as Route stores them, since a getter of a route subclass may change what main's listing compiles, and the controller counts as the listing shows it; a route that differs fails the gate closed.
             $comparable = static function (Route $route) use ($isPair, $valueOf): array {
                 $stored = array_map(static fn (string $property): mixed => new ReflectionProperty(Route::class, $property)->getValue($route), ['path' => 'path', 'host' => 'host', 'schemes' => 'schemes', 'methods' => 'methods', 'defaults' => 'defaults', 'requirements' => 'requirements', 'options' => 'options', 'condition' => 'condition']);
                 // Because the copied defaults keep any PHP reference among them, the controller is taken out before its listed form goes in, so the write lands in a slot of this copy and never in the value the route and its other defaults share.
@@ -257,9 +214,54 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return $valueOf($stored, new SplObjectStorage(), new ArrayObject());
             };
+            // Because a loader may return a route object or a collection the boot's load already returned, and change it on the reload, the boot's values are read before the reload, so a change the reload makes to a shared object still differs from them; the routes the reload returns are read right after the calls main makes on its collection, before any lookup or compile can change them.
+            $bootValues = null === $booted ? null : array_map($comparable, $booted->all());
+            $routes = $router->getRouteCollection();
+            $exposed = null === $exposed ? [] : $exposed->getArrayCopy();
+            $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
+            // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
+            $final = $classOf(($booted ?? $routes)->getResources());
+            // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured, and because a loader may drop a class resource main needs, only a class both a wrapped load and the final collection hold verifies routes; a router that is no routing component's keeps the collection's own resources and answers no replacement.
+            $classes = null === $loads ? $final : array_values(array_intersect($final, $classOf(array_merge([], ...array_column($loads->getArrayCopy(), 'resources')))));
+            // Because a config route may replace a route an attribute load past the wrapped loaders produced, under a name no wrapped load recorded, such a load is answered so the gate fails closed.
+            $unobserved = null === $loads ? [] : array_values(array_diff($final, $classes));
+            // Because the recorded route objects are held until the end, no discarded route's ID is reused, so a final route that is none of them is configured.
+            $recorded = new SplObjectStorage();
+            $loadedNames = [];
+            $recordedAt = [];
+            // Because another class may declare a route under the same name, a recorded route counts by its name and the class whose load recorded it.
+            foreach (null === $loads ? [] : $loads->getArrayCopy() as $load => ['routes' => $loadedRoutes, 'class' => $declaring]) {
+                foreach (array_keys($loadedRoutes) as $position => $name) {
+                    $loadedNames[$load.'.'.$position] = (string) $name;
+                    $recorded[$loadedRoutes[$name]] = [(string) $name, $declaring];
+                    $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
+                }
+            }
+            // Because collection code may change routes whenever the collection is called, phase 1 is main's check by recorded name, in main's order of calls on the collection, holding the same values main holds until its listing: the same calls on the collection in the same order, before any other call, priorities read only under a recorded name; only each name's verdict is kept, and phase 2 below, the check by final name, only adds to it.
+            $recordedNames = array_fill_keys(array_unique($loadedNames), true);
+            $valuesOf = static function (Route $route, ?int $priority): array {
+                [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
+                ksort($defaults);
+                ksort($requirements);
+                ksort($options);
+
+                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
+            };
+            // Because the rule reads no default but the controller, and the unnamed list already judges a controller that is neither a string nor a pair of strings, only the controller is listed, as null when it is neither, so no other default (an object that would run the change's code, an array that holds itself) is serialized; a route without a controller lists none, so it stays apart from one whose controller is null.
+            $controllerOf = static function (Route $route) use ($isPair): array {
+                if (!$route->hasDefault('_controller')) {
+                    return [];
+                }
+                $controller = $route->getDefault('_controller');
+
+                return ['_controller' => is_string($controller) || $isPair($controller) ? $controller : null];
+            };
+            $reloaded = $routes->all();
+            $replaced = array_filter($reloaded, static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH);
+            $bootedRoutes = null === $booted ? [] : $booted->all();
             $changed = [];
-            foreach (null === $booted ? [] : array_unique(array_map(strval(...), [...array_keys($bootedRoutes), ...array_keys($reloaded)])) as $name) {
-                if (!isset($bootedRoutes[$name], $reloaded[$name]) || $comparable($bootedRoutes[$name]) !== $comparable($reloaded[$name])) {
+            foreach (null === $bootValues ? [] : array_unique(array_map(strval(...), [...array_keys($bootValues), ...array_keys($reloaded)])) as $name) {
+                if (!isset($bootValues[$name], $reloaded[$name]) || $bootValues[$name] !== $comparable($reloaded[$name])) {
                     $changed[] = $name;
                 }
             }
