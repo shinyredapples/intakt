@@ -51,7 +51,7 @@ final readonly class MergeMainIntoBranch implements MainMerge
         $this->refuseMalformedBranch($repository, $merge->branch);
         $this->refuseMalformedBranch($repository, $merge->mainBranch);
         $git->refuseRewrittenRemote($repository, $remote);
-        $this->fetchTheReadCommits($git, $repository, $remote, $merge);
+        $this->fetchTheReadCommits($git, $remote, $merge);
 
         if ($git->descendsFrom($repository, $merge->head, $merge->main)) {
             return new PreparedMerge($merge->project, $merge->branch, $merge->head, $merge->head);
@@ -74,7 +74,7 @@ final readonly class MergeMainIntoBranch implements MainMerge
         $lock = $this->lockedBranch($merge);
 
         try {
-            $this->pushOnce($git, $repository, $remote, $merge);
+            $this->pushOnce($git, $remote, $merge);
         } finally {
             $this->release($lock);
         }
@@ -100,8 +100,9 @@ final readonly class MergeMainIntoBranch implements MainMerge
     }
 
     // The remote's tips are compared with the forge's answer, because a branch or main that moved since the re-read must not be merged; the fetch writes no ref, so the mirror's own update is never disturbed.
-    private function fetchTheReadCommits(BranchGit $git, string $repository, #[SensitiveParameter] string $remote, BranchMerge $merge): void
+    private function fetchTheReadCommits(BranchGit $git, #[SensitiveParameter] string $remote, BranchMerge $merge): void
     {
+        $repository = $this->mirrorOf($merge->project);
         if ($git->remoteTip($repository, $remote, $merge->branch) !== $merge->head) {
             throw BranchNotPushed::because(sprintf('the remote branch %s is not at the head the landing read', $merge->branch));
         }
@@ -143,8 +144,9 @@ final readonly class MergeMainIntoBranch implements MainMerge
     }
 
     // A remote already at the merged commit is the push of an earlier try whose answer was lost, so it is not pushed again.
-    private function pushOnce(BranchGit $git, string $repository, #[SensitiveParameter] string $remote, PreparedMerge $merge): void
+    private function pushOnce(BranchGit $git, #[SensitiveParameter] string $remote, PreparedMerge $merge): void
     {
+        $repository = $this->mirrorOf($merge->project);
         $git->refuseRewrittenRemote($repository, $remote);
         $tip = $git->remoteTip($repository, $remote, $merge->branch);
         if ($tip === $merge->merged) {

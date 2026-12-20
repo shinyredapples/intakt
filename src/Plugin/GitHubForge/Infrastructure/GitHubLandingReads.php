@@ -80,19 +80,6 @@ final readonly class GitHubLandingReads implements LandingReads
         return new BranchTip($name, $this->commitIn($branch, 'commit'));
     }
 
-    // Null for a head in a fork or in a deleted repository, because GitHub answers `head.repo` as that repository or null, and only a branch of the project itself is Intakt's to push to.
-    private function branchIn(stdClass $pull, RepositoryAddress $repository): ?string
-    {
-        $branch = $this->textIn($pull, 'head', 'ref');
-        $head = $pull->head ?? null;
-        $source = $head instanceof stdClass ? ($head->repo ?? null) : null;
-        if (!$source instanceof stdClass) {
-            return null;
-        }
-
-        return 0 === strcasecmp($repository->owner().'/'.$repository->name(), $this->textIn($source, 'full_name')) ? $branch : null;
-    }
-
     // Read in place, because what answers after a redirect is not the item asked for. Decoded as objects, because only then does `{}` stay apart from `[]`.
     /**
      * @throws ForgeReadFailed
@@ -141,5 +128,18 @@ final readonly class GitHubLandingReads implements LandingReads
         }
 
         return new Labels(...array_map(fn (mixed $label): string => $label instanceof stdClass ? $this->textIn($label, 'name') : throw new ForgeReadFailed('GitHub answered a landing read with a label that has no name.'), $labels));
+    }
+
+    // Null for a head in a fork or in a deleted repository, because GitHub answers `head.repo` as that repository or null, and only a branch of the project itself is Intakt's to push to.
+    private function branchIn(stdClass $pull, RepositoryAddress $repository): ?string
+    {
+        $branch = $this->textIn($pull, 'head', 'ref');
+        $head = $pull->head ?? null;
+        $source = $head instanceof stdClass ? ($head->repo ?? null) : null;
+        if (!$source instanceof stdClass) {
+            return null;
+        }
+
+        return 0 === strcasecmp($repository->owner().'/'.$repository->name(), $this->textIn($source, 'full_name')) ? $branch : null;
     }
 }

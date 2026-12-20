@@ -55,7 +55,7 @@ final readonly class MergeScenario
         return new MergeMainIntoBranch($git, new SignedCommits($git, new SigningKey($this->key, new Filesystem(), new GuardedRun())), $this->locks, new Mirrors($this->folder.'/mirrors'), $this->clock);
     }
 
-    // A branch off main with one commit of its own, pushed to the remote.
+    // Pushed at once, because the merge reads the branch from the remote and never from the work tree.
     public function branch(string $name, string $path, string $content): string
     {
         $this->work->checkout('main');
@@ -67,7 +67,7 @@ final readonly class MergeScenario
         return $head;
     }
 
-    // Another commit on the named branch, pushed as a fast-forward, the way a person or another landing moves it.
+    // Pushed as a fast-forward, because that is how a person or another landing moves a branch or main.
     public function commitOn(string $branch, string $path, string $content): string
     {
         $this->work->checkout($branch);
@@ -78,7 +78,7 @@ final readonly class MergeScenario
         return $commit;
     }
 
-    // Main moved to the given commit on the remote, also when that is a commit of a task branch.
+    // Moved on the remote alone, because main moved forward onto a task branch's own commit is the case a fast-forward check would miss.
     public function moveMainTo(string $commit): void
     {
         $this->run(['update-ref', 'refs/heads/main', $commit], $this->remote);
@@ -117,11 +117,6 @@ final readonly class MergeScenario
         new Filesystem()->remove([$this->folder, $this->work->path]);
     }
 
-    private function publish(string $branch): void
-    {
-        $this->run(['push', '--quiet', '--force', $this->remote, $branch], $this->work->path);
-    }
-
     /**
      * @param list<string> $arguments
      */
@@ -134,5 +129,10 @@ final readonly class MergeScenario
         }
 
         return $process->getOutput();
+    }
+
+    private function publish(string $branch): void
+    {
+        $this->run(['push', '--quiet', '--force', $this->remote, $branch], $this->work->path);
     }
 }

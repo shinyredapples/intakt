@@ -192,7 +192,7 @@ final readonly class BranchGit
         return is_string($merged) ? null : $merged;
     }
 
-    // The tree of a clean merge, else the paths that conflict; the first commit is the merge's "ours" side.
+    // Both, because a landing writes its merge from the tree and reports the paths of a conflict; the first commit is the merge's "ours" side.
     /**
      * @return string|list<string>
      *
