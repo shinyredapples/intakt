@@ -30,7 +30,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(Workspace::class)]
 final class RegistrationGateCompiledRoutesTest extends RegistrationGateTestCase
 {
-    private const string DIFFERS = 'The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
+    // Because the cases below import the controller a second time beside the kernel's own import, whose routes are then served nowhere, their config route is also lost anywhere.
+    private const string DIFFERS ='The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
 
     // Because the check by recorded name judges the route a lookup of each first-load name returns, a collection whose lookup answers with a config route hides no replacement behind the attribute route its listing holds.
     public function testAConfigRouteALookupReturnsInsteadOfTheListedAttributeRouteFailsTheGateWhenBootLoadsRoutes(): void
@@ -81,7 +82,7 @@ final class RegistrationGateCompiledRoutesTest extends RegistrationGateTestCase
             PHP, false);
         $sandbox->write('config/routes/host.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['_locale' => 'en', '_canonical_route' => 'show'], \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? ['_locale' => 'en'] : [], host: '{_locale}.example.test'));\n\nreturn \$routes;\n");
 
-        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([sprintf(self::LOST_ANYWHERE, 'probe_other'), self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     // Because serialize() writes every resource as the number zero, a resource a route holds fails the gate closed, even the same one in both loads.
@@ -90,7 +91,7 @@ final class RegistrationGateCompiledRoutesTest extends RegistrationGateTestCase
         $sandbox = $this->routeSandbox();
         $sandbox->write('config/routes/held.php', "<?php\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', options: ['held' => \\STDOUT]));\n\nreturn \$routes;\n");
 
-        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([sprintf(self::LOST_ANYWHERE, 'probe_other'), self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     // Because serialize() rounds a float to serialize_precision, which a route file may lower, floats count by their bytes.
@@ -99,7 +100,7 @@ final class RegistrationGateCompiledRoutesTest extends RegistrationGateTestCase
         $sandbox = $this->routeSandbox();
         $sandbox->write('config/routes/held.php', "<?php\nini_set('serialize_precision', '5');\n\$routes = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$routes->add('probe_other', new \\Symfony\\Component\\Routing\\Route('/other', ['held' => \\Symfony\\Component\\Routing\\Route::class === \$routes->get('probe_show_probe')::class ? 0.1 : 0.10000001]));\n\nreturn \$routes;\n");
 
-        self::assertSame([self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([sprintf(self::LOST_ANYWHERE, 'probe_other'), self::DIFFERS], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     // Because the routing component's router takes its routes from a closure, the closure gets the collection the kernel's loader loaded as $loaded and returns what $collection makes of it; with $bootLoads, the kernel's boot() loads the routes first.
