@@ -774,6 +774,9 @@ services:
             - "127.0.0.1:7781:7781"
         group_add:
             - "999" # the group id of the docker group on the host (getent group docker)
+        security_opt:
+            - seccomp=./seccomp-probe.json
+            - systempaths=unconfined
         environment:
             INTAKT_CONTAINER_ENGINE: docker
             INTAKT_CONFIG: /app/var/data/intakt.yaml
@@ -793,6 +796,8 @@ services:
 volumes:
     intakt-data:
 ```
+
+Save `docker/seccomp-probe.json` from the release tag you run (in the repository at that tag) as `seccomp-probe.json` beside the compose file, and run `docker compose` from that folder. The two `security_opt` lines let the probe sandbox start inside this container; [Probes in Intakt's container](#probes-in-intakts-container) says why and what the host needs.
 
 Set `APP_SECRET` and `MERCURE_JWT_SECRET` (at least 32 bytes each) in the shell that runs `docker compose`: the example passes them by name, without values. If one is left unset, the start makes it once and keeps it beside the project file that `INTAKT_CONFIG` names, on the data volume.
 
@@ -961,6 +966,17 @@ The canary runs after main boots, but not when main's result was kept from an ea
 When the head's canary fails, the ledger records `probes_unavailable` with the reason, and the head is still reviewed. When the probe path itself is broken, the ledger also records the alert `probe_path_broken`: main's own canary failed, or `composer install` failed with main's `composer.json` and `composer.lock` while main's canary result is kept (`main_canary_passed` when it passed). Without one, the head runs main's canary only by taking over a claim older than 20 minutes, else only main's run raises the alert.
 
 A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts.
+
+### Probes in Intakt's container
+
+The canary and a reviewer's probes run in Intakt's own service, so when Intakt runs in Docker, that container must let the sandbox create its namespaces. Docker's defaults refuse it, so the sandbox does not start and the ledger records `probes_unavailable` with the reason.
+
+1. Save `docker/seccomp-probe.json` from the release beside your compose file.
+2. Give the service `security_opt: [seccomp=./seccomp-probe.json, systempaths=unconfined]`, as the [job containers example](#running-intakt-in-docker-with-job-containers) does. Never use `seccomp=unconfined`, `privileged` or `cap_add`.
+3. Make sure the host allows unprivileged user namespaces. On Ubuntu 23.10 and later, AppArmor blocks them until `kernel.apparmor_restrict_unprivileged_userns=0` is set. That setting holds for every program on the host, not only Intakt, so set it only on a host you accept that for.
+4. Make sure no AppArmor profile blocks `mount` in Intakt's container. On a host with AppArmor (Ubuntu and Debian, for example), Docker gives every container its `docker-default` profile, which does, and the sysctl above does not change that. Intakt does not lift it (no `apparmor=unconfined`), so such a host is not supported for probes: the sandbox cannot mount its `/proc` and the ledger records `probes_unavailable`. A host without AppArmor (for example one with SELinux) meets this as it is.
+
+The same two host needs apply to [self-hosted CI](self-hosted-ci.md).
 
 A Claude Code or Codex reviewer in a review job (except the Technical writer's, which gets no probe tool) can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
 
@@ -1738,11 +1754,13 @@ When the description would make the task longer than 100000 bytes, the `task` te
 
 Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`.
 
-To get an approval, shorten the description and push a new head: editing the description alone leaves the task of the existing round unchanged. When the title, a blank line and the `task` text already exceed 100000 bytes together, shortening the description cannot help: shorten the title or the `task` text instead.
+To get an approval, shorten the description: the next watcher pass withdraws the existing round's review and reviews the head again with the shorter text (see below). When the title, a blank line and the `task` text already exceed 100000 bytes together, shortening the description cannot help: shorten the title or the `task` text instead.
 
 Reviewers read it all as untrusted text, like any task. When the title and description cannot be read, no round starts and the head is tried again later.
 
-An edited title or description counts as a new task, so once the pull request gets a new head, the verdicts of the earlier round no longer count. An edit from one empty or whitespace-only description to another is the exception: such a description is left out of the task either way, so the task stays the same.
+An edited title or description counts as a new task, so the verdicts of the earlier round no longer count, once the pull request gets a new head and also on the same head.
+
+On the same head, the next watcher pass withdraws the round's review (`Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.`), and the head is reviewed again with the new text. An edit from one empty or whitespace-only description to another is the exception: such a description is left out of the task either way, so the task stays the same.
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
@@ -1800,6 +1818,12 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
 - a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+
+  A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt when it is judged, and every pass over an open pull request queues one retry once that time has come.
+
+  The pauses are 5 minutes after the judging, then 15, 45 and 60 minutes, and hourly from then on, each counted from the moment the previous attempt was queued (not from when it failed, so a worker that picks an attempt up late leaves less of the pause before the next one). A retry reuses the round's own comment and writes only the status that is missing, so no second comment appears.
+
+  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass. A round whose review failed before it was judged is not covered here.
 
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 
@@ -2775,6 +2799,18 @@ The demo's sample project brings its own prices: the first start writes a `budge
 
 Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding. A finding marked resolved is closed: later rounds are not shown it, cannot mark it as a repeat, and the same problem reported again gets a new id. From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt); the Technical writer, which reads only the docs pages, is shown only the open findings on docs pages. A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id. A verdict that resolves or repeats an id that was not open, marks the same id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews, cannot be read as a verdict, like any answer that is not a valid verdict: it is asked for once more and then fails the reviewer. The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open. From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks; a finding reported again under its id keeps the severity it was first stored with, and round one is never lowered. A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's. When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again. When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
 
+### A re-review sees what changed
+
+The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged.
+
+It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
+
+A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
+
+The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
+
+After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeat of an open finding, and a finding that names no file and line, keep their severity.
+
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with (except `fixable_by` `builder`, which reads back as `developer`, below), so updating Intakt needs no step to convert them.
 
 A field added later reads back with its default: a finding stored before the `gate_gap` field existed reads back with `gate_gap` false, meaning the reviewer did not mark it as a gap in a check, and one stored before the `title` and `kind` fields existed reads back with both `null`, because they are not filled in afterwards.
@@ -3073,6 +3109,8 @@ docker compose up -d --wait
 ```
 
 No file needs editing to start: without `.env.local` the dashboard opens, and `docker compose up -d --wait` returns once the container reports healthy, which it does only when the dashboard answers and the sample is seeded. A review needs at least one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `HF_TOKEN` in `.env.local` (copy `.env.dist`; every value in it is optional), or one key or token pasted on the setup wizard's AI account step (below). When `APP_SECRET` or `MERCURE_JWT_SECRET` is empty, the first start makes a random one (64 hex characters) and keeps it in the volume, in `/app/var/data/app-secret` and `/app/var/data/mercure-jwt-secret` (mode 0600, never printed), so a restart keeps it; a value you set in `.env.local` wins and no file is written for it. A start that cannot write the file stops with `intakt: could not make or read APP_SECRET in <file>; ...`. The image is built from the `Dockerfile`, the dashboard answers on `http://localhost:7781` (on this computer only), and the data lives in the volume `intakt-data`.
+
+The demo has no container engine and no Docker socket, so it runs no boot, no probe canary and no probes in review jobs, and `compose.yaml` sets none of the [security options probes need](#probes-in-intakts-container).
 
 The first start seeds the demo, in the volume:
 
@@ -3531,7 +3569,13 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 ## Landing approved heads
 
-Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). The landing step itself is a stub for now: it records the hand-off in the ledger and gives the slot to the next head, without merging anything yet.
+Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). 
+
+Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not `hands-off`, not edited since the hand-off and still targets main at that head, and main did not move.
+
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
+
+Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head. The step still merges nothing.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.

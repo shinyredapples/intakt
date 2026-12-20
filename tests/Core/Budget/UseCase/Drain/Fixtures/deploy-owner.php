@@ -7,6 +7,7 @@ use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
+use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
@@ -19,10 +20,14 @@ use Intakt\Core\Lanes\Infrastructure\SlotCurrentBuildClaims;
 use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\AlternatingProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
@@ -34,7 +39,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-gone-at-the-deadline'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -149,9 +154,77 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                $run = new DeployProcesses()->run($command, static function (string $type, string $data): void {
+                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
+                $mock = new MockClock();
+                $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
+                $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
+                    private DateTimeImmutable $started;
+
+                    public function __construct(private MockClock $clock, private string $table)
+                    {
+                        $this->started = $clock->now();
+                    }
+
+                    public function now(): DateTimeImmutable
+                    {
+                        return $this->clock->now();
+                    }
+
+                    public function sleep(float|int $seconds): void
+                    {
+                        $this->clock->sleep($seconds);
+                        if ($this->clock->now() >= $this->started->modify('+10 seconds')) {
+                            new Filesystem()->remove($this->table.'/4242');
+                        }
+                    }
+
+                    public function withTimeZone(DateTimeZone|string $timezone): static
+                    {
+                        return $this;
+                    }
+                } : $mock;
+                $kills = [];
+                $refused = array_key_exists('cleanup-kill-refused', $options);
+                $refusedMember = is_string($options['cleanup-member-refused'] ?? null) ? (int) $options['cleanup-member-refused'] : null;
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, $refused, $refusedMember): int {
+                    if ($target === $refusedMember) {
+                        return 1;
+                    }
+
+                    if (9 === $signal && null !== $refusedMember) {
+                        return 0;
+                    }
+
+                    if (9 !== $signal) {
+                        return posix_kill($target, $signal) ? 0 : posix_get_last_error();
+                    }
+
+                    $kills[] = $clock->now()->format('U.u');
+                    // A cleanup that never pauses would spin until the test's wait, so it ends here with its count instead.
+                    if (array_count_values($kills)[end($kills)] > 100) {
+                        echo "group kills without a pause\n";
+
+                        exit(1);
+                    }
+
+                    return $refused ? 1 : (posix_kill($target, $signal) ? 0 : posix_get_last_error());
+                };
+                if (array_key_exists('cleanup-alternating', $options)) {
+                    stream_wrapper_register(AlternatingProcessTable::SCHEME, AlternatingProcessTable::class);
+                    $table = AlternatingProcessTable::SCHEME.'://'.$table;
+                }
+
+                $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup(
+                    clock: $clock,
+                    processTable: $table,
+                    signal: $signal,
+                ) : new DeployGroupCleanup();
+                $started = $clock->now();
+                $run = new DeployProcesses($cleanup)->run($command, static function (string $type, string $data): void {
                     echo $data;
                 });
+                echo 'cleanup clock moved ', $clock->now()->getTimestamp() - $started->getTimestamp(), " seconds\n";
+                echo 'most group kills at one clock time ', max([0, ...array_count_values($kills)]), "\n";
                 echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";
 
                 return;

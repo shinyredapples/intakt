@@ -358,6 +358,10 @@ A failed read of the title and description fails the start like any other forge 
 
 A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
 
+An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
+
+When `IdentityField::TaskRevision` is among the changed fields, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
 
 In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles and descriptions from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
+use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\PhpExecutableFinder;
@@ -15,6 +17,7 @@ use Symfony\Component\Process\Process;
 
 // The supervisor runs in a separate process of a migrated SQLite install, after the deploy's claim and idle check, as the deploy command will run it; each stand-in reports before it exits, so the test reads what it saw instead of racing it.
 #[CoversClass(DeployProcesses::class)]
+#[CoversClass(DeployGroupCleanup::class)]
 #[CoversClass(DeployRun::class)]
 #[CoversClass(DeployEnd::class)]
 final class DeployProcessesOnTheInstallTest extends TestCase
@@ -27,7 +30,10 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
     private string $directory;
 
-    private ?int $child = null;
+    /**
+     * @var list<int>
+     */
+    private array $children = [];
 
     public function testADeployRunsInASessionAndGroupOfItsOwnWithTheMarkerInItsInheritedEnvironment(): void
     {
@@ -44,21 +50,162 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame([$marker, 'test'], [$seen[4], $seen[5]]);
     }
 
-    // The leader prints its child's pid only once the child runs and exits right after; the child sleeps until the test kills it, so it is surely present when the test looks.
-    public function testALeaderThatExitsAtOnceLeavesItsChildsGroupTracked(): void
+    // The leader prints its child's pid only once the child runs and exits right after, and the child sleeps until the cleanup stops it, so it is surely present when the leader exits.
+    public function testAChildLeftInTheGroupIsStoppedBeforeTheSuccessIsReturned(): void
     {
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child']);
 
+        $child = $this->pidAfter('child', $deploy);
         [$end, $group] = $this->deployed($deploy);
-        if (1 !== preg_match('/^child (\d+)$/m', $deploy->getOutput(), $child)) {
-            self::fail($deploy->getOutput());
-        }
 
-        $this->child = (int) $child[1];
         self::assertSame(DeployEnd::Succeeded->value, $end);
         self::assertFalse(posix_kill($group, 0), 'The leader should have exited.');
-        self::assertTrue(posix_kill($this->child, 0), 'The child should still run.');
-        self::assertSame($group, posix_getpgid($this->child));
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+    }
+
+    public function testAChildLeftByAFailedLeaderIsStoppedAndTheFailureIsKept(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child', 'fail']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Failed->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child));
+    }
+
+    public function testAChildLeftByASignaledLeaderIsStoppedAndTheFailureIsKept(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child', 'signal']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Failed->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child));
+    }
+
+    // The child reports only once its SIGTERM handler is installed and survives SIGTERM, so a cleanup without SIGKILL ends not cleaned up and one that sends SIGKILL first leaves no record of SIGTERM.
+    public function testAChildThatSurvivesSigtermGetsItAndIsThenKilledBeforeTheResult(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child-that-survives-sigterm', $this->directory.'/sigterm']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n", 'The child should have received SIGTERM once before it was killed.');
+    }
+
+    // The parent holds the member unreaped outside the group until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
+    public function testAGroupWhoseOnlyMemberIsAZombieCountsAsGone(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-zombie']);
+
+        $seen = $this->matched('/^holder (\d+) zombie (\d+)$/m', $deploy);
+
+        $holder = (int) $seen[1];
+        $zombie = (int) $seen[2];
+        [$end, $group] = $this->deployed($deploy);
+
+        self::assertSame(DeployEnd::Succeeded->value, $end);
+        self::assertSame('Z', $this->stateOf($zombie), 'The member should still be a zombie when the result is returned.');
+        self::assertNotSame($group, posix_getpgid($holder), 'The parent should be outside the group.');
+        self::assertTrue($this->isLive($holder));
+        self::assertFalse($this->isLive($zombie));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function membersTheCleanupCannotShowToBeGone(): iterable
+    {
+        yield 'a live member' => ['live'];
+        yield 'a member whose status cannot be read' => ['unreadable'];
+        yield 'a zombie next to a live member' => ['zombie-and-live'];
+        yield 'a process table that cannot be listed' => ['unlistable'];
+    }
+
+    #[DataProvider('membersTheCleanupCannotShowToBeGone')]
+    public function testAGroupNotShownToBeGoneAtTheDeadlineEndsAsNotCleanedUp(string $members): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', $members],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        $moved = $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy);
+        self::assertGreaterThanOrEqual(10, (int) $moved[1], 'The cleanup should have kept scanning until its deadline.');
+    }
+
+    // An empty process table forces a scan that finds the group gone right after each SIGKILL, and the kernel refuses every SIGKILL as for a member the user may not signal, so a cleanup that ignores the refusal trusts that scan and ends succeeded.
+    public function testAGroupKillTheKernelRefusedIsNotTrustedAndEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'none'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-kill-refused'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
+    // The group's only member is a zombie the user may not signal while the group SIGKILL succeeds for the others, because that forces the order of a member the kill skipped that forked after the listing and exited before its read; a cleanup that trusts any zombie ends succeeded while that member's child may run.
+    public function testAZombieTheGroupKillCouldNotReachIsNotTrustedAndEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'zombie'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-member-refused=4242'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
+    // The listed member has no folder to read while a signal-zero kill to it is refused, which forces the order of a live process whose metadata cannot be read next to a group kill that skipped it; a cleanup that takes a missing folder for a gone process ends succeeded.
+    public function testAListedMemberWithoutAReadableFolderIsNotTrustedAndEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'listed-without-folder'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-member-refused=4242'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
+    // The live member vanishes only once the clock reaches the deadline, so the first scan that finds the group gone comes after it; a cleanup that starts a round after its last pause without a look at the clock ends succeeded.
+    public function testAGroupFirstGoneAfterTheDeadlineEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'live'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-gone-at-the-deadline'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('10', $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1], 'The last pause should end at the deadline.');
+    }
+
+    // Listings alternate between empty and a live member, so the scan before each SIGKILL finds the group gone and the confirming scan after it finds it present; a cleanup that checks its clock only on a present group's wait sends SIGKILL after SIGKILL without a pause and never reaches its deadline.
+    public function testScansThatAlternateBetweenGoneAndPresentStillPauseAndEndAtTheDeadline(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'live'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-alternating'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+        self::assertSame('1', $this->matched('/^most group kills at one clock time (\d+)$/m', $deploy)[1], 'Each SIGKILL should be followed by a pause.');
+    }
+
+    // An empty process table next to a live child in the group forces the order of a member that forked after the listing and exited before its read, because a real race cannot be timed; a cleanup that trusts that scan leaves the child running.
+    public function testAMemberTheListingMissedIsKilledBeforeTheGroupCountsAsGone(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'hide-a-live-child', $this->directory.'/proc'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc'],
+        );
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertTrue($this->isGoneWithinSeconds($child, 5), 'The group kill should have stopped the child the listing missed.');
     }
 
     public function testACommandNamedLikeAnOptionRunsAsTheDeployCommand(): void
@@ -108,11 +255,57 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
     protected function tearDown(): void
     {
-        if (null !== $this->child) {
-            posix_kill($this->child, self::SIGKILL);
+        // A child a failed cleanup left running, or the zombie's holder, so a regression stops no later than its test.
+        foreach (array_filter($this->children, $this->isLive(...)) as $child) {
+            posix_kill($child, self::SIGKILL);
         }
 
         new Filesystem()->remove($this->directory);
+    }
+
+    private function pidAfter(string $word, Process $deploy): int
+    {
+        return (int) $this->matched('/^'.$word.' (\d+)$/m', $deploy)[1];
+    }
+
+    private function isGoneWithinSeconds(int $pid, int $seconds): bool
+    {
+        $until = hrtime(true) + $seconds * 1_000_000_000;
+
+        while ($this->isLive($pid)) {
+            if (hrtime(true) >= $until) {
+                return false;
+            }
+
+            usleep(10_000);
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function matched(string $pattern, Process $deploy): array
+    {
+        if (1 !== preg_match($pattern, $deploy->getOutput(), $matches)) {
+            self::fail($deploy->getOutput());
+        }
+
+        return array_values($matches);
+    }
+
+    // The one rule for what alive means in these tests, because the zombie case depends on it: a process that is gone or a zombie is not alive.
+    private function isLive(int $pid): bool
+    {
+        return !in_array($this->stateOf($pid), [null, 'Z', 'X'], true);
+    }
+
+    private function stateOf(int $pid): ?string
+    {
+        $stat = @file_get_contents('/proc/'.$pid.'/stat');
+
+        return false !== $stat && 1 === preg_match('/^\d+ \(.*\) (\S) /s', $stat, $fields) ? $fields[1] : null;
     }
 
     private function php(): string
@@ -126,10 +319,14 @@ final class DeployProcessesOnTheInstallTest extends TestCase
     /**
      * @param non-empty-list<string> $command
      * @param array<string, string>  $environment
+     * @param list<string>           $ownerArguments
      */
-    private function deploy(array $command, array $environment = []): Process
+    private function deploy(array $command, array $environment = [], array $ownerArguments = []): Process
     {
-        $deploy = $this->onTheInstall([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--deploy=+1 hour', '--wait-idle', '--run-deploy', '--', ...$command], $environment);
+        $deploy = $this->onTheInstall([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--deploy=+1 hour', '--wait-idle', '--run-deploy', ...$ownerArguments, '--', ...$command], $environment);
+        // Taken before any assertion, so tearDown() stops what the stand-ins started even when the supervisor failed.
+        preg_match_all('/^(?:child|holder) (\d+)/m', $deploy->getOutput(), $started);
+        $this->children = array_map(intval(...), $started[1]);
         self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
         self::assertStringStartsWith("claimed\nidle\n", $deploy->getOutput());
 

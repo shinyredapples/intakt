@@ -321,6 +321,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ReviewLaneQueue $requeue = null;
     private ?ReviewLaneAdmission $admission = null;
     private RecordingReviewCycleRecovery $recovery;
+
+    private RecordingVerdictPublicationRecovery $publication;
     // Read on every count, so a test can publish a request for changes between the admission and the round start.
     private int $completedCycles = 0;
     // Only the watcher's own CI read, so a test can force a listing's close right after it.
@@ -1036,6 +1038,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame(['alpha#7', 'alpha#8', 'alpha#7', 'alpha#8'], $recovery->asked);
+    }
+
+    public function testEveryOpenPullRequestOnEveryPassIsAskedForItsUnpublishedVerdictAlsoWhenItsListingDidNotChange(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
+
+        self::assertSame(['alpha#7', 'alpha#8', 'alpha#7', 'alpha#8'], $this->publication->asked);
+    }
+
+    public function testWhenTheVerdictRetryOfTheFirstOfTwoPullRequestsFailsTheSecondIsStillAskedAndTheTickReportsTheFailure(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->publication->failing = ['7'];
+
+        $this->tickFailingWith('The verdict of 7 could not be queued.');
+
+        $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The verdict publication of {change} of {project} was not retried: {reason}' === $line[0]);
+        self::assertSame([['alpha#7', 'alpha#8'], '7'], [$this->publication->asked, $logged[1]['change'] ?? null]);
     }
 
     public function testWhenTheHandOverReadOfTheFirstOfTwoPullRequestsFailsTheSecondIsStillAskedAndTheTickReportsTheFailure(): void
@@ -2484,6 +2507,58 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertTrue($this->storedStale(self::GREEN));
     }
 
+    public function testARewrittenPullRequestTextWithdrawsTheApprovalOfTheRoundOnTheUnchangedHead(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->rewriteTheText();
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([WithdrawalCause::TextRewritten], $this->commands->staleCauses);
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertTrue($this->storedStale(self::GREEN));
+    }
+
+    public function testAnEditThatLeavesThePullRequestTextAsReviewedKeepsTheApproval(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->markedStale);
+        self::assertFalse($this->storedStale(self::GREEN));
+        self::assertCount(1, $this->commands->started);
+    }
+
+    public function testAHeadWhoseTextWasRewrittenIsReviewedAgainOnItsNextTick(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->rewriteTheText();
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(2, $this->commands->started);
+        self::assertSame("feat: add the thing\n\nThe body, rewritten by the rework.\n\nReview it.", $this->commands->started[1]->start->task);
+        self::assertFalse($this->storedStale(self::GREEN));
+    }
+
+    public function testARewrittenTextIsWithdrawnOnlyOnce(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->rewriteTheText();
+        $this->tick();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:10:00Z'));
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+    }
+
     public function testAWithdrawalReviewCannotTakeLeavesTheHeadDueAndIsSentAgainOnItsNextTry(): void
     {
         $this->startRoundOnGreenHead();
@@ -3321,6 +3396,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->recovery = new RecordingReviewCycleRecovery();
+        $this->publication = new RecordingVerdictPublicationRecovery();
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
@@ -3432,6 +3508,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->tick();
+    }
+
+    // The same head listed again under a task whose revision Review reads as changed, because a rework that changes only PR.md leaves the head where it was.
+    private function rewriteTheText(): void
+    {
+        $this->description = 'The body, rewritten by the rework.';
+        $this->queries->termsNow = ReviewTerms::of("feat: add the thing\n\n".$this->description."\n\nReview it.", 'bin/check', $this->panel());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
     }
 
     // As Review appends it with the ask of a protected head, because a pending round waits on the owner only while the ledger holds the ask for the listed head.
@@ -3760,7 +3844,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
-        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $logger);
+        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger));
     }
