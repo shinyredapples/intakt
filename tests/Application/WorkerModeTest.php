@@ -303,16 +303,6 @@ final class WorkerModeTest extends TestCase
         $browser->requestRunning($step, '/mcp/owner', ['HTTP_AUTHORIZATION' => 'Bearer '.self::OWNER_TOKEN, 'HTTP_HOST' => 'localhost']);
     }
 
-    // Through the repository, because the ledger's own reads release every record they load (docs/architecture/ledger.md, rolled-back positions).
-    private function requestThatLoadsTheEvents(WorkerBrowser $browser, KernelInterface $kernel): void
-    {
-        $this->requestThatRuns($browser, function () use ($kernel): void {
-            $manager = $this->container($kernel)->get('doctrine.orm.default_entity_manager');
-            self::assertInstanceOf(EntityManagerInterface::class, $manager);
-            self::assertNotSame([], $manager->getRepository(EventRecord::class)->findAll());
-        });
-    }
-
     // Read inside a real request, because that is what a request starts with after the kernel restored the process settings at the terminate of the one before.
     #[NoDiscard]
     private function nextRequestSeesProcess(WorkerBrowser $browser): ProcessSettings
@@ -406,5 +396,15 @@ final class WorkerModeTest extends TestCase
         $ledger = $this->container($kernel)->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"round-1","project":"alpha","reviewers":2}'))->succeeded());
+    }
+
+    // Through the repository, because the ledger's own reads release every record they load (docs/architecture/ledger.md, rolled-back positions).
+    private function requestThatLoadsTheEvents(WorkerBrowser $browser, KernelInterface $kernel): void
+    {
+        $this->requestThatRuns($browser, function () use ($kernel): void {
+            $manager = $this->container($kernel)->get('doctrine.orm.default_entity_manager');
+            self::assertInstanceOf(EntityManagerInterface::class, $manager);
+            self::assertNotSame([], $manager->getRepository(EventRecord::class)->findAll());
+        });
     }
 }

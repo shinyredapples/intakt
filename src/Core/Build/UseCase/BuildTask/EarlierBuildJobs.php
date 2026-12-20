@@ -91,12 +91,6 @@ final readonly class EarlierBuildJobs
         return $this->secondsBetween($clone->recordedAt, $job->recordedAt);
     }
 
-    // The ledger takes an event's UUIDv7 id from the moment it stores (docs/architecture/ledger.md), in milliseconds; an id without a time falls back to the stored time.
-    private function stampOf(RecordedEvent $row): DateTimeImmutable
-    {
-        return $row->id instanceof TimeBasedUidInterface ? $row->id->getDateTime() : $row->recordedAt;
-    }
-
     // None for a usage that was not read, because a token count only brings a stop forward and the time holds whatever it says.
     private function tokensOf(?RecordedEvent $job): int
     {
@@ -120,6 +114,12 @@ final readonly class EarlierBuildJobs
     private function passed(RecordedEvent $row): bool
     {
         return BuildStepOutcome::Passed->value === PayloadFields::of($row)->text('outcome');
+    }
+
+    // The id's time, because the ledger takes an event's UUIDv7 id from the moment it stores, in milliseconds (docs/architecture/ledger.md); the stored time only for an id without one.
+    private function stampOf(RecordedEvent $row): DateTimeImmutable
+    {
+        return $row->id instanceof TimeBasedUidInterface ? $row->id->getDateTime() : $row->recordedAt;
     }
 
     // Rows without a run cannot be paired by name, so each build_job is a job of its own that ends at most one passed clone recorded before it, and each clone left open is one more: a clone recorded after the jobs had ended belongs to a run that died before its build_job row.
