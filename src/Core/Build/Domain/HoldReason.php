@@ -12,7 +12,6 @@ enum HoldReason: string
     case OutsideChange = 'outside_change';
     case RedCi = 'red_ci';
 
-    // The line the Developer writes into PR.md when an open finding needs something outside the pull request.
     public const string NEEDS_OUTSIDE_CHANGE = 'Needs outside change:';
 
     // Only a line of exactly that start with words after it, so a mention of it inside a sentence holds nothing; it decides no more than that the head waits for main, which a steered Developer could reach by making no commit at all.

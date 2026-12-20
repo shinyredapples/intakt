@@ -51,7 +51,25 @@ final readonly class HeldHeads implements ReworkHolds
             'main' => $main->hash,
             'reason' => $reason->value,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReworkHeld, $payload, ReworkRuns::subjectOfAddress($head->change->value)));
+        $subject = ReworkRuns::subjectOfAddress($head->change->value);
+        $lock = $this->locks->createLock($subject);
+
+        // Under the lock the decision takes, so no decision reads the head as free and then counts a run for it after this hold is written; waited for, because the build already ran and its hold must not be lost.
+        try {
+            $acquired = $lock->acquire(true);
+        } catch (LockAcquiringException $failure) {
+            throw HoldNotRecorded::notAppended($request->project, $failure->getMessage());
+        }
+
+        if (!$acquired) {
+            throw HoldNotRecorded::notAppended($request->project, 'the decision lock stayed busy');
+        }
+
+        try {
+            $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReworkHeld, $payload, $subject));
+        } finally {
+            $this->unlocked($lock, $request->project);
+        }
 
         if (!$appended->succeeded()) {
             throw HoldNotRecorded::notAppended($request->project, $appended->failure ?? 'no reason given');
@@ -138,12 +156,21 @@ final readonly class HeldHeads implements ReworkHolds
      */
     private function standingOf(string $project): array
     {
-        $released = array_map(static fn (RecordedEvent $release): ?string => PayloadFields::of($release)->text('hold'), [...$this->ledger->readOfKind(LedgerEventKind::ReworkHoldReleased)]);
+        $released = [];
 
-        return array_values(array_filter(
-            [...$this->ledger->readOfKind(LedgerEventKind::ReworkHeld)],
-            static fn (RecordedEvent $hold): bool => $project === PayloadFields::of($hold)->text('project') && !in_array($hold->id->toRfc4122(), $released, true),
-        ));
+        foreach ($this->ledger->readOfKind(LedgerEventKind::ReworkHoldReleased) as $release) {
+            $released[(string) PayloadFields::of($release)->text('hold')] = true;
+        }
+
+        $standing = [];
+
+        foreach ($this->ledger->readOfKind(LedgerEventKind::ReworkHeld) as $hold) {
+            if ($project === PayloadFields::of($hold)->text('project') && !isset($released[$hold->id->toRfc4122()])) {
+                $standing[] = $hold;
+            }
+        }
+
+        return $standing;
     }
 
     // Checked again under the lock the rework decision takes, tried without waiting, so two ticks release a hold once and no decision reads a hold half released; a busy lock leaves it to the next tick.

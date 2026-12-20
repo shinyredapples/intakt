@@ -44,7 +44,7 @@ final readonly class DeveloperPrompt
 
     private const string REWORK = 'This build is a rework of a published pull request: its commits are on the branch. Fix what the act list, the other reviews, the failed check names and the CI log below name, then edit the published pull request text: change only the lines this build changes, and write the result to PR.md in the checkout root.';
 
-    // The line HoldReason reads, named here because the instructions name it.
+    // Formatted with HoldReason's own prefix, so the instruction and the parser cannot drift apart.
     private const string OUTSIDE_CHANGE = 'If an open finding can only be resolved by a change outside this pull request (another repository, a release of a tool, an update of main), make no commit and add a line that starts with "%s" followed by what it needs to PR.md. Intakt then holds the head until main moves, instead of reviewing it again unchanged.';
 
     // Public, so a test can find it in the prompt of exactly the run a released hold asks for.

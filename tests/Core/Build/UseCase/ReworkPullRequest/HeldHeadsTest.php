@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(HeldHeads::class)]
@@ -115,6 +116,22 @@ final class HeldHeadsTest extends KernelTestCase
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::ReworkHoldReleased)]);
     }
 
+    public function testAHoldIsNotRecordedWithoutTheLockTheDecisionTakes(): void
+    {
+        $locks = self::createStub(LockFactory::class);
+        $lock = self::createStub(SharedLockInterface::class);
+        $lock->method('acquire')->willReturn(false);
+        $locks->method('createLock')->willReturn($lock);
+        $holds = new HeldHeads($this->ledger, $this->mainHead(), $locks, new NullLogger());
+
+        try {
+            $holds->hold($this->request(), $this->head(self::HEAD), HoldReason::OutsideChange);
+            self::fail('The hold was recorded without the lock.');
+        } catch (HoldNotRecorded) {
+            self::assertSame([], [...$this->ledger->readOfKind(LedgerEventKind::ReworkHeld)]);
+        }
+    }
+
     public function testAnUnreadableMainLeavesTheHoldStanding(): void
     {
         $this->holds()->hold($this->request(), $this->head(self::HEAD), HoldReason::OutsideChange);
@@ -166,12 +183,17 @@ final class HeldHeadsTest extends KernelTestCase
 
     private function holds(): HeldHeads
     {
+        return new HeldHeads($this->ledger, $this->mainHead(), new LockFactory($this->locks), new NullLogger());
+    }
+
+    private function mainHead(): MainHead
+    {
         $branches = self::createStub(ForgeBranches::class);
         $branches->method('branches')->willReturnCallback(fn (): array => null === $this->main ? throw new ForgeReadFailed('The forge is down.') : [new ForgeBranch('main', new CommitId($this->main), true, true, false)]);
         $forge = self::createStub(ProjectForgeBranches::class);
         $forge->method('of')->willReturn($branches);
 
-        return new HeldHeads($this->ledger, new MainHead([$forge]), new LockFactory($this->locks), new NullLogger());
+        return new MainHead([$forge]);
     }
 
     private function request(): ReworkRequest

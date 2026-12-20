@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\ObjectIdMalformed;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
+use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HandBackChecks;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -44,6 +45,24 @@ final class HandBackCheckTest extends TestCase
         $this->expectExceptionObject(new InvalidArgumentException('a bug in the checks'));
 
         $this->check($checks)->check($this->request(), 'BUNDLE');
+    }
+
+    public function testTheMergeOfMainIsAskedForOnlyWhenTheRequestAuthorizesIt(): void
+    {
+        $asked = [];
+
+        foreach ([false, true] as $mergeMain) {
+            $checks = self::createMock(HandBackChecks::class);
+            $checks->expects(self::once())->method('check')->willReturnCallback(static function (HandBack $handBack) use (&$asked): AcceptedHandBack {
+                $asked[] = $handBack->mergeOfMainAsked;
+
+                return new AcceptedHandBack(null, 'not-an-id', 1);
+            });
+
+            $this->check($checks)->check(new BuildTaskRequest('acme', 7, 'remote', 'task-7', '/clone', 'image', mergeMain: $mergeMain), 'BUNDLE');
+        }
+
+        self::assertSame([false, true], $asked);
     }
 
     protected function setUp(): void
