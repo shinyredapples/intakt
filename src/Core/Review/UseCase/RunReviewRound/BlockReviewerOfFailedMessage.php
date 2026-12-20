@@ -40,7 +40,7 @@ final readonly class BlockReviewerOfFailedMessage
         }
 
         try {
-            $roundId = $this->leases->recordBlocked($message->reviewerId, $this->reasonOf($event->getThrowable()));
+            $roundId = $this->leases->recordBlocked($message->reviewerId, $this->reasonOf($event->getThrowable()), $event->getEnvelope()->last(PendingVerdict::class));
             // Boundary: logs every failure instead of throwing because the worker does not catch what a failure listener throws, so it would stop before parking the message.
         } catch (Throwable $failure) {
             $this->logger->error('The reviewer of a failed message was not blocked; its message stays in the failure transport.', ['reviewer' => $message->reviewerId, 'exception' => $failure]);

@@ -31,27 +31,29 @@ final readonly class ReviewerVerdicts
         }
     }
 
-    // Only while the attempt that answered still runs, because anything decided since (a stop, the ceiling, another worker's new attempt) stands.
+    // Only while the attempt that answered still runs, because anything decided since (a stop, the ceiling, another worker's new attempt) stands. A lock on the lookup or the completion counts as another store too, so the message goes back on the stores' own bound and not on Messenger's count, which held or rate-limited deliveries may have used up.
     /**
      * @throws VerdictStoreLocked
      */
     public function storeAgain(string $reviewerId, PendingVerdict $pending): void
     {
-        $reviewer = $this->current($reviewerId);
+        $again = $pending->afterAnotherStore();
+        $reviewer = VerdictStoreLocked::raisedBy($again, fn (): RoundReviewer => $this->current($reviewerId));
         $roundId = $reviewer->round()->id();
 
-        if ($pending->isFor($reviewer)) {
-            try {
-                $this->store($reviewer, $pending->afterAnotherStore());
-                // Boundary: republishes the stored round and rethrows, because a store that failed again left the reviewer running and its message goes back to the queue.
-            } catch (Throwable $notStored) {
-                $this->progress->publishLatest($roundId);
-
-                throw $notStored;
+        try {
+            if ($again->isFor($reviewer)) {
+                $this->store($reviewer, $again);
             }
+
+            VerdictStoreLocked::raisedBy($again, fn () => $this->rounds->completeWhenEveryReviewerIsIn($roundId));
+            // Boundary: republishes the stored round and rethrows, because a store that failed again left the reviewer running and its message goes back to the queue.
+        } catch (Throwable $notStored) {
+            $this->progress->publishLatest($roundId);
+
+            throw $notStored;
         }
 
-        $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
     }
 
