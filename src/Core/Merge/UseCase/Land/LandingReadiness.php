@@ -31,7 +31,7 @@ final readonly class LandingReadiness
     ) {
     }
 
-    // Null when the head may land. Main is read first, then CI on the head, then the task and the pull request, and main again last, so a change made while CI was read is still seen and a push to main, so a push to main while the rest is read rejects the head (test_fixpass_git.py). A rate limit is no answer about the head, so it reaches the caller.
+    // CI is read before the task and the pull request so an edit made during the slow CI read is still seen, and main is read first and last so a push to main meanwhile rejects the head (test_fixpass_git.py); a rate limit is no answer about the head, so it reaches the caller.
     /**
      * @throws ForgeRateLimited
      */
