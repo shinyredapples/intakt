@@ -59,8 +59,11 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
 
 // Over the real stored rounds and a scripted GitHub, with the container's clock pinned, so every deadline is a moment the test names.
 #[Group('persistence')]
@@ -91,8 +94,8 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private const string STATUS = 'POST '.self::API.'/statuses/'.SampleIdentity::HEAD;
     private const string REPLACEMENT = 'abcdef0123456789abcdef0123456789abcdef01';
     private const string START = '2026-12-20T10:00:00+00:00';
-
     private RoundFixture $fixture;
+    private ?DoctrineTransport $doctrineQueue = null;
     private ScriptedGitHub $github;
     private PinnableClock $clock;
     private QueuedVerdictPublications $queue;
@@ -272,6 +275,32 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         self::assertCount(1, $this->queue->queued);
     }
 
+    public function testARetryQueuedOnTheApplicationsDoctrineTransportIsStoredWithItsClaim(): void
+    {
+        $roundId = $this->judgedRound();
+
+        $this->clock->pinAt($this->after(5 * 60));
+        $this->pass(commands: $this->commands());
+
+        self::assertSame([$roundId], $this->retriesOnTheTransport());
+        self::assertFalse($this->storedRound($roundId)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    public function testAFailureAfterTheRetryReachedTheDoctrineTransportRollsBackTheQueueEntryAndTheClaim(): void
+    {
+        $roundId = $this->judgedRound();
+        $this->clock->pinAt($this->after(5 * 60));
+
+        try {
+            $this->pass(commands: new FailingAfterQueueing($this->commands()));
+            self::fail('The failure after the queue entry was not reported.');
+        } catch (TransportException) {
+        }
+
+        self::assertSame([], $this->retriesOnTheTransport());
+        self::assertTrue($this->storedRound($roundId)->publicationRetryIsDue($this->clock->now()));
+    }
+
     public function testAnUnjudgedRoundGetsNoAutomaticRetry(): void
     {
         $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
@@ -372,9 +401,9 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         return $this->start->modify(sprintf('+%d seconds', $seconds))->format(DATE_ATOM);
     }
 
-    private function pass(string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
+    private function pass(string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop', ?MessageBusInterface $commands = null): void
     {
-        $recovery = new RecoverVerdictPublication(new ConfiguredProjectModes(['alpha' => $mode]), $this->fixture->transactions(), $this->clock, $this->queue);
+        $recovery = new RecoverVerdictPublication(new ConfiguredProjectModes(['alpha' => $mode]), $this->fixture->transactions(), $this->clock, $commands ?? $this->queue);
 
         $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now()));
     }
@@ -421,6 +450,50 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         self::assertInstanceOf(SeenChange::class, $seen);
         $seen->see(new OpenChange(new ChangeId(self::PULL), new CommitId(self::REPLACEMENT), $this->clock->now()->modify('+1 second')));
         $this->entities()->flush();
+    }
+
+    // Read from the database, because the claim changed the loaded round even when its transaction rolled back.
+    private function storedRound(string $roundId): ReviewRound
+    {
+        $this->entities()->clear();
+
+        return $this->fixture->transactions()->stored($roundId);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function retriesOnTheTransport(): array
+    {
+        $retries = [];
+        foreach ($this->transport()->all() as $queued) {
+            $message = $queued->getMessage();
+            if ($message instanceof PublishVerdict && $message->isRetry()) {
+                $retries[] = $message->roundId;
+            }
+        }
+
+        return $retries;
+    }
+
+    private function commands(): MessageBusInterface
+    {
+        return new SendingTo($this->transport());
+    }
+
+    // Built by the application's transport factory from the production DSN and the async transport's options, because the test environment's own async transport is in memory and the round fixture needs it.
+    private function transport(): DoctrineTransport
+    {
+        if (!$this->doctrineQueue instanceof DoctrineTransport) {
+            $factory = self::getContainer()->get('messenger.transport_factory');
+            self::assertInstanceOf(TransportFactoryInterface::class, $factory);
+            $transport = $factory->createTransport('doctrine://default', ['auto_setup' => false], new PhpSerializer());
+            self::assertInstanceOf(DoctrineTransport::class, $transport);
+            $transport->setup();
+            $this->doctrineQueue = $transport;
+        }
+
+        return $this->doctrineQueue;
     }
 
     private function entities(): EntityManagerInterface
