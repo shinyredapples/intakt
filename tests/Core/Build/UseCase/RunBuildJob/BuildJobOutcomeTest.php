@@ -28,7 +28,11 @@ final class BuildJobOutcomeTest extends TestCase
 
     public function testAJobWithAStopCauseHoldsNothing(): void
     {
-        $outcome = new BuildJobOutcome(BuildVerdict::NoCommits, pullRequestText: self::TEXT, stopCause: BuildStopCause::NoProgress);
+        $outcome = new BuildJobOutcome(
+            BuildVerdict::NoCommits,
+            pullRequestText: self::TEXT,
+            stopCause: BuildStopCause::NoProgress,
+        );
 
         self::assertNull($outcome->holdIn(new Rework([], null, '')));
     }
