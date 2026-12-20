@@ -36,7 +36,6 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[Group('persistence')]
@@ -69,9 +68,6 @@ final class PullRequestChecksTest extends KernelTestCase
     private MockClock $clock;
 
     private ArrayAdapter $listingPool;
-
-    // Kept past the callback that took it, so the other tick's lock is not given back when the callback ends.
-    private ?LockInterface $held = null;
 
     public function testEachOpenPullRequestsCompletedCheckIsRecordedWithItsPullRequestAndHead(): void
     {
@@ -290,7 +286,6 @@ final class PullRequestChecksTest extends KernelTestCase
             $other = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
             self::assertTrue($other->acquire(false));
             new WatcherLedger($ledger)->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $change, $run), null);
-            $this->held = $other;
 
             return new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200);
         });
