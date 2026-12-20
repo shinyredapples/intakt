@@ -73,11 +73,6 @@ final readonly class OtherProjectReferences
         return strlen($written) === strlen($visible) ? $open : null;
     }
 
-    private function leavesARunOpen(?string $before, string $written): bool
-    {
-        return null === $before || $this->sharesARun($before.$written);
-    }
-
     /**
      * @param list<string> $comments
      */
@@ -107,6 +102,11 @@ final readonly class OtherProjectReferences
         }
 
         return array_values(array_filter($references, static fn (?string $reference): bool => null !== $reference));
+    }
+
+    private function leavesARunOpen(?string $before, string $written): bool
+    {
+        return null === $before || $this->sharesARun($before.$written);
     }
 
     /**
