@@ -165,7 +165,7 @@ The selected lines go through the `Redactor` joined by newlines as one text. A p
 
 A private key block already open when the selected lines start gives no excerpt, because `CiLogExcerpt` withholds it. Any failure to read gives null, never a partial excerpt.
 
-The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `resultOf()` for each red look (issues #4672 and #4788; [Lanes](lanes.md#sending-red-ci-back)) and records the count and the excerpt, when there is one, in the same row; any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
+The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `resultOf()` for each red look an open blocker does not hold (issues #4672 and #4788; [Lanes](lanes.md#sending-red-ci-back)) and records the count and the excerpt, when there is one, in the same row; any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
 
 **Rerunning failed jobs** (issue #5324). `Plugin/Forge/Contract/FailedJobReruns::rerunFailedJobsOf(project, FailedCiRun)` asks the forge once to run the failed jobs of one run again; it throws `ForgeWriteFailed` and `ForgeRateLimited`. Its only caller is the lane's one rerun of a transient failure ([Lanes](lanes.md#rerunning-a-transient-failure-once)).
 
