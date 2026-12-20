@@ -107,9 +107,9 @@ final readonly class DeployGroupCleanup
     {
         $stat = $this->statOf($folder.'/stat');
 
-        // A process that exits between the listing and the read has no folder left and is gone; a folder whose status cannot be read is a process of unknown state.
+        // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed member to be gone.
         if (null === $stat) {
-            return is_dir($folder);
+            return is_dir($folder) || self::ESRCH !== ($this->signal)((int) basename($folder), 0);
         }
 
         if ($stat['group'] !== $group) {

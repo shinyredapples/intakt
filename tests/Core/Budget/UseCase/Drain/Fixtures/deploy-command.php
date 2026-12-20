@@ -104,7 +104,7 @@ if ('hide-a-live-child' === $mode) {
     exit(0);
 }
 
-// A process table of its own for the cleanup, with members the command writes before it exits: none, what a live process looks like, one whose status line cannot be read, a zombie alone, and a zombie next to a live process. For an unlistable table it writes nothing, so the folder does not exist.
+// A process table of its own for the cleanup, with members the command writes before it exits: none, what a live process looks like, one whose status line cannot be read, one listed without a folder, a zombie alone, and a zombie next to a live process. For an unlistable table it writes nothing, so the folder does not exist.
 if ('fake-members' === $mode) {
     if ('unlistable' === $arguments[3]) {
         exit(0);
@@ -112,6 +112,14 @@ if ('fake-members' === $mode) {
 
     if ('none' === $arguments[3]) {
         mkdir($arguments[2], 0777, true);
+
+        exit(0);
+    }
+
+    // A listed entry that is no folder stands for a live process whose metadata cannot be read.
+    if ('listed-without-folder' === $arguments[3]) {
+        mkdir($arguments[2], 0777, true);
+        touch($arguments[2].'/4242');
 
         exit(0);
     }

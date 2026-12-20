@@ -158,6 +158,18 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
     }
 
+    // The listed member has no folder to read while a signal-zero kill to it is refused, which forces the order of a live process whose metadata cannot be read next to a group kill that skipped it; a cleanup that takes a missing folder for a gone process ends succeeded.
+    public function testAListedMemberWithoutAReadableFolderIsNotTrustedAndEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'listed-without-folder'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-member-refused=4242'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
     // The live member vanishes only once the clock reaches the deadline, so the first scan that finds the group gone comes after it; a cleanup that starts a round after its last pause without a look at the clock ends succeeded.
     public function testAGroupFirstGoneAfterTheDeadlineEndsAsNotCleanedUp(): void
     {
