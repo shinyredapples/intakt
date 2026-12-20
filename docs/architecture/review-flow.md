@@ -344,7 +344,8 @@ A reviewer's later review of a change is shown only the delta from the head it l
 `Infrastructure/DeltaSinceReview::of(checkout, reviewed, commits)` makes the delta in the round's checkout through `HardenedGit`, each call bounded to 60 seconds. It returns `null`, and the reviewer gets the whole diff, when:
 
 - the reviewed head is not an ancestor of the head under review (`merge-base --is-ancestor`), as after a rebase;
-- merging the reviewed head with the round's base conflicts (`merge-tree --write-tree --no-messages`); that merged tree is the delta's old side, so what a merge of main brought in drops out;
+- the round's base and head share no history (`merge-base <base> <head>`); otherwise that merge base is the part of the base the head holds, so what main gained without a merge into the branch stays out of the delta;
+- merging the reviewed head with that merge base conflicts (`merge-tree --write-tree --no-messages`); that merged tree is the delta's old side, so what a merge of main brought in drops out;
 - a changed path is generated, vendored or a lock file (`Domain/FullReviewPaths`);
 - any git call fails, a lost commit included, or the round's identity cannot be read.
 
@@ -354,7 +355,7 @@ A delta shorter than the whole diff stays scoped, even when it is close in size.
 
 `ReviewerPrompt`, through `ReReviewMessages`, then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
 
-After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line lie outside every hunk of the delta as a P3. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
+After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line is not a line the delta adds (`Infrastructure/DiffAddedLines`) as a P3; a hunk's context lines count as untouched. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedReReviewTest.php` (`persistence` group, real git repositories), `tests/Core/Review/Infrastructure/DeltaSinceReviewTest.php`, `UntouchedAfterApprovalTest.php`, `ReviewerPromptReReviewTest.php`, `tests/Core/Review/Domain/ReReviewScopeTest.php` and `FullReviewPathsTest.php`.
 

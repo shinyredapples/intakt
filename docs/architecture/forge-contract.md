@@ -360,7 +360,7 @@ A head's stale check and round start share one read of the title and description
 
 An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
 
-When `IdentityField::TaskRevision` is among the changed fields owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+When `IdentityField::TaskRevision` is among the changed fields, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
 
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
 

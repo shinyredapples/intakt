@@ -15,7 +15,7 @@ use Intakt\Core\Review\Contract\Verdict;
 final readonly class UntouchedAfterApproval
 {
     public function __construct(
-        private DiffHunks $hunks = new DiffHunks(new DiffPaths()),
+        private DiffAddedLines $lines = new DiffAddedLines(new DiffPaths()),
     ) {
     }
 
@@ -25,9 +25,9 @@ final readonly class UntouchedAfterApproval
             return $verdict;
         }
 
-        $hunks = $this->hunks->in($brief->change->diff);
+        $added = $this->lines->in($brief->change->diff);
 
-        return $verdict->withFindings(array_map(fn (Finding $finding): Finding => $this->isNewP2OnUntouchedCode($finding, $hunks) ? $finding->withSeverity(Severity::P3) : $finding, $verdict->findings));
+        return $verdict->withFindings(array_map(fn (Finding $finding): Finding => $this->isNewP2OnUntouchedCode($finding, $added) ? $finding->withSeverity(Severity::P3) : $finding, $verdict->findings));
     }
 
     private function followsOwnApproval(?ScopedReReview $since): bool
@@ -35,16 +35,16 @@ final readonly class UntouchedAfterApproval
         return $since instanceof ScopedReReview && Decision::Approve === $since->earlier->verdict;
     }
 
-    // A repeat keeps the severity its open finding has, and a finding that names no line is not shown to be on untouched code, so both keep theirs.
+    // A repeat keeps the severity its open finding has, and a finding that names no line is not shown to be on untouched code, so both keep theirs. Only the lines the delta adds count as touched, because a hunk's context lines are approved code that only stands next to the change.
     /**
-     * @param list<array{string, int, int}> $hunks
+     * @param list<array{string, int}> $added
      */
-    private function isNewP2OnUntouchedCode(Finding $finding, array $hunks): bool
+    private function isNewP2OnUntouchedCode(Finding $finding, array $added): bool
     {
         if (Severity::P2 !== $finding->severity || $finding->repeat || null === $finding->file || null === $finding->line) {
             return false;
         }
 
-        return !array_any($hunks, static fn (array $hunk): bool => $hunk[0] === $finding->file && $finding->line >= $hunk[1] && $finding->line <= $hunk[2]);
+        return !in_array([$finding->file, $finding->line], $added, true);
     }
 }

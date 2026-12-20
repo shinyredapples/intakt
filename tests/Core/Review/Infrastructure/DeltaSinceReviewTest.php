@@ -55,6 +55,19 @@ final class DeltaSinceReviewTest extends TestCase
         self::assertStringNotContainsString('src/Shelf.php', $delta);
     }
 
+    public function testWhatMainGainedWithoutAMergeIntoTheHeadIsLeftOutOfTheDelta(): void
+    {
+        $this->repository->checkout('main');
+        $main = $this->repository->commitFile('src/Shelf.php', "shelf from main\n");
+        $this->repository->checkout('feature');
+        $head = $this->repository->commitFile('src/Cart.php', "cart\nreviewed\nsmall fix\n");
+
+        $delta = (string) $this->deltaTo($main, $head);
+
+        self::assertStringContainsString("+small fix\n", $delta);
+        self::assertStringNotContainsString('src/Shelf.php', $delta);
+    }
+
     public function testAHeadThatDoesNotDescendFromTheReviewedHeadHasNoDelta(): void
     {
         $this->repository->checkout('main');

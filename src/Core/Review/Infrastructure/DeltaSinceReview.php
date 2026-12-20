@@ -50,7 +50,8 @@ final readonly class DeltaSinceReview
             return null;
         }
 
-        $tree = $this->reviewedOnTheCurrentBase($checkout, $reviewed, $current->base);
+        $base = $this->baseInTheHead($checkout, $current);
+        $tree = null === $base ? null : $this->reviewedOnTheCurrentBase($checkout, $reviewed, $base);
         if (null === $tree || $this->paths->anyIn($this->changedPaths($checkout, $tree, $current->head))) {
             return null;
         }
@@ -62,6 +63,15 @@ final readonly class DeltaSinceReview
     private function isAncestor(string $checkout, CommitId $reviewed, CommitId $head): bool
     {
         return $this->run($this->hardened->call($checkout, 'merge-base', '--is-ancestor', $reviewed->hash, $head->hash), [0, 1])->isSuccessful();
+    }
+
+    // The part of the base the head holds, because main can move on without a merge into the branch, and what only main gained is no change the head made; null when they share no history.
+    private function baseInTheHead(string $checkout, CommitRange $current): ?CommitId
+    {
+        $found = $this->run($this->hardened->call($checkout, 'merge-base', $current->base->hash, $current->head->hash), [0, 1]);
+        $hash = $found->isSuccessful() ? trim($found->getOutput()) : '';
+
+        return '' === $hash ? null : new CommitId($hash);
     }
 
     // The reviewed head merged with the base the head under review stands on, so what a merge of main brought in is in both sides of the delta and drops out; null when that merge conflicts, because the delta then holds the conflict's resolution mixed with the work.

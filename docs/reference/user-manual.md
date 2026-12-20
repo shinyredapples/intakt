@@ -2759,13 +2759,13 @@ Intakt keeps a list of the findings of a change across its review rounds. Each n
 
 ### A re-review sees what changed
 
-The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in. It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
+The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged. It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
 
 A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
 
 The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
 
-After the reviewer's own approval, a new P2 it reports on a line the delta does not change is stored as a P3, so only a P1 reopens code it already approved; a repeat of an open finding, and a finding that names no file and line, keep their severity.
+After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeat of an open finding, and a finding that names no file and line, keep their severity.
 
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with (except `fixable_by` `builder`, which reads back as `developer`, below), so updating Intakt needs no step to convert them.
 

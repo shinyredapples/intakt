@@ -12,19 +12,15 @@ use Intakt\Core\Review\Domain\ReReviewScope;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\DeltaSinceReview;
-use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Symfony\Component\DependencyInjection\Attribute\Target;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
-use Symfony\Component\Serializer\SerializerInterface;
 
 // Scoped per reviewer, because each one last reviewed its own head and a reviewer that missed a round must still see what changed since (docs/design/05-architecture/07-reviews.md).
 final readonly class ScopedReReviews
 {
     public function __construct(
         private ReviewRounds $rounds,
-        #[Target('stored')]
-        private SerializerInterface $serializer,
+        private StoredVerdicts $verdicts,
         private DeltaSinceReview $delta = new DeltaSinceReview(),
     ) {
     }
@@ -69,16 +65,11 @@ final readonly class ScopedReReviews
     private function verdictOfRole(ReviewRound $round, string $role): ?Verdict
     {
         foreach ($round->reviewers() as $reviewer) {
-            $json = $reviewer->verdictJson();
+            $verdict = $reviewer->roleName() === $role ? $this->verdicts->ofReviewer($reviewer) : null;
 
-            if ($reviewer->roleName() !== $role || null === $json) {
-                continue;
+            if ($verdict instanceof Verdict) {
+                return $verdict->isFailedReview() ? null : $verdict;
             }
-
-            // Read as the reviewer's answer format, because a stored round holds the JSON that format defines.
-            $verdict = $this->serializer->deserialize($json, ReviewerAnswer::class, JsonEncoder::FORMAT)->toVerdict();
-
-            return $verdict->isFailedReview() ? null : $verdict;
         }
 
         return null;
