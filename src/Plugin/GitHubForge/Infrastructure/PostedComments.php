@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
@@ -33,7 +35,18 @@ final readonly class PostedComments
      */
     public function notYetPosted(PullRequestAddress $address, string $marker, array $comments): array
     {
-        return [] === $comments || $this->holdsMarker($address, $marker) ? [] : $comments;
+        return [] === $comments || $this->holdsOwn($address, static fn (string $body): bool => VerdictComments::endsWithMarker($body, $marker)) ? [] : $comments;
+    }
+
+    // The text compared too, because a publication that keeps its marker while its text changes (the review cycle hand-over at a new limit, issue #5293) must show its new text once, while a comment of the same text under the marker, one an earlier release posted included, still counts.
+    /**
+     * @param list<string> $comments
+     *
+     * @return list<string>
+     */
+    public function notYetShown(PullRequestAddress $address, string $marker, array $comments): array
+    {
+        return array_values(array_filter($comments, fn (string $comment): bool => !$this->holdsOwn($address, static fn (string $body): bool => VerdictComments::states($body, $comment, $marker))));
     }
 
     // Each marker read before the first post, which the caller's verdict lock allows, because no other delivery of the round posts meanwhile.
@@ -42,23 +55,26 @@ final readonly class PostedComments
      *
      * @return list<string>
      */
-    public function bodiesNotYetPosted(PullRequestAddress $address, array $byMarker): array
+    public function bodiesNotYetPosted(PullRequestAddress $address, array $byMarker, StatusPublication $publication = StatusPublication::Always): array
     {
         $bodies = [];
         foreach ($byMarker as $marker => $comments) {
-            foreach ($this->notYetPosted($address, $marker, $comments) as $comment) {
-                $bodies[] = $comment."\n\n".$marker;
+            foreach (StatusPublication::UnlessPublished === $publication ? $this->notYetShown($address, $marker, $comments) : $this->notYetPosted($address, $marker, $comments) as $comment) {
+                $bodies[] = VerdictComments::markedBody($comment, $marker);
             }
         }
 
         return $bodies;
     }
 
-    private function holdsMarker(PullRequestAddress $address, string $marker): bool
+    /**
+     * @param Closure(string): bool $matches
+     */
+    private function holdsOwn(PullRequestAddress $address, Closure $matches): bool
     {
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             $comments = $this->page($address, $page);
-            if (array_any($comments, fn (mixed $comment): bool => $this->isOwnCommentWith($comment, $marker))) {
+            if (array_any($comments, fn (mixed $comment): bool => $this->isOwnCommentWith($comment, $matches))) {
                 return true;
             }
 
@@ -93,16 +109,16 @@ final readonly class PostedComments
     }
 
     // Posted through this App, which GitHub alone sets, because anyone who learns the round's id can write its marker into a comment of their own; the marker only at the end, where the post puts it, so a finding that quotes another round's marker never counts.
-    private function isOwnCommentWith(mixed $comment, string $marker): bool
+    /**
+     * @param Closure(string): bool $matches
+     */
+    private function isOwnCommentWith(mixed $comment, Closure $matches): bool
     {
-        if (!is_array($comment) || !is_string($comment['body'] ?? null) || !VerdictComments::endsWithMarker($comment['body'], $marker)) {
+        if (!is_array($comment) || !is_string($comment['body'] ?? null) || !$matches($comment['body'])) {
             return false;
         }
 
-        $app = $comment['performed_via_github_app'] ?? null;
-        $id = is_array($app) ? ($app['id'] ?? null) : null;
-
-        return is_int($id) && (string) $id === $this->appId;
+        return ThisApp::made($comment, $this->appId);
     }
 
     private function bearer(): string

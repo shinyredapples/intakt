@@ -268,6 +268,54 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container compiled with the removed project file survived');
     }
 
+    public function testAHealthCheckDuringTheRebuildBootsNoConsoleAndTheStartStillCompletes(): void
+    {
+        $this->startEntrypoint(['PATH' => $this->healthCheckDuringTheWarmup().':'.$this->stubPrograms().':'.getenv('PATH')]);
+
+        $this->waitForTheServer();
+
+        self::assertSame("the health check during the warmup ended with 1\n", $this->healthChecksDuringTheWarmup());
+        self::assertFileDoesNotExist($this->callsFile().'.probe', 'the health check ran php or curl during the rebuild');
+        self::assertFileDoesNotExist($this->directory.'/var/booting');
+    }
+
+    public function testAHealthCheckDuringEitherDemoRebuildBootsNoConsoleAndTheStartStillCompletes(): void
+    {
+        $this->startEntrypoint(['PATH' => $this->healthCheckDuringTheWarmup().':'.$this->stubPrograms().':'.getenv('PATH'), 'INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
+
+        $this->waitForTheServer();
+
+        self::assertSame(str_repeat("the health check during the warmup ended with 1\n", 2), $this->healthChecksDuringTheWarmup());
+        self::assertFileDoesNotExist($this->callsFile().'.probe', 'the health check ran php or curl during a rebuild');
+        self::assertFileExists($this->directory.'/var/sample-ready');
+    }
+
+    public function testTheStartIsMarkedAsBuildingTheContainerUntilItsWarmupIsDone(): void
+    {
+        $this->startEntrypoint(['WARMUP_STATUS' => '1']);
+
+        $this->entrypoint->wait();
+
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertFileExists($this->directory.'/var/booting', 'the health check could boot the console during the rebuild');
+    }
+
+    public function testTheMarkOfTheRebuildIsGoneOnceTheStartHasBuiltTheContainer(): void
+    {
+        $this->startEntrypoint([]);
+
+        $this->waitForTheServer();
+
+        self::assertFileDoesNotExist($this->directory.'/var/booting');
+    }
+
+    public function testTheMarkOfTheRebuildIsGoneOnceTheDemoHasBuiltTheContainerAfterTheSeed(): void
+    {
+        $this->runTheDefaultDemo();
+
+        self::assertFileDoesNotExist($this->directory.'/var/booting');
+    }
+
     public function testAStartRemovesTheContainerCompiledIntoTheBuildDirectory(): void
     {
         new Filesystem()->dumpFile($this->directory.'/build/test/old-container', 'old');
@@ -1079,6 +1127,27 @@ final class EntrypointSampleSeedTest extends TestCase
         new Filesystem()->chmod($folder.'/sleep', 0755);
 
         return $folder;
+    }
+
+    // A stand-in php that runs the image's real health check at each cache:warmup, while the entrypoint rebuilds the container, as compose's health check every two seconds can, and notes its exit status; inside the check, php and curl are stand-ins that only note their call, so the test forces a check during the rebuild and sees whether it would have booted the console (#5285). Every other call goes to the usual stand-in.
+    private function healthCheckDuringTheWarmup(): string
+    {
+        $folder = $this->directory.'/during-warmup';
+        $probe = $this->directory.'/probe';
+        $filesystem = new Filesystem();
+        $filesystem->dumpFile($probe.'/php', "#!/bin/bash\necho \"php \$*\" >> \"\$CALLS.probe\"\n");
+        $filesystem->dumpFile($probe.'/curl', "#!/bin/bash\necho \"curl \$*\" >> \"\$CALLS.probe\"\n");
+        $filesystem->dumpFile($folder.'/php', "#!/bin/bash\nif [[ \$* == *cache:warmup* ]]; then\n    status=0\n    PATH=".escapeshellarg($probe).':$PATH bash '.escapeshellarg(dirname(__DIR__, 4).'/docker/healthcheck.sh')." >/dev/null 2>&1 || status=\$?\n    echo \"the health check during the warmup ended with \$status\" >> \"\$CALLS.during-warmup\"\nfi\nexec ".escapeshellarg($this->stubPrograms().'/php')." \"\$@\"\n");
+        $filesystem->chmod([$probe.'/php', $probe.'/curl', $folder.'/php'], 0755);
+
+        return $folder;
+    }
+
+    private function healthChecksDuringTheWarmup(): string
+    {
+        $checks = @file_get_contents($this->callsFile().'.during-warmup');
+
+        return is_string($checks) ? $checks : '';
     }
 
     // A stand-in sleep that notes each of the poll's one-second pauses and then pauses as the real one does, so a test can count the poll's passes.

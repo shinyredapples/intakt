@@ -12,7 +12,7 @@ Every slot write, its task's move and its charge to the `build_start` ledger sha
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
-The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing, and a head that conflicts with main leaves it before any CI read, back to the builder or with one notice. The watcher queues each pushed head.
 
 An admission step chooses heads under one lane lock (a confirmed blocker first, then finished CI, then a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer.
 
@@ -560,7 +560,7 @@ So the listing never locks an open change's entry, which a round start deletes b
 
 A failed delete is logged as an error and rethrown, so the listing's record rolls back and the next tick removes the entries again.
 
-**A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
+**A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` first asks whether the head conflicts with main ([A head that conflicts with main](#a-head-that-conflicts-with-main)). A conflicting head is `Conflicting` and reads no CI. Any other head has its CI read through the Forge contract `HeadChecks::ciStateOf()`, folded with `Domain\HeadLook::of()`.
 
 The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go; a queued or unfinished run is `Pending`; else `Finished`.
 
@@ -612,7 +612,7 @@ Nor is anything marked from runs of another workflow, runs listing no base, a ba
 
 A second green look marks nothing again. An unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 
-`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back).
+`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back), unless an open blocker [holds it](#holding-red-heads-for-an-open-blocker).
 
 That also frees the cap when a head an earlier look found green turns red on the same commit (a rerun, or a workflow that starts late). `Pending`, `NoRuns` and `Unread` keep the mark, because a running rerun or a failed read is no proof of red.
 
@@ -620,7 +620,7 @@ Both outcomes pass the look's number, so a red look that started earlier and wri
 
 **Which heads to take.** `Domain\ReviewAdmission::take(heads, now, freeSlots)` gets each queued head with its latest look (`Domain\LookedHead`) and returns at most `freeSlots` heads, writing nothing. It takes the `Finished` heads first, oldest `ci_finished_at` first (one without the mark counts as finished at `now`).
 
-Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
+Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns`, `Unread` and `Conflicting` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
 
 **Blockers first.** Built in issue #4883 (part 2 of #4880). Among the heads it would take, `take()` moves those whose `LookedHead::$blocker` is set to the front with a stable sort, so each group keeps the order above. The mark only orders: a blocker is taken only when finished or aged, within the free slots, and the cycle limit and the guarded choice below apply to it as to any head. The backups are ordered the same way.
 
@@ -733,7 +733,7 @@ Under the lane lock, `UseCase\AdmitToReviewLane\ReviewCycles::chooseWithCyclesLe
 
 From before the count until `chooseAllForReview()` commits, the step holds each candidate's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock `PublishVerdictHandler` holds). So no verdict is published between the count and the choice; Messenger retries a publication refused meanwhile. The lock is tried without waiting: a candidate whose publication is on the way leaves this turn's choice without a hand-over and stays due, so the next turn counts that verdict.
 
-The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over_at` under the guards of a choice (the shared `eligibility()`): the same id and `look_again_at` the turn read, not handed over, and the CI it was chosen on. In the same transaction (`atomically()`) it appends `review_cycles_handed_over` (project, change, head, `cause` `review_cycles`, `cycles`; [Ledger](ledger.md)) and, once the append succeeded, queues the [published hand-over](#the-published-hand-over).
+The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over_at` under the guards of a choice (the shared `eligibility()`): the same id and `look_again_at` the turn read, not handed over, and the CI it was chosen on. In the same transaction (`atomically()`) it appends `review_cycles_handed_over` (project, change, head, `cause` `review_cycles`, the completed `cycles` and, since issue #5292, the `limit` in force; [Ledger](ledger.md)) and, once the append succeeded, queues the [published hand-over](#the-published-hand-over).
 
 A head out of cycles leaves the choice whether or not its hand-over happened, so no turn starts a cycle past the limit: `ReviewLaneChoice::without()` keeps the number of slots, so the next backup fills the slot, and the head is not postponed as a pending one. A replaced head fails the guard and records nothing; a record the ledger refuses is logged and rolls the hand-over back, so the next turn tries again.
 
@@ -747,15 +747,29 @@ A busy lock starts nothing and hands nothing over: the head stays queued and due
 
 #### The published hand-over
 
-Built in issue #5261 (part 1 of #5230). So that a caller waiting on the head can act at once, both hand-overs above dispatch `Review/Contract/PublishReviewCyclesHandOver` (project, change, head, the configured limit) on the command bus right after the ledger append succeeded.
+Built in issue #5261 (part 1 of #5230). So that a caller waiting on the head can act at once, both hand-overs above dispatch `Review/Contract/PublishReviewCyclesHandOver` (project, change, head, the configured limit) on the command bus right after the ledger append succeeded. Since issue #5292 the handler no longer publishes the message's limit; the message keeps it, because messages already queued are stored with it.
 
 It is routed to the `async` transport (`config/packages/messenger.yaml`), so it is stored in the hand-over's transaction: a hand-over the guard or the ledger refused, which rolls back, queues nothing, and the forge write runs in a worker, outside the lane lock and the publication lock the count holds.
 
 `Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverHandler` publishes only where a verdict would be published (`PublishedReviews::arePublishedFor()`: a `reviewer-for-loop` project or a pull request handed to Intakt). It holds the change's publication lock (`ChangePublications::whileHeld()`, refused for Messenger to retry while busy).
 
-It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the configured limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
+**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::limitToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
 
-The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, so a redelivery finds the posted comment.
+A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
+
+A row from before #5292 has no `limit`: it publishes the limit an operator confirmed for its ledger event id in the container parameter `intakt.review.verified_cycle_limits` (`ReviewServices::VERIFIED_CYCLE_LIMITS`, empty by default). Without one, or with a confirmed value that is not an integer of at least 1 (a quoted `'4'` included), it writes nothing and logs a warning naming the event id and hand-over time to confirm.
+
+A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, and the warning says so: a limit confirmed afterwards is used only by a later delivery for the head, and none is sent by itself. Finding such a skipped hand-over again on a later pass is issue #5294.
+
+It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
+
+The token is `review-cycles-` and the SHA-256 of the JSON list of project, change and full head, as before issue #5292, so every claim of the head shares it, and the comment one the previous release posted carries it too.
+
+**A second claim on the same head.** Built in issue #5293 (part 3 of #5262). A head put back and handed over again at another limit (4, put back under 7, handed over under 5) gets one new comment stating that limit before its new status.
+
+The forge counts a hand-over comment as posted only when one of its own under the token's marker states the same text ([Forge contract](forge-contract.md#forge-writes)), because the marker alone would keep the comment at 4 beside a status and a record of 5.
+
+So a retry at 5 finds that comment and writes nothing, or only the missing status. A claim back at a limit an earlier comment states, one the previous release posted included, finds that comment; whatever limits came before (an unknown one included), a claim at a limit no comment states gets one.
 
 Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
 
@@ -763,9 +777,11 @@ A change that names no pull request (`ChangeNotFound`) is logged and dropped. No
 
 ### Sending red CI back
 
-Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, `LookAtQueuedHead` hands the head, the look's number and its `CiState` to `UseCase\LookAtQueuedHead\SendBackRedCi`, which takes a `Review/Contract/RedCiCause` from it (`CiCancelled` when `CiState::decidingState()` is `Cancelled`, else `CiFailed`), before admission picks any head, so no reviewer starts on red CI. It always sends the one-line failed-job count; the excerpt the workflow scan may allow is a later part of #4428.
+Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, and unless an open blocker [holds the head](#holding-red-heads-for-an-open-blocker), `LookAtQueuedHead` hands the head, the look's number and its `CiState` to `UseCase\LookAtQueuedHead\SendBackRedCi`, which takes a `Review/Contract/RedCiCause` from it (`CiCancelled` when `CiState::decidingState()` is `Cancelled`, else `CiFailed`), before admission picks any head, so no reviewer starts on red CI.
 
-It reads the count with the Forge contract `FailedJobs::countOf()` for the exact project, change and the look's `CiState`. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
+It always sends the failed-job count, and the redacted CI excerpt beside it only when the forge's workflow scan cleared the head (issue #4788).
+
+It reads both with one call of the Forge contract `FailedJobs::resultOf()` for the exact project, change and the look's `CiState`: a `FailedJobsResult` with the count and a `RedactedCiExcerpt` or null. The forge gives null whenever the scan refuses a workflow, cannot read one or fails, so those heads go back with the count alone. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
 
 Then it tries the change's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock every publication of the change holds) without waiting. While a publication holds it, the step logs that and the head stays queued and due, so the next turn counts that request for changes.
 
@@ -773,11 +789,62 @@ Held from the count read through the commit, the lock keeps a request for change
 
 In one transaction (`atomically()`) under that lock, `ReviewLaneHeads::sendBack(entry, look)` deletes the row only while it has the entry's id, `looks` still equals the look's number and it is not handed over, and the step appends `red_ci_sent_back` ([Ledger](ledger.md)). The row is `Review/Contract/RedCiSentBack` serialized: project, change, head, `failed_jobs`, `requests_before`, the change's published requests for changes (`ChangeRequests::publishedRequests()`) read in that transaction, and `cause`, `ci_cancelled` or `ci_failed` (a row written before #4792 has none and reads as `ci_failed`).
 
+A cleared head's row also holds `excerpt`, the failed step's name and its lines as the forge redacted them; a count-only row leaves the key out, as rows written before #4788 do.
+
 A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 
-The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs` and `Rework::$redCiCause`, and `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
+The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+
+### Holding red heads for an open blocker
+
+Built in issue #5167 (part 1 of #4884; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). After a `Failed` look records its mark, and before `SendBackRedCi`, `LookAtQueuedHead` asks `UseCase\LookAtQueuedHead\HoldForOpenBlocker` with the head and its `CiState`. When it answers true the look sends nothing back: the entry stays queued, `Failed` and due, so it holds no review slot, is never admitted and is looked at again on the next turn.
+
+It answers true only when all of these hold, read in this order:
+
+- `CiState::decidingState()` is `Failed`; a `Cancelled` head is never held and nothing is read.
+- `BlockerMarks::hasOpenBlockerBesides(project, change)`: another open pull request of the project carries the `blocker` label, and Intakt's own App applied it last ([Forge contract](forge-contract.md#open-blockers)); a label a person or another App applied, or one taken off since, holds nothing. The lane's own `blocker` column is not used, because the fix's entry leaves the queue when its round starts.
+- `CiGateEvidence::soleFailedGateOf(project, change, head)` is `MarkConfirmedBlocker::ADVISORY_GATE` (`audit`): every failure of the head's runs, older ones too, is a failed gate step naming only that gate ([Forge contract](forge-contract.md#failed-gates-of-an-exact-head)).
+
+`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound` or `ChangeIdEmpty` from either read is logged as a warning and answers false, so the head takes the ordinary path: a read that keeps failing never holds a head. The first hold of a head is logged at info and later looks at the same head at debug, remembered per process (a restart logs each held head once more), so a long-open blocker does not log every held head on every turn.
+
+The memory holds 1,000 heads; past that it forgets only the head looked at longest ago, so heads still held stay known.
+
+Once no other open pull request carries the label (the blocker merged or closed), the next look sends the head back as before. Asking CI to run again once the blocker merges is planned (part 2 of #4884).
+
+Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
+
+### A head that conflicts with main
+
+Built in issue #5323 (part 1 of #4421). A forge runs no pull request workflow on a pull request that conflicts with main, so waiting for that CI would hold the head for nothing. `LookAtQueuedHead` therefore hands each head, after `startLook()` and before any CI read, to `UseCase\LookAtQueuedHead\TakeConflictPath`.
+
+The step asks the Forge contract `HeadConflicts::conflictsAtHead()` about the exact queued head ([Forge contract](forge-contract.md)). A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ChangeIdEmpty`), GitHub's `mergeable` still `null` included, is logged as a warning and counts as no conflict, so the CI read decides as before.
+
+A pull request into another branch than the project's default branch never counts as conflicting, because GitHub's `mergeable` speaks of the pull request's own base and says nothing about main; its CI decides.
+
+A conflicting head is `Conflicting`, reads no CI and is never admitted, so the turn goes on with the other due heads and admits them as usual. A look without a number writes nothing. Otherwise the Build contract `IssueOfChange::issueOf()` picks the route:
+
+- A pull request a build of this install opened goes back to the builder for a merge of main (route `merge_main`). The work source already ranks its task as a merge of main ([Work intake](work-intake.md)).
+- Any other pull request gets one notice. `ConflictingFiles` reads main's head from `ProjectForgeBranches` and lists, through `ChangedFilesBetween`, the files both sides changed since they parted: the forge names no conflicting file, and a conflict lies only in a file both changed.
+
+The notice goes out through `GitHubForge/Contract/TaskComments::postOnce()` under the key `main-conflict-<head>`, so a retry never posts it twice. It names each file in a code span, with backticks and line breaks replaced.
+
+The notice stays within 60,000 characters, below GitHub's comment limit of 65,536: files beyond that are counted in a last line (`and <n> more, which this comment has no room for`), and the ledger row keeps every file. A file list the forge cannot give whole, or a post that fails, leaves the head queued and due, and the next turn tries again.
+
+Right before the post the step checks again: `ReviewLaneHeads::isLatestLook(entry, look)` must still match the row `sendBack()` would remove, `conflictsAtHead()` must still report a conflict at the same head, and `ConflictingFiles::isMainStillAt()` must find main at the commit the files were compared against (`ComparedFiles::$main`). A push to the pull request or to main during the comparison fails one of them, so the look posts nothing and leaves the queue alone: the entry stays due and a later look compares again.
+
+Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` removes the row (same id, same look count, not handed over) and the step appends `head_conflicts_with_main` (project, change, head, `route`, and `files` for a notice; [Ledger](ledger.md)). A head whose row the ledger already holds for that project, change and head appends nothing again, so a head the watcher queues again records its conflict once. A refused append rolls the removal back.
+
+Nothing reads `head_conflicts_with_main` yet. The registry-file merge, the Maintainer route and the dependency-bot wait of the [design](../design/05-architecture/08-merge.md#waiting-for-ci) are not built.
+
+Tests: `tests/Core/Lanes/UseCase/AdmitToReviewLane/ConflictPathTest.php`, on SQLite, with recorded GitHub runs, scripted forge answers and a controlled clock. A conflicting head due before a head that merges reads no CI and leaves the queue with its `merge_main` row, while the second head is admitted in the same turn.
+
+A notice over the limit lists what fits and counts the rest, and a push during the comparison, in the queue or on the forge, stops the post. `GitHubPullRequestBranchesTest` covers a pull request into another branch.
+
+Also there: a pull request no build opened gets one notice naming only the files both sides changed (a name holding backticks included); the same head queued again posts and records nothing more; a failed conflict read falls through to the CI read; a refused post or a cut-off file list leaves the head queued and due; a refused record leaves it queued, and the next turn records it once.
+
+`tests/Plugin/GitHubForge/GitHubPullRequestBranchesTest.php` covers the GitHub read: `mergeable` false is a conflict of that exact head, true is none, another head or a `null` answer fails the read, and a pull request of another repository is `ChangeNotFound` with nothing sent.
 
 ### A missed CI start
 
@@ -855,13 +922,16 @@ Tests, on SQLite:
 - Those look tests, and the admission and missed-start tests below, read no failed-job count (`UncountedFailedJobs`), so a red head stays queued there as a failed count read leaves it.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (recorded GitHub runs, a controlled clock, the install's ledger and `ChangeRequests`): a red head with a free slot leaves the queue with its count recorded and nothing admitted; with a cycle limit of 1, two red send-backs in a row still let a green head be chosen and the third hands the next green head over; the row records the requests for changes published before it.
 - Also there: an unreplaced cancelled run is sent back with the cause `ci_cancelled`, its pull request read after its CI; a head a push moved on, or whose pull request cannot be read, is not.
-- Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back.
+- Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back; a result with an excerpt records it beside the count, and one without leaves the row's `excerpt` key out.
 - Also in `RedCiSendBackTest.php`, with the real publication lock: a head whose verdict publication holds the lock stays queued with no record, and the next turn sends it back; a publication tried while the step reads the published requests is refused.
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php` (`persistence`) covers the tally: two send-backs count none, the third one, five count one, a published request for changes gives two free ones again, and another change or project counts none. With every row in one frozen instant, two send-backs before a published request for changes and one after it count one cycle, three before it count two, and a red-CI row that does not read counts none.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
 - Also in `AdmitToReviewLaneTest.php`, with a configured limit of 2: a head at or past the limit is handed over with cause `review_cycles` in the install's ledger and not chosen, one cycle below it is chosen; a backup fills the slot; an aged pending head at the limit is not postponed.
 - Also in `AdmitToReviewLaneTest.php`, with blocker detection scripted in the advisory case's shape (`ScriptedBlockerDetection`: main's audit fails, #4870's fix passes after it): an advisory blocker takes the only free slot ahead of an urgent head whose CI finished first, in the turn that marks it and on the next; a blocker at its cycle limit is handed over and the urgent head takes its slot; no free slot admits no blocker; a push that replaces a marked blocker starts unmarked.
+- `BlockerMarkingOnSqliteTest.php` also runs admission with three free slots over three red heads (#4872, #4873, #4874, in `recorded/others-red-on-the-audit.json`) while #4871 is open and labeled: heads failing only the audit stay queued with no `red_ci_sent_back` row.
+- There, one failing the tests beside it, or with a second job failing outside the gates, is sent back; all three go back on the turn after the label's pull request is no longer listed; a head's own label holds only the others; an unreadable listing sends them back with a warning.
+- `HoldForOpenBlockerTest.php` adds that a cancelled head reads nothing, another sole gate holds nothing, a rate-limited read of the marks or of the gate evidence sends the head back with a warning, and a head's first hold logs at info and the next at debug.
 - `BlockerMarkingOnSqliteTest.php` adds that a marked head is recorded and reported, again on a second green look, a half-written mark records nothing, and a write of the mark that SQLite refuses is logged and leaves the head unmarked.
 - `WatchPullRequestsHandlerTest.php` adds that a marked blocker starts its round before a head whose CI finished first.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
@@ -871,8 +941,13 @@ Tests, on SQLite:
 - Also there (issue #5261), with `QueuedCycleHandOvers` as the command bus: a new green head of a change out of cycles, on a pull request address, is handed over and its queued publication, delivered to the handler over `ScriptedGitHub`, writes exactly one comment and one `error` status.
 - Also there (issue #5291), counting the comment and the status GitHub stored apart after each pass: two deliveries of the same queued hand-over leave one of each after both passes; a first delivery whose status is refused leaves one comment and no status (one status attempt), and the second adds only the status.
 - Also there (issue #5261): a hand-over at or past the limit, at admission or at the start, queues one `PublishReviewCyclesHandOver` with the configured limit; a head with cycles left, a refused record (at admission or at the start) and a replacement pushed before the hand-over queue none.
-- `tests/Core/Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverTest.php`: the comment's one line and the status text, the configured limit in both places, a live project's pull request not handed to Intakt gets no write while a handed one does, a local branch is logged and writes nothing, and a busy publication lock refuses the publication for Messenger to retry.
+- Also there (issue #5292), on the install's SQLite ledger: six cycles completed under a limit of 4, then the setting changed to 7, record `cycles` 6 and `limit` 4 and publish `4 of 4`, one comment and one status after each of two passes.
+- `tests/Core/Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverTest.php`: the comment's one line and the status text, the recorded limit in both places, a live project's pull request not handed to Intakt gets no write while a handed one does, a local branch is logged and writes nothing, and a busy publication lock refuses the publication for Messenger to retry.
+- Also in `PublishReviewCyclesHandOverTest.php`, for a second claim on the same head (#5293): one new comment at the new limit before its status, a redelivery writing nothing, a delivery cut off after the comment getting only the status, an overlapping delivery refused and its retry leaving one new comment and one new status, a claim at the first limit keeping the first comment. `AdmitToReviewLaneTest.php` runs 4, put back under 7, then 5 through admission and publication.
+- Also there (issue #5293): after the upgrade, the previous release's comment at 7 (claims at 4 and 7 before its delivery) is not posted again, and a claim back at 4 gets a comment at 4; claims at 5 and 7 after one without a known limit each get their own comment.
 - Also there (issue #5291): a redelivery posts no second comment and no second status; one after a refused status posts only the status; a head already showing the status gets only the comment; an overlapping delivery, forced during the first one's pull request read, is refused (`PublicationBusy`) and its retry leaves one comment and one status; a `null` status row fails the delivery with no write.
+- Also there (issue #5292), with every claim recorded before the first delivery: a command queued at 4 publishes 7 once a newer cycle claim of the head recorded 7, and the second command adds nothing; a newer missed-CI claim of the head (also in another spelling of the pull request) suppresses the answer, one of another head, project or change does not; a cycle claim after a missed-CI one publishes its own limit.
+- Also there (issue #5292): a row without `limit` publishes its verified limit (4 of 4 though 6 cycles were completed), and without one, or with a recorded limit of 0, writes nothing and logs a warning naming the event; no claim writes nothing; the claim is read while the publication lock is held.
 - In the watcher's tick, `WatchPullRequestsHandlerTest::testAVerdictPublishedAfterTheAdmissionHandsTheHeadOverWhenItUsesTheLastCycle` forces that order: no round is queued or stored; `testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound` and `testAnAdmittedHeadWhoseVerdictIsBeingPublishedWaitsAndStartsOnALaterTick` cover the other two sides.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
 - Also in `AdmitToReviewLaneTest.php`, through `Contract\ReviewLaneAdmission` (recorded GitHub runs, a `MockClock`): a project's admission reads only its own heads' CI and leaves another project's due head unlooked; an admission of some changes leaves another change's due head unread and unchosen; a project without a due head reads no CI; a finished head comes before an aged pending one in the same call.

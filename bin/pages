@@ -6,6 +6,8 @@ declare(strict_types=1);
 use Intakt\Tests\JourneyPage\HighlightStatuses;
 use Intakt\Tests\JourneyPage\IssueStates;
 use Intakt\Tests\JourneyPage\MermaidTimeline;
+use Intakt\Tests\JourneyPage\PageLinks;
+use Intakt\Tests\JourneyPage\PageLinksFailed;
 use Symfony\Component\Process\Process;
 
 const USAGE = "usage: bin/pages <folder> [--recorded=<folder with the recorded API answers>]\n";
@@ -46,15 +48,77 @@ if (null === $folder) {
 
 $root = dirname(__DIR__);
 
-foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$recorded])]] as $command) {
-    $run = new Process([PHP_BINARY, $root.'/'.$command[0], ...array_slice($command, 1)]);
-    $run->setTimeout(timeout: null);
-    $run->run(static fn (string $type, string $output): int|false => fwrite(Process::ERR === $type ? STDERR : STDOUT, $output));
-
-    if (!$run->isSuccessful()) {
-        exit(1);
-    }
+// PHP writes through a stream URL such as file:///…/docs/pages, which realpath() below cannot resolve, so the source guard would miss it.
+if (str_contains($folder, '://')) {
+    fwrite(STDERR, $folder." is a stream URL: build into a plain folder path\n");
+    exit(1);
 }
+
+// A . or .. part could hide a symlink from is_link() until mkdir() normalizes the path, so the folder is named without them.
+$parts = array_values(array_filter(explode('/', $folder), static fn (string $part): bool => '' !== $part));
+
+if ('' === $folder || in_array('.', $parts, true) || in_array('..', $parts, true)) {
+    fwrite(STDERR, "'".$folder."' is empty or holds a . or .. part: name the folder without them\n");
+    exit(1);
+}
+
+// The root folder holds the sources, and a / that joins it to a source path would make the guard below read //.
+if ([] === $parts) {
+    fwrite(STDERR, "'".$folder."' names the root folder, which holds the sources: build into a folder below it\n");
+    exit(1);
+}
+
+// The canonical path of a folder that may not exist yet: the nearest existing parent resolved, the missing rest appended.
+$canonical = static function (string $path): string {
+    $missing = [];
+
+    while (false === ($real = realpath($path))) {
+        $missing[] = basename($path);
+        $parent = dirname($path);
+
+        if ($parent === $path) {
+            return $path;
+        }
+
+        $path = $parent;
+    }
+
+    $resolved = implode('/', [rtrim($real, '/'), ...array_reverse($missing)]);
+
+    return '' === $resolved ? '/' : $resolved;
+};
+$pagesSource = $canonical($root.'/docs/pages');
+$target = $canonical($folder);
+// A case-insensitive file system (macOS APFS) lets docs/Pages name docs/pages, and realpath() keeps the spelling given, so folders are compared by device and inode.
+$identity = static function (string $path): ?string {
+    $stat = @stat($path);
+
+    return false === $stat ? null : $stat['dev'].':'.$stat['ino'];
+};
+/** @return list<string> the identities of the path and of every existing folder above it */
+$within = static function (string $path) use ($identity): array {
+    $found = [];
+
+    do {
+        $found[] = $identity($path);
+        [$path, $above] = [dirname($path), $path];
+    } while ($path !== $above);
+
+    return array_values(array_filter($found, is_string(...)));
+};
+$pagesIdentity = $identity($pagesSource);
+
+// The site's pages carry versioned links, so building into the sources would overwrite the tracked pages with them.
+if ($target === $pagesSource || str_starts_with($target, $pagesSource.'/') || (null !== $pagesIdentity && in_array($pagesIdentity, $within($target), true))) {
+    fwrite(STDERR, $folder." is or lies inside docs/pages, whose sources the site would overwrite: build into another folder\n");
+    exit(1);
+}
+
+// A symlink anywhere on a destination path, the folder and every folder above it included, dangling or not, could lead the write to a source, so it is refused before anything is written.
+$refuse = static function (string $path, string $why): never {
+    fwrite(STDERR, $path.' '.$why."\n");
+    exit(1);
+};
 
 $readSource = static function (string $file): string {
     $content = @file_get_contents($file);
@@ -66,18 +130,6 @@ $readSource = static function (string $file): string {
 
     return $content;
 };
-
-// Without a readable recording no state is known, so the rows keep their written status and the page states no rule.
-$states = null === $recorded ? [] : new IssueStates()->openByNumber(substr($recorded, strlen('--recorded=')));
-$highlightsText = $readSource($root.'/docs/highlights.md');
-$journey = $readSource($root.'/docs/journey.md');
-$highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStatuses()->settled($highlightsText, $states), 2);
-// Pages serves the journey page at /journey/, so its drawings lie beside it, and its Jekyll does not render Mermaid.
-$files = [
-    'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
-    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it).
-    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
-];
 
 // Lists from the literal folder, not by glob, so brackets or stars in the checkout path are not read as a pattern.
 /** @return list<string> */
@@ -95,8 +147,36 @@ $listed = static function (string $folder, string $extension): array {
     return $found;
 };
 
+if (is_file($folder.'/index.md')) {
+    fwrite(STDERR, $folder."/index.md is left from the old layout and the front page replaces it: remove it or build into a fresh folder\n");
+    exit(1);
+}
+
+// The generators write docs/highlights.md, docs/journey.md and the drawings in docs/journey/, so a symlink there, dangling or not, or a hard link could lead them to write over a page source.
+$generated = [$root.'/docs/highlights.md', $root.'/docs/journey.md', $root.'/docs/journey'];
+
+foreach (is_dir($root.'/docs/journey') && !is_link($root.'/docs/journey') ? new FilesystemIterator($root.'/docs/journey', FilesystemIterator::SKIP_DOTS) : [] as $entry) {
+    if ('svg' === $entry->getExtension()) {
+        $generated[] = $entry->getPathname();
+    }
+}
+
+foreach ($generated as $output) {
+    if (is_link($output)) {
+        $refuse($output, 'is a symlink, which could lead bin/highlights or bin/journey to write over another file: make it a plain file or folder');
+    }
+
+    // A hard link shares its content with another name, so writing the output in place would change that file too, a page source among them.
+    $stat = @stat($output);
+
+    if (false !== $stat && !is_dir($output) && 1 < $stat['nlink']) {
+        $refuse($output, 'has another hard link, which bin/highlights or bin/journey would write over too: make it a file of its own');
+    }
+}
+
 // The front page, the other pages beside it and their assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
-$sources = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
+$pages = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
+$sources = $pages;
 
 if (is_dir($root.'/docs/pages/assets')) {
     // Walks every subfolder of assets/, so each file keeps its relative path under the site's assets/.
@@ -105,18 +185,101 @@ if (is_dir($root.'/docs/pages/assets')) {
     }
 }
 
+$site = [];
+
 foreach ($sources as $file) {
-    $files[substr($file, strlen($root.'/docs/pages/'))] = $readSource($file);
+    $site[substr($file, strlen($root.'/docs/pages/'))] = $readSource($file);
 }
+
+$links = new PageLinks($site);
+
+foreach ($pages as $page) {
+    $path = substr($page, strlen($root.'/docs/pages/'));
+
+    try {
+        $site[$path] = $links->versioned($site[$path]);
+    } catch (PageLinksFailed $failure) {
+        // Stops the build before anything is written: a page published with a plain link could be styled by a cached old file.
+        fwrite(STDERR, 'cannot version the links of '.$path.': '.$failure->getMessage()."\n");
+        exit(1);
+    }
+}
+
+$recordedStates = null === $recorded ? [] : [substr($recorded, strlen('--recorded=')).'/'.IssueStates::FILE];
+// Checked from the first part as given: from / for an absolute folder, else from the working directory.
+$top = str_starts_with($folder, '/') ? '' : null;
+$folderPaths = [];
+
+foreach ($parts as $part) {
+    $top = null === $top ? $part : $top.'/'.$part;
+    $folderPaths[] = $top;
+}
+
+$top ??= '';
+/**
+ * @param list<string> $paths the site paths to be written
+ * @param list<string> $read  the sources
+ */
+$guard = static function (array $paths, array $read) use ($folderPaths, $top, $folder, $target, $identity, $within, $refuse): void {
+    $prefixes = $folderPaths;
+
+    foreach ($paths as $path) {
+        $at = $top;
+
+        foreach (explode('/', $path) as $part) {
+            $at .= '/'.$part;
+            $prefixes[] = $at;
+        }
+    }
+
+    foreach (array_unique($prefixes) as $at) {
+        if (is_link($at)) {
+            $refuse($at, 'is a symlink, which could lead the write to a source of the site: build into a folder without symlinks');
+        }
+    }
+
+    // A source that is a symlink, or that resolves into the site, would read what the build writes, so the next build would publish it.
+    $targetIdentity = $identity($target);
+
+    foreach ($read as $source) {
+        $real = realpath($source);
+
+        if (is_link($source) || (false !== $real && ($real === $target || str_starts_with($real, $target.'/') || (null !== $targetIdentity && in_array($targetIdentity, $within($real), true))))) {
+            $refuse($source, 'is a symlink or lies inside '.$folder.', so the build would read what it writes: keep the sources out of the site');
+        }
+    }
+};
+// Checked before the generators run as well as after, so a refused folder costs no generator run and leaves docs/ as it was.
+$guard(['highlights/index.md', 'journey/index.md', ...array_keys($site), ...array_map(static fn (string $drawing): string => 'journey/'.basename($drawing), $listed($root.'/docs/journey', 'svg'))], [$root.'/docs/highlights.md', $root.'/docs/journey.md', ...$sources, ...$listed($root.'/docs/journey', 'svg'), ...$recordedStates]);
+
+foreach ([['bin/highlights'], ['bin/journey', ...(null === $recorded ? [] : [$recorded])]] as $command) {
+    $run = new Process([PHP_BINARY, $root.'/'.$command[0], ...array_slice($command, 1)]);
+    $run->setTimeout(timeout: null);
+    $run->run(static fn (string $type, string $output): int|false => fwrite(Process::ERR === $type ? STDERR : STDOUT, $output));
+
+    if (!$run->isSuccessful()) {
+        exit(1);
+    }
+}
+
+// Without a readable recording no state is known, so the rows keep their written status and the page states no rule.
+$states = null === $recorded ? [] : new IssueStates()->openByNumber(substr($recorded, strlen('--recorded=')));
+$highlightsText = $readSource($root.'/docs/highlights.md');
+$journey = $readSource($root.'/docs/journey.md');
+$highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStatuses()->settled($highlightsText, $states), 2);
+// Pages serves the journey page at /journey/, so its drawings lie beside it, and its Jekyll does not render Mermaid.
+$files = [
+    'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
+    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it).
+    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
+    ...$site,
+];
 
 foreach ($listed($root.'/docs/journey', 'svg') as $drawing) {
     $files['journey/'.basename($drawing)] = $readSource($drawing);
 }
 
-if (is_file($folder.'/index.md')) {
-    fwrite(STDERR, $folder."/index.md is left from the old layout and the front page replaces it: remove it or build into a fresh folder\n");
-    exit(1);
-}
+$guard(array_keys($files), [$root.'/docs/highlights.md', $root.'/docs/journey.md', ...$sources, ...$listed($root.'/docs/journey', 'svg'), ...$recordedStates]);
 
 $changed = array_filter($files, static fn (string $content, string $path): bool => !is_file($folder.'/'.$path) || file_get_contents($folder.'/'.$path) !== $content, ARRAY_FILTER_USE_BOTH);
 
@@ -132,8 +295,12 @@ foreach (array_unique(array_map(dirname(...), array_keys($changed))) as $subfold
     }
 }
 
+// Each file is written beside its place and renamed over it, so a hard link there (to a source or another site file) is replaced, never written through.
 foreach ($changed as $path => $content) {
-    if (false === @file_put_contents($folder.'/'.$path, $content)) {
+    $temporary = dirname($folder.'/'.$path).'/.pages-'.bin2hex(random_bytes(6));
+
+    if (false === @file_put_contents($temporary, $content) || !@rename($temporary, $folder.'/'.$path)) {
+        @unlink($temporary);
         fwrite(STDERR, 'cannot write '.$folder.'/'.$path."\n");
         exit(1);
     }

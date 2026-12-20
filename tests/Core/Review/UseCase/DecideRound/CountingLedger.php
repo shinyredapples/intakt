@@ -86,6 +86,12 @@ final class CountingLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return $this->ledger->readOfKindAfter($kind, $after, $limit);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->ledger->readMentioning($texts);

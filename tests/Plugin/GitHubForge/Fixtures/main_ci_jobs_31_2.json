@@ -1,0 +1,8 @@
+{
+ "total_count": 3,
+ "jobs": [
+  {"id": 701, "run_id": 31, "run_attempt": 2, "name": "ref", "status": "completed", "conclusion": "success", "started_at": "2026-11-02T09:00:04Z", "completed_at": "2026-11-02T09:00:20Z", "steps": []},
+  {"id": 702, "run_id": 31, "run_attempt": 2, "name": "main", "status": "completed", "conclusion": "success", "started_at": "2026-11-02T09:00:22Z", "completed_at": "2026-11-02T09:01:40Z", "steps": []},
+  {"id": 703, "run_id": 31, "run_attempt": 2, "name": "check", "status": "completed", "conclusion": "success", "started_at": "2026-11-02T09:01:45Z", "completed_at": "2026-11-02T09:26:20Z", "steps": []}
+ ]
+}

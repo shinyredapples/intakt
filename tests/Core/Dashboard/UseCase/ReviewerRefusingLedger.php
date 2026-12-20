@@ -71,6 +71,11 @@ final readonly class ReviewerRefusingLedger implements Ledger
         return $this->inner->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return $this->inner->readOfKindAfter($kind, $after, $limit);
+    }
+
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->inner->readMentioning($texts);

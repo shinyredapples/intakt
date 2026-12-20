@@ -298,7 +298,7 @@ final readonly class ReviewJob
                 JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
             };
         } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
-            throw $this->afterAnAccountError($request, $result->output, $failure);
+            throw $this->afterAnAccountError($request, $result, $failure);
         }
     }
 
@@ -372,15 +372,20 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more.
-    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more; the CLI's refresh refused by the job's egress counts as that expiry before any message, because only the orchestrator may refresh.
+    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobResult $result, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
     {
+        // The login's provider alone, because the request takes a login only of its model's provider.
         $login = $request->login;
-        if (Provider::Codex !== $request->model->provider || !$login instanceof AccountLogin) {
+        if (Provider::Codex !== $login?->account->provider) {
             return $failure;
         }
 
-        $errors = ReviewJobAnswer::codexErrorsIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+        $errors = ReviewJobAnswer::codexErrorsIn($result->output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+
+        if ($result->refusedATunnelTo($this->accountErrors->refreshTarget())) {
+            return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
+        }
 
         return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
     }

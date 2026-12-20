@@ -85,6 +85,12 @@ final class BeforeEachReadMentioning implements Ledger
     }
 
     #[Override]
+    public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
+    {
+        return $this->inner->readOfKindAfter($kind, $after, $limit);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         ($this->other)(++$this->reads);

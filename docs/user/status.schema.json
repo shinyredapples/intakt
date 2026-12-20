@@ -37,7 +37,7 @@
             "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "mark", "lanes", "guard_decisions", "waiting_for_owner", "needs_you", "last_outcomes"],
+                "required": ["name", "mark", "lanes", "guard_decisions", "waiting_for_owner", "needs_you", "last_outcomes", "main_checks"],
                 "properties": {
                     "name": {"type": "string", "minLength": 1},
                     "mark": {"$ref": "#/definitions/mark"},
@@ -185,6 +185,22 @@
                                 "end": {"description": "judged, judging_failed for a judging that failed for good, or no_outcome_in_time for a round neither judged nor failed in its judging at its upper wait; decision and judged_at are null unless judged.", "enum": ["judged", "judging_failed", "no_outcome_in_time"]},
                                 "decision": {"enum": ["approve", "changes", "blocked", null]},
                                 "judged_at": {"oneOf": [{"$ref": "#/definitions/moment"}, {"type": "null"}]}
+                            }
+                        }
+                    },
+                    "main_checks": {
+                        "description": "How long the check job of the CI workflow ran on the main branch's last runs, as the watcher recorded them, newest first by when the job completed, at most ten; a run whose check job was skipped is left out, and the list is empty before the watcher recorded any.",
+                        "type": "array",
+                        "maxItems": 10,
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["run", "attempt", "completed_at", "seconds"],
+                            "properties": {
+                                "run": {"description": "The forge's id of the CI run.", "type": "integer", "minimum": 1},
+                                "attempt": {"description": "The attempt of the run, counted from 1.", "type": "integer", "minimum": 1},
+                                "completed_at": {"$ref": "#/definitions/moment"},
+                                "seconds": {"description": "Whole seconds from the job's start to its end.", "type": "integer", "minimum": 0}
                             }
                         }
                     }

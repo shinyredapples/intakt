@@ -16,7 +16,10 @@ use JsonException;
 // Shared by the failed-job count and the gate evidence, because both must pick the same runs of one head and the jobs of the same attempt.
 final readonly class GitHubCiJobs
 {
-    private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+    // Conclusions that are no failure of the gates' evidence; a cancel is left out, because a cancelled run, job or suite is a failure the gates did not name.
+    public const array NO_FAILURE = ['success', 'neutral', 'skipped'];
+    // The failed-job count also passes a cancel, because a cancelled job holds no failure to read.
+    private const array PASSED = [...self::NO_FAILURE, 'cancelled'];
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
     private const array NESTED_LISTS = ['pull_requests', 'steps'];
 
@@ -38,6 +41,28 @@ final readonly class GitHubCiJobs
         $number = $this->pullRequestNumberIn($repository, $change);
 
         return array_values(array_filter($this->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    // Every run at the head, whichever pull request it lists, because the check suites at a commit are shared by every pull request with that head.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function runsAt(RepositoryAddress $repository, CommitId $head): array
+    {
+        return $this->runsOf($repository, $head, []);
+    }
+
+    // Every suite listed at the head, each row as GitHub gave it, because the suites at a commit are shared by every pull request with that head and the caller checks every row, a repeated one too.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function suitesAt(RepositoryAddress $repository, CommitId $head): array
+    {
+        return $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
@@ -109,18 +134,8 @@ final readonly class GitHubCiJobs
         $id = $this->idOf($run);
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
-        $attempt = $this->positive($run, 'run_attempt');
-        foreach ($jobs as $job) {
-            if ($id !== $this->positive($job, 'run_id')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
-            }
-            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
-            if ($attempt !== $this->positive($job, 'run_attempt')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
-            }
-        }
 
-        return $jobs;
+        return $this->ofAttempt($jobs, $id, $this->positive($run, 'run_attempt'));
     }
 
     // The file the run was started from, because a workflow's display name and ID say nothing about which file a head's workflow came from.
@@ -164,6 +179,32 @@ final readonly class GitHubCiJobs
     public function jobsOf(RepositoryAddress $repository, int $run): array
     {
         return $this->listed($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+    }
+
+    // The first page alone, because a branch's history always pages and only its newest runs are read.
+    /**
+     * @param array<string, int|string> $query
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function firstPageOfRuns(string $path, array $query): array
+    {
+        $read = $this->calls->read($path, $query);
+
+        return $this->entriesOf($this->decoded($read->body), $read->body, 'workflow_runs');
+    }
+
+    // The jobs of one exact attempt, because a rerun started after the run was listed must not lend its jobs to the attempt asked for.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function jobsOfAttempt(RepositoryAddress $repository, int $run, int $attempt): array
+    {
+        return $this->ofAttempt($this->listed($repository->path().'/actions/runs/'.$run.'/attempts/'.$attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs'), $run, $attempt);
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -220,17 +261,14 @@ final readonly class GitHubCiJobs
     {
         $read = $this->calls->read($path, $query);
         $answer = $this->decoded($read->body);
-        $entries = $answer[$key] ?? null;
-        if (!is_array($entries) || !array_is_list($entries) || !$this->listsAreArrays($read->body, $key)) {
-            throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
-        }
+        $entries = $this->entriesOf($answer, $read->body, $key);
 
         // A read from the first page alone would leave failed jobs out, so a listing GitHub pages is no read.
         if ($read->hasNextPage || (is_int($answer['total_count'] ?? null) && $answer['total_count'] > count($entries))) {
             throw new ForgeReadFailed(sprintf('GitHub listed more "%s" than one page for one head.', $key));
         }
 
-        return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
+        return $entries;
     }
 
     /**
@@ -248,6 +286,23 @@ final readonly class GitHubCiJobs
 
         // `[]` decodes to the same empty array as `{}`, so only the answer's first character tells a listing object from a list.
         return is_array($answer) && str_starts_with(ltrim($body), '{') ? $answer : throw new ForgeReadFailed('GitHub answered a CI read with something other than an object.');
+    }
+
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function entriesOf(array $answer, string $body, string $key): array
+    {
+        $entries = $answer[$key] ?? null;
+        if (!is_array($entries) || !array_is_list($entries) || !$this->listsAreArrays($body, $key)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
+        }
+
+        return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
     }
 
     // Associative decoding turns `{"0":{}}` and `{}` into lists, so the object form is told apart on a second decode.
@@ -302,6 +357,28 @@ final readonly class GitHubCiJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @param list<array<mixed>> $jobs
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function ofAttempt(array $jobs, int $id, int $attempt): array
+    {
+        foreach ($jobs as $job) {
+            if ($id !== $this->positive($job, 'run_id')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
+            }
+            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
+            if ($attempt !== $this->positive($job, 'run_attempt')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
+            }
+        }
+
+        return $jobs;
     }
 
     // Newest by creation, and by run number within one second, because GitHub gives creation times in whole seconds.
