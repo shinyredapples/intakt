@@ -8,6 +8,8 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RouteLoads
 {
+    private const string CHANGED = 'Routes %s differ between the load the kernel\'s boot made and the one the gate made again, so the gate cannot judge a collection that changes between loads: register the same routes, with the same values, on every load.';
+
     private const string DIFFERS = 'The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
 
     /**
@@ -28,8 +30,8 @@ final readonly class RouteLoads
             'lost' => array_values(array_diff($this->both($plain['lost'], $followed['lost']), $this->both($plain['lostAnywhere'], $followed['lostAnywhere']))),
             'lostAnywhere' => $this->both($plain['lostAnywhere'], $followed['lostAnywhere']),
             'unobserved' => $this->both($plain['unobserved'], $followed['unobserved']),
-            'changed' => $this->both($plain['changed'], $followed['changed']),
             'differs' => $plain['loaded'] === $followed['loaded'] ? [] : [self::DIFFERS],
+            'changed' => $this->changedIn($this->both($plain['changed'], $followed['changed'])),
         ];
     }
 
@@ -51,5 +53,16 @@ final readonly class RouteLoads
     private function both(array $plain, array $followed): array
     {
         return array_values(array_unique([...$plain, ...$followed]));
+    }
+
+    /**
+     * @param list<string> $names
+     *
+     * @return list<string>
+     */
+    private function changedIn(array $names): array
+    {
+        // Because the gate judges the boot's collection by what the reload recorded, one finding names every route that differs between them.
+        return [] === $names ? [] : [sprintf(self::CHANGED, implode(', ', array_map(static fn (string $name): string => '"'.$name.'"', $names)))];
     }
 }

@@ -487,8 +487,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
     private const string NO_SERVICE_LIST = 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
 
-    private const string CHANGED = 'Routes %s differ between the load the kernel\'s boot made and the one the gate made again, so the gate cannot judge a collection that changes between loads: register the same routes, with the same values, on every load.';
-
     private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
 
     public function name(): string
@@ -695,9 +693,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         // Because a loader that moved or copied the route out of its place may have put it under any name, such a finding names no rename that would clear it.
         $lostAnywhere = array_map(static fn (string $name): string => sprintf('Route "%s" may replace an attribute route whose final name the gate cannot tell, because a loader moved or copied that route out of the place the gate follows it by, so a config route under any name may stand in for it. Import the class with the "attribute" type and keep its routes where the import puts them, or remove the route from config.', $name), $loaded['lostAnywhere']);
 
-        $changed = [] === $loaded['changed'] ? [] : [sprintf(self::CHANGED, implode(', ', array_map(static fn (string $name): string => '"'.$name.'"', $loaded['changed'])))];
-
-        return [...new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['replaced'])->findingsIn($routes), ...$lost, ...$lostAnywhere, ...$unobserved, ...$loaded['differs'], ...$changed];
+        return [...new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['replaced'])->findingsIn($routes), ...$lost, ...$lostAnywhere, ...$unobserved, ...$loaded['differs'], ...$loaded['changed']];
     }
 
     /**

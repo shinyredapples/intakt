@@ -519,7 +519,7 @@ Any difference fails the gate, with one finding that names every differing route
 Routes "x", "y" differ between the load the kernel's boot made and the one the gate made again, so the gate cannot judge a collection that changes between loads: register the same routes, with the same values, on every load.
 ```
 
-The answer's `changed` list carries those names, and `Routing\RouteLoads::merged()` joins the lists of both loads.
+The answer's `changed` list carries those names, and `Routing\RouteLoads::merged()` joins the lists of both loads into that one finding.
 
 The gate runs this hook twice, in a plain load and a following load (the hook's second name, `plain` or `follow`). The plain load records the routes and checks them by recorded name alone, as the gate did before final names.
 

@@ -141,14 +141,6 @@ final readonly class BootedConsole
         }
     }
 
-    // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard, and the place PHP adds after it is a machine path, so it is cut.
-    private function redeclarationIn(ProcessResult $result): string
-    {
-        $found = preg_match('/Fatal error: +(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', $result->errors."\n".$result->output, $error);
-
-        return 1 === $found ? ': '.$error[1] : '';
-    }
-
     /**
      * @param list<string> $arguments
      */
@@ -195,6 +187,14 @@ final readonly class BootedConsole
     {
         // Because a warmed prod container is never compiled again, it can hold routes the tree no longer has; each run builds the kernel in a cache of its own.
         return ['APP_CACHE_DIR' => $this->cache->path, 'APP_BUILD_DIR' => $this->cache->path, 'APP_DEBUG' => false, 'SHELL_VERBOSITY' => false];
+    }
+
+    // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard, and the place PHP adds after it is a machine path, so it is cut.
+    private function redeclarationIn(ProcessResult $result): string
+    {
+        $found = preg_match('/Fatal error: +(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', $result->errors."\n".$result->output, $error);
+
+        return 1 === $found ? ': '.$error[1] : '';
     }
 
     private function decoded(string $json): mixed
