@@ -11,7 +11,8 @@ final readonly class MarkdownVisibleText
     private const string AUTOLINK_OR_TAG = '/\G(?:<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^<>\x00-\x20]*>'
         .'|<[A-Za-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>'
         .'|<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"\'=<>`]+|\'[^\']*\'|"[^"]*"))?)*\s*\/?>'
-        .'|<\/[A-Za-z][A-Za-z0-9-]*\s*>)/';
+        .'|<\/[A-Za-z][A-Za-z0-9-]*\s*>'
+        .'|<\?.*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[.*?\]\]>)/s';
 
     // Because GitHub links nothing in a code span or an HTML comment, both are blanked, keeping the line breaks so every line keeps its number.
     /**
@@ -58,7 +59,7 @@ final readonly class MarkdownVisibleText
             return $this->commentAt($text, $position);
         }
 
-        // Because CommonMark reads an autolink or an HTML tag before a code span that opens inside it, a backtick there is text and its contents stay visible.
+        // Because CommonMark reads an autolink or raw HTML (a tag, a processing instruction, a declaration, a CDATA section) before a code span that opens inside it, a backtick there is text and its contents stay visible.
         if ('<' === $text[$position] && 1 === preg_match(self::AUTOLINK_OR_TAG, $text, $match, 0, $position)) {
             return [$match[0], $position + strlen($match[0]), null];
         }

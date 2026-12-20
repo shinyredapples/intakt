@@ -11,8 +11,10 @@ final readonly class MarkdownProse
     // Because GFM ends inline content at a heading, a setext underline, a thematic break and an HTML block start, a code span never reaches into or out of such a line.
     private const array LINES_OF_THEIR_OWN = [MarkdownLineKinds::HEADING, MarkdownLineKinds::THEMATIC_BREAK, '/^ {0,3}(?:=+|-+)[ \t]*$/', '/^ {0,3}<[A-Za-z\/!?]/'];
 
-    // Because GitHub splits a table row into cells before it reads code spans, a line with an unescaped "|" is read cell by cell.
+    // Because GitHub splits a table row into cells before it reads code spans, a table row is read cell by cell at its unescaped "|".
     private const string CELL_EDGE = '/(?<!\\\\)\|/';
+
+    private const string DELIMITER_ROW = '/^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/';
 
     public function __construct(
         private MarkdownCodeBlocks $codeBlocks,
@@ -79,7 +81,7 @@ final readonly class MarkdownProse
         $tableRows = $this->tableRows($lines);
 
         foreach ($lines as $number => $line) {
-            [$inBlock, $ownLine, $cells] = $this->lineAfter($line, $html);
+            [$inBlock, $ownLine, $cells] = $this->lineAfter($line, $html, $tableRows[$number]);
 
             // Because a code span never reaches past its block, a blank line, a new block, a line of its own, a table row or the line after one ends the text it may span.
             if (!$inBlock && ($ownLine || $tableRows[$number] || $afterOwnLine || $this->startsABlock($line))) {
@@ -129,7 +131,7 @@ final readonly class MarkdownProse
         return [$position, MarkdownLineKind::Code === $position->kind ? MarkdownHtmlBlock::outside() : MarkdownHtmlBlock::outside()->after($line)];
     }
 
-    // Because GFM reads every line after a table row up to a blank line as a row of its own, even one without "|", no code span spans two of them; a line the pattern cannot read counts as a row.
+    // Because GFM opens a table only at a header row followed by a delimiter row with as many cells, and then reads every line up to a blank line as a row of its own, even one without "|", no code span spans two of them; a "|" outside a table is text.
     /**
      * @param array<int, string> $lines
      *
@@ -139,25 +141,50 @@ final readonly class MarkdownProse
     {
         $rows = [];
         $inTable = false;
+        $numbers = array_keys($lines);
 
-        foreach ($lines as $number => $line) {
-            $inTable = '' !== trim($line) && ($inTable || 0 !== preg_match(self::CELL_EDGE, $line));
+        foreach ($numbers as $index => $number) {
+            $line = $lines[$number];
+            $next = $numbers[$index + 1] ?? null;
+            $inTable = '' !== trim($line) && ($inTable || (null !== $next && $this->opensATable($line, $lines[$next])));
             $rows[$number] = $inTable;
         }
 
         return $rows;
     }
 
+    // Because a line no pattern can read may open a table, a failed match counts as one.
+    private function opensATable(string $header, string $delimiter): bool
+    {
+        if (!str_contains($delimiter, '|')) {
+            return false;
+        }
+
+        $matches = preg_match(self::DELIMITER_ROW, $delimiter);
+        $headerCells = $this->cellCount($header);
+        $delimiterCells = $this->cellCount($delimiter);
+
+        return 1 === $matches && $headerCells === $delimiterCells || false === $matches || null === $headerCells || null === $delimiterCells;
+    }
+
+    private function cellCount(string $row): ?int
+    {
+        $inner = preg_replace(['/^[ \t]*\|/', '/(?<!\\\\)\|[ \t]*$/'], '', $row);
+        $cells = null === $inner ? false : preg_split(self::CELL_EDGE, $inner);
+
+        return false === $cells ? null : count($cells);
+    }
+
     /**
      * @return array{bool, bool, list<string>}
      */
-    private function lineAfter(string $line, MarkdownHtmlBlock $html): array
+    private function lineAfter(string $line, MarkdownHtmlBlock $html, bool $tableRow): array
     {
         if ($html->holds($line)) {
             return [true, false, $this->readable($line, [$line], $html)];
         }
 
-        [$ownLine, $cells] = $this->blockOf($line);
+        [$ownLine, $cells] = $this->blockOf($line, $tableRow);
 
         return [false, $ownLine, $this->readable($line, $cells, $html->after($line))];
     }
@@ -177,13 +204,13 @@ final readonly class MarkdownProse
     /**
      * @return array{bool, list<string>}
      */
-    private function blockOf(string $line): array
+    private function blockOf(string $line, bool $tableRow): array
     {
         if (MarkdownHtmlBlock::startsAt($line)) {
             return [true, [$line]];
         }
 
-        $cells = $this->cellsOf($line);
+        $cells = $tableRow ? $this->cellsOf($line) : [$line];
 
         return [[$line] !== $cells || $this->isALineOfItsOwn($line), $cells];
     }

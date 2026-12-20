@@ -230,6 +230,9 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'an HTML tag inside a code span' => ["fix: round half up\n\nSee `<span title=\"` and `symfony/ai#12`"];
         yield 'a code span after an autolink holding a backtick' => ['fix: <https://example.org/a`b> `owner/repo#12`'];
         yield 'a code span after an HTML tag holding a backtick' => ['fix: <span title="a`b"> `owner/repo#12` </span>'];
+        yield 'a code span after a code span holding a pipe outside a table' => ['fix: `a|b` `owner/repo#12`'];
+        yield 'a code span after a processing instruction holding a backtick' => ['fix: <?a`b?> `owner/repo#12`'];
+        yield 'a code span across pipes whose delimiter row has fewer cells' => ["fix: round half up\n\n| a | `b |\n|---|\n| symfony/ai#12 | `c |"];
     }
 
     #[DataProvider('stillLinkedOtherProjectReferences')]
@@ -282,6 +285,12 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after a double-quoted HTML attribute holding a backtick' => ["fix: round half up\n\nSee <span title=\"`\"> symfony/ai#12`"];
         yield 'after an email autolink holding a backtick' => ["fix: round half up\n\nSee <a`b@example.com> symfony/ai#12 `c`"];
         yield 'after a single-quoted HTML attribute holding a backtick' => ["fix: round half up\n\nSee <i title='`'> symfony/ai#12 `x"];
+        yield 'after a processing instruction holding a backtick' => ["fix: round half up\n\nSee <?a`b?> symfony/ai#12 `c`"];
+        yield 'after a declaration holding a backtick' => ["fix: round half up\n\nSee <!DOCTYPE a`b> symfony/ai#12 `c`"];
+        yield 'after a CDATA section holding a backtick' => ["fix: round half up\n\nSee <![CDATA[a`b]]> symfony/ai#12 `c`"];
+        yield 'after a code span holding a pipe outside a table' => ['fix: `a|b` symfony/ai#12 and `more`'];
+        yield 'after an autolink holding a pipe outside a table' => ['fix: <urn:a|b`c> symfony/ai#12 and `more`'];
+        yield 'after an HTML attribute holding a pipe outside a table' => ['fix: <span title="a|b`c"></span> symfony/ai#12 and `more`'];
     }
 
     #[DataProvider('referencesSharingATokenWithAnAddress')]
