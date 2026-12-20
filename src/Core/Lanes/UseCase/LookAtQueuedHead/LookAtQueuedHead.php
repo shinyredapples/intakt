@@ -35,6 +35,7 @@ final readonly class LookAtQueuedHead
         private SendBackRedCi $sendBack,
         private ChangeHeads $changes,
         private MarkConfirmedBlocker $blockers,
+        private HoldForOpenBlocker $holds,
         private TakeConflictPath $conflictPath,
     ) {
     }
@@ -158,10 +159,14 @@ final readonly class LookAtQueuedHead
         return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
-    // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.
+    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due, so the next look decides again and sends it back once the blocker is no longer open.
     private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): void
     {
         $this->heads->recordFailed($queued, $number);
+        if (($this->holds)($queued, $ci)) {
+            return;
+        }
+
         ($this->sendBack)($queued, $number, $ci);
     }
 }

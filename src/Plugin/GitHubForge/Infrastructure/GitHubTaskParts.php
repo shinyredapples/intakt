@@ -213,10 +213,7 @@ final readonly class GitHubTaskParts implements TaskParts
      */
     private function byThisApp(array $issue): bool
     {
-        $app = $issue['performed_via_github_app'] ?? null;
-        $id = is_array($app) ? ($app['id'] ?? null) : null;
-
-        return is_int($id) && (string) $id === $this->appId;
+        return ThisApp::made($issue, $this->appId);
     }
 
     // Kept before the answer is checked for the marker, because GitHub may have stored a part whose answer lacks it, and the next run must check that issue instead of filing the part again.
