@@ -227,7 +227,7 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'backticks after a less-than sign that opens no tag' => ["fix: round half up\n\nSee a <b `symfony/ai#12`"];
         yield 'in the query of an autolink holding backticks' => ['fix: see <https://localhost/?q=`abc`&token=private/repo@deadbeef>'];
         yield 'in the query of an autolink holding a backtick and a bracket' => ['fix: see <https://localhost/?q=`[`&t=private/repo@deadbeef>'];
-        yield 'an HTML tag inside a code span' =>["fix: round half up\n\nSee `<span title=\"` and `symfony/ai#12`"];
+        yield 'an HTML tag inside a code span' => ["fix: round half up\n\nSee `<span title=\"` and `symfony/ai#12`"];
     }
 
     #[DataProvider('stillLinkedOtherProjectReferences')]
