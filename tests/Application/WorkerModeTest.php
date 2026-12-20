@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Closure;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerMcpToolboxFactory;
@@ -181,7 +183,7 @@ final class WorkerModeTest extends TestCase
         $this->emptyDatabase($kernel);
         $this->recordAnEvent($kernel);
         $browser = $this->browserOn($kernel);
-        $browser->request('GET', '/reviews');
+        $this->requestThatLoadsTheEvents($browser, $kernel);
 
         self::assertGreaterThan(0, WorkerState::in($kernel)->loadedEntities);
         self::assertSame(0, $this->nextRequestSees($browser->getKernel())->loadedEntities);
@@ -192,7 +194,7 @@ final class WorkerModeTest extends TestCase
         $kernel = $this->bootedKernel(new WorkerKernel('test', true, 'doctrine'));
         $this->emptyDatabase($kernel);
         $this->recordAnEvent($kernel);
-        $this->browserOn($kernel)->request('GET', '/reviews');
+        $this->requestThatLoadsTheEvents($this->browserOn($kernel), $kernel);
 
         self::assertGreaterThan(0, $this->nextRequestSees($kernel)->loadedEntities);
     }
@@ -299,6 +301,16 @@ final class WorkerModeTest extends TestCase
     private function requestThatRuns(WorkerBrowser $browser, Closure $step): void
     {
         $browser->requestRunning($step, '/mcp/owner', ['HTTP_AUTHORIZATION' => 'Bearer '.self::OWNER_TOKEN, 'HTTP_HOST' => 'localhost']);
+    }
+
+    // Through the repository, because the ledger's own reads release every record they load (docs/architecture/ledger.md, rolled-back positions).
+    private function requestThatLoadsTheEvents(WorkerBrowser $browser, KernelInterface $kernel): void
+    {
+        $this->requestThatRuns($browser, function () use ($kernel): void {
+            $manager = $this->container($kernel)->get('doctrine.orm.default_entity_manager');
+            self::assertInstanceOf(EntityManagerInterface::class, $manager);
+            self::assertNotSame([], $manager->getRepository(EventRecord::class)->findAll());
+        });
     }
 
     // Read inside a real request, because that is what a request starts with after the kernel restored the process settings at the terminate of the one before.

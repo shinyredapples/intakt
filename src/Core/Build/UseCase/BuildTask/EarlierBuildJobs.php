@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Symfony\Component\Uid\TimeBasedUidInterface;
 
 // Each job's seconds from the times the orchestrator wrote its clone and build_job rows, never from a job's output, because only the orchestrator's clock is out of the builder's reach (docs/design/05-architecture/06-budget-and-model-planner.md, "Allowance per task").
 final readonly class EarlierBuildJobs
@@ -82,12 +83,18 @@ final readonly class EarlierBuildJobs
             return $job instanceof RecordedEvent ? BuildLimits::SESSION_SECONDS : 0;
         }
 
-        // Compared before the fractions are dropped, because a job stamped at .100 of a second and a clone stamped at .900 of the same second put the job before its clone, although the whole seconds match.
-        if (!$job instanceof RecordedEvent || $job->recordedAt < $clone->recordedAt) {
+        // Compared by the stamp the id carries, because the stored time keeps whole seconds, and a job stamped at .100 of a second and a clone stamped at .900 of the same second put the job before its clone.
+        if (!$job instanceof RecordedEvent || $this->stampOf($job) < $this->stampOf($clone)) {
             return BuildLimits::SESSION_SECONDS;
         }
 
         return $this->secondsBetween($clone->recordedAt, $job->recordedAt);
+    }
+
+    // The ledger takes an event's UUIDv7 id from the moment it stores (docs/architecture/ledger.md), in milliseconds; an id without a time falls back to the stored time.
+    private function stampOf(RecordedEvent $row): DateTimeImmutable
+    {
+        return $row->id instanceof TimeBasedUidInterface ? $row->id->getDateTime() : $row->recordedAt;
     }
 
     // None for a usage that was not read, because a token count only brings a stop forward and the time holds whatever it says.
