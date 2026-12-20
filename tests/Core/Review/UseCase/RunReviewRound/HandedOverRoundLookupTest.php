@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -94,6 +96,23 @@ final class HandedOverRoundLookupTest extends KernelTestCase
         $fixture->entities->clear();
 
         self::assertNull($fixture->transactions()->latestJudgedAt('alpha', self::PULL, SampleIdentity::HEAD));
+    }
+
+    public function testAVerdictPublishedAfterTheMomentOnTheHeadCountsAndOneBeforeItOrOnAnotherHeadDoesNot(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $earlier = $this->judgeRound($fixture, self::PULL, SampleIdentity::HEAD);
+        $rounds = $fixture->transactions();
+        $rounds->recordPublication($fixture->round($earlier), HeadStatus::Pending, OwnerFindings::None);
+        $handedOverAt = $fixture->clock->now()->modify('+1 minute');
+        $fixture->clock->modify('+2 minutes');
+        $unpublishedAfter = $this->judgeRound($fixture, self::PULL, SampleIdentity::NEW_HEAD);
+        $fixture->entities->clear();
+        $before = [$rounds->publishedSince('alpha', self::PULL, SampleIdentity::HEAD, $handedOverAt), $rounds->publishedSince('alpha', self::PULL, SampleIdentity::NEW_HEAD, $handedOverAt)];
+
+        $rounds->recordPublication($fixture->round($unpublishedAfter), HeadStatus::Pending, OwnerFindings::None);
+
+        self::assertSame([[false, false], false, true, false], [$before, $rounds->publishedSince('alpha', self::PULL, SampleIdentity::HEAD, $handedOverAt), $rounds->publishedSince('alpha', self::UPPER.'/?q=1#review', SampleIdentity::NEW_HEAD, $handedOverAt), $rounds->publishedSince('other', self::PULL, SampleIdentity::NEW_HEAD, $handedOverAt)]);
     }
 
     private function skipWhereTheAddressIgnoresLetterCase(RoundFixture $fixture): void
