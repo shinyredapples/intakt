@@ -11,10 +11,10 @@ final readonly class RouteLoads
     private const string DIFFERS = 'The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
 
     /**
-     * @param array{loaded: list<string>, routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, lostAnywhere: list<string>, unobserved: list<string>} $plain
-     * @param array{loaded: list<string>, routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, lostAnywhere: list<string>, unobserved: list<string>} $followed
+     * @param array{loaded: list<string>, routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, lostAnywhere: list<string>, unobserved: list<string>, changed: list<string>} $plain
+     * @param array{loaded: list<string>, routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, lostAnywhere: list<string>, unobserved: list<string>, changed: list<string>} $followed
      *
-     * @return array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, lostAnywhere: list<string>, unobserved: list<string>, differs: list<string>}
+     * @return array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, lostAnywhere: list<string>, unobserved: list<string>, changed: list<string>, differs: list<string>}
      */
     public function merged(array $plain, array $followed): array
     {
@@ -28,6 +28,7 @@ final readonly class RouteLoads
             'lost' => array_values(array_diff($this->both($plain['lost'], $followed['lost']), $this->both($plain['lostAnywhere'], $followed['lostAnywhere']))),
             'lostAnywhere' => $this->both($plain['lostAnywhere'], $followed['lostAnywhere']),
             'unobserved' => $this->both($plain['unobserved'], $followed['unobserved']),
+            'changed' => $this->both($plain['changed'], $followed['changed']),
             'differs' => $plain['loaded'] === $followed['loaded'] ? [] : [self::DIFFERS],
         ];
     }

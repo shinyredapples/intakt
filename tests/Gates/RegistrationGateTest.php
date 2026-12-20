@@ -94,7 +94,87 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.yaml', 'glob');\n        }\n");
         $sandbox->write('config/first-load/probe.yaml', "probe_show_probe:\n    path: /probe\n");
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteOfItsOwnNameThatOnlyTheBootsFirstLoadRegistersFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadDifferentRoutesWhileBooting($sandbox);
+        $sandbox->write('config/first-load/probe.yaml', "probe_extra:\n    path: /extra\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_extra"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    #[DataProvider('routesThatChangeBetweenLoads')]
+    public function testARouteThatChangesBetweenTheBootsLoadAndTheReloadFailsTheGate(string $firstLoad, string $reload, string $names): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadDifferentRoutesWhileBooting($sandbox);
+        $sandbox->write('config/first-load/probe.yaml', $firstLoad);
+        $sandbox->write('config/reload/probe.yaml', $reload);
+
+        self::assertSame([sprintf(self::CHANGED, $names)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function routesThatChangeBetweenLoads(): iterable
+    {
+        $route = static fn (string $values): string => "probe_extra:\n    path: /extra/{id}\n".$values;
+
+        yield 'its name' => ["probe_boot:\n    path: /extra\n", "probe_reload:\n    path: /extra\n", '"probe_boot", "probe_reload"'];
+        yield 'its path' => [$route(''), "probe_extra:\n    path: /other/{id}\n", '"probe_extra"'];
+        yield 'its defaults' => [$route("    defaults: {page: 1}\n"), $route("    defaults: {page: 2}\n"), '"probe_extra"'];
+        yield 'its requirements' => [$route("    requirements: {id: '\\d+'}\n"), $route("    requirements: {id: '\\w+'}\n"), '"probe_extra"'];
+        yield 'its options' => [$route("    options: {probe: first}\n"), $route("    options: {probe: second}\n"), '"probe_extra"'];
+        yield 'its host' => [$route("    host: first.localhost\n"), $route("    host: second.localhost\n"), '"probe_extra"'];
+        yield 'its schemes' => [$route("    schemes: [http]\n"), $route("    schemes: [https]\n"), '"probe_extra"'];
+        yield 'its methods' => [$route("    methods: [GET]\n"), $route("    methods: [POST]\n"), '"probe_extra"'];
+        yield 'its condition' => [$route("    condition: 'request.isSecure()'\n"), $route("    condition: '!request.isSecure()'\n"), '"probe_extra"'];
+    }
+
+    public function testRoutesTheBootsLoadAndTheReloadRegisterEquallyInAnotherOrderPassTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadDifferentRoutesWhileBooting($sandbox);
+        $sandbox->write('config/first-load/probe.yaml', "probe_first:\n    path: /first\nprobe_second:\n    path: /second\n    methods: [GET]\n");
+        $sandbox->write('config/reload/probe.yaml', "probe_second:\n    path: /second\n    methods: [GET]\nprobe_first:\n    path: /first\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    #[DataProvider('declarationsARouteFileRepeats')]
+    public function testARouteFileWhoseDeclarationTheBootAlreadyLoadedFailsTheGateWithPhpsErrorLine(string $declaration, string $path, string $error): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', "<?php\n".$declaration."\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_declared', ".$path.");\n};\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255: '.$error, $run->findingsOf('registration'));
+        self::assertStringNotContainsString($sandbox->root, $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function declarationsARouteFileRepeats(): iterable
+    {
+        yield 'a function' => ["function probe_path(): string\n{\n    return '/declared';\n}", 'probe_path()', 'Cannot redeclare function probe_path()'];
+        yield 'a class' => ["final class ProbePaths\n{\n    public const string PATH = '/declared';\n}", 'ProbePaths::PATH', 'Cannot redeclare class ProbePaths'];
+    }
+
+    public function testARouteFileThatGuardsItsFunctionPassesTheGateWhenTheBootAlreadyLoadedIt(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', "<?php\nif (!function_exists('probe_path')) {\n    function probe_path(): string\n    {\n        return '/declared';\n    }\n}\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_declared', probe_path());\n};\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testRoutesThatNameNoControllerAreListedAndCheckedInTheTwoRunsThatReadTheImports(): void
@@ -258,5 +338,18 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('bin/console not found', $run->findingsOf('registration'));
+    }
+
+    private function loadRoutesWhileBooting(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+    }
+
+    private function loadDifferentRoutesWhileBooting(Sandbox $sandbox): void
+    {
+        $this->loadRoutesWhileBooting($sandbox);
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "'glob');\n", "'glob');\n        \$routes->import(__DIR__.'/../config/'.(\$this->routesLoaded ? 'reload' : 'first-load').'/*.yaml', 'glob');\n");
+        $sandbox->write('config/first-load/none.yaml', "# Because the glob import needs a file to match.\n");
+        $sandbox->write('config/reload/none.yaml', "# Because the glob import needs a file to match.\n");
     }
 }

@@ -125,11 +125,12 @@ final readonly class BootedConsole
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
             // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
-            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
+            // Because PHP may be set to show no error, which leaves a fatal error in the hook unnamed, the hooked run shows them on the error output, of which only PHP's error for a name declared twice is repeated.
+            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, '-d', 'display_errors=stderr', '-d', 'html_errors=0', $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
 
-            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated.
+            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated but PHP's own error for a name declared twice, which holds only that name.
             if (!$booted->succeeded()) {
-                return 'debug:router exited with '.$booted->exitCode;
+                return 'debug:router exited with '.$booted->exitCode.$this->redeclarationIn($booted);
             }
 
             $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
@@ -138,6 +139,14 @@ final readonly class BootedConsole
         } finally {
             $scratch->discard();
         }
+    }
+
+    // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard, and the place PHP adds after it is a machine path, so it is cut.
+    private function redeclarationIn(ProcessResult $result): string
+    {
+        $found = preg_match('/Fatal error: +(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', $result->errors."\n".$result->output, $error);
+
+        return 1 === $found ? ': '.$error[1] : '';
     }
 
     /**
