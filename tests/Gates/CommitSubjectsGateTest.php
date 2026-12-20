@@ -119,6 +119,21 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         self::assertTrue($this->checkCommitsWith([$subject])->failed('commits'));
     }
 
+    public function testAReferenceBetweenBackticksInSeparateCellsOfATableWithWindowsLineEndingsFails(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->commitAll('chore: start');
+        $sandbox->git('switch', '--quiet', '--create', 'change');
+        $message = implode("\r\n", ['fix: notes', '', '| A | B | C |', '|---|---|---|', '| `foo | symfony/ai#12 | bar` |', '']);
+        $sandbox->git('commit', '--quiet', '--allow-empty', '--cleanup=verbatim', '-m', $message);
+
+        $run = $sandbox->runGate(new CommitSubjectsGate());
+
+        self::assertTrue($run->failed('commits'), $run->output());
+        self::assertStringContainsString('message line 5: symfony/ai#12 links another project', $run->findingsOf('commits'));
+    }
+
     public function testALongBodyDoesNotCountTowardsTheSubjectLength(): void
     {
         $run = $this->checkCommitsWith(["feat: add a thing\n\n".str_repeat('word ', 40)]);
@@ -234,7 +249,8 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'a code span after a heading that ends a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n## Notes\n`a|b owner/repo#12`"];
         yield 'a code span in a table inside a list item' => ["fix: round half up\n\n- | a | `owner/repo#12` |\n  |---|---|"];
         yield 'a code span after a processing instruction holding a backtick' => ['fix: <?a`b?> `owner/repo#12`'];
-        yield 'a code span across pipes whose delimiter row has fewer cells' => ["fix: round half up\n\n| a | `b |\n|---|\n| symfony/ai#12 | `c |"];
+        yield 'a code span in a table cell with CRLF line endings' => ["fix: notes\r\n\r\n| A | B |\r\n|---|---|\r\n| `owner/repo#12` | b |\r\n"];
+        yield 'a code span across pipes whose delimiter row has fewer cells' =>["fix: round half up\n\n| a | `b |\n|---|\n| symfony/ai#12 | `c |"];
     }
 
     #[DataProvider('stillLinkedOtherProjectReferences')]
@@ -248,6 +264,9 @@ final class CommitSubjectsGateTest extends SandboxTestCase
      */
     public static function stillLinkedOtherProjectReferences(): iterable
     {
+        yield 'between backticks in separate cells of a table with CRLF line endings' => ["fix: notes\r\n\r\n| A | B | C |\r\n|---|---|---|\r\n| `foo | symfony/ai#12 | bar` |\r\n"];
+        yield 'between backticks in separate cells of a table with CR line endings' => ["fix: notes\r\r| A | B | C |\r|---|---|---|\r| `foo | symfony/ai#12 | bar` |\r"];
+        yield 'after a heading with CRLF line endings that ends a backtick run' => ["fix: notes\r\n\r\n`a\r\n## Notes\r\nsymfony/ai#12 b`\r\n"];
         yield 'an opt-in without a reason' => ["fix: round half up\n\nSee symfony/ai#12 <!-- upstream-link: -->"];
         yield 'an opt-in on another line' => ["fix: round half up\n\nSee <!-- upstream-link: wanted -->\nand symfony/ai#12 too."];
         yield 'an opt-in inside backticks' => ["fix: round half up\n\nSee symfony/ai#12 `<!-- upstream-link: wanted -->`"];

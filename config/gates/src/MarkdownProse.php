@@ -14,6 +14,8 @@ final readonly class MarkdownProse
     // Because GitHub splits a table row into cells before it reads code spans, a table row is read cell by cell at its unescaped "|".
     private const string CELL_EDGE = '/(?<!\\\\)\|/';
 
+    private const string LINE_ENDING = '/\r\n|\r|\n/';
+
     private const string DELIMITER_ROW = '/^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/';
 
     public function __construct(
@@ -29,7 +31,8 @@ final readonly class MarkdownProse
     {
         $paragraphs = [];
 
-        foreach ($this->quoteRuns(explode("\n", $text)) as $run) {
+        // Because CommonMark ends a line at "\r\n" and at a lone "\r" too, a carriage return left on a line would hide a delimiter row or a block start.
+        foreach ($this->quoteRuns(preg_split(self::LINE_ENDING, $text) ?: [$text]) as $run) {
             $paragraphs = [...$paragraphs, ...$this->paragraphsOf($run)];
         }
 
