@@ -16,6 +16,9 @@ final readonly class OtherProjectReferences
 
     // Because no place to end an address both keeps a neighbor scanned and keeps every query value unread, a reference in the same run of characters as an earlier address start is reported without its text.
     private const string ADDRESS_BEFORE = '~(?:https?://|www\.|github\.com/)[^\s<]*\z~i';
+
+    // Because a query value or a link destination without a scheme is no reference of its own either, a reference after a "?", "=", "&" or a "](" with text after it in the same run is reported without its text too.
+    private const string QUERY_BEFORE = '~(?:[?=&]|\]\(.)[^\s<]*\z~';
     private const string OPEN_ADDRESS = 'www.';
 
     // Because the rest of an address, a query string too, is consumed unreported, it ends at a table cell's "|" and at a ")" or "]" that closes a Markdown link or that no address text follows, so an adjacent address or the next cell is still scanned.
@@ -51,13 +54,15 @@ final readonly class OtherProjectReferences
         $references = [];
 
         foreach (new MarkdownVisibleText()->of($paragraph) as $number => [$line, $comments]) {
-            $before = $openAddresses[$number] ?? '';
+            // Because a code span or comment blanked inside an address would split its run, the run is read on the line as written; blanking keeps the length, and a line that does not line up counts as one run.
+            $written = $paragraph[$number] ?? '';
+            $before = strlen($written) === strlen($line) ? $openAddresses[$number] ?? '' : null;
 
-            foreach ($this->optedIn($comments) ? [] : $this->referencesOn($line, $before) as $reference) {
+            foreach ($this->optedIn($comments) ? [] : $this->referencesOn($line, $before, $written) as $reference) {
                 $references[] = [$number, $reference];
             }
 
-            $openAddresses[$number] = $this->endsInAnAddress($before.$line) ? self::OPEN_ADDRESS : '';
+            $openAddresses[$number] = null === $before || $this->sharesARun($before.$written) ? self::OPEN_ADDRESS : '';
         }
 
         return [$references, $openAddresses];
@@ -75,7 +80,7 @@ final readonly class OtherProjectReferences
     /**
      * @return list<?string>
      */
-    private function referencesOn(string $line, string $before): array
+    private function referencesOn(string $line, ?string $before, string $written): array
     {
         $pattern = '~(?<![A-Za-z0-9./@-])(?<shortOwner>'.self::OWNER.')/(?<shortRepository>'.self::REPOSITORY.')(?<shortId>#\d+|@[0-9a-f]{7,40})(?![A-Za-z0-9])'
             .'|(?<![A-Za-z0-9.-])(?<urlInLink>(?<=\]\())?(?:https?://)?(?:www\.)?github\.com/(?<urlOwner>'.self::OWNER.')/(?<urlRepository>'.self::REPOSITORY.')/'
@@ -88,7 +93,7 @@ final readonly class OtherProjectReferences
         $references = [];
 
         foreach ($matches as $match) {
-            $references[] = $this->reported(array_map(static fn (array $group): ?string => $group[0], $match), $before.substr($line, 0, $match[0][1]));
+            $references[] = $this->reported(array_map(static fn (array $group): ?string => $group[0], $match), null === $before ? null : $before.substr($written, 0, $match[0][1]));
         }
 
         return array_values(array_filter($references, static fn (?string $reference): bool => null !== $reference));
@@ -97,7 +102,7 @@ final readonly class OtherProjectReferences
     /**
      * @param array<array-key, ?string> $match
      */
-    private function reported(array $match, string $before): ?string
+    private function reported(array $match, ?string $before): ?string
     {
         if (null === ($match['shortOwner'] ?? $match['urlOwner'])) {
             return null;
@@ -109,7 +114,7 @@ final readonly class OtherProjectReferences
             return null;
         }
 
-        if ($this->endsInAnAddress($before)) {
+        if (null === $before || $this->sharesARun($before)) {
             return self::AFTER_AN_ADDRESS;
         }
 
@@ -120,9 +125,9 @@ final readonly class OtherProjectReferences
         return 'github.com/'.$repository.'/'.(null !== $match['number'] ? $match['kind'].'/'.$match['number'] : 'commit/'.$match['sha']);
     }
 
-    // Because a text the pattern cannot read may end in an address, a failed match counts as one.
-    private function endsInAnAddress(string $text): bool
+    // Because a text the pattern cannot read may end in an address or a query, a failed match counts as one.
+    private function sharesARun(string $text): bool
     {
-        return 0 !== preg_match(self::ADDRESS_BEFORE, $text);
+        return 0 !== preg_match(self::ADDRESS_BEFORE, $text) || 0 !== preg_match(self::QUERY_BEFORE, $text);
     }
 }

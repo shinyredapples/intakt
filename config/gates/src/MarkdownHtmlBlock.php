@@ -63,7 +63,8 @@ final readonly class MarkdownHtmlBlock
             // Because CommonMark closes "<!-->" and "<!--->" at once, the closing is searched from the opener's own dashes.
             $closes = str_contains(substr($line, strlen($opening[0]) - 2), self::COMMENT_CLOSING);
 
-            return $closes ? self::outside() : new self(MarkdownHtmlKind::Comment, self::columnOf($opening));
+            // Because a comment opened on a list item's continuation line ends with that item, and that line reads like an indented one outside a list, a comment block ends at a line indented less than its opener; outside a list that reports more, never less.
+            return $closes ? self::outside() : new self(MarkdownHtmlKind::Comment, strlen($opening[1]));
         }
 
         // Because a pattern that cannot read the line must not hide what follows, only a matched start opens an element block.
