@@ -192,7 +192,7 @@ final class MergedActEntryPageTest extends WebTestCase
 
     public function testAReplayedRoundApprovesWhenItsOnlyFindingClaimsATestTheHeadDeclaresIsMissing(): void
     {
-        $this->checkOutHead(null, ['tests/ThingTest.php' => "<?php\n\nnamespace Shop\\Tests;\n\nfinal class ThingTest\n{\n    public function testGuards(): void\n    {\n    }\n}\n"]);
+        $this->checkOutHead(null, ['tests/ThingTest.php' => "<?php\n\nnamespace Shop\\Tests;\n\nfinal class ThingTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testGuards(): void\n    {\n    }\n}\n"]);
 
         $this->assertRefuted($this->claimingMissing('The test `ThingTest::testGuards` is missing.', 'ThingTest::testGuards', SearchTargetKind::Test), 'the head declares the test `ThingTest::testGuards` that the finding says is missing');
     }

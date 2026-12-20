@@ -2835,9 +2835,9 @@ Only when the head declares it for certain is the finding dropped as refuted, wi
 
 The same check covers a finding whose search target is a file or a test and whose own words only say it is missing (such as "The file `config/services.yaml` does not exist."). A file counts as present only when the reviewed checkout holds a regular file at exactly that path; a folder, a link, a path outside the checkout or a missing file does not refute it.
 
-A test counts as present when the checkout declares a test class (a name ending in `Test`, `Tests` or `TestCase`) or a public method of such a class starting with a lowercase `test` by that name, exactly once; a mention, a comment, a helper, an interface or trait, a private, protected or abstract method or a name declared twice does not.
+A test counts as present when the checkout declares a test class (a name ending in `Test`, `Tests` or `TestCase` that extends a class whose name ends in `TestCase`, such as PHPUnit's `TestCase`; a class named like a test without such a parent refutes nothing) or a public method of such a class starting with a lowercase `test` by that name, exactly once; a mention, a comment, a helper, an interface or trait, a private, protected or abstract method or a name declared twice does not.
 
-A bare name that could be either a class or a method (such as `testCartTest`), or a malformed one (such as `CartTest::`), refutes nothing. When the finding says `test class` or `test method`, only a declaration of that kind refutes it, and a method counts only in a class of its own file whose name nothing else in the checkout also declares.
+A bare name that could be either a class or a method (such as `testCartTest`), or a malformed one (such as `CartTest::`), refutes nothing. When the finding says `test class` or `test method`, only a declaration of that kind refutes it, and a method counts only in a class of its own file whose name nothing else in the checkout also declares (for a short class name such as `CartTest::testSaves`, in any namespace).
 
 A wording about a missing test file is not checked this way. The reasons read "the head contains the file `config/services.yaml` that the finding says is missing" or the same for a declared test.
 

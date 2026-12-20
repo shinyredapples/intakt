@@ -152,7 +152,7 @@ final class RefutedFindingTest extends KernelTestCase
 
     public function testAFindingClaimingATestTheHeadDeclaresIsMissingIsRecordedAsRefuted(): void
     {
-        $this->checkOut(['tests/ThingTest.php' => "<?php\n\nnamespace Shop\\Tests;\n\nfinal class ThingTest\n{\n    public function testGuards(): void\n    {\n    }\n}\n"]);
+        $this->checkOut(['tests/ThingTest.php' => "<?php\n\nnamespace Shop\\Tests;\n\nfinal class ThingTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testGuards(): void\n    {\n    }\n}\n"]);
 
         $this->decide($this->roundReporting($this->claiming('The test `ThingTest::testGuards` is missing.', 'ThingTest::testGuards', SearchTargetKind::Test)));
 

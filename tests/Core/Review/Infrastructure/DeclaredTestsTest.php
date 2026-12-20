@@ -32,7 +32,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(CheckoutFileNames::class)]
 final class DeclaredTestsTest extends TestCase
 {
-    private const string CART_TEST = "<?php\n\nnamespace Shop\\Tests;\n\nfinal class CartTest\n{\n    public function testSaves(): void\n    {\n    }\n\n    private function buildsCart(): void\n    {\n    }\n}\n";
+    private const string CART_TEST = "<?php\n\nnamespace Shop\\Tests;\n\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class CartTest extends TestCase\n{\n    public function testSaves(): void\n    {\n    }\n\n    private function buildsCart(): void\n    {\n    }\n}\n";
 
     private string $root;
 
@@ -86,7 +86,7 @@ final class DeclaredTestsTest extends TestCase
 
     public function testANonPublicOrAbstractTestNamedMethodProvesNoTest(): void
     {
-        $this->write('tests/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nabstract class CartTest\n{\n    private function testData(): void\n    {\n    }\n\n    protected static function testFixture(): void\n    {\n    }\n\n    abstract public function testShape(): void;\n\n    #[Test]\n    final public static function testSaves(): void\n    {\n    }\n}\n");
+        $this->write('tests/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nabstract class CartTest extends \\PHPUnit\\Framework\\TestCase\n{\n    private function testData(): void\n    {\n    }\n\n    protected static function testFixture(): void\n    {\n    }\n\n    abstract public function testShape(): void;\n\n    #[Test]\n    final public static function testSaves(): void\n    {\n    }\n}\n");
 
         self::assertSame(
             [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Declared],
@@ -110,7 +110,7 @@ final class DeclaredTestsTest extends TestCase
 
         self::assertSame(DeclarationSearch::NotFound, $this->search('TestCartTest'));
 
-        $this->write('tests/TestCartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class TestCartTest\n{\n}\n");
+        $this->write('tests/TestCartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class TestCartTest extends KernelTestCase\n{\n}\n");
 
         self::assertSame(DeclarationSearch::Declared, $this->search('TestCartTest'));
     }
@@ -166,6 +166,28 @@ final class DeclaredTestsTest extends TestCase
         $this->write('tests/Other/CartTest.php', "<?php\n\nnamespace Shop\\Other;\n\nfinal class CartTest\n{\n}\n");
 
         self::assertSame(DeclarationSearch::Declared, $this->search('testSaves'));
+    }
+
+    public function testAClassThatExtendsNoTestCaseProvesNoTest(): void
+    {
+        $this->write('src/SpeedTest.php', "<?php\n\nnamespace App;\n\nfinal class SpeedTest\n{\n    public function testConnection(string \$endpoint): bool\n    {\n        return false;\n    }\n}\n");
+        $this->write('src/LoadTest.php', "<?php\n\nnamespace App;\n\nfinal class LoadTest extends Probe\n{\n    public function testThroughput(): void\n    {\n    }\n}\n");
+
+        self::assertSame(
+            [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain],
+            [$this->search('testConnection'), $this->search('SpeedTest::testConnection'), $this->search('SpeedTest'), $this->search('LoadTest::testThroughput'), $this->search('LoadTest')],
+        );
+    }
+
+    public function testAMethodOfAShortClassNameDeclaredInTwoNamespacesIsUncertain(): void
+    {
+        $this->write('A.php', "<?php namespace A; class CartTest extends \\PHPUnit\\Framework\\TestCase {}");
+        $this->write('B.php', "<?php namespace B; class CartTest extends \\PHPUnit\\Framework\\TestCase { public function testSaves() {} }");
+
+        self::assertSame(
+            [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::NotFound, DeclarationSearch::Declared],
+            [$this->search('CartTest'), $this->search('CartTest::testSaves'), $this->search('A\CartTest::testSaves'), $this->search('B\CartTest::testSaves')],
+        );
     }
 
     public function testAMethodOfAClassDeclaredAgainAsAnotherKindIsUncertain(): void
@@ -247,6 +269,6 @@ final class DeclaredTestsTest extends TestCase
 
     private function search(string $target): DeclarationSearch
     {
-        return DeclaredTests::find(new Checkout($this->root), $target);
+        return DeclaredTests::find(new Checkout($this->root), $target, ClaimedTestKind::Either);
     }
 }

@@ -22,7 +22,7 @@ final readonly class MissingFileOrTestClaim
     public function __construct(
         public SearchTargetKind $kind,
         public string $target,
-        public ClaimedTestKind $testKind = ClaimedTestKind::Either,
+        public ClaimedTestKind $testKind,
     ) {
     }
 

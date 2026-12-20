@@ -18,9 +18,12 @@ final readonly class DeclaredTests
     private const string CLASS_KIND = 'class';
     private const array MODIFIERS = [T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC, T_ABSTRACT, T_FINAL];
     private const array NOT_RUN = [T_PROTECTED, T_PRIVATE, T_ABSTRACT];
+    private const array PARENT_NAMES = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED];
+    // A `…TestCase` parent, because PHPUnit's own and the framework test cases end so; a test under another parent stays uncertain, which keeps the finding.
+    private const string TEST_CASE_PARENT = '/TestCase$/i';
 
-    // Only a declaration of a PHPUnit-named test class or a public `test…` method of such a class proves a test exists, so a helper or a reference never does; the head's code is read, never loaded.
-    public static function find(Checkout $checkout, string $target, ClaimedTestKind $kind = ClaimedTestKind::Either): DeclarationSearch
+    // Only a declaration of a PHPUnit-named test class that extends a test case, or a public `test…` method of such a class, proves a test exists, so a helper, a production class named like a test or a reference never does; the head's code is read, never loaded.
+    public static function find(Checkout $checkout, string $target, ClaimedTestKind $kind): DeclarationSearch
     {
         $parts = self::partsClaimedAs($target, $kind);
 
@@ -44,8 +47,10 @@ final readonly class DeclaredTests
         }
 
         $owners = null === $class ? DeclaredNames::declarationsMentioning($checkout, [self::classOf($named[0])]) : $all;
+        // The reviewer's class as named, because a short name declared in two namespaces leaves open which one the finding means; a bare method's owner is matched by its whole name.
+        $owner = $class ?? '\\'.self::classOf($named[0]);
 
-        return 1 === count($named) && $named[0]['certain'] && null !== $owners && self::isDeclaredOnce($owners, self::classOf($named[0])) && !in_array(true, array_column($read, 'unrun'), true)
+        return 1 === count($named) && $named[0]['certain'] && null !== $owners && self::isDeclaredOnce($owners, $owner) && !in_array(true, array_column($read, 'unrun'), true) && !in_array(true, array_column($read, 'untested'), true)
             ? DeclarationSearch::Declared
             : DeclarationSearch::Uncertain;
     }
@@ -87,19 +92,49 @@ final readonly class DeclaredTests
         };
     }
 
-    // Only the declarations and whether a method of the name is not run are kept, so the source text is let go before the next file is read.
+    // Only the declarations, whether a method of the name is not run and whether a found class extends no test case are kept, so the source text is let go before the next file is read.
     /**
-     * @return array{all: list<array{kind: string, name: string, certain: bool}>, named: list<array{kind: string, name: string, certain: bool}>, unrun: bool}
+     * @return array{all: list<array{kind: string, name: string, certain: bool}>, named: list<array{kind: string, name: string, certain: bool}>, unrun: bool, untested: bool}
      */
     private static function readOf(string $source, ?string $class, string $member): array
     {
         $declarations = PhpDeclarations::in($source)->all();
+        $named = array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration)));
+        $tokens = PhpTokens::of($source);
 
         return [
             'all' => $declarations,
-            'named' => array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration))),
-            'unrun' => '' !== $member && self::declaresUnrunIn($source, $member),
+            'named' => $named,
+            'unrun' => '' !== $member && self::declaresUnrunIn($tokens, $member),
+            'untested' => self::extendsNoTestCase($tokens, array_map(self::classOf(...), $named)),
         ];
+    }
+
+    // By short name, because the tokens carry no namespace: a second class of that short name in the same file must extend a test case too, which may keep a true refutation but never drops a finding wrongly.
+    /**
+     * @param list<string> $owners
+     */
+    private static function extendsNoTestCase(PhpTokens $tokens, array $owners): bool
+    {
+        $shortNames = array_map(static fn (string $owner): string => strtolower((string) array_last(explode('\\', $owner))), $owners);
+
+        for ($i = 0, $last = $tokens->last(); $i <= $last && [] !== $shortNames; ++$i) {
+            $name = $tokens->at($i)->is(T_CLASS) ? $tokens->declaredNameAfter($i) : null;
+
+            if (null !== $name && in_array(strtolower($tokens->at($name)->text), $shortNames, true) && !self::extendsATestCase($tokens, $name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function extendsATestCase(PhpTokens $tokens, int $name): bool
+    {
+        $extends = $tokens->next($name);
+        $parent = null !== $extends && $tokens->is($extends, [T_EXTENDS]) ? $tokens->next($extends) : null;
+
+        return null !== $parent && $tokens->is($parent, self::PARENT_NAMES) && 1 === preg_match(self::TEST_CASE_PARENT, $tokens->at($parent)->text);
     }
 
     /**
@@ -152,7 +187,7 @@ final readonly class DeclaredTests
      */
     private static function isDeclaredOnce(array $declarations, string $class): bool
     {
-        return 1 === count(array_filter($declarations, static fn (array $other): bool => in_array($other['kind'], PhpLooseScan::CLASS_LIKES, true) && 0 === strcasecmp($other['name'], $class)));
+        return 1 === count(array_filter($declarations, static fn (array $other): bool => in_array($other['kind'], PhpLooseScan::CLASS_LIKES, true) && self::sameClass($other['name'], $class)));
     }
 
     // A qualified target must match the whole name, because its namespace singles out one class; a short one matches the last part, because the reviewer named no namespace, and two classes of that short name leave the search uncertain.
@@ -168,10 +203,8 @@ final readonly class DeclaredTests
     }
 
     // The declarations carry no visibility, so the source's tokens are read too: PHPUnit runs only a public, concrete method. Any method of that name that is not, in any source read, leaves the test uncertain, which may keep a true refutation but never drops a finding wrongly.
-    private static function declaresUnrunIn(string $source, string $method): bool
+    private static function declaresUnrunIn(PhpTokens $tokens, string $method): bool
     {
-        $tokens = PhpTokens::of($source);
-
         for ($i = 0, $last = $tokens->last(); $i <= $last; ++$i) {
             if (self::declaresUnrun($tokens, $i, $method)) {
                 return true;
