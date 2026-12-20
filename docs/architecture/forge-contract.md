@@ -157,7 +157,9 @@ Tests: `tests/Plugin/GitHubForge/GitHubJobLogsTest.php`, over recorded GitHub-sh
 
 `Plugin/Forge/Contract/FailedJobs` (plan task T57, issues #4671 and #5106) answers for one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only the number of failed jobs when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)).
 
-`FailedJobs::resultOf(project, ChangeId, CiState)` returns a `FailedJobsResult`: the number of failed jobs, a `RedactedCiExcerpt` (the failed step's name and its lines, redacted) or null, and `runs`, each run the counted jobs belong to once as a `FailedCiRun` (its id and the attempt its jobs were listed for). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. `GitHubExactHeadFailedJobs` implements the contract from one listing of `GitHubFailedJobs`, hands its first failed job to `GitHubCiExcerpt::excerptOf()` and returns the count alone when that gives null; a listed run without an integer `id` or `run_attempt` is `ForgeReadFailed`.
+`FailedJobs::resultOf(project, ChangeId, CiState)` returns a `FailedJobsResult`: the number of failed jobs, a `RedactedCiExcerpt` (the failed step's name and its lines, redacted) or null, and `runs`, each run the counted jobs belong to once as a `FailedCiRun` (its id and the attempt its jobs were listed for). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`.
+
+`GitHubExactHeadFailedJobs` implements the contract from one listing of `GitHubFailedJobs`, hands its first failed job to `GitHubCiExcerpt::excerptOf()` and returns the count alone when that gives null; a listed run without an integer `id` or `run_attempt` is `ForgeReadFailed`.
 
 Before the log is requested, `CiExcerptEligibility::allowsALogOfRun()` scans the head, main and their pinned merge from the run base the run's own pull request entry names, so a risky, unreadable or unscanned workflow costs no log request. The run's actual merge is checked after the download, as the log is what names it.
 

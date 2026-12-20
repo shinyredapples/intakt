@@ -3,5 +3,5 @@ npm ERR! code ETIMEDOUT
 npm ERR! errno ETIMEDOUT
 npm ERR! network request to https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz failed, reason: connect ETIMEDOUT registry.npmjs.org:443
 npm ERR! network This is a problem related to network connectivity.
-npm ERR! A complete log of this run can be found in: /home/runner/.npm/_logs/debug-0.log
+npm ERR! A complete log of this run can be found in: .npm/_logs/debug-0.log
 ##[error]Process completed with exit code 1.

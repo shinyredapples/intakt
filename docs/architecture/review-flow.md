@@ -920,9 +920,13 @@ The review lane's admission takes the same lock through `Review/Contract/Publica
 
 ## Red CI before a round
 
-A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back. For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_back`, `RetryTransientCi` matches the redacted excerpt of a failed (not cancelled) head against the short list in `Lanes/Domain/TransientCiFailure` (issue #5324): a host that does not resolve, a connection that times out or is reset, or an HTTP 5xx, each on a line naming a registry or the forge, and a runner that shut down or lost the server.
+A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
 
-A match on a head with exactly one failed job asks the forge once to rerun the failed jobs of that run, and the head waits like pending CI with its pending time started again. A second failure on the same head, a test or gate finding, anything the list does not name, or a head with no excerpt goes back as red CI at once. A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
+For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_back`, `RetryTransientCi` matches the redacted excerpt of a failed (not cancelled) head against the short list in `Lanes/Domain/TransientCiFailure` (issue #5324): a host that does not resolve, a connection that times out or is reset, or an HTTP 5xx, each on a line naming a registry or the forge, and a runner that shut down or lost the server.
+
+A match on a head with exactly one failed job asks the forge once to rerun the failed jobs of that run, and the head waits like pending CI with its pending time started again. A second failure on the same head, a test or gate finding, anything the list does not name, or a head with no excerpt goes back as red CI at once.
+
+A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
 
 ## Retrying a head
 
