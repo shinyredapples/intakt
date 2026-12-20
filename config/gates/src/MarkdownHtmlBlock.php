@@ -13,15 +13,14 @@ final readonly class MarkdownHtmlBlock
     private const string COMMENT_CLOSING = '-->';
 
     private function __construct(
-        private bool $open,
-        private bool $comment,
+        private MarkdownHtmlKind $kind,
         private int $column,
     ) {
     }
 
     public static function outside(): self
     {
-        return new self(false, false, 0);
+        return new self(MarkdownHtmlKind::None, 0);
     }
 
     public static function startsAt(string $line): bool
@@ -31,19 +30,19 @@ final readonly class MarkdownHtmlBlock
 
     public function isOpen(): bool
     {
-        return $this->open;
+        return MarkdownHtmlKind::None !== $this->kind;
     }
 
     // Because an element block's backticks are literal text, GitHub still links a reference between them.
     public function isAnElementBlock(): bool
     {
-        return $this->open && !$this->comment;
+        return MarkdownHtmlKind::Element === $this->kind;
     }
 
     // Because a block opened in a list item or indented ends with that item, a line indented less than the block's opening ends it, and that line is read anew.
     public function holds(string $line): bool
     {
-        return $this->open && ('' === trim($line) || strspn($line, ' ') >= $this->column);
+        return $this->isOpen() && ('' === trim($line) || strspn($line, ' ') >= $this->column);
     }
 
     public function after(string $line): self
@@ -53,7 +52,7 @@ final readonly class MarkdownHtmlBlock
         }
 
         // Because a comment block runs to "-->" across blank lines and an element block runs to the next blank line, each ends by its own rule.
-        $closes = $this->comment ? str_contains($line, self::COMMENT_CLOSING) : '' === trim($line);
+        $closes = MarkdownHtmlKind::Comment === $this->kind ? str_contains($line, self::COMMENT_CLOSING) : '' === trim($line);
 
         return $closes ? self::outside() : $this;
     }
@@ -64,10 +63,10 @@ final readonly class MarkdownHtmlBlock
             // Because CommonMark closes "<!-->" and "<!--->" at once, the closing is searched from the opener's own dashes.
             $closes = str_contains(substr($line, strlen($opening[0]) - 2), self::COMMENT_CLOSING);
 
-            return $closes ? self::outside() : new self(true, true, strlen($opening[1]));
+            return $closes ? self::outside() : new self(MarkdownHtmlKind::Comment, strlen($opening[1]));
         }
 
         // Because a pattern that cannot read the line must not hide what follows, only a matched start opens an element block.
-        return 1 === preg_match(self::START.self::ELEMENT, $line, $opening) ? new self(true, false, strlen($opening[1])) : self::outside();
+        return 1 === preg_match(self::START.self::ELEMENT, $line, $opening) ? new self(MarkdownHtmlKind::Element, strlen($opening[1])) : self::outside();
     }
 }

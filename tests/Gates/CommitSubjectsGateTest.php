@@ -9,6 +9,7 @@ use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
 use Intakt\Gates\MarkdownFencePosition;
 use Intakt\Gates\MarkdownHtmlBlock;
+use Intakt\Gates\MarkdownHtmlKind;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(MarkdownProse::class)]
 #[CoversClass(MarkdownVisibleText::class)]
 #[CoversClass(MarkdownHtmlBlock::class)]
+#[UsesClass(MarkdownHtmlKind::class)]
 #[UsesClass(Workspace::class)]
 #[UsesClass(MarkdownCodeBlocks::class)]
 #[UsesClass(FencedCodeBlocks::class)]

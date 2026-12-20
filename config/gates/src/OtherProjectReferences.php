@@ -12,8 +12,7 @@ final readonly class OtherProjectReferences
     private const string REPOSITORY = '[A-Za-z0-9._-]+';
     private const string OPT_IN = '/\A<!--\s*upstream-link:\s*(?!-->)\S/';
 
-    // Because the rest of an address, a query string too, is consumed unreported, it keeps its parentheses and brackets but ends at one that closes a Markdown link or at a table cell's "|", so an adjacent address or the next cell is still scanned.
-    // Because GitHub ends a bare address only at white space, its rest goes on past a ")" or "]" that text follows, so a query value is never reported as a reference.
+    // Because the rest of an address, a query string too, is consumed unreported, it ends at a table cell's "|" and at a ")" or "]" that closes a Markdown link or that no address text follows, so an adjacent address or the next cell is still scanned and a query value is not.
     private const string ADDRESS_REST = '(?(DEFINE)(?<rest>(?>[^\s<>()\[\]|]++|\((?&rest)\)?|\[(?&rest)\]?)*)'
         .'(?<bare>(?>[^\s<>()\[\]|]++|\((?&bare)\)?|\[(?&bare)\]?|[)\]](?=[^\s<>()\[\]|]))*))';
 

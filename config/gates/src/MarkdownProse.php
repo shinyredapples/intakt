@@ -75,24 +75,20 @@ final readonly class MarkdownProse
         $paragraphs = [[]];
         $html = MarkdownHtmlBlock::outside();
         $afterOwnLine = false;
-        $inTable = false;
+        $lines = $this->outsideCode($run);
+        $tableRows = $this->tableRows($lines);
 
-        foreach ($this->outsideCode($run) as $number => $line) {
-            $inBlock = $html->holds($line);
-            [$ownLine, $cells] = $inBlock ? [false, [$line]] : $this->blockOf($line);
-            // Because GFM reads every line up to a blank line after a table row as a row of its own, even one without "|", no code span spans two of them.
-            $inTable = !$inBlock && '' !== trim($line) && ($inTable || [$line] !== $cells);
+        foreach ($lines as $number => $line) {
+            [$inBlock, $ownLine, $cells] = $this->lineAfter($line, $html);
 
-            // Because a code span never reaches past its block, a blank line, a new block, a line of its own or the line after one ends the text it may span.
-            if (!$inBlock && ($ownLine || $inTable || $afterOwnLine || $this->startsABlock($line))) {
+            // Because a code span never reaches past its block, a blank line, a new block, a line of its own, a table row or the line after one ends the text it may span.
+            if (!$inBlock && ($ownLine || $tableRows[$number] || $afterOwnLine || $this->startsABlock($line))) {
                 $paragraphs[] = [];
             }
 
-            $next = $html->after($line);
-            $raw = ($inBlock ? $html : $next)->isAnElementBlock();
-            $paragraphs = $this->withCells($paragraphs, $number, $raw ? [str_replace('`', ' ', $line)] : $cells);
-            $afterOwnLine = $inBlock || $ownLine || $inTable;
-            $html = $next;
+            $paragraphs = $this->withCells($paragraphs, $number, $cells);
+            $afterOwnLine = $inBlock || $ownLine || $tableRows[$number];
+            $html = $html->after($line);
         }
 
         return array_values(array_filter(array_map($this->withoutBlankLines(...), $paragraphs)));
@@ -131,6 +127,50 @@ final readonly class MarkdownProse
         $position = $this->codeBlocks->after($line, $position);
 
         return [$position, MarkdownLineKind::Code === $position->kind ? MarkdownHtmlBlock::outside() : MarkdownHtmlBlock::outside()->after($line)];
+    }
+
+    // Because GFM reads every line after a table row up to a blank line as a row of its own, even one without "|", no code span spans two of them; a line the pattern cannot read counts as a row.
+    /**
+     * @param array<int, string> $lines
+     *
+     * @return array<int, bool>
+     */
+    private function tableRows(array $lines): array
+    {
+        $rows = [];
+        $inTable = false;
+
+        foreach ($lines as $number => $line) {
+            $inTable = '' !== trim($line) && ($inTable || 0 !== preg_match(self::CELL_EDGE, $line));
+            $rows[$number] = $inTable;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @return array{bool, bool, list<string>}
+     */
+    private function lineAfter(string $line, MarkdownHtmlBlock $html): array
+    {
+        if ($html->holds($line)) {
+            return [true, false, $this->readable($line, [$line], $html)];
+        }
+
+        [$ownLine, $cells] = $this->blockOf($line);
+
+        return [false, $ownLine, $this->readable($line, $cells, $html->after($line))];
+    }
+
+    // Because an element block's backticks are text, they are taken out of its lines before code spans are read.
+    /**
+     * @param list<string> $cells
+     *
+     * @return list<string>
+     */
+    private function readable(string $line, array $cells, MarkdownHtmlBlock $block): array
+    {
+        return $block->isAnElementBlock() ? [str_replace('`', ' ', $line)] : $cells;
     }
 
     // Because an HTML block, a table row and the lines GFM gives a block of their own each end a paragraph, a line is read as one of them first.
