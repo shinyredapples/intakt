@@ -1315,7 +1315,9 @@ Where the kernel loads its routes while it boots, the gate loads them once more 
 
 Both loads must hold the same routes, with the same path, defaults, requirements, options, host, schemes, methods and condition. Otherwise the gate fails with `cannot judge a collection that changes between loads`, naming the routes that differ. This also holds when a loader returns the same route object or collection again and changes it.
 
-In such a kernel the console has already loaded the routes once before the gate boots the kernel again, so a PHP route file that declares a function or class unguarded fails, and the finding ends with PHP's error, such as `Cannot redeclare function probe_path()` or `Cannot redeclare class ProbePaths`. For a function, guard it with `function_exists`, use a closure inside the returned configurator, or move the code into a class that Composer autoloads. For a class declared in the route file, guard it with `class_exists`, or move it to its own file that Composer autoloads.
+In such a kernel the console has already loaded the routes once before the gate boots the kernel again, so a PHP route file that declares a function or class unguarded fails, and the finding ends with PHP's error, such as `Cannot redeclare function probe_path()` or `Cannot redeclare class ProbePaths`.
+
+For a function, guard it with `function_exists`, use a closure inside the returned configurator, or move the code into a class that Composer autoloads. For a class declared in the route file, guard it with `class_exists`, or move it to its own file that Composer autoloads.
 
 A config route that first load serves under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`, also when the later load registers the same route again. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
