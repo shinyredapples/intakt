@@ -119,7 +119,11 @@ final class DeployGroupCleanupTest extends TestCase
     // The marked process's main thread ended with pthread_exit while a second thread runs, so its status line shows Z with two threads until its SIGKILL ends them.
     public function testAMultithreadedOutsiderWhoseMainThreadExitedIsSignaledBeforeTheSuccess(): void
     {
-        file_put_contents($this->directory.'/4245/stat', $this->stat(500, state: 'Z', threads: 2));
+        file_put_contents($this->directory.'/4245/stat', $this->stat(
+            500,
+            state: 'Z',
+            threads: 2,
+        ));
 
         $clean = $this->clean(function (int $target, int $signal): void {
             if (4245 === $target && 9 === $signal) {
