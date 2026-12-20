@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
@@ -65,5 +66,11 @@ final readonly class GitHubForges
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
             new WatchedRepositories([]),
         );
+    }
+
+    // Over the same comment and status reads as the forge, so a test asks what a delivery would skip.
+    public function answersOver(GitHubCalls $calls, CheckedInstallationTokens $checked): GitHubPublishedAnswers
+    {
+        return new GitHubPublishedAnswers(new PostedComments($calls, $checked, self::APP_ID), new PublishedStatuses(new PartIssueCalls($calls, $checked, new NextLinks())), $this->app);
     }
 }

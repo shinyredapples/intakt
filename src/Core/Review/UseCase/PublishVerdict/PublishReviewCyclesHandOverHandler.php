@@ -44,7 +44,7 @@ final readonly class PublishReviewCyclesHandOverHandler
             return;
         }
 
-        if ($this->rounds->publishedSince($command->project, $command->change, $command->head, $claim->handedOverAt)) {
+        if ($this->rounds->publishedSince($command, $claim->handedOverAt)) {
             $this->logger->info('A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.', ['head' => $command->head, 'project' => $command->project, 'change' => $command->change]);
 
             return;

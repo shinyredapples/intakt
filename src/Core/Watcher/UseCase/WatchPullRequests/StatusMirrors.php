@@ -83,21 +83,6 @@ final readonly class StatusMirrors
         return $approval ?? $label ?? $recovery;
     }
 
-    // Apart from the label, because a hand-over at the cycle limit has no round to mirror, and a failed forge read costs the other parts nothing.
-    private function recoverHandOverOf(string $project, OpenChange $change): ?Throwable
-    {
-        try {
-            $this->recovery->recoverFor($project, $change);
-
-            return null;
-            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
-        } catch (Throwable $failure) {
-            $this->logger->error('The review cycle hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
-
-            return $failure;
-        }
-    }
-
     private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
     {
         try {
@@ -123,6 +108,21 @@ final readonly class StatusMirrors
             // Boundary: kept and returned, so the pass goes on with the next pull request and rethrows it once all were tried.
         } catch (Throwable $failure) {
             $this->logger->error('The status label of {change} of {project} was not reconciled: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the label, because a hand-over at the cycle limit has no round to mirror, and a failed forge read costs the other parts nothing.
+    private function recoverHandOverOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->recovery->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The review cycle hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

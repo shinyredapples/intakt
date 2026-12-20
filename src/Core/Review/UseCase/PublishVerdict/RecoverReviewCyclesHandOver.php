@@ -35,7 +35,7 @@ final readonly class RecoverReviewCyclesHandOver implements ReviewCycleRecovery
 
         $asked = new PublishReviewCyclesHandOver($project, $change->id->value, $change->head->hash, 0);
         $claim = $this->claimOf($asked);
-        if ($claim instanceof ReviewCycleClaim && !$this->rounds->publishedSince($project, $change->id->value, $change->head->hash, $claim->handedOverAt) && !$this->shown->arePublished($change->id, $this->answer->of($asked, $claim->limit))) {
+        if ($claim instanceof ReviewCycleClaim && !$this->rounds->publishedSince($asked, $claim->handedOverAt) && !$this->shown->arePublished($change->id, $this->answer->of($asked, $claim->limit))) {
             $this->commands->dispatch(new PublishReviewCyclesHandOver($project, $change->id->value, $change->head->hash, $claim->limit));
         }
     }

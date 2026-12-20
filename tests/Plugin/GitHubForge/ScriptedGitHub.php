@@ -14,6 +14,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestStates;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
@@ -152,6 +153,13 @@ final class ScriptedGitHub
         return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
     }
 
+    public function publishedAnswers(GitHubForges $forges = new GitHubForges()): GitHubPublishedAnswers
+    {
+        [$calls, $checked] = $this->stack();
+
+        return $forges->answersOver($calls, $checked);
+    }
+
     // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.
     public function pullRequestStates(string $project = 'alpha', string $repository = 'acme/widgets'): GitHubPullRequestStates
     {
@@ -227,7 +235,7 @@ final class ScriptedGitHub
         }
 
         if (1 === preg_match('~/pulls/(\d+)$~', $path, $number)) {
-            return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...(null === $this->pullHead ? [] : ['head' => ['sha' => $this->pullHead]]), ...$this->pull ?? []]);
+            return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...$this->pull ?? []]);
         }
 
         if (1 === preg_match('~/commits/([0-9a-f]{40})/status$~', $path, $head)) {
@@ -275,6 +283,8 @@ final class ScriptedGitHub
         if ($this->duringPullRead instanceof Closure) {
             ($this->duringPullRead)();
         }
+
+        $pull += null === $this->pullHead ? [] : ['head' => ['sha' => $this->pullHead]];
 
         return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }

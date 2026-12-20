@@ -1304,7 +1304,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function catchUpPassOver(ScriptedGitHub $github): array
     {
         $queue = new QueuedCycleHandOvers();
-        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new ReviewCycleHandOvers($this->recordsTo, new NullLogger(), []), new ReviewCycleAnswer(), $this->noLaterVerdicts(), $github->forge(), $queue);
+        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new ReviewCycleHandOvers($this->recordsTo, new NullLogger(), []), new ReviewCycleAnswer(), $this->noLaterVerdicts(), $github->publishedAnswers(), $queue);
         $recovery->recoverFor('spent', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), $this->clock->now()));
 
         return $queue->queued;

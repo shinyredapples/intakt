@@ -25,7 +25,6 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
-use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
@@ -38,7 +37,7 @@ use JsonException;
 use NoDiscard;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-final readonly class GitHubForge implements Forge, ForgeWrites, PublishedAnswers, ChangedFilesBetween
+final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetween
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
@@ -150,19 +149,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites, PublishedAnswers
     public function publishVerdict(string $project, ChangeId $change, PublishedVerdict $verdict): bool
     {
         return $this->app->whenConfigured(fn (): bool => $this->publishAsTheApp($change, $verdict));
-    }
-
-    // Read without the verdict lock, because it posts nothing; a delivery that posts rechecks under the lock.
-    public function arePublished(ChangeId $change, PublishedVerdict $verdict): bool
-    {
-        if (!$this->app->whenConfigured(static fn (): bool => true)) {
-            return true;
-        }
-
-        $address = PullRequestAddress::of($change);
-        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => [...$verdict->comments()]];
-
-        return [] === $this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication) && [] === $this->statuses->notYetPublished($address, $verdict);
     }
 
     private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool

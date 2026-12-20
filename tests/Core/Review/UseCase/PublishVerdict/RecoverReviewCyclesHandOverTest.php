@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -43,6 +44,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(RecoverReviewCyclesHandOver::class)]
 #[CoversClass(ReviewCycleHandOvers::class)]
 #[CoversClass(ReviewCycleAnswer::class)]
+#[CoversClass(GitHubPublishedAnswers::class)]
 #[UsesClass(ReviewCycleClaim::class)]
 #[UsesClass(PublishReviewCyclesHandOver::class)]
 #[UsesClass(PublishReviewCyclesHandOverHandler::class)]
@@ -234,7 +236,7 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
     private function pass(string $mode = 'reviewer-for-loop'): void
     {
         $handOvers = new ReviewCycleHandOvers($this->ledger, $this->log, $this->verified);
-        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['alpha' => $mode]), $handOvers, new ReviewCycleAnswer(), $this->laterVerdicts(), $this->github->forge(), $this->queue);
+        $recovery = new RecoverReviewCyclesHandOver(new ConfiguredProjectModes(['alpha' => $mode]), $handOvers, new ReviewCycleAnswer(), $this->laterVerdicts(), $this->github->publishedAnswers(), $this->queue);
 
         $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-20T10:00:00Z')));
     }

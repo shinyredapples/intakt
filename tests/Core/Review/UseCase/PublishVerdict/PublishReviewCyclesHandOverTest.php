@@ -545,7 +545,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     public function testAVerdictPublishedAfterTheHandOverStopsItsPublication(): void
     {
         $rounds = $this->createMock(LaterVerdicts::class);
-        $rounds->expects(self::once())->method('publishedSince')->with('alpha', self::PULL, self::HEAD, self::isInstanceOf(DateTimeImmutable::class))->willReturn(true);
+        $rounds->expects(self::once())->method('publishedSince')->with($this->handOver(), self::isInstanceOf(DateTimeImmutable::class))->willReturn(true);
         $this->rounds = $rounds;
 
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
