@@ -250,7 +250,7 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'a code span in a table inside a list item' => ["fix: round half up\n\n- | a | `owner/repo#12` |\n  |---|---|"];
         yield 'a code span after a processing instruction holding a backtick' => ['fix: <?a`b?> `owner/repo#12`'];
         yield 'a code span in a table cell with CRLF line endings' => ["fix: notes\r\n\r\n| A | B |\r\n|---|---|\r\n| `owner/repo#12` | b |\r\n"];
-        yield 'a code span across pipes whose delimiter row has fewer cells' =>["fix: round half up\n\n| a | `b |\n|---|\n| symfony/ai#12 | `c |"];
+        yield 'a code span across pipes whose delimiter row has fewer cells' => ["fix: round half up\n\n| a | `b |\n|---|\n| symfony/ai#12 | `c |"];
     }
 
     #[DataProvider('stillLinkedOtherProjectReferences')]
