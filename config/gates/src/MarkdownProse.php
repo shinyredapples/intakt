@@ -81,7 +81,7 @@ final readonly class MarkdownProse
         $tableRows = $this->tableRows($lines);
 
         foreach ($lines as $number => $line) {
-            [$inBlock, $ownLine, $cells] = $this->lineAfter($line, $html, $tableRows[$number]);
+            [$inBlock, $ownLine, $cells] = $this->lineAfter($line, $html, $tableRows[$number] ? $this->cellsOf($line) : [$line]);
 
             // Because a code span never reaches past its block, a blank line, a new block, a line of its own, a table row or the line after one ends the text it may span.
             if (!$inBlock && ($ownLine || $tableRows[$number] || $afterOwnLine || $this->startsABlock($line))) {
@@ -164,7 +164,7 @@ final readonly class MarkdownProse
         $headerCells = $this->cellCount($header);
         $delimiterCells = $this->cellCount($delimiter);
 
-        return 1 === $matches && $headerCells === $delimiterCells || false === $matches || null === $headerCells || null === $delimiterCells;
+        return (1 === $matches && $headerCells === $delimiterCells) || false === $matches || null === $headerCells || null === $delimiterCells;
     }
 
     private function cellCount(string $row): ?int
@@ -175,16 +175,29 @@ final readonly class MarkdownProse
         return false === $cells ? null : count($cells);
     }
 
+    // Because a line the pattern cannot split may be a table row, it is read as one cell of its own.
     /**
+     * @return list<string>
+     */
+    private function cellsOf(string $line): array
+    {
+        $cells = preg_split(self::CELL_EDGE, $line);
+
+        return false === $cells ? [$line, ''] : $cells;
+    }
+
+    /**
+     * @param list<string> $cells
+     *
      * @return array{bool, bool, list<string>}
      */
-    private function lineAfter(string $line, MarkdownHtmlBlock $html, bool $tableRow): array
+    private function lineAfter(string $line, MarkdownHtmlBlock $html, array $cells): array
     {
         if ($html->holds($line)) {
             return [true, false, $this->readable($line, [$line], $html)];
         }
 
-        [$ownLine, $cells] = $this->blockOf($line, $tableRow);
+        [$ownLine, $cells] = $this->blockOf($line, $cells);
 
         return [false, $ownLine, $this->readable($line, $cells, $html->after($line))];
     }
@@ -202,28 +215,17 @@ final readonly class MarkdownProse
 
     // Because an HTML block, a table row and the lines GFM gives a block of their own each end a paragraph, a line is read as one of them first.
     /**
+     * @param list<string> $cells
+     *
      * @return array{bool, list<string>}
      */
-    private function blockOf(string $line, bool $tableRow): array
+    private function blockOf(string $line, array $cells): array
     {
         if (MarkdownHtmlBlock::startsAt($line)) {
             return [true, [$line]];
         }
 
-        $cells = $tableRow ? $this->cellsOf($line) : [$line];
-
         return [[$line] !== $cells || $this->isALineOfItsOwn($line), $cells];
-    }
-
-    // Because a line the pattern cannot split may be a table row, it is read as one cell of its own.
-    /**
-     * @return list<string>
-     */
-    private function cellsOf(string $line): array
-    {
-        $cells = preg_split(self::CELL_EDGE, $line);
-
-        return false === $cells ? [$line, ''] : $cells;
     }
 
     // Because a line no pattern can read may be one of them, a failed match counts as a line of its own.
