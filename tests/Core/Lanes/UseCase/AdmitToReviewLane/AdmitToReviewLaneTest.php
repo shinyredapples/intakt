@@ -1339,7 +1339,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return $queue->queued;
     }
 
-    // Over the install's rounds, which hold no published verdict of the head in these tests.
+    // Over the install's rounds, because a verdict published after the hand-over is read there, and these tests publish none.
     private function cycleHandOvers(): ReviewCycleHandOvers
     {
         return new ReviewCycleHandOvers($this->recordsTo, self::getContainer()->get(ReviewRounds::class), new NullLogger(), []);

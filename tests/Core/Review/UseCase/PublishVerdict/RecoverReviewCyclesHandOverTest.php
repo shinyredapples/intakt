@@ -172,7 +172,7 @@ final class RecoverReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame(0, count($this->queue->queued));
     }
 
-    // Published a month after the in-memory ledger's hand-over, on the same head.
+    // Two months on, because the in-memory ledger records every hand-over on 2026-11-28 and the fixture's clock starts a month before.
     public function testAHeadWithALaterVerdictIsLeftAlone(): void
     {
         $this->claimCycles(4, 4);
@@ -196,7 +196,7 @@ final class RecoverReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame([1, [], ['A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.']], [count($this->queue->queued), $this->github->writes, array_column($this->log->cleanLogs(), 1)]);
     }
 
-    // The hand-over and its publication under one spelling, the listing under another that names the same pull request.
+    // With a fragment, because the hand-over finds its claim under any spelling of the pull request, so the marker must not follow the listing's.
     public function testAListingThatSpellsTheChangeOtherwiseFindsTheAnswerTheHandOverPublishedAndQueuesNothing(): void
     {
         $this->claimCycles(4, 4);

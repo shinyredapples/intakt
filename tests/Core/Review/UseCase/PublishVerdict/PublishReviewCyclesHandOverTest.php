@@ -546,7 +546,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame([], $this->github->writes);
     }
 
-    // Published a month after the in-memory ledger's hand-over, on the same head.
+    // Two months on, because the in-memory ledger records every hand-over on 2026-11-28 and the fixture's clock starts a month before.
     public function testAVerdictPublishedAfterTheHandOverStopsItsPublication(): void
     {
         $this->rounds->clock->modify('+60 days');
@@ -558,7 +558,7 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         self::assertContains('A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.', array_column($this->log->cleanLogs(), 1));
     }
 
-    // Published at the fixture's clock, a month before the in-memory ledger's hand-over.
+    // At the fixture's clock, because it starts a month before the in-memory ledger's hand-over, so this verdict is an earlier one.
     public function testAVerdictPublishedBeforeTheHandOverLeavesItsPublication(): void
     {
         $this->rounds->publishedAtHead(self::PULL, self::HEAD);

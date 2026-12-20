@@ -134,7 +134,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
     public function testAnOwnerAskIsPostedPartByPartWithAMarkerEachAfterTheReviewCommentAndBeforeTheStatus(): void
     {
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
 
         self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict()));
 
@@ -168,7 +168,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
     public function testAnOwnerAskWhoseSecretIsWrittenWithEntitiesPostsNothing(): void
     {
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
         $escaped = '- <code>bin/sk&#95;live&#95;'.str_repeat('4eC39HqLyjWDarjtT1zdp7dc', 2).'</code>';
         $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies($escaped));
 
@@ -183,7 +183,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
     public function testAnOwnerAskWithEntitiesButNoSecretIsPosted(): void
     {
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
         $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies('- <code>bin/a&#95;b&#60;c&#62;</code>'));
 
         self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $verdict));
@@ -193,7 +193,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
     public function testAnOwnerAskThatHoldsASecretPostsNothing(): void
     {
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
         $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies("The fixture holds a key:\nsk_live_".str_repeat('4eC39HqLyjWDarjtT1zdp7dc', 2)));
 
         try {
@@ -218,7 +218,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAVerdictOnAPullRequestClosedBeforeThePublicationPostsNothingAndIsLogged(string $pull, string $state): void
     {
         $this->pull = $pull;
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
 
         $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict());
 
@@ -261,7 +261,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAVerdictWhosePullRequestAnswersNoKnownStateFailsAsAWriteAndPostsNothing(string $pull): void
     {
         $this->pull = $pull;
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
 
         $failure = $this->failureOf(fn () => $this->publish($forge, 'The verdict.'));
 
@@ -286,7 +286,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAnAnswerForTheCurrentHeadWhosePullRequestNamesNoCommitHashFailsAsAWriteAndPostsNothing(string $pull): void
     {
         $this->pull = $pull;
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
 
         $failure = $this->failureOf(fn () => $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->currentHeadVerdict()));
 
@@ -297,7 +297,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAnAnswerForTheCurrentHeadOnAPullRequestThatMovedPostsNothingAndIsLogged(): void
     {
         $this->pull = '{"number":7,"state":"open","merged":false,"head":{"sha":"2222222222222222222222222222222222222222"}}';
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
 
         $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->currentHeadVerdict());
 
@@ -308,7 +308,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAnAnswerForTheCurrentHeadOnAPullRequestStandingAtItIsPosted(): void
     {
         $this->pull = '{"number":7,"state":"open","merged":false,"head":{"sha":"'.self::HEAD.'"}}';
-        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+        $forge = $this->forgeWithoutComments();
 
         $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->currentHeadVerdict());
 
@@ -318,6 +318,11 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     protected function setUp(): void
     {
         $this->log = new BufferingLogger();
+    }
+
+    private function forgeWithoutComments(): GitHubForge
+    {
+        return $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
     }
 
     private function currentHeadVerdict(): PublishedVerdict
