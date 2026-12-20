@@ -46,7 +46,9 @@ final readonly class ReviewerPrompt
     // Public, because a reviewer whose reads of a cut diff's files plain code can prove gets it in place of CUT_APPROVAL_REFUSED.
     public const string CUT_APPROVAL_UNLESS_EVERY_CHANGED_FILE_READ = 'Intakt refuses an approval of a review in which a text was cut, unless only the diff was cut and you read every file a note below lists, each whole in one read with the tool that reads a file; it always refuses when another text was cut or a listed file is too large for one read to return whole, so report every finding you have.';
 
-    public const string CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ = 'Only the diff of this review was cut, so Intakt counts an approval once you have read every file of this JSON list, each whole with the tool that reads a file, under the path the list names: the files the diff changes that the head still holds. Until then, or when a listed file is too large for one read to return whole, an approval is refused.';
+    public const string CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ = 'Only the diff of this review was cut, so Intakt counts an approval once you have read every file of this JSON list and of every list a note below says continues it, each whole with the tool that reads a file, under the path the list names: the files the diff changes that the head still holds. Until then, or when a listed file is too large for one read to return whole, an approval is refused.';
+
+    public const string CUT_DIFF_FILES_CONTINUED = 'The JSON list of files to read before an approval of this cut diff counts continues: read every file of this list too.';
 
     public const string INSTRUCTIONS = self::CODE_INTRO.self::CUT_APPROVAL_REFUSED.self::CODE_RULES;
 
@@ -264,9 +266,39 @@ final readonly class ReviewerPrompt
             return [];
         }
 
-        $paths = json_encode([...$this->changedFilesAtHeadOf($brief)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        $messages = [];
 
-        return [$this->assembly->user($this->cutDiffNotice, $this->cut->fenced(UntrustedSource::ChangedFiles, $paths))];
+        foreach ($this->pathListsOf($this->changedFilesAtHeadOf($brief)) as $index => $list) {
+            $messages[] = $this->assembly->user(0 === $index ? $this->cutDiffNotice : self::CUT_DIFF_FILES_CONTINUED, $this->cut->fenced(UntrustedSource::ChangedFiles, $list));
+        }
+
+        return $messages;
+    }
+
+    // Lists that each stay within the cut's ceiling, because the check requires every path and a cut list would hide the last ones from the reviewer.
+    /**
+     * @return non-empty-list<string>
+     */
+    private function pathListsOf(Paths $paths): array
+    {
+        $lists = [[]];
+        $bytes = 2;
+
+        foreach ($paths as $path) {
+            $entry = json_encode($path, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+            $last = array_key_last($lists);
+
+            if ([] !== $lists[$last] && $bytes + 1 + strlen($entry) > PromptCut::CEILING_BYTES) {
+                $lists[] = [];
+                $last = array_key_last($lists);
+                $bytes = 2;
+            }
+
+            $bytes += ([] === $lists[$last] ? 0 : 1) + strlen($entry);
+            $lists[$last][] = $entry;
+        }
+
+        return array_map(static fn (array $entries): string => '['.implode(',', $entries).']', $lists);
     }
 
     private function countsTheChangedFilesRead(ReviewBrief $brief): bool
