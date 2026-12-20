@@ -49,6 +49,7 @@ use Intakt\Core\Review\Domain\ChangeFindings;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
+use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\TrackedFinding;
@@ -87,6 +88,7 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
@@ -267,6 +269,14 @@ final readonly class RoundFixture
         return $this->startWith(new RunReviewRound(new ReviewTarget($subject, $this->identityFor($subject->task, $head)), $panel, new RequestedRound(self::CHANGE)), $queue);
     }
 
+    // As startSubjectAtHead(), on the commits of a repository the test wrote, so a later round can be scoped to the delta between real heads.
+    public function startSubjectOnCommits(ReviewSubject $subject, CommitRange $commits): string
+    {
+        $identity = new VerdictIdentity($commits, $this->identityFor($subject->task, $commits->head->hash)->terms);
+
+        return $this->startWith(new RunReviewRound(new ReviewTarget($subject, $identity), $this->panelOf(2), new RequestedRound(self::CHANGE)), $this->bus);
+    }
+
     public function identityFor(string $task, string $head): VerdictIdentity
     {
         return SampleIdentity::of($task, $this->panelOf(2), $head);
@@ -350,7 +360,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), $this->serializer));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.
