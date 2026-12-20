@@ -97,7 +97,7 @@ Open **Projects** in the menu: every project you configured or that has had a re
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
 4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
-6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue (a head loses the slot if its CI is not green on exactly that commit, or the task, the pull request or main changed while it was checked), each tier's model and a link to all reviews.
+6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 

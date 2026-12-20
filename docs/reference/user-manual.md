@@ -3557,7 +3557,11 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 ## Landing approved heads
 
-Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). Before the landing step hands a head off, it reads main, then CI on exactly that head, then the task (only the one Intakt's own build record names) and the pull request, then main again. A head passes only when CI succeeded on that commit, the task and pull request are open, not `hands-off` and not edited since the hand-off, the pull request still targets main at that head, and main did not move meanwhile. Otherwise the head records `landing_refused` with the cause, gives the slot back as `no_longer_ready` and the next head takes it; a forge rate limit keeps the head in the slot and retries at the reset. A budget back-off does not stop an approved head. The step still merges nothing: it records the hand-off and passes the slot on.
+Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). 
+
+Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the task and pull request are open, not `hands-off` and not edited since the hand-off, the pull request still targets main at that head, and main did not move.
+
+Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head. The step still merges nothing.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.

@@ -49,6 +49,14 @@ final readonly class LandingReadiness
         }
     }
 
+    // Green on exactly this head, never a settled or earlier green result, because a rerun that failed or still runs decides for the head now.
+    private function ciRefusal(Land $land): ?LandingRefusal
+    {
+        $ci = $this->checks->ciStateOf($land->project, new CommitId($land->head));
+
+        return $ci->head->hash === $land->head && CiRunState::Succeeded === $ci->decidingState() ? null : LandingRefusal::CiNotGreen;
+    }
+
     // Only the task Intakt's own build record names, because a pull request's text is untrusted; a pull request no build opened has no task to read.
     private function taskRefusal(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
     {
@@ -79,14 +87,6 @@ final readonly class LandingReadiness
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             default => null,
         };
-    }
-
-    // Green on exactly this head, never a settled or earlier green result, because a rerun that failed or still runs decides for the head now.
-    private function ciRefusal(Land $land): ?LandingRefusal
-    {
-        $ci = $this->checks->ciStateOf($land->project, new CommitId($land->head));
-
-        return $ci->head->hash === $land->head && CiRunState::Succeeded === $ci->decidingState() ? null : LandingRefusal::CiNotGreen;
     }
 
     private function mainRefusal(Land $land, BranchTip $before): ?LandingRefusal

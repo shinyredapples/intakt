@@ -39,7 +39,9 @@ The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlo
 
 `UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
 
-`UseCase\Land\LandingReadiness::refusalOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, and main again. CI comes first so a task or pull request edit made while it is read is still seen. Refusals are `LandingRefusal` causes (task closed, hands-off or edited, pull request not open, hands-off, edited, head moved, base not main, CI not green, main moved, unreadable). A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads run outside the database transaction, and the release is checked against the turn. A budget back-off does not refuse an approved head.
+`UseCase\Land\LandingReadiness::refusalOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, and main again. CI comes first so a task or pull request edit made while it is read is still seen. Refusals are `LandingRefusal` causes.
+
+A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads run outside the database transaction, and the release is checked against the turn. A budget back-off does not refuse an approved head.
 
 The worker marks the start only for the current turn. It then frees that turn, records `landing_handed_off`, releases as `merged` and passes the slot on. Finally it releases the lock. The step writes no forge state.
 
