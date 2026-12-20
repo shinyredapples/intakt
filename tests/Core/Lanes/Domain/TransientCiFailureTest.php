@@ -60,7 +60,7 @@ final class TransientCiFailureTest extends TestCase
      */
     public static function transientLines(): iterable
     {
-        yield 'a connection to the forge that timed out' => ["curl: (28) Failed to connect to github.com port 443 after 130001 ms: Timed out", TransientCiFailure::ConnectionLost];
+        yield 'a connection to the forge that timed out' => ['curl: (28) Failed to connect to github.com port 443 after 130001 ms: Timed out', TransientCiFailure::ConnectionLost];
         yield 'the forge answering an HTTP error 503 to git' => ["fatal: unable to access 'https://github.com/acme/widgets/': The requested URL returned error: 503", TransientCiFailure::RegistryServerError];
     }
 
