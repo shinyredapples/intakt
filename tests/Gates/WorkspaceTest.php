@@ -165,7 +165,6 @@ final class WorkspaceTest extends SandboxTestCase
      */
     public static function scriptEditsBesideOtherWork(): iterable
     {
-        // Because main runs the pass for the script edit and HighlightsRepositoryRowsTest fails this fragment (outside review of #5250), skipping it would be weaker than main.
         yield 'a highlight fragment' => [['docs/highlights.d/1616-remove-shadow-mode.md']];
         yield 'a source file' => [['src/Core/Report/Domain/Report.php']];
         yield 'a page in a deeper prose folder' => [['docs/architecture/deeper/page.md']];

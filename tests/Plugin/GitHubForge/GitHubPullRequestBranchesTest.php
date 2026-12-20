@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -13,6 +15,7 @@ use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(WatchedRepositories::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(GitHubCalls::class)]
+#[UsesClass(PullRequestAddress::class)]
 final class GitHubPullRequestBranchesTest extends TestCase
 {
     private const string HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
@@ -67,7 +71,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api = new RecordedIssueApi();
         $api->pages = [1 => $this->single(null)];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub has not said whether pull request #12 merges with its base, so its work cannot be ranked.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub has not said yet whether pull request #12 merges with its base.'));
 
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
     }
@@ -77,7 +81,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api = new RecordedIssueApi();
         $api->pages = [1 => $this->single(false, str_repeat('d', 40))];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the branch listing showed, so its work cannot be ranked.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the one asked about, so whether it conflicts with its base is not known.'));
 
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
     }
@@ -87,7 +91,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api = new RecordedIssueApi();
         $api->pages = [1 => $this->single(false, state: 'closed')];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub no longer shows pull request #12 open, so its work cannot be ranked.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub no longer shows pull request #12 open, so whether it conflicts with its base is not known.'));
 
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
     }
@@ -110,6 +114,85 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $this->expectException(ForgeRateLimited::class);
 
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
+    }
+
+    public function testGitHubsMergeableFalseReadsAsAConflictOfThatExactQueuedHead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->single(false)];
+
+        self::assertTrue($api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD)));
+        self::assertSame(['GET https://api.github.com/repos/acme/widgets/pulls/12'], $api->requests);
+    }
+
+    public function testGitHubsMergeableTrueReadsAsNoConflictOfTheQueuedHead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->single(true)];
+
+        self::assertFalse($api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD)));
+    }
+
+    public function testAPullRequestIntoAnotherBranchThanTheDefaultOneDoesNotConflictWithMainThoughItConflictsWithItsBase(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode([...$this->pull(12, 'feat/7'), 'state' => 'open', 'head' => ['ref' => 'feat/7', 'sha' => self::HEAD], 'base' => ['ref' => 'release/1.x', 'repo' => ['default_branch' => 'main']], 'mergeable' => false], JSON_THROW_ON_ERROR)];
+
+        self::assertFalse($api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD)));
+    }
+
+    public function testAPullRequestIntoAnotherBranchThanTheDefaultOneThatGitHubHasNotWorkedOutYetFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode([...$this->pull(12, 'feat/7'), 'state' => 'open', 'head' => ['ref' => 'feat/7', 'sha' => self::HEAD], 'base' => ['ref' => 'release/1.x', 'repo' => ['default_branch' => 'main']], 'mergeable' => null], JSON_THROW_ON_ERROR)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub has not said yet whether pull request #12 merges with its base.'));
+
+        $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
+    }
+
+    public function testAnAnswerWithoutItsBaseFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode([...$this->pull(12, 'feat/7'), 'state' => 'open', 'head' => ['ref' => 'feat/7', 'sha' => self::HEAD], 'mergeable' => false], JSON_THROW_ON_ERROR)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a pull request without "base.ref".'));
+
+        $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
+    }
+
+    public function testAnAnswerAboutAnotherHeadThanTheQueuedOneFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->single(false, str_repeat('d', 40))];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the one asked about, so whether it conflicts with its base is not known.'));
+
+        $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
+    }
+
+    public function testAQueuedHeadGitHubHasNotWorkedOutYetFailsTheConflictRead(): void
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => $this->single(null)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub has not said yet whether pull request #12 merges with its base.'));
+
+        $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
+    }
+
+    public function testAPullRequestOfAnotherRepositoryIsNotReadForAConflict(): void
+    {
+        $api = new RecordedIssueApi();
+
+        $failure = null;
+        try {
+            $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/gadgets/pull/12'), new CommitId(self::HEAD));
+        } catch (ChangeNotFound $failure) {
+        }
+
+        self::assertInstanceOf(ChangeNotFound::class, $failure);
+        self::assertSame([], $api->requests);
     }
 
     public function testEachOpenPullRequestIsListedWithItsBranchAuthorAndUpdateTime(): void
@@ -273,7 +356,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
 
     private function single(?bool $mergeable, string $head = self::HEAD, string $state = 'open'): string
     {
-        return json_encode([...$this->pull(12, 'feat/7'), 'state' => $state, 'head' => ['ref' => 'feat/7', 'sha' => $head], 'mergeable' => $mergeable], JSON_THROW_ON_ERROR);
+        return json_encode([...$this->pull(12, 'feat/7'), 'state' => $state, 'head' => ['ref' => 'feat/7', 'sha' => $head], 'base' => ['ref' => 'main', 'repo' => ['default_branch' => 'main']], 'mergeable' => $mergeable], JSON_THROW_ON_ERROR);
     }
 
     private function listed(): BranchPullRequest

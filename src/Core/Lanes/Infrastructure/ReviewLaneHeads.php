@@ -143,6 +143,26 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Moved only by the look that asked for a rerun of the failed jobs, because the head then waits on a new run, and a wait that kept the first pending read would admit it by age before the rerun finished. Also after a later look started, because the rerun was asked for either way.
+    public function restartPending(ReviewLaneHead $queued, DateTimeImmutable $at): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET pending_since = ? WHERE id = ? AND handed_over_at IS NULL',
+            [$at, $queued->id],
+            [self::UTC_INSTANT, UuidType::NAME],
+        );
+    }
+
+    // By id, so a head a push replaced since is not taken for the one looked at.
+    public function current(ReviewLaneHead $queued): ?ReviewLaneHead
+    {
+        return array_first(array_map($this->headOf(...), $this->connection()->fetchAllAssociative(
+            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL',
+            [$queued->id],
+            [UuidType::NAME],
+        )));
+    }
+
     // The increment and its read-back share one transaction, so the increment's row lock holds the number until it is read back and two looks never take the same one; null when a replacement or a review took the entry away.
     public function startLook(ReviewLaneHead $queued): ?int
     {
@@ -325,6 +345,16 @@ final readonly class ReviewLaneHeads
         return 1 === $this->connection()->executeStatement(
             'DELETE FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
             [$red->id, $look],
+            [UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Matches the rows sendBack() removes, so a look that would send nothing back publishes nothing about the head either.
+    public function isLatestLook(ReviewLaneHead $queued, int $look): bool
+    {
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL',
+            [$queued->id, $look],
             [UuidType::NAME, Types::INTEGER],
         );
     }

@@ -26,8 +26,8 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 // Only the audit is decided, because its verdict follows the lock files and the advisory database, so a head that passes it while main fails it changed what main locks; a test can fail on main by chance and pass on every head (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class MarkConfirmedBlocker
 {
-    // Named as the check's summary names the dependency audit, because the forge reports gates by that name.
-    private const string ADVISORY_GATE = 'audit';
+    // Named as the check's summary names the dependency audit, because the forge reports gates by that name; public, because only this gate's blockers hold red heads.
+    public const string ADVISORY_GATE = 'audit';
 
     /**
      * @param iterable<ProjectForgeBranches> $forges

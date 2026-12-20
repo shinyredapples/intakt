@@ -12,10 +12,12 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\ReviewServices;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The ledger, not the queued command, says what a delivery publishes, because a command queued for an older hand-over of the head must not publish once a newer one stands, and the setting may have changed since (issue #5292). The caller reads it under the change's publication lock.
+// The ledger, not the queued command, says what a delivery publishes, because a command queued for an older hand-over of the head must not publish once a newer one stands, and the setting may have changed since (issue #5292). The delivery reads it under the change's publication lock; the pass that catches up a missing publication reads it without, and the delivery rechecks. One decision for both, so the pass never queues what the delivery would drop.
 final readonly class ReviewCycleHandOvers
 {
     // Keyed by ledger event id, because only the operator of an install can confirm the limit a hand-over recorded before the limit was had. Typed as mixed values, because a quoted number in the configuration reaches here as a string.
@@ -24,23 +26,47 @@ final readonly class ReviewCycleHandOvers
      */
     public function __construct(
         private Ledger $ledger,
+        private ReviewRounds $rounds,
         private LoggerInterface $logger,
         #[Autowire(param: ReviewServices::VERIFIED_CYCLE_LIMITS)]
         private array $verifiedLimits,
     ) {
     }
 
-    // Null for a newest hand-over that is a missed CI start, for none, and for an unknown limit, because publishing a guessed or stale limit would tell the caller a wrong final answer.
-    public function limitToPublish(PublishReviewCyclesHandOver $command): ?int
+    // For the delivery, under the publication lock, so its log says why a queued answer was dropped.
+    public function claimToPublish(PublishReviewCyclesHandOver $command): ?ReviewCycleClaim
+    {
+        return $this->publishableClaimOf($command, $this->logger);
+    }
+
+    // For the pass over the open changes, quiet about a head it has nothing to publish for, because it asks for every open change on every pass and most heads have no hand-over.
+    public function claimToCatchUp(PublishReviewCyclesHandOver $command): ?ReviewCycleClaim
+    {
+        return $this->publishableClaimOf($command, new NullLogger());
+    }
+
+    // Null for a newest hand-over that is a missed CI start, for none, for an unknown limit and for a head with a verdict published since, because publishing a guessed or stale limit, or over a later answer, would tell the caller a wrong final answer. A limit nobody confirmed is logged on each call, so the operator keeps seeing what to confirm while a pass retries it.
+    private function publishableClaimOf(PublishReviewCyclesHandOver $command, LoggerInterface $explained): ?ReviewCycleClaim
     {
         $claim = $this->newestClaimOf($command);
         if (!$claim instanceof RecordedEvent || LedgerEventKind::ReviewCyclesHandedOver !== $claim->event->kind) {
-            $this->logger->info('The newest hand-over of the head is not one at the review cycle limit, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $claim?->event->kind->value]);
+            $explained->info('The newest hand-over of the head is not one at the review cycle limit, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $claim?->event->kind->value]);
 
             return null;
         }
 
-        return $this->limitOf($claim, $command);
+        $limit = $this->limitOf($claim, $command);
+        if (null === $limit) {
+            return null;
+        }
+
+        if ($this->rounds->publishedSince($command, $claim->recordedAt)) {
+            $explained->info('A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.', ['head' => $command->head, 'project' => $command->project, 'change' => $command->change]);
+
+            return null;
+        }
+
+        return new ReviewCycleClaim($limit, PayloadFields::of($claim)->text('change') ?? $command->change);
     }
 
     private function newestClaimOf(PublishReviewCyclesHandOver $command): ?RecordedEvent
@@ -72,8 +98,8 @@ final readonly class ReviewCycleHandOvers
         }
 
         $this->logger->warning(null === $verified
-            ? 'The hand-over of {head} at the review cycle limit names no limit it was handed over at, so this delivery publishes nothing and is not tried again. A limit you confirm for {event} under intakt.review.verified_cycle_limits (the one in force at {handed_over_at}) is used only by a later delivery for this head; none is sent by itself.'
-            : 'The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so this delivery publishes nothing and is not tried again. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is used only by a later delivery for this head; none is sent by itself.', $this->contextOf($claim, $command));
+            ? 'The hand-over of {head} at the review cycle limit names no limit it was handed over at, so nothing is published for it. A limit you confirm for {event} under intakt.review.verified_cycle_limits (the one in force at {handed_over_at}) is published by the next pass over the open change.'
+            : 'The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so nothing is published for it. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is published by the next pass over the open change.', $this->contextOf($claim, $command));
 
         return null;
     }

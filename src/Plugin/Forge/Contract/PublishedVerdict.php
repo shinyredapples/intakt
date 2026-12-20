@@ -19,6 +19,7 @@ final readonly class PublishedVerdict
         // The findings an approval leaves open, for the forge's own section of the pull request text, so a reader of the pull request sees them beside the approval; null leaves the text as it is.
         public ?string $openFindings = null,
         public StatusPublication $statusPublication = StatusPublication::Always,
+        public HeadCondition $headCondition = HeadCondition::Any,
     ) {
         if ('' === trim($description)) {
             throw new InvalidArgumentException('A published verdict has a description.');
@@ -31,6 +32,11 @@ final readonly class PublishedVerdict
         if (null !== $openFindings && '' === trim($openFindings)) {
             throw new InvalidArgumentException('A published verdict\'s open findings are not blank.');
         }
+    }
+
+    public function onlyWhileCurrent(): self
+    {
+        return clone($this, ['headCondition' => HeadCondition::MustBeCurrent]);
     }
 
     // A copy and not a constructor argument, so a caller names the choice without counting the optional arguments before it.

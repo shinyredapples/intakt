@@ -1,0 +1,2 @@
+## Symfony AI Platform
+| The Codex bridge's raw result of each round (`DeferredResult::getRawResult()`) | an in-process `codex` reviewer's own `item.completed` tool-call events name the files it read through the round's review server, so its approval of a cut diff counts once every changed file was read | in progress | #5191, `src/Core/Ai/Infrastructure/CompletedCodexTurn.php`, `src/Plugin/SymfonyAiVendor/Infrastructure/TierRoutedPlatform.php` |

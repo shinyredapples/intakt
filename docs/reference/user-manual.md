@@ -64,12 +64,19 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing, and no review starts.
 
   A review starts only for a head this pass picked, with finished, green CI or pending for 30 minutes; the watcher keeps reading the CI of the pending one, and red CI then withdraws that review's approvals (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+
+  Before reading a head's CI, the step asks GitHub whether the pull request conflicts with main. A conflicting head reads no CI and leaves the queue at once, so the other heads of the pass are picked as usual. A pull request a build of this install opened goes back to be merged with main; any other pull request gets one comment naming the files both it and main changed since they parted.
+
+  A very long file list is cut to fit one comment, with a count of the files left out. A pull request into another branch than the default branch never takes this path. When GitHub cannot say yet (its `mergeable` is still unknown) or the read fails, the head's CI decides as before (see [A head that conflicts with main](../architecture/lanes.md#a-head-that-conflicts-with-main)).
 - Review slots: at most `intakt.lanes.review_slots` reviews run at once across all projects (a whole number of 1 or more in `config/services.yaml`, the number of build slots by default; any other value stops Intakt from starting). While every slot holds a review, a head with finished, green CI stays queued and is picked on a later pass.
 
   A review frees its slot when it ends: its verdict is saved, its judging fails for good, a newer push replaces its head, its pull request closes or merges, its head is handed over, or it runs past its time limit (each reviewer's limit plus the judge's) (see [Review slots](../architecture/lanes.md#review-slots)).
 - The same queue's step for a missed CI start runs when that step looks at a head: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
-- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
+- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look, and so does a head whose only failure is the dependency audit while a blocker is open (see [The blocker label](#the-blocker-label)).
+- Before that, a head whose only failed job failed for a reason outside the code gets its failed jobs run once more and waits for them like pending CI, its 30 minutes counted again from the rerun. The reasons: a registry or GitHub that does not resolve, times out, resets the connection or answers a server error, or a runner that shut down or lost the server.
+- That rerun needs the failed job's log excerpt (below) and the GitHub App's `actions:write` permission. A second failure of the same head, a test or check finding, a cancelled run, or anything else goes back at once; a rerun GitHub refuses sends the head back too. A head an open blocker holds (above) gets no rerun.
+- Where another tool already reruns a project's failed CI, set `rerun_transient_ci: false` for that project in the project file (`true` when left out; anything but `true` or `false` stops Intakt from starting), so only one of them asks GitHub for a rerun. Intakt then asks for none: it waits while a rerun the other tool started is running, and sends a red head back as above.
 - Only when the check of the workflows finds every job on a forge-hosted runner with a read-only token and no secrets does that row also keep a redacted excerpt of the failed step's log, which the builder's next instructions carry; a workflow it cannot read, or a check that fails, gives the count alone.
 - When an unreplaced cancelled CI run made the head red (a job ran out of time, or someone stopped the run), that row has the cause `ci_cancelled` and the builder's line says the run was cancelled.
 - The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
@@ -1274,9 +1281,21 @@ A controller verification finding names the route and its controller class. Remo
 
 A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller, a function or no controller at all included. This finding names only the route and appears only when no other finding names it.
 
+The name is the one the attribute route ends with after every `name_prefix` of its imports: under `name_prefix: p_`, a route named `p_probe_show` replaces it. A route at the bare name `probe_show` the attribute route was loaded under fails too.
+
+When a loader of your own copies attribute routes into another collection, also beside the import it keeps, or moves them to other names, the gate cannot tell their final names.
+
+A config route (or a copy) whose name ends with such a route's name fails with `may replace an attribute route whose final name the gate cannot tell`, and every config route does when the moved route is served under no name or when a loader copied any route of the import (`clone`, also by a localized `prefix`).
+
+The same happens when a class is imported twice under the same route names, for example once by the kernel and once more in a route file: the second import's routes take the first one's names, so the first import's routes are served under no name. Import each controller class once.
+
+The gate loads the routes twice, once following copies of attribute routes; route config that registers other routes in that load fails with `differ when the gate follows copies of attribute routes`. So does a route that holds a resource (such as `STDOUT`) among its values, since the gate cannot compare one.
+
 A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
 
-Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
+Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes.
+
+A config route that first load serves under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`, also when the later load registers the same route again. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
@@ -1627,7 +1646,7 @@ codex: { model: gpt-6.3-astra, effort: high }
 
 The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything else stops Intakt from starting. Before each call Intakt refreshes the login when it was last refreshed seven days ago or more (the `codex` tool would do so itself after eight), writes the new login back to the same file, and then gives the call a read-only copy in the account's own folder `var/codex/homes/<account>/`, which is also the tool's home and working folder. Whatever the call writes there never reaches the kept login, and the next call gets a fresh copy. Like the Claude tool, it gets your `PATH`, its home folder (as `HOME` and `CODEX_HOME`) and, in a review with a round, the review server's credential (`INTAKT_REVIEW_SERVER_BEARER`); every other variable of Intakt's environment reaches it empty. A login that cannot be read or refreshed stops the call with a message saying so.
 
-The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`) gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual.
+The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`), or whose own refresh the job's network refused (`job_egress_refused` for `CONNECT` to the refresh host on port 443), gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual. The job's network still never reaches the refresh host: only Intakt refreshes.
 
 Every call runs the tool with its shell, web search, browsers, computer use, apps, plugins, other agents, image tools and hooks switched off, in its read-only sandbox, without a saved session and without reading a settings or rules file from its folder. These limits are fixed: neither a project nor a reviewer can lift them. The tool refuses a feature name it does not know, so a `codex` release that renames one makes every call fail with that message instead of leaving the feature on.
 
@@ -1766,13 +1785,17 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. Both numbers are the limit in force when the head was handed over, even if `intakt.lanes.review_cycle_limit` changed since.
 
+  When you put the head back and it is handed over again under another limit, it gets one new comment naming that limit before its status changes, so the comment and the status always agree; a hand-over at a limit an earlier comment already names reuses that comment.
+
   A new commit runs out of cycles too: the change goes to the Maintainer.
 
   Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, and a newer hand-over for a CI that never started publishes nothing.
 
   A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
 
-  Only a later delivery for the head uses a limit you confirm: the skipped delivery is not sent again, and Intakt does not yet look for skipped hand-overs by itself.
+  Intakt looks for a missing answer on every pass over an open pull request, so a limit you confirm is published on the next pass.
+
+  The same pass publishes the answer for a head handed over before answers were published, once and without a new push; it skips a head the pull request has moved from, a closed pull request and a head with a later verdict, and writes nothing when the comment and the status are already shown. A hand-over for a CI that never started keeps its own behavior.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
 
@@ -1891,6 +1914,8 @@ Intakt keeps one status label on each open pull request that has a round. `statu
 
 It also means a rework run of the version the pull request is listed at now parked a question for you, whatever round state or CI the pull request has.
 
+A Code reviewer reports an Evidence item the task leaves to you (`(owner)` or `(owner provides)`) with a requirement that starts with `Needs the owner:`, asked for as a P2. Intakt stores such a finding as yours (`fixable_by: owner`) whatever the reviewer wrote, keeps its severity, and keeps that routing on a repeat that drops the marker. A P1 or P2 of this kind puts the pull request in Waiting on you; it is no send-back.
+
 Only removing that question (a later run of the issue whose build job passes) or a newer run's question that names no head or another head ends the wait, and the next watcher pass moves the label and the card on, on the same version. A newer rework of the same version that asks again keeps it waiting. Answering on the issue is planned.
 
 A protected head waits on you until your `approve <sha>` comment naming it, given after Intakt's review comment, is read: the watcher pass that reads it moves the label and the card on, on the same version, to `status:in-review` and Done. A newer version listed ends the wait too.
@@ -1929,7 +1954,11 @@ Only pull requests a build of this install opened are marked, because Intakt's r
 
 Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other.
 
-Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes nothing, and a new push of the pull request is reviewed first only once it is marked again.
+For the review order Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes no order, and a new push of the pull request is reviewed first only once it is marked again.
+
+While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. A label you add by hand holds nothing.
+
+Once no open pull request carries the label (the fix merged or closed), the next pass sends a held head back as red CI. Planned: running its CI again once the fix merges (#4884).
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
@@ -2239,6 +2268,12 @@ The job raises Codex's limit on a tool result in the model's context (`tool_outp
 
 Without that read, or when the task was cut too, it stays `blocked` with `cut-approval`. A Codex approval that passes this check still needs a cited changed line, as above.
 
+A `codex` reviewer in Intakt's own process gets no diff file. When only its diff was cut, its approval counts once its CLI's own events show a successful `read_file` call through the round's review server for every file the diff changes that the head still holds, under the path the diff names.
+
+Its prompt lists those files, in several lists when one would pass 100,000 bytes, so none is cut off. Intakt raises that CLI's limit on a tool result in the model's context (`tool_output_token_limit`) too, so a file read whole reached the model whole.
+
+A skipped file, a refused or failed read, a read on another server, a changed text file over 100,000 bytes (the server answers it only in part) or a cut task leaves it `blocked` with `cut-approval`.
+
 ### The review size limit
 
 The size check does not use this setting yet, so changing it does not change what a review accepts today; a later part of the work makes the check use it. Each project can already set how large a change a review will take, as the number of characters of diff, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
@@ -2535,6 +2570,8 @@ Two probes check how Symfony AI behaves when a provider fails, and both still fa
 
 Inside Intakt, the vendor asks the model of a project's capability tier to review a change and gets back a verdict: an approve or changes decision with findings. The reviewer is asked for `approve` or `changes` only; a problem that must stop the change is a finding of severity P1, not a verdict of its own. A reviewer that still answers `blocked` and names at least one finding is recorded as `changes` with those findings (see [Reviewing a branch](#reviewing-a-branch)); `blocked` stays for the cases where Intakt itself holds a review back. The model is a reviewer agent: it gets a role prompt, the task, the diff of the change (what it adds, edits and deletes) and the rules of how code reads, and it may read the files of the head under review with the tools described below before it answers. Each finding names the rule it breaks. The task text, the diff and everything the tools return are marked as untrusted data in the prompt, so text in a task or in the code under review cannot give the reviewer orders. A fence ends only at a closing marker that repeats its own boundary, so a fake closing marker in a file stays data. A reviewer that keeps asking for tools without answering (30 rounds of requests, however many files one round asks for), that makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist), or that answers with something that is not a verdict (also a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`) gave an answer Intakt cannot read as a verdict. Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit; when the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict". When Intakt can say why in its own words without repeating the model's text (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1), the reason goes on after a colon, for example "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."; text from the model's answer is never shown, because it could hold a key. Such an answer never counts as changes or as approval, and it never reaches the judge. One that answers `changes` or `blocked` without naming a finding is asked once more at once, and fails when it does so again. A reviewer stopped from the dashboard still counts as stopped after a malformed request. Only the reviewer's final answer is read as its verdict: the text it writes before a tool request is not, and a final answer written beside the model's thinking (as Anthropic models answer, streamed or not, also after tool requests) is read like any other. A final answer split into two separate pieces of text cannot be read as a verdict, because which piece is the verdict would be a guess; neither can one with no text at all, unless it was streamed, which fails like an answer cut off. A task, a diff or a tool answer longer than 100000 bytes is cut to that size, with a note from Intakt after it that says how much was left out; when anything in a review was cut, an `approve` from the reviewer, or a `changes` with only P3 findings (which can count as approval), becomes `blocked` with the reason `cut-approval` (any other `changes` stays `changes`), so split a change that big or review it yourself. There is no command for it yet; the review loop will use it.
 
+Two cut diffs are exceptions to that rule, when nothing else in the review was cut: one that a review job's reviewer read whole, and one whose `codex` reviewer read every changed file through the round's review server (see [Job images](#job-images)).
+
 A cut review also turns into `cut-approval` a `changes` whose findings are each a P3 or a claim that a name is missing, since a refuted claim can let it count as approval too.
 
 Code that the change adds but nothing in production calls yet is a finding under the rule No overengineering. The one exception is a part of a split whose task text names the later part that adds the caller: the reviewer then writes a follow-up note naming that part instead of a finding, so the part is not sent back for it. A whole task keeps the rule.
@@ -2579,7 +2616,11 @@ A task, CI log excerpt or pull request text longer than 100000 bytes is cut to a
 
 Both builds are told, before the task, to aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
 
-A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review. Nothing measures a build against the target yet.
+A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
+
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff).
+
+It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
 A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
 
@@ -3246,7 +3287,7 @@ Its current head needs a failed CI run of this pull request (the newest run of e
 
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 
-The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
+The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet. A review whose act list holds only findings you settle (at least one P1 or P2 with `fixable_by: owner` and nothing for the builder) asks the builder for nothing: it waits on you, so the request ends as `nothing_to_rework` unless CI is red.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
 
@@ -3258,7 +3299,9 @@ It prints `rework accepted: run <n> of 3`, then the input line and the steps bel
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
-The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the act list of the latest judged round of Intakt's review of the current head, the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+
+The act list is empty when Intakt never reviewed the head. It holds only the entries the builder can fix (`fixable_by: developer`), one per place, P1 first, then P2, then P3.
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 

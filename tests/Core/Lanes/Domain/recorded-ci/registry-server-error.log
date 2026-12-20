@@ -1,0 +1,6 @@
+Run composer install --no-interaction --prefer-dist
+Loading composer repositories with package information
+In CurlDownloader.php line 628:
+  The "https://repo.packagist.org/packages.json" file could not be downloaded (HTTP/2 503 )
+install [--prefer-source] [--prefer-dist] [--prefer-install PREFER-INSTALL] [--dry-run] [--download-only]
+##[error]Process completed with exit code 1.

@@ -16,7 +16,10 @@ use JsonException;
 // Shared by the failed-job count and the gate evidence, because both must pick the same runs of one head and the jobs of the same attempt.
 final readonly class GitHubCiJobs
 {
-    private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+    // Conclusions that are no failure of the gates' evidence; a cancel is left out, because a cancelled run, job or suite is a failure the gates did not name.
+    public const array NO_FAILURE = ['success', 'neutral', 'skipped'];
+    // The failed-job count also passes a cancel, because a cancelled job holds no failure to read.
+    private const array PASSED = [...self::NO_FAILURE, 'cancelled'];
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
     private const array NESTED_LISTS = ['pull_requests', 'steps'];
 
@@ -38,6 +41,28 @@ final readonly class GitHubCiJobs
         $number = $this->pullRequestNumberIn($repository, $change);
 
         return array_values(array_filter($this->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->pullRequestsOf($run), true)));
+    }
+
+    // Every run at the head, whichever pull request it lists, because the check suites at a commit are shared by every pull request with that head.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function runsAt(RepositoryAddress $repository, CommitId $head): array
+    {
+        return $this->runsOf($repository, $head, []);
+    }
+
+    // Every suite listed at the head, each row as GitHub gave it, because the suites at a commit are shared by every pull request with that head and the caller checks every row, a repeated one too.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function suitesAt(RepositoryAddress $repository, CommitId $head): array
+    {
+        return $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
     }
 
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.

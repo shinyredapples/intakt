@@ -493,29 +493,105 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. The first hooked run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS`, for the kernel class of the `kernel` service, loads the routes once, in the hook, so a PHP route file may declare a function or class (unless the kernel's boot loads routes, below). It runs on every gate run, also when no route names a controller.
+Only a class an attribute import loaded counts as declaring its routes. The first hooked run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS`, for the kernel class of the `kernel` service, loads the routes once in each of its two runs (below), so a PHP route file may declare a function or class (unless the kernel's boot loads routes, below). It runs on every gate run, also when no route names a controller.
 
-That run also lists the routes the router serves, so no other console boots only to list them. The answer's `routes` member is a JSON text of its own: each route's `path`, `host` (`ANY` for none) and `defaults`, every object among them sent as `null`, so no serialization code of the change runs. Each route is compiled as `debug:router` compiles it. `BootedConsole::listedRoutesIn()` reads that text like the output of `debug:router`.
+The plain run also lists the routes the router serves, so no other console boots only to list them. The answer's `routes` member is a JSON text of its own: each route's `path`, `host` (`ANY` for none) and `defaults`, every object among them sent as `null`, so no serialization code of the change runs. Each route is compiled as `debug:router` compiles it. `BootedConsole::listedRoutesIn()` reads that text like the output of `debug:router`.
 
 The hook boots the kernel untouched (it never calls `preBoot()`). When the router is Symfony's own or the routing component's `Router`, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes.
 
 When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. Only then does it load twice, so a PHP route file that declares a function or class fails that second load, and the gate fails with its read error (a known limit).
 
-Each wrapped load records its route names, its route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
+The gate runs this hook twice, in a plain load and a following load (the hook's second name, `plain` or `follow`). The plain load records the routes and checks them by recorded name alone, as the gate did before final names.
 
-Only a named class that a file of Symfony's installed routing package declares is wrapped (the package directory holding `AttributeClassLoader` itself, compared by real path). So neither an `AttributeClassLoader` subclass of the application (which may merge any route into its load), under whatever namespace, also `Symfony\`, nor an anonymous one (named after its Symfony parent) is. A route a loader outside Symfony returns never counts as recorded, so one under a name a wrapped load recorded is a replacement.
+In both loads the check by recorded name runs first, before any alias is read, priorities read only under a recorded name. In the plain load it makes the same calls on the collection as main, in the same order; the following load makes them on the copies and beside the aliases below. Collection code may change routes whenever the collection is called, so the final-name checks run only after it and only add findings.
+
+Right after that check, as on main, the hook builds the list of routes that name no controller and the served listing. Every finding main reports comes from them, and the listing is encoded as JSON right there, so no later call, nor a PHP reference it holds, can drop or change one.
+
+In the plain load, until then the hook calls nothing on the collection or a route that main does not call, and keeps no value main does not keep. The final-name checks read the boot's values only after the listing, where a locale the listing wrote into a path can only add a finding.
+
+Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
+
+That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks it) is an intended exception to the rule against magic methods (`intakt.noMagicMethod`): no named method can see a copy.
+
+Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
+
+Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
+
+When the boot loaded a collection of its own, the reload's values are read before the reload's own listing compiles it, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path. When the boot loaded no collection, the served listing is the reload's, so it has already compiled the routes when the digest reads their values.
+
+Each listing compiles its routes one after the other, reading each path just before compiling that route, as `debug:router` does, so a route config added from a localized route's compiled copy is listed with the compiled path.
+
+The served listing (the boot's, when the boot loaded a collection) comes first, taken where main takes it. A loader may already have compiled a route, whose cached host pattern then outlives the requirements it came from, so the pattern counts too.
+
+The values are hashed with `serialize()`, so a string JSON cannot hold still counts.
+
+An object among a route's values counts by its class and the properties PHP stores for it, read without calling a method of it; each value is tagged by its type, so no array reads like an object. An object of an internal class or a subclass of one (except an enum case or a `stdClass`) keeps state no property shows, so it gets a value drawn for that load and the gate fails closed.
+
+So does a resource, which `serialize()` writes as the number zero. A float counts by its eight bytes, since `serialize()` rounds it to `serialize_precision`, which a route file may lower.
+
+The controller counts as the listing shows it. An array may hold itself by reference, so a reference (`ReflectionReference`) counts by the order it was first met in, its first occurrence tagged with that number too; every value is read in full, at any depth.
+
+When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
+
+Each wrapped load records its route names, these route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
+
+In the following load it also adds one alias per route to the collection it returns, under a name that holds a mark drawn for the run and points at no route. A `name_prefix` prefixes every alias its collection holds, also after config displaced the route, so the alias ends under the route's final name: the prefixes every import applied, then the loaded name. The hook reads those names and removes the aliases.
+
+A localized `prefix` (one path per locale) renames each route to its name, a dot and the locale, but leaves the aliases, which point at no route, under their names. So a place also ends under every served name that adds a dot and more to one of its names, and a config route there is a replacement even while a bare import of the same class serves the place's own name.
+
+Neither the route's name nor its defaults would do: a displaced route leaves the collection before a later prefix, and config may set any default, `_canonical_route` included.
+
+Only a named class that a file of Symfony's installed routing package declares is wrapped (the package directory holding `AttributeClassLoader` itself, compared by real path). So neither an `AttributeClassLoader` subclass of the application (which may merge any route into its load), under whatever namespace, also `Symfony\`, nor an anonymous one (named after its Symfony parent) is. A route a loader outside Symfony returns never counts as recorded, so one under an attribute route's final name is a replacement.
 
 The imported classes are those whose `ReflectionClassResource` both a wrapped load recorded and the final collection holds, so a loader that drops a class resource leaves that class unverified. An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that makes its own) records nothing, so its routes count as configured and the gate refuses them: it fails closed.
 
 Because a config route could replace such a route under a name no wrapped load recorded, the hook also answers each class whose `ReflectionClassResource` the final collection holds but no wrapped load recorded. The gate refuses each with `Routes of <class> were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.`
 
-A final route under a recorded name whose object is none of the recorded ones replaces an attribute route, also one that names no controller. The hook answers its name, and the rule refuses it whatever it repeats or changes (path, method, a default, a vendor controller), with a finding that names only the route, unless another finding already names it:
+A final route whose object is none of the recorded ones replaces an attribute route when it stands under a name a wrapped load recorded (the check by recorded name, which config cannot move, since it reads no alias) or under an attribute route's final name. It replaces it whatever controller it has, or none.
+
+The hook answers its name, and the rule refuses it whatever it repeats or changes (path, method, a default, a vendor controller), with a finding that names only the route, unless another finding already names it:
 
 ```
 Route "x" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.
 ```
 
-A route of the collection boot loaded is a replacement too when a wrapped load recorded its name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
+A loader that copies the routes of a collection into another one leaves the aliases behind, also when it keeps the collection itself beside the copy. A loader may also move a route away from the name its alias ends under, re-key the routes and copy the aliases unchanged, or rename the aliases themselves, since config can read them.
+
+So in the following load a place counts as tracked only when one of its alias names serves the very route object the place recorded, or a replacement the gate already names. A route another class declares under that name does not count, and neither does one a second import of the same class loaded.
+
+Config can rename a place's marked alias onto the name a second import of the class serves, displace the place's own route and put a route without a controller under the name the route really ends under.
+
+That final state equals a second bare import of a class whose routes take the first import's names, so such an import fails closed too: its first routes are served nowhere, and every configured route of the application is `lost` anywhere (a false `lost`, accepted under the owner's decision 3 of 2026-12-15).
+
+An untracked place, and every place of a load one of whose routes was cloned, could end under any prefix of its loaded name.
+
+The hook then answers as `lost` each configured route whose name ends with that loaded name (a clone counts as configured, so the copies themselves are answered too). When the collection serves the untracked place's recorded route under no name at all, a loader may have moved it anywhere before config displaced it, so every configured route is `lost` anywhere.
+
+The same holds for every place of a load one of whose routes was cloned, also when the original is still served. The gate fails closed with one of two findings. A route lost by its name's suffix:
+
+```
+Route "x" may replace an attribute route whose final name the gate cannot tell, because a loader kept the route but dropped what the gate follows it by, and its name ends with that route's name. Remove the route from config or give it a name that does not end with an attribute route's name, and import the class with the "attribute" type.
+```
+
+A route lost anywhere, which no rename clears:
+
+```
+Route "x" may replace an attribute route whose final name the gate cannot tell, because a loader moved or copied that route out of the place the gate follows it by, so a config route under any name may stand in for it. Import the class with the "attribute" type and keep its routes where the import puts them, or remove the route from config.
+```
+
+A known boundary, kept on purpose: when a loader adds the very route objects of an import, uncopied, to a second collection under other names, and config then replaces those entries, the gate passes. No hook runs when a route object is added to a collection, so the gate cannot see that add, and the check by recorded name never covered those names either.
+
+Refusing every config route whose name ends with an attribute route's name would be a guess by name: it would refuse a legitimate separate route such as `legacy_probe_show_probe` and still miss any other renaming (issue #5239, closed by the owner's decision of 2026-12-17).
+
+A second boundary of the same kind: config that tells a gate run from the served application can register a replacement only outside the gate. The two loads catch config that tells the following load's `Route` subclass apart when the routes it ends with differ.
+
+When they end the same, for example a clone made only when the route is exactly a `Route` and then replaced by a route config registers in both loads, the plain load leaves no trace of the clone, since PHP tells a copy only to the copy's own class. The gate on main had the same reach: config can read the wrapped loaders from its loader's resolver in every run (decision 13 of issue #5082).
+
+A third boundary of the same kind: config can rename a place's marked alias onto another name that serves the recorded route object, also the same object added once more under that name, and then replace the route at the original name. The gate passes this, because its final routes and aliases equal those of a separate config route beside a prefixed import, which must pass.
+
+When the other name is served by a second import of the same class, the gate fails closed as `lost` instead (above), since that import serves a copy, not the recorded object (decision 2 of 2026-12-20 on issue #5082). The check by recorded name on main passes both.
+
+A route of the collection boot loaded is a replacement too when it stands under an attribute route's final name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
 The route listing and the check for controllers that name no class read that collection, since it is the one the router serves.
 
@@ -559,14 +635,16 @@ It repeats neither the path nor the method, because the console lists both with 
 Route "x" of <Class> could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: 'x')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].
 ```
 
-A route whose class the console cannot load gets a finding that asks for an existing controller class. Controller verification never refuses these, though the replacement rule above still refuses one under a recorded name:
+A route whose class the console cannot load gets a finding that asks for an existing controller class. Controller verification never refuses these, though the replacement rule above still refuses one under an attribute route's final name:
 
 - a `_controller` that is a function in the booted console and shares its name with no service and no class (one that does is a finding, because the function may be missing where the application serves requests; it names only the route, because the console lists the controller with its parameters resolved);
 - a controller whose reflected class is outside `Intakt\` (a vendor controller), also one that the factory of a service declared with an `Intakt\` class returns;
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route under an imported attribute route's name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import; only an exact repeat that the boot's first load alone registers still passes (see above).
+A config route under a recorded name or an attribute route's final name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import. Under a `name_prefix` import, the prefixed name is replaced, and a route at the unused bare name is refused too, since the check by recorded name stays. Only an exact repeat that the boot's first load alone registers still passes (see above).
+
+A config route that first load serves under a name that ends with a recorded route's name, such as one under a `name_prefix` or a prefixed import only that load applies, is refused as lost, since no reload records the final name it replaces. This holds also when the reload serves an equal config route under that name: only a recorded route there, equal in every value, exempts it.
 
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
@@ -579,9 +657,15 @@ These fail the gate:
 - a service list without a `kernel` class, since the routes are listed in a run that boots that class;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
-- a run that answers the imported classes without a valid route listing or an `unnamed`, a `replaced` or an `unobserved` list.
+- a run whose reload holds aliases that resolve in a circle at a name the boot's first load held, since Symfony refuses such an alias when the hook looks up each of those names, as the check by recorded name does (named by the exit code);
+- a collection that answers a lookup with a config route, as a replacement: the route each lookup returns is judged as well, and each name is decided right after its own lookup, so a later lookup or priority read that changes the route, also through a PHP reference among its values, changes no verdict;
+- a run that answers the imported classes without a valid route listing, exactly one SHA-256 digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere` or an `unobserved` list.
 
 Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
+
+The fixture's kernel switches off the FrameworkBundle features the gate never reads (assets, HTTP client, mailer, messenger, serializer, validation and the like), because each gate run compiles the fixture's container afresh and those features made up most of that compile.
+
+`RegistrationGateScratchTest` checks that a run leaves no `intakt-registration-*` kernel cache and no `intakt-route-classes-*` hook folder in the temporary folder, whether it passes, its console fails at once, or a route file throws in the hook's own load, in both runs or in the following one alone. Both route loads boot in the one kernel cache the gate creates.
 
 Each case boots the fixture's console several times. A route case declares no application command, so `RegistrationGateTestCase::routeSandbox()` makes its console print an empty listing for the two `debug:container --tag=console.command` runs instead of building the container twice more. The command cases (`RegistrationGateCommandsTest`) and the whole-gate case on attribute routes keep the real listings. The route cases:
 
@@ -595,14 +679,34 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - rejected as a replacement: a YAML or PHP config route under an attribute route's name that changes only a default, one that repeats the attribute exactly, one with a vendor controller, one at the attribute's bare path that replaces a route of a `prefix` import, and a vendor route a loader outside Symfony returns under an attribute route's name;
 - rejected as a replacement: YAML routes that name no controller under both attribute route names, and, with the first-load kernel below, one that names no controller only the first load registers;
+- rejected as a replacement, under the final name: a vendor route at the prefixed name of a `name_prefix` import, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` or a localized `prefix` encloses, beside a bare import, and a replacement under an import whose defaults set `_canonical_route`;
+- rejected as a replacement: a vendor route at the name of an attribute route still served under a second name (also with a `_canonical_route` the attribute or import defaults set), and a route at a displaced route's prefixed name while a sibling is served under a second name;
+- rejected as lost: a config route whose name ends with that of an attribute route a loader outside Symfony copied into a collection of its own, also a vendor route over a prefixed clone the loader adds beside the intact import (the clones themselves are lost as well, also with no config route), and a vendor route over the only copy of a route a loader re-keyed keeping its aliases;
+- rejected as lost: a route over the only copy of an attribute route a PHP route file moved to an unrelated name;
+- rejected as unverified: the routes of an import under a localized `prefix`, since no `#[Route]` declares their names; rejected as a replacement (failing closed): those of a vendor class, since Symfony clones each route under a localized prefix and the clones count as configured;
+- rejected as a replacement by recorded name: a vendor route at the unused bare name of a `name_prefix` import, a route at the bare name a PHP route file moved a prefixed route back to (also while a second attribute route holds the stale prefixed name), and one config adds only when every alias of the import points at one of its routes;
+- rejected as a replacement by recorded name: a route whose place config renamed onto a second attribute route, also by renaming only that route's marked alias onto a second attribute route's name;
+- rejected as a replacement and as differing between the loads: a route a PHP route file adds only when the loaded route is exactly a `Route`; rejected as differing: a route it adds only when it is not;
+- rejected as differing: a route whose methods alone differ between the loads, one whose only difference is a string JSON cannot hold, objects of one class with different state, an array shaped like an object beside the object, and an `ArrayObject` (an internal class); rejected as differing: two routes that differ only 65 levels deep; passing: a route that holds an object whose methods would throw, the same in both loads (none of them runs);
+- rejected as lost anywhere: a route over a clone a PHP route file made under an unrelated name beside the intact original, and a route over the only copy of a route moved to an unrelated name while a second class declares the route's loaded name;
+- rejected as differing: a route whose `_locale` host requirement alone differs, also when a loader compiled it before the requirement was removed, floats that differ only below a lowered `serialize_precision`, and a resource (also the same one in both loads), and references that differ only in which value their first occurrence holds; failing: an answer whose digest list a route file emptied, and reloaded aliases in a circle at the names of routes only the boot's first load registers;
 - rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource, and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
+- with the routing component's router and a kernel whose `boot()` loads the routes: rejected as a replacement, a config route a collection's lookup returns in place of the attribute route its listing holds; rejected as unverified, a locale path in one collection every load shares, which compiling would turn into the attribute's path;
+- with that kernel: rejected as lost, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` only the first load applies (`RegistrationGateLookupOrderTest`, like the next two items);
+- with the routing component's router and that kernel: rejected as a replacement, a first-load replacement a later lookup, a priority read of an unrelated route, a write through a referenced default or a read of the aliases would make equal to the attribute route, also when an unrecorded name looks up the attribute route, and one a priority read only the final-name checks make removes from the collection;
+- with the routing component's router, without that kernel: rejected as unnamed, a closure controller a read of the aliases turns into a name; rejected as main rejects it, a route whose `getMethods()` rewrites its `/{_controller}` path, and a controller pair whose reference a read of the aliases rewrites;
+- without that kernel: rejected as unverified, a route config adds from a localized route's compiled copy, listed with the compiled path;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
+- with that kernel: rejected as lost, routes without a controller that both loads add after the imports under the `p_` names of a `namePrefix('p_')` only the first load applies to the bare import, or of a prefixed import only the first load adds beside it;
 - passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces, and a vendor route of a loader outside Symfony under a name of its own;
+- rejected as lost anywhere (failing closed): a vendor route `legacy_probe_show_probe` beside a second bare import of the same class, and a route without a controller at `show` over the copy of `probe_show_probe` a second import of the same class moved there, beside the intact first import; rejected as lost anywhere: a route without a controller at the prefixed name of a route whose marked alias config renamed onto the name a second import of the same class serves (`RegistrationGateTrackedPlacesTest`);
+- passing by design (an accepted boundary): a route without a controller at `vendor_probe` after config renamed that route's marked alias to `x_` and added the same route object at `x_vendor_probe`, under an enclosing `p_` (`RegistrationGateTrackedPlacesTest`);
+- passing: an attribute route that declares `_canonical_route: null`; no replacement finding for a `name_prefix` import beside a bare one;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
-- passing, with a single `debug:router` run: a route that names no controller in a tree without attribute imports;
+- passing, with only the two `debug:router --help` runs of the hook: a route that names no controller in a tree without attribute imports;
 - passing, behind the routing component's router in a tree without attribute imports: a route whose other default is an array that holds itself (Symfony's own router and its `debug:router` listing walk every default, so there the console fails and the gate fails closed);
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 

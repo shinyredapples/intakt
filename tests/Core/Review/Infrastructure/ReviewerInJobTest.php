@@ -16,6 +16,7 @@ use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexLogin;
 use Intakt\Core\Ai\Infrastructure\CodexLogins;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
+use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobInput;
@@ -119,6 +120,7 @@ use Throwable;
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(JobReview::class)]
+#[UsesClass(EgressRefusal::class)]
 #[UsesClass(JobProbes::class)]
 #[UsesClass(ProbeRan::class)]
 #[UsesClass(ProbeFile::class)]
@@ -170,6 +172,9 @@ final class ReviewerInJobTest extends TestCase
     private const string DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1 +1,2 @@\n <?php\n+// changed\n";
 
     private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
+
+    // Worded as a lost login on purpose, because only the refusal may keep such a message from taking the account out.
+    private const string REFRESH_NOT_REACHED = 'Your access token could not be refreshed because the token endpoint could not be reached.';
 
     private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 
@@ -506,6 +511,40 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame(Decision::Approve, $answer->verdict()->verdict);
         self::assertSame('codex.team', $answer->account?->key());
         self::assertSame(300, $answer->usage[0]->getPromptTokens());
+    }
+
+    // The job's egress refuses the CLI's own refresh of an expired access token, because only the orchestrator refreshes (#5272).
+    public function testACodexReviewerWhoseRefreshTheJobEgressRefusedRunsOnceMoreWithTheRefreshedLogin(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2', 'refresh_token' => 'PLANT-codex-refresh-2']));
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(CodexTokenRefresh::connectTarget());
+        $this->accountErrors->expects(self::never())->method('coolDownAfter');
+        $runner = $this->refusingTheRefreshInTurn($this->refreshRefusedAsCodex(), $this->approvingAsCodex());
+
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
+
+        self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        self::assertStringContainsString('"access_token": "PLANT-codex-access-2"', $this->loginsSeen[1]);
+        self::assertSame(Decision::Approve, $answer->verdict()->verdict);
+        self::assertSame('codex.team', $answer->account?->key());
+    }
+
+    public function testACodexReviewerWhoseRefreshTheJobEgressRefusedAgainFailsAndCoolsTheAccountOnce(): void
+    {
+        $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->method('refreshTarget')->willReturn(CodexTokenRefresh::connectTarget());
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), self::REFRESH_NOT_REACHED)->willReturn(true);
+        $runner = $this->refusingTheRefreshInTurn($this->refreshRefusedAsCodex(), $this->refreshRefusedAsCodex());
+
+        $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
+
+        self::assertSame([1, 2], [$endpoint->getRequestsCount(), count($this->jobIds)]);
+        $this->expectException(ReviewJobFailure::class);
+        $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex exited with 1.');
+
+        $answer->verdict();
     }
 
     public function testACodexReviewerWhoseRefreshedTokenExpiresAgainFailsAsAnyFailedReviewer(): void
@@ -1164,6 +1203,38 @@ final class ReviewerInJobTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams, $codex): JobResult {
             return $this->ranAsTheJob($spec, array_shift($streams) ?? [], $codex);
+        });
+
+        return $runner;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function refreshRefusedAsCodex(): array
+    {
+        return [
+            ['type' => 'thread.started', 'thread_id' => 'thread-1'],
+            ['type' => 'turn.started'],
+            ['type' => 'error', 'message' => self::REFRESH_NOT_REACHED],
+        ];
+    }
+
+    // The refusal is added to the result of each run whose CLI tried to refresh, because the stubbed runner has no proxy whose log would hold it.
+    /**
+     * @param list<array<string, mixed>> ...$streams
+     */
+    private function refusingTheRefreshInTurn(array ...$streams): JobRunner
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
+        }
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$streams): JobResult {
+            $events = array_shift($streams) ?? [];
+            $ran = $this->ranAsTheJob($spec, $events, 'cat "$RECORD/answer.txt"; ! grep -q "could not be refreshed" "$RECORD/answer.txt"');
+
+            return $events === $this->refreshRefusedAsCodex() ? new JobResult($ran->end, $ran->output, [], [new EgressRefusal('CONNECT', CodexTokenRefresh::connectTarget())]) : $ran;
         });
 
         return $runner;

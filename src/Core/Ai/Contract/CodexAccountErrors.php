@@ -9,4 +9,7 @@ interface CodexAccountErrors
 {
     // A bool, because the caller stops at the first error that cooled the account, so one failure cools it once.
     public function coolDownAfter(Account $account, string $error): bool;
+
+    // The host and port of the CLI's own login refresh as a proxy's CONNECT names them, because a job's egress refuses that refresh, and its refusal means the access token in the job expired, which no cooldown but a refresh mends.
+    public function refreshTarget(): string;
 }
