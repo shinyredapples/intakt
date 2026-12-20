@@ -57,6 +57,7 @@ final readonly class DoctrineLedger implements Ledger
         try {
             $manager->persist($record);
             $manager->flush();
+            $this->released([$record]);
         } catch (Exception|EntityManagerClosed|LedgerEventsAreAppendOnly $failure) {
             // A failed flush closes the entity manager for every holder, and Doctrine refuses to reopen it, so the manager is reset.
             $this->registry->resetManager();
@@ -95,7 +96,7 @@ final readonly class DoctrineLedger implements Ledger
         )));
     }
 
-    // Detached once read, because the entity manager keeps every row it loads until it is cleared, so pages left in it would add up to the whole kind after all.
+    // Released like every read (released()), which here also keeps pages from adding up to the whole kind in the entity manager.
     public function readOfKindAfter(LedgerEventKind $kind, ?Uuid $after, int $limit): RecordedEvents
     {
         $manager = $this->registry->getManager();
@@ -112,13 +113,8 @@ final readonly class DoctrineLedger implements Ledger
 
         /** @var list<EventRecord> $records */
         $records = $query->getQuery()->getResult();
-        $events = $this->eventsOf($records);
 
-        foreach ($records as $record) {
-            $manager->detach($record);
-        }
-
-        return $events;
+        return $this->eventsOf($this->released($records));
     }
 
     // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).
@@ -144,7 +140,7 @@ final readonly class DoctrineLedger implements Ledger
             ->setParameters(['kind' => $kind->value, 'subject' => $subject])
             ->getOneOrNullResult();
 
-        return $record instanceof EventRecord ? $this->eventOf($record) : null;
+        return $record instanceof EventRecord ? $this->eventOf($this->released([$record])[0]) : null;
     }
 
     // An equality on the kind, because with an IN list the database sorts every matching row before the limit, while the kind and position index lets the query stop at its first row.
@@ -160,7 +156,7 @@ final readonly class DoctrineLedger implements Ledger
             ->getQuery()
             ->getOneOrNullResult();
 
-        return $record instanceof EventRecord ? $this->eventOf($record) : null;
+        return $record instanceof EventRecord ? $this->eventOf($this->released([$record])[0]) : null;
     }
 
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
@@ -217,7 +213,7 @@ final readonly class DoctrineLedger implements Ledger
         /** @var list<EventRecord> $found */
         $found = $query->getQuery()->getResult();
 
-        return $found;
+        return $this->released($found);
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.
@@ -231,7 +227,7 @@ final readonly class DoctrineLedger implements Ledger
             /** @var list<EventRecord> $found */
             $found = $narrowed($this->queryMentioningAnyOf($chunk))->getQuery()->getResult();
 
-            foreach ($found as $record) {
+            foreach ($this->released($found) as $record) {
                 $records[$record->position] = $record;
             }
         }
@@ -274,7 +270,7 @@ final readonly class DoctrineLedger implements Ledger
      */
     private function recordsOf(array $criteria): array
     {
-        return $this->registry->getManager()->getRepository(EventRecord::class)->findBy($criteria, ['position' => 'ASC']);
+        return $this->released($this->registry->getManager()->getRepository(EventRecord::class)->findBy($criteria, ['position' => 'ASC']));
     }
 
     /**
@@ -312,5 +308,28 @@ final readonly class DoctrineLedger implements Ledger
         $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
 
         return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now, $event->subject);
+    }
+
+    // The position is the record's identity, and a rolled-back transaction or savepoint frees it for SQLite to give the next row, so a record left in the identity map would collide with that row's flush. One with a scheduled update or removal stays, so the next flush still refuses it.
+    /**
+     * @template T of array<EventRecord>
+     *
+     * @param T $records
+     *
+     * @return T
+     */
+    private function released(array $records): array
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $unitOfWork = $manager->getUnitOfWork();
+
+        foreach ($records as $record) {
+            if (!$unitOfWork->isScheduledForUpdate($record) && !$unitOfWork->isScheduledForDelete($record)) {
+                $manager->detach($record);
+            }
+        }
+
+        return $records;
     }
 }
