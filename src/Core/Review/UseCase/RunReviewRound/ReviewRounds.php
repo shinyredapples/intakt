@@ -90,7 +90,7 @@ final readonly class ReviewRounds
         $this->withLockedRound($roundId, $this->completeAndRecordWhoReportedWhat(...));
     }
 
-    // For a caller that already holds the round's row lock, as withLockedRound() does.
+    // Public because the recovery completes a round inside its own claim, under the row lock it already holds.
     public function completeLocked(ReviewRound $round): void
     {
         $this->completeAndRecordWhoReportedWhat($round);

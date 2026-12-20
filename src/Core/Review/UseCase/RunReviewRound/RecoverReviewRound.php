@@ -44,7 +44,7 @@ final readonly class RecoverReviewRound implements ReviewRoundRecovery
         }
     }
 
-    // Only the newest round of the head counts, and a judged one is the publication recovery's.
+    // A judged round is left out because the publication recovery owns it, and only the newest round of the head counts because an older one was superseded.
     private function isOwed(ReviewRound $round): bool
     {
         return ReplayMark::Live === $round->replayMark() && RoundState::Judged !== $round->state() && $round->publicationRetryIsDue($this->clock->now());

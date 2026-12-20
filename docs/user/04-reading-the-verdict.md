@@ -32,9 +32,9 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 A pull request merged or closed before its verdict is posted gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
-## When posting fails or a restart interrupts a review
+## When posting fails
 
-Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced. A review that a restart stopped before its verdict is picked up the same way ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## Out of review cycles
 

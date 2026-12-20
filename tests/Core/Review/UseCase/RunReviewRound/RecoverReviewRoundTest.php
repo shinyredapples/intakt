@@ -61,7 +61,7 @@ final class RecoverReviewRoundTest extends KernelTestCase
 
         $this->passAfterMinutes(5);
         $this->fixture->deliver($reviewers[1], $this->vendor);
-        $this->judgeQueued();
+        $this->judge($this->fixture->judgings());
 
         self::assertSame([[$reviewers[1]->reviewerId], RoundState::Judged, 1], [$this->queuedReviewers(), $this->fixture->round($roundId)->state(), count($this->publications())]);
     }
@@ -195,7 +195,7 @@ final class RecoverReviewRoundTest extends KernelTestCase
     {
         $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
         $this->deliverEveryReviewer();
-        $this->judgeQueued();
+        $this->judge($this->fixture->judgings());
 
         $this->passAfterMinutes(60);
 
@@ -215,26 +215,10 @@ final class RecoverReviewRoundTest extends KernelTestCase
         $this->vendor = new VerdictPerRole();
     }
 
-    private function deliverEveryReviewer(): void
+    // Fresh state over the same database, because a restarted worker holds no entity from before.
+    private function restart(): void
     {
-        foreach ($this->fixture->bus->messages as $message) {
-            $this->fixture->deliver($message, $this->vendor);
-        }
-    }
-
-    private function judgeQueued(): void
-    {
-        $this->judge($this->fixture->judgings());
-    }
-
-    /**
-     * @param list<DecideRound> $judgings
-     */
-    private function judge(array $judgings): void
-    {
-        foreach ($judgings as $judging) {
-            $this->fixture->judge($this->vendor)($judging);
-        }
+        $this->entities()->clear();
     }
 
     private function passAfterMinutes(int $minutes, string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
@@ -263,10 +247,14 @@ final class RecoverReviewRoundTest extends KernelTestCase
         return new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now());
     }
 
-    // Fresh state over the same database, because a restarted worker holds no entity from before.
-    private function restart(): void
+    /**
+     * @param list<DecideRound> $judgings
+     */
+    private function judge(array $judgings): void
     {
-        $this->entities()->clear();
+        foreach ($judgings as $judging) {
+            $this->fixture->judge($this->vendor)($judging);
+        }
     }
 
     /**
@@ -275,14 +263,6 @@ final class RecoverReviewRoundTest extends KernelTestCase
     private function queuedReviewers(): array
     {
         return array_values(array_map(static fn (ReviewWithReviewer $message): string => $message->reviewerId, array_filter($this->queue->queued, static fn (object $message): bool => $message instanceof ReviewWithReviewer)));
-    }
-
-    /**
-     * @return list<DecideRound>
-     */
-    private function queuedJudgings(): array
-    {
-        return array_values(array_filter($this->queue->queued, static fn (object $message): bool => $message instanceof DecideRound));
     }
 
     /**
@@ -302,5 +282,20 @@ final class RecoverReviewRoundTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
 
         return $entities;
+    }
+
+    private function deliverEveryReviewer(): void
+    {
+        foreach ($this->fixture->bus->messages as $message) {
+            $this->fixture->deliver($message, $this->vendor);
+        }
+    }
+
+    /**
+     * @return list<DecideRound>
+     */
+    private function queuedJudgings(): array
+    {
+        return array_values(array_filter($this->queue->queued, static fn (object $message): bool => $message instanceof DecideRound));
     }
 }
