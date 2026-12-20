@@ -246,6 +246,10 @@ Part 2 of #5184 adds the scan for marked processes beyond the group.
 
 The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Gone is therefore trusted only from a scan that starts after a `SIGKILL` to the whole group, sent at once when an earlier scan finds no live member. Linux delivers a group signal also to a child forked while it is sent, and a killed member forks no more.
 
+The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted. Every round, a confirming one too, checks the deadline and then waits 50 ms.
+
+A limit: `kill()` succeeds when it reaches any member, so a member of another user can survive a delivered `SIGKILL`. Every scan sees it alive while it lives; only one that forks and exits within a single scan escapes.
+
 The documented limit: the scan covers only the tracked group, and a marked descendant outside it is part 2 of #5184. The scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
 
 `DeployProcessesOnTheInstallTest` runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`.
@@ -254,7 +258,7 @@ It covers the new session and group with the marker and the inherited environmen
 
 It also covers a live, an unreadable and a zombie-plus-live member in a fake process table, and a table that cannot be listed (`not_cleaned_up` once a mock clock passes the deadline), a program named `--version`, a command that cannot be started and one that exits with 3.
 
-A live child missing from an empty fake table stands for a member the listing missed: the group kill stops it before `succeeded`.
+A live child missing from an empty fake table stands for a member the listing missed: the group kill stops it before `succeeded`. An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings that alternate between empty and a live member end `not_cleaned_up` at the deadline with no two `SIGKILL`s at one clock time.
 
 ### A long drain is an owner notice
 
