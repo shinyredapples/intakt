@@ -113,6 +113,14 @@ final readonly class LandingSlots
         );
     }
 
+    // A holder keeps its row until released, so this is the change's head whether waiting or holding.
+    public function queuedHeadOf(string $project, string $change): ?string
+    {
+        $head = $this->connection->fetchOne('SELECT head FROM landing_head WHERE project = ? AND change_id = ?', [$project, $change]);
+
+        return is_string($head) ? $head : null;
+    }
+
     public function forget(string $project, string $change, ?string $head = null): bool
     {
         return 0 < $this->connection->executeStatement(

@@ -20,4 +20,10 @@ interface LandingQueue
      * @throws LandingNotChanged
      */
     public function release(string $project, ChangeId $change, LandingRelease $why): bool;
+
+    // For a push, as no longer ready: only a head other than the pushed one gives its place up, since the same commit is still what was approved.
+    /**
+     * @throws LandingNotChanged
+     */
+    public function releaseOnPush(string $project, ChangeId $change, CommitId $pushed): bool;
 }

@@ -15,6 +15,7 @@ use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
 use Symfony\Component\Messenger\Exception\ExceptionInterface;
 
 // Every waiting phase has a ceiling (docs/design/02-principles.md, a wait has a ceiling), so a holder that never lands cannot keep every other head of its project from landing.
@@ -41,7 +42,7 @@ final readonly class CheckLandingSlotsHandler
         }
     }
 
-    // One project at a time, because a release that keeps failing in one project must not keep the projects after it from recovering their slots; the next check tries it again.
+    // One project at a time, because a release or a landing lock that keeps failing in one project must not keep the projects after it from recovering their slots; the next check tries it again.
     private function check(LandingSlot $holder, DateTimeImmutable $ceiling): void
     {
         try {
@@ -52,7 +53,7 @@ final readonly class CheckLandingSlotsHandler
             }
 
             $this->releaseIfItsJobDied($holder);
-        } catch (Exception|LandingNotRecorded|ExceptionInterface $failure) {
+        } catch (Exception|LandingNotRecorded|ExceptionInterface|LockFailure $failure) {
             $this->logger->error('Could not check a project\'s landing slot.', ['project' => $holder->project, 'change' => $holder->change, 'head' => $holder->head, 'exception' => $failure]);
         }
     }

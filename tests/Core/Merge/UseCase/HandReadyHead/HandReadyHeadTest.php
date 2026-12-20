@@ -19,6 +19,7 @@ use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -142,6 +143,31 @@ final class HandReadyHeadTest extends KernelTestCase
 
         self::assertFalse($this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady));
         self::assertSame('7', $this->rig->holderOf('alpha'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, array{bool, string, list<string>}}>
+     */
+    public static function pushes(): iterable
+    {
+        yield 'the holder\'s own commit' => ['7', self::FIRST, [false, '7', ['8']]];
+        yield 'a waiting head\'s own commit' => ['8', self::SECOND, [false, '7', ['8']]];
+        yield 'another commit of the holder' => ['7', self::THIRD, [true, '8', []]];
+        yield 'a change with no head' => ['9', self::THIRD, [false, '7', ['8']]];
+    }
+
+    /**
+     * @param array{bool, string, list<string>} $after
+     */
+    #[DataProvider('pushes')]
+    public function testAPushReleasesOnlyAnotherCommitOfTheChange(string $change, string $pushed, array $after): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+
+        $released = $this->rig->queue()->releaseOnPush('alpha', new ChangeId($change), new CommitId($pushed));
+
+        self::assertSame($after, [$released, $this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
     }
 
     public function testANewerHeadOfTheHoldingChangeGivesTheSlotBackAsNoLongerReady(): void

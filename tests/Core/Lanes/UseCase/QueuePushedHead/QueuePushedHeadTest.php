@@ -18,7 +18,6 @@ use Intakt\Core\Lanes\Infrastructure\StartingEntry;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
-use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -70,7 +69,7 @@ final class QueuePushedHeadTest extends KernelTestCase
     public function testAPushedHeadTakesItsChangeOutOfTheLandingQueueAsNoLongerReady(): void
     {
         $landing = $this->createMock(LandingQueue::class);
-        $landing->expects($this->once())->method('release')->with('alpha', new ChangeId('7'), LandingRelease::NoLongerReady)->willReturn(true);
+        $landing->expects($this->once())->method('releaseOnPush')->with('alpha', new ChangeId('7'), new CommitId(self::NEXT))->willReturn(true);
 
         new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
     }
@@ -79,7 +78,7 @@ final class QueuePushedHeadTest extends KernelTestCase
     {
         $failure = LandingNotChanged::of('alpha', new RuntimeException('the ledger is full'));
         $landing = self::createStub(LandingQueue::class);
-        $landing->method('release')->willThrowException($failure);
+        $landing->method('releaseOnPush')->willThrowException($failure);
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('error')->with(
             'Could not queue a pushed head in the review lane.',

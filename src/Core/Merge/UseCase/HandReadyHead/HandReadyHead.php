@@ -46,6 +46,15 @@ final readonly class HandReadyHead implements LandingQueue
         return $this->inTurnOf($project, fn (): bool => $this->turns->release(new ChangeHead($project, $change->value), $why));
     }
 
+    public function releaseOnPush(string $project, ChangeId $change, CommitId $pushed): bool
+    {
+        return $this->inTurnOf($project, function () use ($project, $change, $pushed): bool {
+            $queued = $this->slots->queuedHeadOf($project, $change->value);
+
+            return null !== $queued && $queued !== $pushed->hash && $this->turns->release(new ChangeHead($project, $change->value, $queued), LandingRelease::NoLongerReady);
+        });
+    }
+
     // A newer head of the change that holds the slot means the holder is no longer what was approved, so it gives the slot back before the newer head queues.
     private function releaseAnOlderHeadOfTheChange(string $project, string $change, string $head): void
     {

@@ -100,7 +100,7 @@ final class LandingRig implements MessageBusInterface
         $this->queue()->handReadyHead($project, new ChangeId($change), new CommitId($head));
     }
 
-    // Runs the queued landing jobs in the order they were queued, each once, as the queue's workers would, including the jobs a landing queues for the next holder.
+    // Also consumes the jobs dispatched during a hand-off, because a landing queues the next holder's job, and a test that ran only the first job would never see the slot pass on.
     public function runQueuedJobs(): void
     {
         while ([] !== $this->queued) {

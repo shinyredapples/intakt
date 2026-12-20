@@ -28,7 +28,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 
 #[Group('persistence')]
 #[CoversClass(CheckLandingSlotsHandler::class)]
@@ -103,6 +105,27 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
         );
 
         $this->rig->check($ledger, $logger)();
+
+        self::assertSame(['7', '4'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
+    }
+
+    public function testALockStoreFailureInOneProjectIsLoggedAndTheNextProjectStillGetsItsSlotBack(): void
+    {
+        $this->rig->hand('beta', '3', self::FIRST);
+        $this->rig->hand('beta', '4', self::SECOND);
+        $this->rig->clock->sleep(20 * 60);
+        $this->twoHeadsReady();
+        $this->rig->slots()->markJobStarted('alpha', 1, $this->rig->clock->now());
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with(
+            'Could not check a project\'s landing slot.',
+            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && $context['exception'] instanceof LockAcquiringException),
+        );
+
+        $store = self::createStub(PersistingStoreInterface::class);
+        $store->method('save')->willThrowException(new LockAcquiringException('the lock store is out of reach'));
+
+        $this->rig->check(null, $logger, new LockFactory($store))();
 
         self::assertSame(['7', '4'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
     }
