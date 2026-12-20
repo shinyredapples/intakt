@@ -20,7 +20,7 @@ final class Version20261220110000 extends AbstractMigration
         return 'Add the deadline and the count of a verdict publication retry to review_round';
     }
 
-    // The deadline stays null for a round judged by the release before, which reads as due, and the count starts at 0 (docs/design/02-principles.md, add, don't move, on upgrade).
+    // The deadline stays null for a round judged by the release before, because a null reads as due and the first pass then retries it (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
         $deadline = Column::editor()->setUnquotedName(self::COLUMNS[0])->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create();

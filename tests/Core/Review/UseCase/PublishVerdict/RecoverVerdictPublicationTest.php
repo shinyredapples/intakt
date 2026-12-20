@@ -48,6 +48,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -86,6 +87,7 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private QueuedVerdictPublications $queue;
     private LockFactory $locks;
     private int $delivered = 0;
+    private DateTimeImmutable $start;
 
     public function testAJudgedRoundWhoseStatusWasRefusedAfterItsCommentIsPublishedByTheRetryWithoutASecondComment(): void
     {
@@ -230,13 +232,14 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $clock = self::getContainer()->get(ClockInterface::class);
         self::assertInstanceOf(PinnableClock::class, $clock);
         $clock->pinAt(self::START);
+        $this->start = new MockClock(self::START)->now();
         $this->clock = $clock;
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
         $this->github = new ScriptedGitHub();
         $this->locks = new LockFactory(new InMemoryStore());
         $this->queue = new QueuedVerdictPublications();
         $entities = $this->entities();
-        $entities->persist(new SeenChange('alpha', self::PULL, new OpenChange(new ChangeId(self::PULL), new CommitId(SampleIdentity::HEAD), new DateTimeImmutable(self::START))));
+        $entities->persist(new SeenChange('alpha', self::PULL, new OpenChange(new ChangeId(self::PULL), new CommitId(SampleIdentity::HEAD), $this->start)));
         $entities->flush();
     }
 
@@ -254,55 +257,7 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         return $roundId;
     }
 
-    // Fresh services over the same database, as a restarted worker has, and an entity manager that holds nothing of the earlier ones.
-    private function restart(): void
-    {
-        $this->entities()->clear();
-        $this->queue = new QueuedVerdictPublications();
-        $this->delivered = 0;
-    }
-
-    private function passAfterMinutes(int $minutes, string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
-    {
-        $this->passAfterSeconds($minutes * 60, $head, $mode);
-    }
-
-    private function passAfterSeconds(int $seconds, string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
-    {
-        $this->clock->pinAt($this->after($seconds));
-        $this->pass($head, $mode);
-    }
-
-    private function pass(string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
-    {
-        $recovery = new RecoverVerdictPublication(new ConfiguredProjectModes(['alpha' => $mode]), $this->fixture->transactions(), $this->clock, $this->queue);
-
-        $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now()));
-    }
-
-    private function after(int $seconds): string
-    {
-        return new DateTimeImmutable(self::START)->modify(sprintf('+%d seconds', $seconds))->format(DATE_ATOM);
-    }
-
-    // As the watcher's listing records a push, because the retry reads the head the newest listing holds.
-    private function supersede(): void
-    {
-        $seen = $this->entities()->find(SeenChange::class, ['project' => 'alpha', 'change' => self::PULL]);
-        self::assertInstanceOf(SeenChange::class, $seen);
-        $seen->see(new OpenChange(new ChangeId(self::PULL), new CommitId(self::REPLACEMENT), $this->clock->now()->modify('+1 second')));
-        $this->entities()->flush();
-    }
-
-    private function deliverQueued(): void
-    {
-        foreach (array_slice($this->queue->queued, $this->delivered) as $publication) {
-            ++$this->delivered;
-            $this->deliver($publication);
-        }
-    }
-
-    // A refused write stays with Messenger, which brings the message back; the next pass queues the retry on its own.
+    // A refused write is swallowed here, because Messenger would bring the message back and the next pass queues the retry on its own anyway.
     private function deliver(PublishVerdict $publication): void
     {
         $handed = new HandedOverChanges($this->fixture->ledger());
@@ -319,9 +274,57 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         }
     }
 
+    private function passAfterMinutes(int $minutes, string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
+    {
+        $this->passAfterSeconds($minutes * 60, $head, $mode);
+    }
+
+    private function passAfterSeconds(int $seconds, string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
+    {
+        $this->clock->pinAt($this->after($seconds));
+        $this->pass($head, $mode);
+    }
+
+    private function after(int $seconds): string
+    {
+        return $this->start->modify(sprintf('+%d seconds', $seconds))->format(DATE_ATOM);
+    }
+
+    private function pass(string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop'): void
+    {
+        $recovery = new RecoverVerdictPublication(new ConfiguredProjectModes(['alpha' => $mode]), $this->fixture->transactions(), $this->clock, $this->queue);
+
+        $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now()));
+    }
+
+    private function deliverQueued(): void
+    {
+        foreach (array_slice($this->queue->queued, $this->delivered) as $publication) {
+            ++$this->delivered;
+            $this->deliver($publication);
+        }
+    }
+
     private function writesOf(string $write): int
     {
         return count(array_keys($this->github->stored, $write, true));
+    }
+
+    // Fresh services over the same database, because a restarted worker has none of the earlier ones and its entity manager holds nothing.
+    private function restart(): void
+    {
+        $this->entities()->clear();
+        $this->queue = new QueuedVerdictPublications();
+        $this->delivered = 0;
+    }
+
+    // As the watcher's listing records a push, because the retry reads the head the newest listing holds.
+    private function supersede(): void
+    {
+        $seen = $this->entities()->find(SeenChange::class, ['project' => 'alpha', 'change' => self::PULL]);
+        self::assertInstanceOf(SeenChange::class, $seen);
+        $seen->see(new OpenChange(new ChangeId(self::PULL), new CommitId(self::REPLACEMENT), $this->clock->now()->modify('+1 second')));
+        $this->entities()->flush();
     }
 
     private function entities(): EntityManagerInterface

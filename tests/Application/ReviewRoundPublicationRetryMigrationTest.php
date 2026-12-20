@@ -6,6 +6,8 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Schema\Column;
+use Doctrine\DBAL\Schema\Name\OptionallyQualifiedName;
 use Doctrine\Migrations\AbstractMigration;
 use DoctrineMigrations\Version20261220110000;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -36,7 +38,7 @@ final class ReviewRoundPublicationRetryMigrationTest extends TestCase
 
         $connection->executeStatement("INSERT INTO review_round (id, state) VALUES ('0196a0a8-0000-7000-8000-000000000002', 'judged')");
 
-        self::assertSame([0], array_map(intval(...), $connection->fetchFirstColumn('SELECT publication_retries FROM review_round')));
+        self::assertEquals([0], $connection->fetchFirstColumn('SELECT publication_retries FROM review_round'));
     }
 
     public function testTheWayBackDropsTheRetryColumnsAndKeepsTheRounds(): void
@@ -47,8 +49,8 @@ final class ReviewRoundPublicationRetryMigrationTest extends TestCase
 
         $this->migrate($connection, 'down');
 
-        $columns = $connection->createSchemaManager()->introspectTableColumnsByUnquotedName('review_round');
-        self::assertSame([false, false, ['judged']], [isset($columns['publication_retry_at']), isset($columns['publication_retries']), $connection->fetchFirstColumn('SELECT state FROM review_round')]);
+        $columns = array_map(static fn (Column $column): string => $column->getObjectName()->getIdentifier()->getValue(), $connection->createSchemaManager()->introspectTableColumns(OptionallyQualifiedName::unquoted('review_round')));
+        self::assertSame([['id', 'state'], ['judged']], [$columns, $connection->fetchFirstColumn('SELECT state FROM review_round')]);
     }
 
     private function roundsOnSqlite(): Connection
