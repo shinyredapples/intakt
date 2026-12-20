@@ -122,25 +122,35 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertFalse($this->isLive($zombie));
     }
 
-    // The child reports only once it leads a session of its own, so the group signal cannot reach it and only its marker can find it.
-    public function testAMarkedChildInASessionOfItsOwnIsStoppedBeforeTheSuccessIsReturned(): void
+    // The child reports only once it leads a session of its own, so the group signal cannot reach it and only its marker can find it; it is never signaled, so it still runs after the deadline.
+    public function testAMarkedChildInASessionOfItsOwnIsLeftRunningAndEndsNotCleanedUp(): void
     {
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-detached-child']);
         $child = $this->pidAfter('child', $deploy);
 
         self::assertSame((string) $child, $this->matched('/^session (\d+)$/m', $deploy)[1], 'The child should lead a session of its own.');
-        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
-        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertTrue($this->isLive($child), 'A process outside the group should never be signaled.');
     }
 
-    public function testAChildThatClearsItsEnvironmentAndMovesToAnotherGroupOfTheSessionIsStopped(): void
+    // The child sleeps for 2 seconds, well past the leader's exit and well before the deadline, so a cleanup that did not wait for it returns while it still runs.
+    public function testAMarkedChildInASessionOfItsOwnThatEndsBeforeTheDeadlineLetsTheCleanupSucceed(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-detached-child', '2']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child), 'The cleanup should end only once the child has ended.');
+    }
+
+    public function testAChildThatClearsItsEnvironmentAndMovesToAnotherGroupOfTheSessionIsFoundAndEndsNotCleanedUp(): void
     {
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-regrouped-child']);
         $child = $this->pidAfter('child', $deploy);
 
         self::assertSame([(string) $child, '0'], array_slice($this->matched('/^regrouped (\d+) with (\d+) variables$/m', $deploy), 1), 'The child should lead its own group with no environment.');
-        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
-        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertTrue($this->isLive($child), 'A process outside the group should never be signaled.');
     }
 
     // Its environment holds the marker inside another variable and with a longer value, so a match on anything but a whole entry stops it.
@@ -280,8 +290,8 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         );
         $child = $this->pidAfter('child', $deploy);
 
-        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
-        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertTrue($this->isLive($child), 'A process outside the group should never be signaled.');
     }
 
     // An empty process table next to a live child in the group forces the order of a member that forked after the listing and exited before its read, because a real race cannot be timed; a cleanup that trusts that scan leaves the child running.

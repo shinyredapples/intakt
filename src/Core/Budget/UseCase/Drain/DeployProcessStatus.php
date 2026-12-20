@@ -10,7 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class DeployProcessStatus
 {
-    // After the command name: the state, the parent, the group, the session, 15 fields and the start time in clock ticks since boot.
+    // Fields 3 to 22 of proc_pid_stat(5), whose positions the kernel keeps stable.
     private const string FIELDS = '/^(\S) -?\d+ (-?\d+) (-?\d+)(?: -?\d+){15} (\d+)\b/';
 
     private function __construct(

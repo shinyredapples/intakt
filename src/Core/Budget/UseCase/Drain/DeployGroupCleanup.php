@@ -10,7 +10,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// Stops what a deploy left: its group, the members of its session that moved to another group, and the processes outside both that carry its marker. A zombie counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
+// Stops a deploy's group and waits until neither it, nor a member of its session in another group, nor a process outside both that carries its marker is left. A zombie counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -78,17 +78,11 @@ final readonly class DeployGroupCleanup
         return false;
     }
 
-    // SIGTERM goes once, to the group and to each process outside it the first scan finds, so a process found later gets SIGKILL once the grace has passed.
+    // SIGTERM goes once, to the group only. A process outside it is never signaled: PHP has no pidfd, so its pid may be reused by an unrelated process between the scan and kill(2), and the cleanup waits for it to end instead.
     private function askToStop(DeployLaunch $launch, int $group): void
     {
-        $scan = $this->processes->scan($launch);
-        if ($scan->gone) {
-            return;
-        }
-
-        $this->processes->signal(-$group, self::SIGTERM);
-        foreach ($scan->outsiders as $pid => $startedAt) {
-            $this->processes->signalTheSame($pid, $startedAt, self::SIGTERM);
+        if (!$this->processes->scan($launch)->gone) {
+            $this->processes->signal(-$group, self::SIGTERM);
         }
     }
 
@@ -100,10 +94,6 @@ final readonly class DeployGroupCleanup
 
         if (!$scan->gone && $now < $kill) {
             return false;
-        }
-
-        foreach ($scan->outsiders as $pid => $startedAt) {
-            $this->processes->signalTheSame($pid, $startedAt, self::SIGKILL);
         }
 
         return $this->killTheGroup($group) && $scan->gone && $this->processes->scan($launch)->gone;

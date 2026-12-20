@@ -36,7 +36,7 @@ final readonly class DeployProcessScan
             $listing = $this->table->pids();
 
             if (null === $listing) {
-                return DeployScan::unsettled($seen);
+                return DeployScan::unsettled();
             }
 
             $read = [];
@@ -55,23 +55,13 @@ final readonly class DeployProcessScan
             }
         }
 
-        return DeployScan::unsettled($seen);
+        return DeployScan::unsettled();
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
     public function signal(int $target, int $signal): bool
     {
         return in_array(($this->signal)($target, $signal), [0, self::ESRCH], true);
-    }
-
-    // The pid the scan found may have ended and been reused since, so the signal goes only to a live process that still has the start time the scan read; PHP offers no pidfd to close the short gap between this read and kill(2).
-    public function signalTheSame(int $pid, int $startedAt, int $signal): void
-    {
-        $now = $this->table->statusOf($pid);
-
-        if ($now instanceof DeployProcessStatus && !$now->isZombie() && $now->startedAt === $startedAt) {
-            ($this->signal)($pid, $signal);
-        }
     }
 
     private function findingOf(int $pid, ?DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding

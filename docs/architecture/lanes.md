@@ -254,9 +254,7 @@ A limit: a member of another user that forks, exits and is reaped by its parent 
 
 **Descendants outside the group** (issue #5336, part 1). `run()` lists the start times of every process (`/proc/<pid>/stat`) just before the launch and hands them, the group and the marker to `clean()` as a `DeployLaunch`. Each scan (`DeployProcessScan`) also finds a live process outside the group that is in the deploy's session (its id is the group's), also with a cleared environment, or whose `/proc/<pid>/environ` holds the whole entry `INTAKT_DEPLOY_MARKER=<marker>` between NULs.
 
-Such a process gets `SIGTERM` when the first scan finds it and `SIGKILL` on every round from 1 second on, each to its own pid; the cleanup ends `succeeded` only once a scan finds none left.
-
-Right before each signal it reads the pid's status again and signals only a live process with the start time the scan read, so a pid that ended and was reused in between is left alone. A pid reused in the moment between that read and the signal is accepted, because PHP has no pidfd.
+Such a process is never signaled: PHP has no pidfd, so its pid could end and be reused by an unrelated process between any read and `kill(2)`. The cleanup only signals the group and keeps scanning; it ends `succeeded` once a scan finds no such process left (it ended on its own), and `not_cleaned_up` at the deadline while one still runs.
 
 A process listed before the launch with the same start time, or started before the newest one listed, cannot be the deploy's, and needs no read of the leader, which is reaped before the cleanup starts. Another process whose environment cannot be read keeps the scan going unless it holds none of the user's ids (`/proc/<pid>/status`), so it ends `not_cleaned_up` at the deadline.
 
@@ -278,7 +276,7 @@ An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings 
 
 A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
 
-For descendants outside the group it covers a marked child in a session of its own and a child that clears its environment and moves to another group of the session (both stopped before `succeeded`), a child whose environment holds the marker only inside another entry (left running).
+For descendants outside the group it covers a marked child in a session of its own and a child that clears its environment and moves to another group of the session (both left running, `not_cleaned_up`), a marked child that ends on its own 2 seconds after the leader (`succeeded`, gone when the result returns), and a child whose environment holds the marker only inside another entry (left running, `succeeded`).
 
 A fake process whose environment cannot be read ends `not_cleaned_up` when started after the launch, `succeeded` when listed before it, started before the newest listed one, or of another user. The zombie's holder starts a session of its own with an empty environment, the documented limit, and is left running.
 
@@ -286,7 +284,7 @@ A fake process whose environment cannot be read ends `not_cleaned_up` when start
 
 It also covers an ended pid reused by a marked process before the next listing, a process a later listing lacks (kept), an unchanged zombie (settles after 2 listings), one listed before the launch (1 listing) and a new ended process in every listing (unsettled after 10).
 
-`DeployGroupCleanupTest` reuses a marked process's pid right before its `SIGTERM` and right before its `SIGKILL` (neither signal reaches the new process), and a marked process that outlasts the deadline ends `not_cleaned_up`.
+`DeployGroupCleanupTest` shows that a live marked process gets no signal and ends `not_cleaned_up`, and that one turning into a zombie right after the group's `SIGTERM` ends `succeeded`, also without a signal.
 
 ### A long drain is an owner notice
 
