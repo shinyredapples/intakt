@@ -1275,7 +1275,9 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 ## When `bin/check` reports a registration finding
 
-The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config; the replacement check below still refuses a route it serves.
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files.
+
+Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config. The replacement check below still refuses a route it serves, and such a route gets the replacement message only when no other rule already refused it.
 
 A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
@@ -1503,6 +1505,24 @@ When a listed entry is no longer needed, the gate asks you to remove it. A liste
 ## GitHub's test merge and the `commits` gate
 
 On a pull request, GitHub checks out a merge of the branch into the base branch, with a subject such as `Merge <sha> into <sha>`, which is not a Conventional Commit. CI names that merge and the pull request's head with `--test-merge=<merge>:<head>`, and the `commits` gate skips it when its second parent is the pull request's head and its first parent is on the base branch, also when the base branch moved after the pull request's last update. Every other commit, merges included, still needs a conforming subject.
+
+## References to other projects in commit messages
+
+GitHub turns a plain `owner/repo#123`, `owner/repo@<sha>` or `github.com/<owner>/<repo>/issues/<number>`, `/pull/<number>` or `/commit/<sha>` address into a link and puts an entry on that project's timeline. The `commits` gate fails a commit of your branch whose subject or body holds one for another repository, and names the commit, the line and the reference: the repository and the number or hash only, never the rest of an address.
+
+A reference that follows an address without white space between them (after a link's closing parenthesis, in the next table cell, or inside a query string, also one with backticks in it) is reported without its text, as `a reference right after an address`, since it may be part of a query string: put the address in backticks.
+
+A reference after a `?`, `=` or `&` in its run, such as in `[docs](/help?token=...)`, is reported without its text too. References to this repository stay as they are.
+
+A subject finding names the commit and the rule it breaks, not the subject text. A line the gate cannot read for references also fails, without its text: shorten or simplify it.
+
+To fix it before you push, write the reference in backticks (`` `symfony/symfony#68358` ``, also across a line break within one paragraph), in a fenced block, quoted or in a list item too, or in an HTML comment, none of which GitHub links. A comment that opens a line may span blank lines.
+
+Then reword that commit (`git commit --amend`, or an interactive rebase for an older one); a new commit on top does not help, since the gate reads every commit of the branch.
+
+An escaped backtick (`` \` ``) or a backtick without its closing run does not count, nor does an indented code block, a pair of backticks inside an HTML block such as `<div>` (up to its next blank line) or one in another cell or row of a table (a `|` outside a table splits nothing), and a backtick inside an autolink such as `<https://example.com/>` or inline HTML such as `<span title="...">`, `<?...?>` or `<!DOCTYPE ...>` is text that pairs with no other.
+
+Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
 ## Running a probe against an install
 

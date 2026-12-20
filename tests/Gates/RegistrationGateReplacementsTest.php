@@ -260,6 +260,17 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([self::UNOBSERVED], $result->findings);
     }
 
+    public function testControllerlessReplacementsOfEveryRouteAnAttributeImportPastTheWrappedLoadersLoadedFailTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importThroughOwnLoader($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::UNOBSERVED], $result->findings);
+    }
+
     public function testAVendorRouteALoaderOutsideSymfonyReturnsUnderAnAttributeRoutesNameFailsTheGate(): void
     {
         $sandbox = $this->routeSandbox();
