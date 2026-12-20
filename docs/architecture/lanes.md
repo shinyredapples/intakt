@@ -243,7 +243,7 @@ Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployPr
 
 The documented limit: the scan covers only the tracked group. A marked descendant outside it is part 2 of #5184, and a process table that hides entries from the user (for example a `/proc` mounted with `hidepid`) ends as `not_cleaned_up`, which fails closed.
 
-`DeployProcessesOnTheInstallTest` (also a leader ended by a signal) runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`. It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the child is still in the recorded group), a program named `--version`, a command that cannot be started and one that exits with 3.
+`DeployProcessesOnTheInstallTest` (also a leader ended by a signal) runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`. It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the cleanup stops the child, also after a failed or signaled leader), a group whose only member is a zombie held unreaped by a parent outside the group (`succeeded`), a live, an unreadable and a zombie-plus-live member in a fake process table (`not_cleaned_up` once a mock clock passes the deadline), a program named `--version`, a command that cannot be started and one that exits with 3.
 
 ### A long drain is an owner notice
 
