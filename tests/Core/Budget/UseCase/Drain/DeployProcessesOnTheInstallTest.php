@@ -269,6 +269,21 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('1', $this->matched('/^most group kills at one clock time (\d+)$/m', $deploy)[1], 'Each SIGKILL should be followed by a pause.');
     }
 
+    // Every other listing of the real table is empty, as one taken before a detached leader forked its child, so a scan that finds nothing must not end the cleanup while the marked child, in a session of its own, still runs.
+    public function testAnEmptyScanDoesNotEndTheCleanupWhileAMarkedDetachedChildRuns(): void
+    {
+        // The listing counter lives beside the table, which /proc itself cannot hold.
+        symlink('/proc', $this->directory.'/proc');
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-detached-child'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-alternating'],
+        );
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+    }
+
     // An empty process table next to a live child in the group forces the order of a member that forked after the listing and exited before its read, because a real race cannot be timed; a cleanup that trusts that scan leaves the child running.
     public function testAMemberTheListingMissedIsKilledBeforeTheGroupCountsAsGone(): void
     {
