@@ -76,6 +76,16 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertFalse($this->isLive($this->pidAfter('child', $deploy)));
     }
 
+    // The child reports only once its SIGTERM handler is installed and survives SIGTERM, so a cleanup without SIGKILL ends not cleaned up and one that sends SIGKILL first leaves no record of SIGTERM.
+    public function testAChildThatSurvivesSigtermGetsItAndIsThenKilledBeforeTheResult(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child-that-survives-sigterm', $this->directory.'/sigterm']);
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($this->pidAfter('child', $deploy)), 'The child should be gone when the result is returned.');
+        self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n", 'The child should have received SIGTERM once before it was killed.');
+    }
+
     // The parent holds the member unreaped outside the group until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
     public function testAGroupWhoseOnlyMemberIsAZombieCountsAsGone(): void
     {
@@ -102,6 +112,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         yield 'a live member' => ['live'];
         yield 'a member whose status cannot be read' => ['unreadable'];
         yield 'a zombie next to a live member' => ['zombie-and-live'];
+        yield 'a process table that cannot be listed' => ['unlistable'];
     }
 
     #[DataProvider('membersTheCleanupCannotShowToBeGone')]

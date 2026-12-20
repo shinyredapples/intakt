@@ -77,8 +77,25 @@ if ('hold-a-zombie' === $mode) {
     sleep(600);
 }
 
-// A process table of its own for the cleanup, with members the command writes before it exits: what a live process looks like, one whose status line cannot be read, and a zombie next to a live process.
+// A child that survives SIGTERM: it records the signal in the given file and keeps running, so only SIGKILL after it ends the child. It reports its pid only once the handler is installed.
+if ('leave-a-child-that-survives-sigterm' === $mode) {
+    $child = proc_open(
+        [PHP_BINARY, '-r', 'pcntl_async_signals(true); pcntl_signal(SIGTERM, static function () use ($argv): void { file_put_contents($argv[1], "SIGTERM\n", FILE_APPEND); }); echo getmypid(), "\n"; while (true) { sleep(1); }', '--', $arguments[2]],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $child);
+    echo 'child ', trim((string) fgets($pipes[1])), "\n";
+
+    exit(0);
+}
+
+// A process table of its own for the cleanup, with members the command writes before it exits: what a live process looks like, one whose status line cannot be read, and a zombie next to a live process. For an unlistable table it writes nothing, so the folder does not exist.
 if ('fake-members' === $mode) {
+    if ('unlistable' === $arguments[3]) {
+        exit(0);
+    }
+
     $format = static fn (int $pid, string $state): string => sprintf("%d (a b) %s 1 %d %d 0\n", $pid, $state, getmypid(), getmypid());
     mkdir($arguments[2].'/4242', 0777, true);
 
