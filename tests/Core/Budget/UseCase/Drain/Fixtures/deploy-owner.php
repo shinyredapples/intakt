@@ -7,6 +7,7 @@ use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
+use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
@@ -21,6 +22,7 @@ use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\Lock\LockFactory;
@@ -34,7 +36,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -149,9 +151,14 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                $run = new DeployProcesses()->run($command, static function (string $type, string $data): void {
+                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved.
+                $clock = new MockClock();
+                $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup($clock, 10, (string) $options['cleanup-proc']) : new DeployGroupCleanup();
+                $started = $clock->now();
+                $run = new DeployProcesses($cleanup)->run($command, static function (string $type, string $data): void {
                     echo $data;
                 });
+                echo 'cleanup clock moved ', $clock->now()->getTimestamp() - $started->getTimestamp(), " seconds\n";
                 echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";
 
                 return;

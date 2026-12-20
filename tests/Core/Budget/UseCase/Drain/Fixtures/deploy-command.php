@@ -30,6 +30,67 @@ if ('leave-a-child' === $mode) {
     // Read before the leader exits, so the child is surely in the group when the test looks.
     echo 'child ', trim((string) fgets($pipes[1])), "\n";
 
+    if ('fail' === ($argv[2] ?? '')) {
+        exit(3);
+    }
+
+    if ('signal' === ($argv[2] ?? '')) {
+        posix_kill((int) getmypid(), 9);
+        sleep(60);
+    }
+
+    exit(0);
+}
+
+// A zombie in the leader's group whose parent stays outside the group and never reaps it: the leader leaves only once it has seen the state Z.
+if ('leave-a-zombie' === $mode) {
+    $holder = proc_open(
+        [PHP_BINARY, __FILE__, 'hold-a-zombie', (string) getmypid()],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $holder);
+    [$holderPid, $zombie] = explode(' ', trim((string) fgets($pipes[1])));
+
+    do {
+        $stat = (string) file_get_contents('/proc/'.$zombie.'/stat');
+    } while (!str_contains($stat, ') Z '));
+
+    echo 'holder ', $holderPid, ' zombie ', $zombie, "\n";
+
+    exit(0);
+}
+
+// Its own group in the leader's session, so it is not a member of the group it holds the zombie of.
+if ('hold-a-zombie' === $mode) {
+    posix_setpgid(0, 0);
+    $member = proc_open(
+        [PHP_BINARY, '-r', 'if (!posix_setpgid(0, (int) $argv[1])) { exit(3); } echo getmypid(), "\n";', '--', $argv[2]],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $member);
+    // The member reports its own pid, so this process never calls proc_get_status() and never reaps it.
+    echo getmypid(), ' ', trim((string) fgets($pipes[1])), "\n";
+    sleep(600);
+}
+
+// A process table of its own for the cleanup, with members the command writes before it exits: what a live process looks like, one whose status line cannot be read, and a zombie next to a live process.
+if ('fake-members' === $mode) {
+    $format = static fn (int $pid, string $state): string => sprintf("%d (a b) %s 1 %d %d 0\n", $pid, $state, getmypid(), getmypid());
+    mkdir($argv[2].'/4242', 0777, true);
+
+    if ('unreadable' === $argv[3]) {
+        mkdir($argv[2].'/4242/stat');
+    } else {
+        file_put_contents($argv[2].'/4242/stat', $format(4242, 'zombie-and-live' === $argv[3] ? 'Z' : 'S'));
+    }
+
+    if ('zombie-and-live' === $argv[3]) {
+        mkdir($argv[2].'/4243', 0777, true);
+        file_put_contents($argv[2].'/4243/stat', $format(4243, 'S'));
+    }
+
     exit(0);
 }
 
