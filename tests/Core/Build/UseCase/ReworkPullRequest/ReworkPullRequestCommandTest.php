@@ -20,6 +20,8 @@ use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
+use Intakt\Core\Lanes\Contract\PushedHeadScreening;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
@@ -148,6 +150,7 @@ use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -306,6 +309,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     // The review lane's own lookup when a test judged real rounds, so the budget is read from them and not from a stub.
     private ?ChangeEscalations $realEscalations = null;
+    private PushedHeadSizing $sizing;
 
     public function testAHeadTheReviewBudgetHandedOverIsRefusedWithoutARunAndHandedOverToTheMaintainer(): void
     {
@@ -722,6 +726,24 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created, 'beta');
 
         self::assertSame("rework refused (not_opened_by_intakt): this install did not open pull request 7\n", $this->rework()->getDisplay());
+    }
+
+    public function testAHeadPastTheSplitTierIsRefusedWithoutSpendingARun(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->sizing = new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                return PushedHeadScreening::PastSplitTier;
+            }
+        };
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame("rework refused (past_split_tier): the head of pull request 7 is past the review size limit, so no run starts and the Maintainer splits the task\n", $tester->getDisplay());
+        self::assertSame([[LedgerEventKind::ReworkRefused, 'past_split_tier']], $this->recorded());
     }
 
     public function testAHeadWithGreenCiAndNoReviewAskingForChangesIsRefusedWithItsReason(): void
@@ -1328,6 +1350,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->sizing = new WithinTheSizeLimit();
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
@@ -1481,7 +1504,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds);
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, $this->sizing);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));

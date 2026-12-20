@@ -34,6 +34,7 @@ use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -176,6 +177,7 @@ use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -360,6 +362,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?LockFactory $mainCheckLocks = null;
 
     private ?ReworkHolds $reworkHolds = null;
+    private PushedHeadSizing $sizing;
 
     // The commit main's branch reads at, so a test moves main between ticks.
     private string $mainCommit = self::MAIN;
@@ -3475,6 +3478,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->sizing = new WithinTheSizeLimit();
         $this->recovery = new RecordingReviewCycleRecovery();
         $this->publication = new RecordingVerdictPublicationRecovery();
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -3958,7 +3962,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots, $this->sizing), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

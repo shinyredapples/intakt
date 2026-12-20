@@ -263,6 +263,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Only the entry of exactly this commit, so a head a push replaced is never handed over from a read of the old one.
+    public function handOverCommit(PushedHead $pushed, DateTimeImmutable $at): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
+            [$at, $pushed->project, $pushed->change->value, $pushed->head->hash],
+            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+        );
+    }
+
     // Oldest hand-over first, so the head that has waited longest for the Maintainer is listed first.
     /**
      * @return list<ReviewLaneHead>

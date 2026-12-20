@@ -219,6 +219,9 @@ services:
         factory: ['Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration', 'sizeLimits']
         arguments: ['%intakt.review.size_limits%']
 
+    # The forge the watched projects live on, because the plugins for the local repository and for GitHub both implement it and only the pushed heads' whole change is read through it.
+    Intakt\Plugin\Forge\Contract\Forge: '@Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge'
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 

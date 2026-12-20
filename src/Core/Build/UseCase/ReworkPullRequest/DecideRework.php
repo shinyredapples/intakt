@@ -7,6 +7,8 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Closure;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Core\Lanes\Contract\PushedHeadScreening;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationStillPending;
@@ -30,6 +32,7 @@ final readonly class DecideRework
         private LockFactory $locks,
         private ChangeEscalations $escalations,
         private HeldHeads $holds,
+        private PushedHeadSizing $sizing,
     ) {
     }
 
@@ -122,6 +125,11 @@ final readonly class DecideRework
         try {
             $this->confirmUnmoved($request, $change);
 
+            // Before every other answer, because a head past the split tier goes to the Maintainer for a split: it spends no run, starts no job and is never held (docs/design/05-architecture/07-reviews.md).
+            if (!$this->withinSizeLimit($request, $change)) {
+                return $this->refuse($request, $change, ReworkRefusal::PastSplitTier);
+            }
+
             // Before nothing_to_rework and the run limit, because a later approval leaves the hand-over in force and no build starts while that head is the latest (docs/design/05-architecture/07-reviews.md#review-convergence).
             if ($this->handedOverAtReviewBudget($request, $change)) {
                 return $this->refusedAtReviewBudget($request, $change);
@@ -151,6 +159,17 @@ final readonly class DecideRework
         if (!$current instanceof OpenChange || !ChangeAddress::sameChange($current->id->value, $checked->id->value) || !$current->head->equals($checked->head)) {
             throw ReworkNotDecided::moved($request);
         }
+    }
+
+    // Undecided when the forge cannot give the whole change of this head, because a head that was not measured may be past the split tier.
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function withinSizeLimit(ReworkRequest $request, OpenChange $change): bool
+    {
+        $screening = $this->sizing->screen($request->project, $change->id, $change->head);
+
+        return PushedHeadScreening::Unread === $screening ? throw ReworkNotDecided::sizeUnread($request) : $screening->mayProceed();
     }
 
     // Undecided, never accepted, because a budget that cannot be read may be the one that handed this head to the Maintainer.

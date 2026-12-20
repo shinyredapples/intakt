@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -21,6 +22,7 @@ final readonly class LookAtHeads
         private SettleHeads $settle,
         private LoggerInterface $logger,
         private ReviewSlots $slots,
+        private PushedHeadSizing $sizing,
     ) {
     }
 
@@ -31,10 +33,17 @@ final readonly class LookAtHeads
             $handedOver = array_values(array_filter($heads, fn (OpenChange $head): bool => $this->handedOver($project, $head)));
             $this->settle->retryOwedOf($project, $handedOver);
             $heads = array_values(array_filter($heads, static fn (OpenChange $head): bool => !in_array($head, $handedOver, true)));
+            $heads = array_values(array_filter($heads, fn (OpenChange $head): bool => $this->withinSizeLimit($project, $head)));
             $decisions = $this->decisions->of($project->name, $heads);
             $this->settle->offerEach($project, $decisions);
             $this->settle->settleEach($project, $decisions, $this->admitted($project, $heads));
         });
+    }
+
+    // Before any CI read, send-back or admission, so a head past the split tier is neither reviewed nor sent back, and one the forge could not measure starts nothing until a later tick measures it.
+    private function withinSizeLimit(WatchedProject $project, OpenChange $head): bool
+    {
+        return $this->sizing->screen($project->name, $head->id, $head->head)->mayProceed();
     }
 
     // A handed-over head is left pending without a CI read, because the lane admits no handed-over head; a push replaces the entry, a close forgets the head and the Maintainer's return makes the next tick read it again.

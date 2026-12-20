@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\Domain;
+
+// The characters of the words a block removes and adds, so a long line with one changed word counts that word and not the line.
+final readonly class WordDiffSize
+{
+    // A block whose middle is larger counts every word, because the matching table would cost more than the answer is worth.
+    private const int MATCHING_CELLS = 4_000_000;
+
+    /**
+     * @param list<string> $removed
+     * @param list<string> $added
+     */
+    public static function of(array $removed, array $added): int
+    {
+        $old = self::wordsOf($removed);
+        $new = self::wordsOf($added);
+        [$old, $new] = self::withoutCommonEnds($old, $new);
+
+        $all = self::lengthOf($old) + self::lengthOf($new);
+
+        return count($old) * count($new) > self::MATCHING_CELLS ? $all : $all - 2 * self::matchedLength($old, $new);
+    }
+
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private static function wordsOf(array $lines): array
+    {
+        return preg_split('/\s+/', implode(' ', $lines), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    }
+
+    /**
+     * @param list<string> $old
+     * @param list<string> $new
+     *
+     * @return array{list<string>, list<string>}
+     */
+    private static function withoutCommonEnds(array $old, array $new): array
+    {
+        $start = 0;
+        $most = min(count($old), count($new));
+        while ($start < $most && $old[$start] === $new[$start]) {
+            ++$start;
+        }
+
+        $end = 0;
+        while ($end < $most - $start && $old[count($old) - 1 - $end] === $new[count($new) - 1 - $end]) {
+            ++$end;
+        }
+
+        return [array_slice($old, $start, count($old) - $start - $end), array_slice($new, $start, count($new) - $start - $end)];
+    }
+
+    /**
+     * @param list<string> $old
+     * @param list<string> $new
+     */
+    private static function matchedLength(array $old, array $new): int
+    {
+        $previous = array_fill(0, count($new) + 1, 0);
+        foreach ($old as $word) {
+            $row = [0];
+            foreach ($new as $at => $other) {
+                $row[$at + 1] = $word === $other ? $previous[$at] + mb_strlen($word) : max($previous[$at + 1], $row[$at]);
+            }
+            $previous = $row;
+        }
+
+        return $previous[count($new)];
+    }
+
+    /**
+     * @param list<string> $words
+     */
+    private static function lengthOf(array $words): int
+    {
+        return array_sum(array_map(mb_strlen(...), $words));
+    }
+}
