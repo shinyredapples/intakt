@@ -653,9 +653,9 @@ fi
 # Read before the session, so a failed or empty read ends the job instead of letting the CLI fall back to another login.
 # Tracing and allexport go off first, because the one would write the login to the log and the other would export it to every command;
 # the variable is unset first and never exported, because one the image exports under this name would stay exported with the login in it.
-set +ax
-unset login_token
 if [ -n "$login" ]; then
+    set +ax
+    unset login_token
     if ! login_token="$(cat -- "$login" 2>> "$log")" || [ -z "$login_token" ]; then
         echo 'the login cannot be read' >> "$log"
         exit 1
@@ -745,13 +745,16 @@ fi
 exec 8>&-
 # In a session of its own, so the processes it leaves running can be ended with it. The login goes into the environment of the CLI's session alone, never onto a command line,
 # and is dropped from the script once the session started, so no command after it gets it.
-if [ -n "$login" ]; then
-    CLAUDE_CODE_OAUTH_TOKEN="$login_token" setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
-else
-    setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
-fi
+(
+    if [ -n "$login" ]; then
+        export CLAUDE_CODE_OAUTH_TOKEN="$login_token"
+    fi
+    exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
+) &
 session=$!
-unset login_token
+if [ -n "$login" ]; then
+    unset login_token
+fi
 # A stop that arrived before the session's id was known ends it now.
 if [ "$stopped" -eq 1 ] && kill -s KILL -- "-$session" 2>/dev/null; then
     killed=1

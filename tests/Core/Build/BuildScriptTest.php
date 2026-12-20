@@ -2583,6 +2583,16 @@ final class BuildScriptTest extends TestCase
         self::assertSame("PLANT-image-token\n", (string) file_get_contents($this->history->folder.'/environment'));
     }
 
+    public function testABuildWithoutALoginKeepsTheShellOptionsAndVariablesItWasStartedWith(): void
+    {
+        $this->givenTheCli('printf "%s\n" "${login_token-unset}" > "$RECORD/environment"');
+        $this->preamble = 'set -a; login_token=PLANT-inherited';
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("PLANT-inherited\n", (string) file_get_contents($this->history->folder.'/environment'));
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();
