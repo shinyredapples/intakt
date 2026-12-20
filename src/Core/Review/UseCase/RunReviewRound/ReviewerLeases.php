@@ -13,7 +13,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
-use Intakt\Plugin\Vendor\Contract\VendorReview;
 use NoDiscard;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -25,7 +24,7 @@ final readonly class ReviewerLeases
 {
     private const string WORKER_STOPPED = 'the worker stopped twice before the reviewer had a verdict';
     private const string SESSION_LOST = 'the agent session was gone on resume after the reviewer had already started over';
-    private const string MESSAGE_FAILED = 'the review message failed for good';
+    public const string MESSAGE_FAILED ='the review message failed for good';
     private const string CEILING_PASSED = 'the reviewer had no result within the review ceiling';
     private const int STORE_ATTEMPTS = 3;
 
@@ -61,11 +60,26 @@ final readonly class ReviewerLeases
         return $this->inOneTransaction($this->onSqlite() && $this->isFinished($row) ? $take : $this->afterTheWriteLock($take), $row);
     }
 
-    // Says whether the stored verdict answered a stop request, because the stop may be shown only once this transaction has committed.
+    // Says whether the stored verdict answered a stop request, because the stop may be shown only once this transaction has committed. A lock goes back to the queue at once rather than through the local retries, because another writer's lock can outlast them and the answer is kept on the message.
+    /**
+     * @throws VerdictStoreLocked
+     */
     #[NoDiscard]
-    public function recordVerdict(RoundReviewer $reviewer, VendorReview $review): bool
+    public function recordVerdict(RoundReviewer $reviewer, PendingVerdict $pending): bool
     {
-        return true === $this->record($reviewer, fn (RoundReviewer $stored): bool => $this->moves->receive($stored, $review));
+        $receive = fn (RoundReviewer $stored): bool => $this->moves->receive($stored, $pending->review);
+
+        return true === $this->retried(fn (): mixed => $this->sentBackWhenLocked($pending, fn (): mixed => $this->recordOnce($reviewer, $receive, $this->failAtTheCeiling(...))));
+    }
+
+    // Read without a lock, because it only finds the reviewer a redelivered answer belongs to; whether that answer may still be stored is decided on the locked row.
+    public function current(string $reviewerId): RoundReviewer
+    {
+        $this->entities->clear();
+        $reviewer = $this->entities->find(RoundReviewer::class, Uuid::fromString($reviewerId)) ?? throw ReviewerNotFound::for($reviewerId);
+        $this->entities->initializeObject($reviewer->round());
+
+        return $reviewer;
     }
 
     public function recordFailure(RoundReviewer $reviewer, string $failure): void
@@ -107,15 +121,15 @@ final readonly class ReviewerLeases
     }
 
     // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
-    public function recordBlocked(string $reviewerId): Uuid
+    public function recordBlocked(string $reviewerId, string $reason = self::MESSAGE_FAILED): Uuid
     {
         $row = Uuid::fromString($reviewerId);
 
-        return $this->inOneTransaction(function () use ($row): Uuid {
+        return $this->inOneTransaction(function () use ($row, $reason): Uuid {
             $reviewer = $this->lockedRow($row);
 
             if (!$reviewer->isFinished()) {
-                $this->moves->block($reviewer, self::MESSAGE_FAILED);
+                $this->moves->block($reviewer, $reason);
             }
 
             return $reviewer->round()->id();
@@ -172,6 +186,24 @@ final readonly class ReviewerLeases
                 $this->moves->requeue($stored);
             }
         }, $reviewer->id());
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $store
+     *
+     * @return T
+     *
+     * @throws VerdictStoreLocked
+     */
+    private function sentBackWhenLocked(PendingVerdict $pending, Closure $store): mixed
+    {
+        try {
+            return $store();
+        } catch (ReviewEventNotRecorded|RetryableException $refused) {
+            throw $refused instanceof ReviewEventNotRecorded && !$refused->wasLockedOut() ? $refused : VerdictStoreLocked::with($pending, $refused);
+        }
     }
 
     /**

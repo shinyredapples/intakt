@@ -11,6 +11,7 @@ final readonly class AppendResult
     private function __construct(
         public ?Uuid $id,
         public ?string $failure,
+        private bool $lockedOut = false,
     ) {
     }
 
@@ -24,8 +25,19 @@ final readonly class AppendResult
         return new self(null, $reason);
     }
 
+    // Said apart from other failures, because another writer's lock passes by itself and a caller may try the same write again later, while any other refusal stays.
+    public static function lockedOut(string $reason): self
+    {
+        return new self(null, $reason, true);
+    }
+
     public function succeeded(): bool
     {
         return null === $this->failure;
+    }
+
+    public function wasLockedOut(): bool
+    {
+        return $this->lockedOut;
     }
 }

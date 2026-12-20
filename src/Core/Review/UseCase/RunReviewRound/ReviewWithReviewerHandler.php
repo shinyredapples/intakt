@@ -67,9 +67,16 @@ final readonly class ReviewWithReviewerHandler
     ) {
     }
 
-    // The Doctrine stamp is passed by Messenger from the received envelope, so the hold knows the queue row a startup recovery may prove abandoned; a direct call and other transports have none.
-    public function __invoke(ReviewWithReviewer $command, ?DoctrineReceivedStamp $delivery = null): void
+    // The Doctrine stamp is passed by Messenger from the received envelope, so the hold knows the queue row a startup recovery may prove abandoned; a direct call and other transports have none. The pending verdict comes only with a message RetryVerdictStore sent back.
+    public function __invoke(ReviewWithReviewer $command, ?DoctrineReceivedStamp $delivery = null, ?PendingVerdict $pending = null): void
     {
+        // Before the start gate and the lease, because the reviewer already answered: storing its answer calls no model and starts no attempt.
+        if ($pending instanceof PendingVerdict) {
+            $this->storeAgain($command, $pending);
+
+            return;
+        }
+
         // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
         $decision = $this->guard->decideRound();
         if (!$decision->admits()) {
@@ -97,6 +104,35 @@ final readonly class ReviewWithReviewerHandler
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
+    }
+
+    private function storeAgain(ReviewWithReviewer $command, PendingVerdict $pending): void
+    {
+        $reviewer = $this->leases->current($command->reviewerId);
+        $roundId = $reviewer->round()->id();
+
+        // Only while the attempt that answered still runs, because anything decided since (a stop, the ceiling, another worker's new attempt) stands.
+        if ($pending->isFor($reviewer)) {
+            try {
+                $this->store($reviewer, $pending->afterAnotherStore());
+                // Boundary: republishes the stored round and rethrows, because a store that failed again left the reviewer running and its message goes back to the queue.
+            } catch (Throwable $notStored) {
+                $this->progress->publishLatest($roundId);
+
+                throw $notStored;
+            }
+        }
+
+        $this->rounds->completeWhenEveryReviewerIsIn($roundId);
+        $this->progress->publishLatest($roundId);
+    }
+
+    // The stop is shown only after the verdict committed, because the stored verdict is what answered it.
+    private function store(RoundReviewer $reviewer, PendingVerdict $pending): void
+    {
+        if ($this->leases->recordVerdict($reviewer, $pending)) {
+            $this->progress->publishStopOf($reviewer);
+        }
     }
 
     private function review(RoundReviewer $reviewer): void
@@ -267,9 +303,7 @@ final readonly class ReviewWithReviewerHandler
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
         $verdict = $this->ownerRouting->keptOn($counted, $brief->open);
-        if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor))) {
-            $this->progress->publishStopOf($reviewer);
-        }
+        $this->store($reviewer, PendingVerdict::of($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor)));
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

@@ -283,7 +283,7 @@ final class RunReviewRoundTest extends KernelTestCase
         $this->fixture->start(1);
         $message = $this->fixture->bus->messages[0];
         $vendor = new VerdictPerRole();
-        $worker = $this->fixture->worker($this->fixture->entities, $vendor, new RefusingVerdictsFirst(new InMemoryLedger(), 3));
+        $worker = $this->fixture->worker($this->fixture->entities, $vendor, RefusingVerdictsFirst::refused(new InMemoryLedger(), 3));
 
         try {
             $worker($message);
@@ -305,7 +305,7 @@ final class RunReviewRoundTest extends KernelTestCase
         $message = $this->fixture->bus->messages[0];
 
         try {
-            $this->fixture->worker($this->fixture->entities, new VerdictPerRole(), new RefusingVerdictsFirst(new InMemoryLedger(), 3))($message);
+            $this->fixture->worker($this->fixture->entities, new VerdictPerRole(), RefusingVerdictsFirst::refused(new InMemoryLedger(), 3))($message);
         } catch (ResultNotStored $notStored) {
             ($this->fixture->failedMessages())(new WorkerMessageFailedEvent(new Envelope($message), 'async', $notStored));
         }
@@ -320,7 +320,7 @@ final class RunReviewRoundTest extends KernelTestCase
         $message = $this->fixture->bus->messages[0];
         $vendor = new VerdictPerRole();
         $ledger = new InMemoryLedger();
-        $refusing = new RefusingVerdictsFirst($ledger, 1);
+        $refusing = RefusingVerdictsFirst::refused($ledger, 1);
 
         $this->fixture->worker($this->fixture->entities, $vendor, $refusing)($message);
 
@@ -335,7 +335,7 @@ final class RunReviewRoundTest extends KernelTestCase
         $message = $this->fixture->bus->messages[0];
         $vendor = new VerdictPerRole();
         $ledger = new InMemoryLedger();
-        $refusing = new RefusingVerdictsFirst($ledger, 4);
+        $refusing = RefusingVerdictsFirst::refused($ledger, 4);
 
         try {
             $this->fixture->worker($this->fixture->entities, $vendor, $refusing)($message);
