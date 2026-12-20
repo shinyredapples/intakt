@@ -46,6 +46,7 @@ final class RegistrationGatePathsTest extends RegistrationGateTestCase
         yield 'a class-level prefix' => ['final class ShowProbeController', "#[Route('/prefix', name: 'prefix_')]\nfinal class ShowProbeController", '/prefix/probe/raw'];
         yield 'localized paths' => ["#[Route('/probe', ", "#[Route(['en' => '/probe', 'de' => '/sonde'], ", '/sonde'];
         yield 'a localized class-level prefix' => ['final class ShowProbeController', "#[Route(['en' => '/en', 'de' => '/de'])]\nfinal class ShowProbeController", '/de/probe/raw'];
+        yield 'a localized path that holds the locale' => ["#[Route('/probe', ", "#[Route(['en' => '/{_locale}/probe'], ", 'probe_show_probe.en'];
     }
 
     public function testAnAttributeRouteWithANumericNamePassesTheGate(): void
