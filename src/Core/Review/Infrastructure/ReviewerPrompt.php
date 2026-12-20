@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
@@ -105,6 +106,8 @@ final readonly class ReviewerPrompt
 
     public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
 
+    public const string RE_REVIEW_INTRO = 'This is a re-review. The diff above is not the whole change: it is the delta from the head you last reviewed to the head under review, without what a merge of main brought in. Your own verdict on that head follows, fenced: the head, your decision and your findings. Judge what the delta changes and whether it fixes what you found; the whole change is at the head your tools read. An earlier verdict is no verdict on this head.';
+
     private const int GATE_LINE_BYTES = 2_000;
 
     public function __construct(
@@ -133,7 +136,8 @@ final readonly class ReviewerPrompt
         $messages = [
             $this->assembly->systemWithRole($docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS, $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
-            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief)),
+            $this->diffMessageOf($brief, $conversation->lane),
+            ...$this->earlierVerdictOf($brief->since),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
@@ -193,6 +197,37 @@ final readonly class ReviewerPrompt
             // The contract class in the refusal, because its message reaches VerdictUnreadable and must stay the same.
             return $answer instanceof ReviewerAnswer ? $answer->toVerdict() : throw new UnexpectedResultTypeException(Verdict::class, get_debug_type($answer));
         });
+    }
+
+    // Named a delta when it is one, because a reviewer that reads a delta as the whole change would judge the change by part of it.
+    private function diffMessageOf(ReviewBrief $brief, ReviewLane $lane): UserMessage
+    {
+        $docs = ReviewLane::Docs === $lane;
+
+        if ($brief->since instanceof ScopedReReview) {
+            return $this->assembly->user($docs ? 'The docs part of the delta since your last review:' : 'The delta since your last review:', $this->diffOf($brief));
+        }
+
+        return $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief));
+    }
+
+    // Fenced, because the findings are a model's text from an earlier head; none for a reviewer shown the whole diff.
+    /**
+     * @return list<UserMessage>
+     */
+    private function earlierVerdictOf(?ScopedReReview $since): array
+    {
+        if (!$since instanceof ScopedReReview) {
+            return [];
+        }
+
+        $lines = [
+            'reviewed head: '.$since->reviewedHead,
+            'decision: '.$since->earlier->verdict->value,
+            ...array_map(static fn (Finding $finding): string => "\n".$finding->listEntry(), $since->earlier->findings),
+        ];
+
+        return [$this->assembly->user(self::RE_REVIEW_INTRO, $this->fence->wrap(UntrustedSource::EarlierVerdict, implode("\n", $lines)))];
     }
 
     private function diffOf(ReviewBrief $brief): FencedText
