@@ -104,7 +104,7 @@ if ('hide-a-live-child' === $mode) {
     exit(0);
 }
 
-// A process table of its own for the cleanup, with members the command writes before it exits: none, what a live process looks like, one whose status line cannot be read, one listed without a folder, a zombie alone, and a zombie next to a live process. For an unlistable table it writes nothing, so the folder does not exist.
+// A process table of its own for the cleanup, with members the command writes before it exits: none, what a live process looks like, one whose status line cannot be read, one listed without a folder, a zombie alone, a zombie next to a live process, and a process in state Z or X whose main thread exited while a second thread still runs. For an unlistable table it writes nothing, so the folder does not exist.
 if ('fake-members' === $mode) {
     if ('unlistable' === $arguments[3]) {
         exit(0);
@@ -124,13 +124,20 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    $format = static fn (int $pid, string $state): string => sprintf("%d (a b) %s 1 %d %d 0\n", $pid, $state, getmypid(), getmypid());
+    // Fields through num_threads (field 20 of proc_pid_stat(5)) and one beyond, as the kernel writes more after it.
+    $format = static fn (int $pid, string $state, int $threads = 1): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0\n", $pid, $state, getmypid(), getmypid(), $threads);
     mkdir($arguments[2].'/4242', 0777, true);
 
     if ('unreadable' === $arguments[3]) {
         mkdir($arguments[2].'/4242/stat');
     } else {
-        file_put_contents($arguments[2].'/4242/stat', $format(4242, in_array($arguments[3], ['zombie', 'zombie-and-live'], true) ? 'Z' : 'S'));
+        [$state, $threads] = match ($arguments[3]) {
+            'zombie', 'zombie-and-live' => ['Z', 1],
+            'zombie-with-two-threads' => ['Z', 2],
+            'dead-with-two-threads' => ['X', 2],
+            default => ['S', 1],
+        };
+        file_put_contents($arguments[2].'/4242/stat', $format(4242, $state, $threads));
     }
 
     if ('zombie-and-live' === $arguments[3]) {

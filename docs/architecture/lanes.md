@@ -238,7 +238,7 @@ Part 2 of #5184 adds the scan for marked processes beyond the group.
 
 **Group cleanup** (issue #5335, part B of #5232). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms for members of the group, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded. The result is conservative:
 
-- A group with no member, or with only zombies (state `Z` or `X`: the process runs nothing and only its parent has not reaped it) that the deploy's user may signal, counts as gone. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
+- A group with no member, or with only zombies that the deploy's user may signal, counts as gone. A zombie is a process in state `Z` or `X` with `num_threads` (field 20 of `/proc/<pid>/stat`) of 1: it runs nothing and only its parent has not reaped it. A main thread that exited with `pthread_exit` also shows `Z` while its other threads run, so such a process with more threads keeps the scan going. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
 - A member that is alive keeps the scan going. So does a member whose status line cannot be read or parsed while its `/proc` entry still exists, because its liveness is unknown. A listed entry with no folder left is gone only if a signal-zero `kill()` to its pid finds no such process (`ESRCH`), since a folder whose metadata cannot be read looks the same.
 - A process table that cannot be listed shows nothing to be gone, so the scan keeps going too.
 - If the scan has not shown the group to be gone at the deadline, the end is `not_cleaned_up`, whatever the leader's end was.
@@ -267,6 +267,8 @@ A live child missing from an empty fake table stands for a member the listing mi
 An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings that alternate between empty and a live member end `not_cleaned_up` at the deadline with no two `SIGKILL`s at one clock time.
 
 A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
+
+A fake member in state `Z` or `X` with two threads that the user may signal ends `not_cleaned_up` at the deadline, while the same member with one thread ends `succeeded`. `DeployProcessStatusTest` covers the parsing of the stat line.
 
 ### A long drain is an owner notice
 

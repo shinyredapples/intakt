@@ -10,7 +10,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// A zombie (state Z or X) counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
+// A zombie (see DeployProcessStatus::isZombie()) counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -23,8 +23,6 @@ final readonly class DeployGroupCleanup
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
     private const int SECONDS_UNTIL_THE_DEADLINE = 10;
-
-    private const string STAT = '/^\d+ \(.*\) (\S) -?\d+ (-?\d+) /s';
 
     private const int ESRCH = 3;
 
@@ -105,19 +103,19 @@ final readonly class DeployGroupCleanup
 
     private function mayBeAliveInTheGroup(string $folder, int $group): bool
     {
-        $stat = $this->statOf($folder.'/stat');
+        $status = $this->statusOf($folder.'/stat');
 
         // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed member to be gone.
-        if (null === $stat) {
+        if (null === $status) {
             return is_dir($folder) || self::ESRCH !== ($this->signal)((int) basename($folder), 0);
         }
 
-        if ($stat['group'] !== $group) {
+        if ($status->group !== $group) {
             return false;
         }
 
         // A zombie the group kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.
-        return !in_array($stat['state'], ['Z', 'X'], true) || !$this->mayBeSignaled(($this->signal)((int) basename($folder), 0));
+        return !$status->isZombie() || !$this->mayBeSignaled(($this->signal)((int) basename($folder), 0));
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
@@ -126,17 +124,10 @@ final readonly class DeployGroupCleanup
         return in_array($error, [0, self::ESRCH], true);
     }
 
-    /**
-     * @return array{state: string, group: int}|null
-     */
-    private function statOf(string $path): ?array
+    private function statusOf(string $path): ?DeployProcessStatus
     {
         $stat = is_file($path) ? @file_get_contents($path) : false;
 
-        if (false === $stat || 1 !== preg_match(self::STAT, $stat, $fields)) {
-            return null;
-        }
-
-        return ['state' => $fields[1], 'group' => (int) $fields[2]];
+        return false === $stat ? null : DeployProcessStatus::ofStatLine($stat);
     }
 }
