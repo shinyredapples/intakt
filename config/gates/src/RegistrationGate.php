@@ -257,11 +257,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 return ['_controller' => is_string($controller) || $isPair($controller) ? $controller : null];
             };
             $reloaded = $routes->all();
+            // Because the boot's collection may change a route the reload shares with it when it is read again, the reload's values are read before that read.
+            $reloadValues = null === $bootValues ? [] : array_map($comparable, $reloaded);
             $replaced = array_filter($reloaded, static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH);
             $bootedRoutes = null === $booted ? [] : $booted->all();
             $changed = [];
-            foreach (null === $bootValues ? [] : array_unique(array_map(strval(...), [...array_keys($bootValues), ...array_keys($reloaded)])) as $name) {
-                if (!isset($bootValues[$name], $reloaded[$name]) || $bootValues[$name] !== $comparable($reloaded[$name])) {
+            foreach (null === $bootValues ? [] : array_unique(array_map(strval(...), [...array_keys($bootValues), ...array_keys($reloadValues)])) as $name) {
+                if (!isset($bootValues[$name], $reloadValues[$name]) || $bootValues[$name] !== $reloadValues[$name]) {
                     $changed[] = $name;
                 }
             }
