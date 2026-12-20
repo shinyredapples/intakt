@@ -226,13 +226,18 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
         $this->log = new BufferingLogger();
     }
 
+    private function claimCycles(int $cycles, int $limit, string $head = self::HEAD): void
+    {
+        $this->record(LedgerEventKind::ReviewCyclesHandedOver, ['project' => 'alpha', 'change' => self::PULL, 'head' => $head, 'cause' => 'review_cycles', 'cycles' => $cycles, 'limit' => $limit]);
+    }
+
     private function passAndDeliver(string $mode = 'reviewer-for-loop'): void
     {
         $this->pass($mode);
         $this->deliver($mode);
     }
 
-    // The pass as the watcher makes it: one open change at the head the forge lists.
+    // One open change at the head the forge lists, because the watcher asks the recovery once per open change on each pass.
     private function pass(string $mode = 'reviewer-for-loop'): void
     {
         $handOvers = new ReviewCycleHandOvers($this->ledger, $this->log, $this->verified);
@@ -241,7 +246,7 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
         $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-20T10:00:00Z')));
     }
 
-    // Each queued command once, as a worker takes it from the queue.
+    // Only the commands not yet delivered, because a worker takes each queued command from the queue once.
     private function deliver(string $mode = 'reviewer-for-loop'): void
     {
         $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($this->ledger));
@@ -271,11 +276,6 @@ final class RecoverReviewCyclesHandOverTest extends TestCase
             'statuses' => count(array_keys($this->github->stored, self::STATUS, true)),
             'queued' => count($this->queue->queued),
         ];
-    }
-
-    private function claimCycles(int $cycles, int $limit, string $head = self::HEAD): void
-    {
-        $this->record(LedgerEventKind::ReviewCyclesHandedOver, ['project' => 'alpha', 'change' => self::PULL, 'head' => $head, 'cause' => 'review_cycles', 'cycles' => $cycles, 'limit' => $limit]);
     }
 
     /**
