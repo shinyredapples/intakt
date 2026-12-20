@@ -79,9 +79,10 @@ final class ProbeServiceSecurityOptionsTest extends TestCase
     {
         $setup = new Filesystem()->readFile(dirname(__DIR__, 3).'/docs/design/05-architecture/11-setup.md');
         preg_match('/^docker run .+$/m', $setup, $command);
-        self::assertArrayHasKey(0, $command, 'The setup design has no "docker run" line.');
+        $line = $command[0] ?? null;
+        self::assertIsString($line, 'The setup design has no "docker run" line.');
 
-        return $command[0];
+        return $line;
     }
 
     private function example(): string
