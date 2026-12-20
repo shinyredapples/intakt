@@ -51,6 +51,12 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
+## A reviewer answered but still reads Running
+
+- **What you see:** a reviewer stays **Running** for a few seconds after it answered, and the round waits for it.
+- **Why:** another writer held the database while Intakt stored the answer. The answer goes back to the queue and is stored again a moment later; the model is not asked again.
+- **What to do:** nothing. Only if the database stays locked through every retry does the reviewer read **Blocked**, with a reason that says so, and the head gets `error`.
+
 A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` ([details](../reference/user-manual.md#retrying-a-review)).
 
 ## A CI run was cancelled
