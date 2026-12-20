@@ -15,7 +15,9 @@ Migration `Version20261219200000` adds two tables, mapped by `Domain\LandingSlot
 - `landing_slot`: one row per project (`project` is the key), opened on first use, with the holder's `change_id` and `head`, `taken_at` and `job_started_at`, all empty while the slot is free, and `turn`, which counts every take of the slot and never goes back.
 - `landing_head`: one row per project and change (the key), with the `head` and `ready_at` (UTC). The holder keeps its row while it holds the slot; the queue is every other row, oldest `ready_at` first, then by change.
 
-`Infrastructure\LandingSlots` writes both with plain conditional statements. `take()` is `UPDATE landing_slot ... WHERE project = ? AND change_id IS NULL`, so of two workers that both read a free slot exactly one changes the row; it raises `turn` and answers the new turn. `free()` matches the change and, when given, the head, so a release delivered again after the slot moved on leaves the new holder in place. `freeTurn()` matches one take by its turn, for a caller that read the holder earlier: a later take, even of the same head, keeps the slot.
+`Infrastructure\LandingSlots` writes both with plain conditional statements. `take()` is `UPDATE landing_slot ... WHERE project = ? AND change_id IS NULL`, so of two workers that both read a free slot exactly one changes the row; it raises `turn` and answers the new turn.
+
+`free()` matches the change and, when given, the head, so a release delivered again after the slot moved on leaves the new holder in place. `freeTurn()` matches one take by its turn, for a caller that read the holder earlier: a later take, even of the same head, keeps the slot.
 
 ## Handing a head to landing
 
@@ -44,7 +46,9 @@ The `Land` message names the project, the change, the head and the take's turn, 
 
 Then it sets `job_started_at` only while the slot still holds that turn, and in one transaction frees that turn, records `landing_handed_off`, records the release as `merged` and gives the slot to the oldest ready head. The lock is given back at the end.
 
-A job handed out again after it committed finds the slot no longer holding its turn and records nothing, so a crash after the record never records twice (the `test_lanes.py` case). The turn, not the head, decides, because a head released at its wait ceiling can take the slot again with a new job while the old one still waits in the queue. A job killed inside the transaction leaves nothing, and its redelivery records the hand-off once, also within the second it started: when the update counts no row (MySQL counts changed rows only), `markJobStarted` reads the slot again.
+A job handed out again after it committed finds the slot no longer holding its turn and records nothing, so a crash after the record never records twice (the `test_lanes.py` case). The turn, not the head, decides, because a head released at its wait ceiling can take the slot again with a new job while the old one still waits in the queue.
+
+A job killed inside the transaction leaves nothing, and its redelivery records the hand-off once, also within the second it started: when the update counts no row (MySQL counts changed rows only), `markJobStarted` reads the slot again.
 
 ## The timed check
 
@@ -70,4 +74,6 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 `tests/Core/Merge/` (group `persistence`, on the test database with the mapped schema and the real ledger): `HandReadyHeadTest` (two heads ready at once land one after the other with one hand-off each; each reason hands the slot to the oldest ready head; projects do not block each other).
 
-`LandHandlerTest` (a job handed out again records once, also in the second it started; a job of an earlier take of the same head; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job; a check that read an earlier take; a failed first project), `LandingSlotsTest` (two takes that both read a free slot; turns; a release delivered again), `StoredLandingBoardsTest`, `LandingTurnsInterleavingTest` (a second connection's release or landing forced in before a hand-off or release commits), and the command tests. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` cover the push's release and its failure.
+`LandHandlerTest` (a job handed out again records once, also in the second it started; a job of an earlier take of the same head; a busy lock retries) and `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job; a check that read an earlier take; a failed first project).
+
+`LandingSlotsTest` (two takes that both read a free slot; turns; a release delivered again), `StoredLandingBoardsTest`, `LandingTurnsInterleavingTest` (a second connection's release or landing forced in before a hand-off or release commits), and the command tests. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` cover the push's release and its failure.
