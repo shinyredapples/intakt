@@ -15,6 +15,7 @@ use Intakt\Core\Review\Infrastructure\PhpDeclarations;
 use Intakt\Core\Review\Infrastructure\PhpLooseScan;
 use Intakt\Core\Review\Infrastructure\PhpNameScope;
 use Intakt\Core\Review\Infrastructure\PhpTokens;
+use Intakt\Core\Review\Infrastructure\TestCaseParents;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -22,6 +23,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(DeclaredTests::class)]
 #[CoversClass(CheckedOutFile::class)]
+#[CoversClass(TestCaseParents::class)]
 #[UsesClass(ClaimedTestKind::class)]
 #[UsesClass(DeclaredNames::class)]
 #[UsesClass(PhpDeclarations::class)]

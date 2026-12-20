@@ -18,9 +18,6 @@ final readonly class DeclaredTests
     private const string CLASS_KIND = 'class';
     private const array MODIFIERS = [T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC, T_ABSTRACT, T_FINAL];
     private const array NOT_RUN = [T_PROTECTED, T_PRIVATE, T_ABSTRACT];
-    private const array PARENT_NAMES = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED];
-    // A `…TestCase` parent, because PHPUnit's own and the framework test cases end so; a test under another parent stays uncertain, which keeps the finding.
-    private const string TEST_CASE_PARENT = '/TestCase$/i';
 
     // Only a declaration of a PHPUnit-named test class that extends a test case, or a public `test…` method of such a class, proves a test exists, so a helper, a production class named like a test or a reference never does; the head's code is read, never loaded.
     public static function find(Checkout $checkout, string $target, ClaimedTestKind $kind): DeclarationSearch
@@ -106,35 +103,8 @@ final readonly class DeclaredTests
             'all' => $declarations,
             'named' => $named,
             'unrun' => '' !== $member && self::declaresUnrunIn($tokens, $member),
-            'untested' => self::extendsNoTestCase($tokens, array_map(self::classOf(...), $named)),
+            'untested' => TestCaseParents::lackedByAnyOf($tokens, array_map(self::classOf(...), $named)),
         ];
-    }
-
-    // By short name, because the tokens carry no namespace: a second class of that short name in the same file must extend a test case too, which may keep a true refutation but never drops a finding wrongly.
-    /**
-     * @param list<string> $owners
-     */
-    private static function extendsNoTestCase(PhpTokens $tokens, array $owners): bool
-    {
-        $shortNames = array_map(static fn (string $owner): string => strtolower(array_last(explode('\\', $owner))), $owners);
-
-        for ($i = 0, $last = $tokens->last(); $i <= $last && [] !== $shortNames; ++$i) {
-            $name = $tokens->at($i)->is(T_CLASS) ? $tokens->declaredNameAfter($i) : null;
-
-            if (null !== $name && in_array(strtolower($tokens->at($name)->text), $shortNames, true) && !self::extendsATestCase($tokens, $name)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static function extendsATestCase(PhpTokens $tokens, int $name): bool
-    {
-        $extends = $tokens->next($name);
-        $parent = null !== $extends && $tokens->is($extends, [T_EXTENDS]) ? $tokens->next($extends) : null;
-
-        return null !== $parent && $tokens->is($parent, self::PARENT_NAMES) && 1 === preg_match(self::TEST_CASE_PARENT, $tokens->at($parent)->text);
     }
 
     /**
