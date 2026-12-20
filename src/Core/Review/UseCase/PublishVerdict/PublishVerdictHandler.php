@@ -59,6 +59,12 @@ final readonly class PublishVerdictHandler
         $this->publishLatestStateOf($command->roundId);
     }
 
+    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
+    private function retryIsObsolete(ReviewRound $round): bool
+    {
+        return $round->publishedAt() instanceof DateTimeImmutable || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
+    }
+
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.
     private function publishLatestStateOf(string $roundId): void
     {
@@ -87,12 +93,6 @@ final readonly class PublishVerdictHandler
         if ($this->rounds->stored($roundId)->hasStaleVerdicts() !== $published) {
             $this->publishLatestStateOf($roundId);
         }
-    }
-
-    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
-    private function retryIsObsolete(ReviewRound $round): bool
-    {
-        return $round->publishedAt() instanceof DateTimeImmutable || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
     }
 
     // The ask recorded only after a forge write that happened, so no ledger line names an ask the pull request does not show.
