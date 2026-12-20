@@ -53,7 +53,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer answered but reads Running
 
-- **Why:** the database was busy as Intakt stored the answer. It stores the same answer again seconds later, without a new model call.
+- **Why:** the database was busy as Intakt stored the answer; it stores it again soon, with no new model call.
 - **What to do:** nothing. If it stays busy, the reviewer reads **Blocked** and the head gets `error`.
 
 A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` ([details](../reference/user-manual.md#retrying-a-review)).
@@ -102,7 +102,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **What to do:**
   1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
-  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute; otherwise reload it.
+  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute; with none watched, Health is fresh on each load and the Projects count updates with the next background job.
   4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
@@ -158,14 +158,14 @@ With another published port, say 8080, use it in all three places: `http://local
 After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
 - **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. The model call reason means a review in your ledger already has a model call id this recording uses.
+- **Why:** the reason says it. The model call reason means a review in your ledger (of another project, or another recording you played) already has a model call id this recording uses, so the review list has no run of it.
 - **What to do:** fix what the reason names.
-  - **Another Play or a removal is running:** wait until it has ended, reload the page and press Play again.
+  - **Another Play or a removal is running:** once it ends, reload and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
   - **Another review used a model call, and it was an earlier demo run of another recording:** remove the demo project with `intakt:demo:remove`, then press Play, which creates it again.
   - **Another review used a model call, and it is another project's review that must stay:** install a recording made with other model calls. The log names the call.
   - **You removed the demo project with `intakt:demo:remove`:** press Play again. It creates the project again.
-  - **The page still shows the completed run after a removal:** reload it.
+  - **The page still shows the completed run after a removal:** reload it; a page opened after the refusal does not show it.
 
 ## A page says "The form token is missing or wrong"
 
