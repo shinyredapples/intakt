@@ -100,6 +100,11 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         parent::tearDown();
     }
 
+    private function secondWorker(): HandReadyHead
+    {
+        return new HandReadyHead($this->secondSlots(), $this->secondTurns(), $this->rig->clock);
+    }
+
     // A driver error is the competitor's lock wait running out, because the forced order leaves it no other reason to fail; a real failure fails again in the run after the commit.
     private function beforeTheFirstWorkerCommits(Closure $firstWorker, Closure $competitor): void
     {
@@ -119,11 +124,6 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         }
     }
 
-    private function secondWorker(): HandReadyHead
-    {
-        return new HandReadyHead($this->secondSlots(), $this->secondTurns(), $this->rig->clock);
-    }
-
     private function secondLanding(): LandHandler
     {
         return new LandHandler($this->secondSlots(), $this->secondTurns(), new LandingJobLocks($this->rig->lockFactory), $this->rig->clock);
@@ -134,7 +134,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         return new LandingSlots($this->second);
     }
 
-    // The second worker's ledger lines are not what these cases read, and the real ledger writes on the first connection.
+    // A stub ledger, because the real one writes on the first connection, which would put the second worker's lines into the first worker's transaction; these cases read only the slot.
     private function secondTurns(): LandingTurns
     {
         $ledger = self::createStub(Ledger::class);
