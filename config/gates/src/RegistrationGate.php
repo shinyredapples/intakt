@@ -214,10 +214,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return $valueOf($stored, new SplObjectStorage(), new ArrayObject());
             };
-            // Because a loader may return a route object or a collection the boot's load already returned, and change it on the reload, the boot's values are read before the reload, so a change the reload makes to a shared object still differs from them; the routes the reload returns are read right after the calls main makes on its collection, before any lookup or compile can change them.
+            // Because a loader may return a route object or a collection the boot's load already returned, and change it on the reload, the boot's values are read before the reload, so a change the reload makes to a shared object still differs from them.
             $bootValues = null === $booted ? null : array_map($comparable, $booted->all());
             $routes = $router->getRouteCollection();
-            $exposed = null === $exposed ? [] : $exposed->getArrayCopy();
+            // Because the boot's collection may change a route the reload shares with it on any call, the reload's routes and values are read before the next call on the boot's collection; this is the first call on the reload either way, so main's order of calls on it is kept.
+            $reloaded = null === $booted ? null : $routes->all();
+            $reloadValues = null === $bootValues ? [] : array_map($comparable, $reloaded ?? []);
+            $exposed =null === $exposed ? [] : $exposed->getArrayCopy();
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
             // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
             $final = $classOf(($booted ?? $routes)->getResources());
@@ -256,9 +259,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return ['_controller' => is_string($controller) || $isPair($controller) ? $controller : null];
             };
-            $reloaded = $routes->all();
-            // Because the boot's collection may change a route the reload shares with it when it is read again, the reload's values are read before that read.
-            $reloadValues = null === $bootValues ? [] : array_map($comparable, $reloaded);
+            $reloaded ??= $routes->all();
             $replaced = array_filter($reloaded, static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route), ARRAY_FILTER_USE_BOTH);
             $bootedRoutes = null === $booted ? [] : $booted->all();
             $changed = [];

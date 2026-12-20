@@ -266,6 +266,18 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         self::assertSame([sprintf(self::CHANGED, '"probe_shared"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    // Because the boot's collection is asked for its resources before its routes, a collection that restores GET when its resources are read would turn the reload's route back into the boot's before the reload is read.
+    public function testARouteTheBootsCollectionRestoresWhenItsResourcesAreReadAfterTheReloadFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, "    use MicroKernelTrait;\n", "    use MicroKernelTrait {\n        loadRoutes as private loadOwnRoutes;\n    }\n\n    private int \$routeLoads = 0;\n\n    public function loadRoutes(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\RouteCollection\n    {\n        \$collection = new class extends \\Symfony\\Component\\Routing\\RouteCollection {\n            public bool \$restores = false;\n\n            public function getResources(): array\n            {\n                if (\$this->restores && isset(\$GLOBALS['probe_route'])) {\n                    \$GLOBALS['probe_route']->setMethods(['GET']);\n                }\n\n                return parent::getResources();\n            }\n        };\n        \$GLOBALS['probe_reload'] = 0 < \$this->routeLoads;\n        \$collection->restores = 0 === \$this->routeLoads++;\n        \$collection->addCollection(\$this->loadOwnRoutes(\$loader));\n\n        return \$collection;\n    }\n");
+        $sandbox->write('config/routes/probe.php', "<?php\n\$GLOBALS['probe_route'] ??= new \\Symfony\\Component\\Routing\\Route('/shared');\n\$GLOBALS['probe_route']->setMethods(\$GLOBALS['probe_reload'] ? ['POST'] : ['GET']);\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', \$GLOBALS['probe_route']);\n\nreturn \$collection;\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_shared"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testRoutesThatNameNoControllerAreListedAndCheckedInTheTwoRunsThatReadTheImports(): void
     {
         $sandbox = $this->routeSandbox();
