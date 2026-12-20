@@ -18,8 +18,9 @@ enum HoldReason: string
     // Only a line of exactly that start with words after it, so a mention of it inside a sentence holds nothing; it decides no more than that the head waits for main, which a steered Developer could reach by making no commit at all.
     public static function ofUnchangedRework(Rework $rework, ?string $pullRequestText): ?self
     {
-        $named = array_any(
-            preg_split('/\R/u', $pullRequestText ?? '') ?: [],
+        $lines = preg_split('/\R/u', $pullRequestText ?? '');
+        $named = false !== $lines && array_any(
+            $lines,
             static fn (string $line): bool => str_starts_with($line, self::NEEDS_OUTSIDE_CHANGE) && '' !== trim(substr($line, strlen(self::NEEDS_OUTSIDE_CHANGE))),
         );
 

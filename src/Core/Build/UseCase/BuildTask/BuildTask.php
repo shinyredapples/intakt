@@ -16,13 +16,11 @@ use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
-use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\Domain\RegressionEvidence;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BuildCheckout;
@@ -196,7 +194,7 @@ final readonly class BuildTask
             $this->record($run, $ended);
 
             if (null !== $ended->failure) {
-                return new BuildTaskOutcome($step, $ended->failure, $task, $this->holdOf($run, $result));
+                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result));
             }
         }
 
@@ -361,16 +359,6 @@ final readonly class BuildTask
         return $this->changeOfText($accepted, $text, $checked instanceof PrePushResult ? $checked->runs : null);
     }
 
-    // Only a rework whose job ended on its own without a commit, because a stopped, killed or refused job says nothing about what the head needs; the build job's row stays failed, so an older release reads it as before.
-    private function holdOf(BuildRun $run, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null $result): ?HoldReason
-    {
-        if (!$run->rework instanceof Rework || !$result instanceof BuildJobOutcome || BuildVerdict::NoCommits !== $result->verdict || null !== $result->stopCause) {
-            return null;
-        }
-
-        return HoldReason::ofUnchangedRework($run->rework, $result->pullRequestText);
-    }
-
     // The run ends at the build job without recording its step, because park() records it as asked in the transaction that stores the question.
     private function park(BuildRun $run, ListedIssue $task, AskedQuestion $asked): BuildTaskOutcome
     {
@@ -392,7 +380,7 @@ final readonly class BuildTask
             $result instanceof EndedStep => $result,
             $result instanceof PushedBranch => EndedStep::ofPush($request->branch, $result->head),
             // What the job hands back stays untrusted until the hand-back check, so only its verdict, its stop cause and the usage its isolated reader checked reach the ledger.
-            $result instanceof BuildJobOutcome => EndedStep::ofBuildJob($result->built() ? null : $result->verdict->reason(), $result),
+            $result instanceof BuildJobOutcome => EndedStep::ofBuildJob($result->failure(), $result),
             $result instanceof PrePushResult => EndedStep::ofPrePushCheck($result),
             default => EndedStep::of($step, is_string($result) ? $result : null),
         };

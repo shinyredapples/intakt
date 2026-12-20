@@ -8,7 +8,9 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\ObjectIdMalformed;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
+#[Exclude]
 final readonly class BuildTaskRequest
 {
     public function __construct(

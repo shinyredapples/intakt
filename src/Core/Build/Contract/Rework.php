@@ -7,7 +7,9 @@ namespace Intakt\Core\Build\Contract;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Plugin\Forge\Contract\HeadReview;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
+#[Exclude]
 final readonly class Rework
 {
     /**

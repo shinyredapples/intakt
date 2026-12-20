@@ -22,7 +22,7 @@ final readonly class MainHead
     ) {
     }
 
-    // Null for a project on no forge, or a forge that names no default branch.
+    // Null rather than a failure, because a project on no forge, or a forge that names no default branch, has no main to move.
     /**
      * @throws ForgeReadFailed
      */

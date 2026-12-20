@@ -236,7 +236,7 @@ final readonly class ReworkPullRequestCommand
             return $reported;
         }
 
-        // After the failed step's line, which stays true: the build job made no commit.
+        // After the failed step's line, because that line stays true: the build job made no commit.
         try {
             $this->holds->hold(new ReworkRequest($input->project, $input->number), $assembled->sentBack, $outcome->hold);
         } catch (HoldNotRecorded $failure) {

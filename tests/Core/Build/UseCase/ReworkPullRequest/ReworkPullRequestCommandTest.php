@@ -49,6 +49,8 @@ use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
@@ -183,6 +185,8 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[CoversClass(ReworkInput::class)]
 #[CoversClass(ReworkPullRequestInput::class)]
 #[UsesClass(BuildTask::class)]
+#[UsesClass(HeldHeads::class)]
+#[UsesClass(MainHead::class)]
 #[UsesClass(EarlierBuildJobs::class)]
 #[UsesClass(BuildRun::class)]
 #[UsesClass(BuildTaskRequest::class)]
@@ -1273,7 +1277,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $failing = new InMemoryLedger(0);
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing, new LedgerPayloads(StoredSerializerFactory::create()));
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing, new LedgerPayloads(StoredSerializerFactory::create()), new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger()));
 
         $change = $this->change(self::PULL, self::HEAD);
 
@@ -1476,15 +1480,16 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function rework(string $project = 'acme', string $number = '7', array $options = []): CommandTester
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations);
+        $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
-        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));
+        $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()), $holds);
         $build = $this->buildTask();
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);
         $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger), self::createStub(Notices::class));
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger), $holds));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 

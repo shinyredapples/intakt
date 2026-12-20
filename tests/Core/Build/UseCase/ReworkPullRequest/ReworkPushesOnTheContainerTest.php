@@ -55,7 +55,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
 {
     private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
     private const string NEEDS_OUTSIDE = "feat(widgets): add the thing\n\nNeeds outside change: a release of the tool the builds run on\n";
-    private const array IDENTITY =['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
+    private const array IDENTITY = ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
 
     // The build's tier on Claude Code, because a build job runs only there; no `github` entry, so the local remote is the project's remote.
     private const string PROJECTS = "projects:\n    acme:\n        tiers:\n            strong: { provider: claude_code, model: claude-opus-5-5 }\n            standard: { provider: claude_code, model: claude-sonnet-5-5 }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
@@ -124,7 +124,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame($this->sentBack, $this->onTheRemote('rev-parse', 'feat/10'));
         self::assertCount(0, [...$this->ledger()->readOfKind(LedgerEventKind::BranchPushed)]);
         $held = PayloadFields::of($this->only(LedgerEventKind::ReworkHeld));
-        self::assertSame(['acme', self::CHANGE, $this->sentBack, $this->main, 'red_ci'],[$held->text('project'), $held->text('change'), $held->text('head'), $held->text('main'), $held->text('reason')]);
+        self::assertSame(['acme', self::CHANGE, $this->sentBack, $this->main, 'red_ci'], [$held->text('project'), $held->text('change'), $held->text('head'), $held->text('main'), $held->text('reason')]);
         self::assertSame('red_ci', $held->text('reason'), 'The sent-back head has red CI.');
     }
 
@@ -157,7 +157,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         // Two holds, because the released rework again made no commit and named the outside change: a fruitless release counts a run and holds again.
         $holds = [...$this->ledger()->readOfKind(LedgerEventKind::ReworkHeld)];
         self::assertCount(2, $holds);
-        self::assertSame([$holds[0]->id->toRfc4122(), $moved, 'merge_main'],[$release->text('hold'), $release->text('main'), $release->text('route')]);
+        self::assertSame([$holds[0]->id->toRfc4122(), $moved, 'merge_main'], [$release->text('hold'), $release->text('main'), $release->text('route')]);
         self::assertStringStartsWith("rework accepted: run 2 of 3\n", $released->getDisplay());
         self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN, $released->getDisplay());
     }
@@ -209,7 +209,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
 
         $files->dumpFile($this->folder.'/intakt.yaml', self::PROJECTS);
 
-        $this->setVariables(['REWORK_RECORDING' => $this->folder.'/ci-runs.json', 'REWORK_THREAD' => dirname(__DIR__, 2).'/Fixtures/rework-thread.json', 'BUILD_RECORDING' => dirname(__DIR__, 2).'/Fixtures/rework-issues.json', 'BUILD_JOB_OUTPUT' => $this->folder.'/output', 'REWORK_MAIN' => $this->folder.'/main','CLAUDE_CODE_OAUTH_TOKEN' => 'placeholder', 'INTAKT_CONFIG' => $this->folder.'/intakt.yaml']);
+        $this->setVariables(['REWORK_RECORDING' => $this->folder.'/ci-runs.json', 'REWORK_THREAD' => dirname(__DIR__, 2).'/Fixtures/rework-thread.json', 'BUILD_RECORDING' => dirname(__DIR__, 2).'/Fixtures/rework-issues.json', 'BUILD_JOB_OUTPUT' => $this->folder.'/output', 'REWORK_MAIN' => $this->folder.'/main', 'CLAUDE_CODE_OAUTH_TOKEN' => 'placeholder', 'INTAKT_CONFIG' => $this->folder.'/intakt.yaml']);
         self::ensureKernelShutdown();
         $this->containers = self::compiledContainers();
         // Keyed by the project file's text alone, because its path changes per test and the container is built from the text.
@@ -291,21 +291,12 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         return $tester;
     }
 
-    // No bundle, as docker/job/build.sh hands back a branch without new commits, and the builder's PR.md.
+    // No bundle, because docker/job/build.sh hands back a branch without new commits only with the builder's PR.md.
     private function leaveTheHeadUnchanged(string $text): void
     {
         $files = new Filesystem();
         $files->remove($this->folder.'/output/'.RunBuildJob::BUNDLE);
         $files->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, $text);
-    }
-
-    private function moveMain(): string
-    {
-        $this->remote->commitFile('c.txt', 'three');
-        $main = $this->onTheRemote('rev-parse', 'main');
-        new Filesystem()->dumpFile($this->folder.'/main', $main);
-
-        return $main;
     }
 
     private function only(LedgerEventKind $kind): RecordedEvent
@@ -322,6 +313,15 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertInstanceOf(ReworkHolds::class, $holds);
 
         return $holds;
+    }
+
+    private function moveMain(): string
+    {
+        $this->remote->commitFile('c.txt', 'three');
+        $main = $this->onTheRemote('rev-parse', 'main');
+        new Filesystem()->dumpFile($this->folder.'/main', $main);
+
+        return $main;
     }
 
     private function parkedQuestions(): ParkedQuestions

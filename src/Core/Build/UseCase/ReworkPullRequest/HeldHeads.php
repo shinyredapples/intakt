@@ -108,6 +108,17 @@ final readonly class HeldHeads implements ReworkHolds
     }
 
     /**
+     * @return list<?string>
+     */
+    private function releasedHoldsAbout(string $change): array
+    {
+        return array_map(
+            static fn (RecordedEvent $release): ?string => PayloadFields::of($release)->text('hold'),
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkHoldReleased, ReworkRuns::subjectOfAddress($change))],
+        );
+    }
+
+    /**
      * @return list<RecordedEvent>
      */
     private function holdsOf(string $project, OpenChange $change): array
@@ -120,17 +131,6 @@ final readonly class HeldHeads implements ReworkHolds
                 return $project === $fields->text('project') && ChangeAddress::sameChange((string) $fields->text('change'), $change->id->value) && $change->head->hash === $fields->text('head');
             },
         ));
-    }
-
-    /**
-     * @return list<?string>
-     */
-    private function releasedHoldsAbout(string $change): array
-    {
-        return array_map(
-            static fn (RecordedEvent $release): ?string => PayloadFields::of($release)->text('hold'),
-            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkHoldReleased, ReworkRuns::subjectOfAddress($change))],
-        );
     }
 
     /**
