@@ -51,8 +51,7 @@ final readonly class GitHubFailedJobReruns implements FailedJobReruns
         try {
             return $this->calls->asInstallation('POST', $path, ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0])->getStatusCode();
         } catch (ExceptionInterface $failure) {
-            // Not chained, because the client's trace holds the request options with the bearer token.
-            throw new ForgeWriteFailed(sprintf('GitHub could not be reached for a rerun (%s).', $failure::class));
+            throw $this->unreachable($failure::class);
         }
     }
 
@@ -66,5 +65,11 @@ final readonly class GitHubFailedJobReruns implements FailedJobReruns
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeWriteFailed('No GitHub rerun: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }
+    }
+
+    // Not chained to the client's exception, because its trace holds the request options with the bearer token.
+    private function unreachable(string $failure): ForgeWriteFailed
+    {
+        return new ForgeWriteFailed(sprintf('GitHub could not be reached for a rerun (%s).', $failure));
     }
 }
