@@ -121,7 +121,7 @@ final class BoardDemoTourTest extends DashboardPageTestCase
         parent::tearDown();
     }
 
-    // Each its own one-round review of another project, as on the install the timeouts were seen on.
+    // Each its own one-round review of another project, because that is the history the board timed out on (#5329).
     private function givenUnrelatedReviews(): void
     {
         foreach (range(1, self::UNRELATED_REVIEWS) as $review) {

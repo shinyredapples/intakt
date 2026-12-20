@@ -197,7 +197,7 @@ final class LedgerRounds
     {
         $latest = array_last(array_filter($this->grouped(), static fn (array $rounds): bool => $rounds[0]->project === $project));
 
-        return null === $latest ? [] : array_map(static fn (ReviewedRound $member): string => $member->round, $latest);
+        return array_map(static fn (ReviewedRound $member): string => $member->round, $latest ?? []);
     }
 
     /**

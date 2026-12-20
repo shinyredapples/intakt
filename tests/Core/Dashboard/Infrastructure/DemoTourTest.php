@@ -368,7 +368,7 @@ final class DemoTourTest extends TestCase
         $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => self::DEMO, 'reviewers' => 2, 'change' => $change, 'number' => $number]);
     }
 
-    // Each its own one-round review of another project, as a busy install's history is.
+    // Each its own one-round review of another project, because that is the history the board timed out on (#5329).
     private function givenUnrelatedReviews(int $reviews): void
     {
         foreach (range(1, $reviews) as $review) {
