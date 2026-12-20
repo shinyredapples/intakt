@@ -23,7 +23,7 @@ final class AlternatingProcessTable
      */
     private $file;
 
-    public function dir_opendir(string $path, int $options): bool
+    public function dir_opendir(string $path): bool
     {
         $entries = scandir(self::folder($path));
 
@@ -49,12 +49,12 @@ final class AlternatingProcessTable
     /**
      * @return array<int|string, int>|false
      */
-    public function url_stat(string $path, int $flags): array|false
+    public function url_stat(string $path): array|false
     {
         return @stat(self::folder($path));
     }
 
-    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    public function stream_open(string $path, string $mode): bool
     {
         $file = @fopen(self::folder($path), $mode);
 
