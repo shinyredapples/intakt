@@ -269,14 +269,6 @@ final readonly class DoctrineLedger implements Ledger
     }
 
     /**
-     * @param list<EventRecord> $records
-     */
-    private function newestOf(array $records): ?RecordedEvent
-    {
-        return [] === $records ? null : $this->eventOf($records[0]);
-    }
-
-    /**
      * @param array<EventRecord> $records
      */
     private function eventsOf(array $records): RecordedEvents
@@ -293,6 +285,14 @@ final readonly class DoctrineLedger implements Ledger
             $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$parameter.' USING utf8mb4) AS BINARY)',
             default => throw NotSupported::new('newestOfKindAbout'),
         };
+    }
+
+    /**
+     * @param list<EventRecord> $records
+     */
+    private function newestOf(array $records): ?RecordedEvent
+    {
+        return [] === $records ? null : $this->eventOf($records[0]);
     }
 
     private function eventOf(EventRecord $record): ?RecordedEvent
@@ -313,9 +313,9 @@ final readonly class DoctrineLedger implements Ledger
         return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now, $event->subject);
     }
 
-    // A read that fails while hydrating may already have put earlier rows in the identity map, so those are released before the failure goes on; records managed before the read stay as they were.
+    // A read that fails while hydrating may already have put earlier rows in the identity map, so those are released before the failure goes on; records managed before the read stay as they were. The read returns a list of records, one record or null.
     /**
-     * @param Closure(): mixed $read returns a list of records, one record or null
+     * @param Closure(): mixed $read
      *
      * @return list<EventRecord>
      */
@@ -326,6 +326,7 @@ final readonly class DoctrineLedger implements Ledger
 
         try {
             $found = $read();
+            // Boundary: the identity map after any failed read, because a record a failed read left managed collides with the next append (#5356); the failure is rethrown unchanged.
         } catch (Throwable $failure) {
             $this->released(array_diff_key($this->managedRecords($unitOfWork), $before));
 
@@ -333,6 +334,14 @@ final readonly class DoctrineLedger implements Ledger
         }
 
         return $this->released(array_filter(is_array($found) ? $found : [$found], static fn (mixed $record): bool => $record instanceof EventRecord));
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+
+        return $manager;
     }
 
     /**
@@ -348,14 +357,6 @@ final readonly class DoctrineLedger implements Ledger
         }
 
         return $records;
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        $manager = $this->registry->getManager();
-        assert($manager instanceof EntityManagerInterface);
-
-        return $manager;
     }
 
     // The position is the record's identity, and a rolled-back transaction or savepoint frees it for SQLite to give the next row, so a record left in the identity map would collide with that row's flush. One with a scheduled update or removal stays, so the next flush still refuses it.
