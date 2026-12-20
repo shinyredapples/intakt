@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\CommandMessage;
+use ReflectionProperty;
 
 final readonly class PublishVerdict implements CommandMessage
 {
@@ -15,9 +16,9 @@ final readonly class PublishVerdict implements CommandMessage
     ) {
     }
 
-    // Through isset(), because a message the release before queued is unserialized without the constructor, so its retry was never initialized.
+    // Asked whether the number was ever set, because a message the release before queued is unserialized without the constructor, so reading its retry would throw.
     public function isRetry(): bool
     {
-        return isset($this->retry);
+        return new ReflectionProperty(self::class, 'retry')->isInitialized($this) && null !== $this->retry;
     }
 }
