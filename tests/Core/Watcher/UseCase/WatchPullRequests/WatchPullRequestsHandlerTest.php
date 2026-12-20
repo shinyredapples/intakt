@@ -564,9 +564,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAReviewedHeadHeldForAnOutsideChangeStartsNoFurtherReviewWhileMainStaysPut(): void
     {
-        $holds = $this->heldHeadsOnSqlite();
-        $this->startRoundOnGreenHead();
-        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
+        $holds = $this->reviewedGreenHeadHeldForAnOutsideChange();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
 
         $this->tick();
@@ -580,9 +578,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Forced order: the hold stands through one tick, then main moves, then two ticks run, so the second tick finds the release already written.
     public function testAMoveOfMainReleasesTheHoldOnceWithoutAnotherReviewOfTheUnchangedHead(): void
     {
-        $holds = $this->heldHeadsOnSqlite();
-        $this->startRoundOnGreenHead();
-        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
+        $holds = $this->reviewedGreenHeadHeldForAnOutsideChange();
         $this->tick();
         $this->mainCommit = self::MOVED_MAIN;
 
@@ -600,9 +596,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testANewHeadOfAHeldPullRequestStartsItsOwnReviewWhileTheOldHeadStaysHeld(): void
     {
-        $holds = $this->heldHeadsOnSqlite();
-        $this->startRoundOnGreenHead();
-        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
+        $holds = $this->reviewedGreenHeadHeldForAnOutsideChange();
         $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
 
         $this->tick();
@@ -3610,6 +3604,16 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
 
         return $ledger;
+    }
+
+    // A green head of pull request 7 reviewed once, then held for an outside change, on the production holds.
+    private function reviewedGreenHeadHeldForAnOutsideChange(): HeldHeads
+    {
+        $holds = $this->heldHeadsOnSqlite();
+        $this->startRoundOnGreenHead();
+        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
+
+        return $holds;
     }
 
     private function startRoundOnGreenHead(): void
