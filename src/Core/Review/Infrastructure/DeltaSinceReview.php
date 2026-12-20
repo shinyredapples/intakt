@@ -51,7 +51,7 @@ final readonly class DeltaSinceReview
         }
 
         $base = $this->baseInTheHead($checkout, $current);
-        $tree = null === $base ? null : $this->reviewedOnTheCurrentBase($checkout, $reviewed, $base);
+        $tree = $base instanceof CommitId ? $this->reviewedOnTheCurrentBase($checkout, $reviewed, $base) : null;
         if (null === $tree || $this->paths->anyIn($this->changedPaths($checkout, $tree, $current->head))) {
             return null;
         }
