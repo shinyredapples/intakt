@@ -90,6 +90,20 @@ if ('leave-a-child-that-survives-sigterm' === $mode) {
     exit(0);
 }
 
+// A live child in the group and an empty process table for the cleanup, as a listing taken before a member forked it: the scan never sees the child, so only a signal to the whole group can stop it.
+if ('hide-a-live-child' === $mode) {
+    mkdir($arguments[2], 0777, true);
+    $child = proc_open(
+        [PHP_BINARY, '-r', 'echo getmypid(), "\n"; sleep(600);'],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+    assert(false !== $child);
+    echo 'child ', trim((string) fgets($pipes[1])), "\n";
+
+    exit(0);
+}
+
 // A process table of its own for the cleanup, with members the command writes before it exits: what a live process looks like, one whose status line cannot be read, and a zombie next to a live process. For an unlistable table it writes nothing, so the folder does not exist.
 if ('fake-members' === $mode) {
     if ('unlistable' === $arguments[3]) {

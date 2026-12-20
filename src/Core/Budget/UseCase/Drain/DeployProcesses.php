@@ -50,7 +50,7 @@ final readonly class DeployProcesses
             $end = DeployEnd::Failed;
         }
 
-        // Cleaned before the result is returned; a group that cannot be shown to be gone ends the deploy as not cleaned up, whatever the leader's own end was.
+        // A deploy process that may still run outranks the leader's own end: the caller must not reopen admission while one could still change the install.
         if (!$this->cleanup->clean($group)) {
             $end = DeployEnd::NotCleanedUp;
         }

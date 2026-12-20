@@ -8,7 +8,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// Signals the tracked group (SIGTERM first, SIGKILL once its grace has passed), then scans the process table until no member is alive. A zombie (state Z or X) is gone for this purpose: it holds no memory and runs nothing, only its parent has not reaped it. A member whose state cannot be read is not known to be gone, so the scan keeps going and the deadline ends it as not cleaned up.
+// Signals the tracked group (SIGTERM first, SIGKILL once its grace has passed or once a scan finds no live member), then scans the process table until no member is alive. A zombie (state Z or X) is gone for this purpose: it holds no memory and runs nothing, only its parent has not reaped it. A member whose state cannot be read is not known to be gone, so the scan keeps going and the deadline ends it as not cleaned up.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -42,25 +42,32 @@ final readonly class DeployGroupCleanup
         $kill = $started->modify('+'.self::SECONDS_BEFORE_SIGKILL.' seconds');
         $deadline = $started->modify('+'.self::SECONDS_UNTIL_THE_DEADLINE.' seconds');
         $terminated = false;
+        $killed = false;
 
-        while ($this->isStillPresent($group)) {
+        // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan that starts after a SIGKILL to the whole group is trusted, because the kernel delivers a group kill to a child forked during it too, and a killed member forks no more.
+        while (true) {
+            $present = $this->isStillPresent($group);
+
+            if (!$present && $killed) {
+                return true;
+            }
+
             $now = $this->clock->now();
 
             if ($now >= $deadline) {
                 return false;
             }
 
-            if (!$terminated) {
+            if ($present && !$terminated) {
                 posix_kill(-$group, self::SIGTERM);
                 $terminated = true;
-            } elseif ($now >= $kill) {
+            } elseif (!$present || $now >= $kill) {
                 posix_kill(-$group, self::SIGKILL);
+                $killed = true;
             }
 
             $this->clock->sleep(self::SECONDS_BETWEEN_SCANS);
         }
-
-        return true;
     }
 
     // A process table that cannot be listed shows no member to be gone, so the group stays present until the deadline.
