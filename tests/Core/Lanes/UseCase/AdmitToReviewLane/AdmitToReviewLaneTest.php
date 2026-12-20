@@ -529,6 +529,29 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([4, 5], array_map(static fn (RecordedEvent $claim): ?int => PayloadFields::of($claim)->number('limit'), [...$this->ledger->readOfKindAbout(LedgerEventKind::ReviewCyclesHandedOver, 'spent')]));
     }
 
+    // Its queued publication is never delivered, as for a head handed over before hand-overs were published, so only the watcher's pass can publish it.
+    public function testAHandOverWithNothingPublishedGetsOneCommentAndOneStatusFromTheNextPassAndNothingFromTheOneAfter(): void
+    {
+        $this->queueChange('spent', self::PULL, self::HEAD);
+        $this->cyclesCompleted(['spent' => self::CYCLE_LIMIT]);
+        $this->recordsTo = self::getContainer()->get(Ledger::class);
+        $github = new ScriptedGitHub();
+        $github->pullHead = self::HEAD;
+        $this->admit(['spent' => self::GREEN], 1);
+        $before = $this->publicationsOn($github);
+
+        $firstPass = $this->catchUpPassOver($github);
+        $this->deliverHandOversTo($github, $firstPass);
+        $afterFirst = $this->publicationsOn($github);
+        $secondPass = $this->catchUpPassOver($github);
+        $this->deliverHandOversTo($github, $secondPass);
+
+        self::assertSame(
+            [['comments' => 0, 'statuses' => 0], 1, ['comments' => 1, 'statuses' => 1], 0, ['comments' => 1, 'statuses' => 1], 2],
+            [$before, count($firstPass), $afterFirst, count($secondPass), $this->publicationsOn($github), count($github->writes)],
+        );
+    }
+
     public function testAHeadAtTheLimitQueuesOneHandOverPublicationWithTheConfiguredLimitThoughMoreCyclesWereCompleted(): void
     {
         $this->queue('spent');
@@ -1287,12 +1310,15 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     }
 
     // Delivered after the admission returned, because a worker takes them only once the hand-over committed; reviewer-for-loop, so the publication policy lets them through; read from the ledger the hand-over was recorded in, because the delivery publishes the limit the ledger holds.
-    private function deliverHandOversTo(ScriptedGitHub $github): void
+    /**
+     * @param list<PublishReviewCyclesHandOver>|null $handOvers
+     */
+    private function deliverHandOversTo(ScriptedGitHub $github, ?array $handOvers = null): void
     {
         $github->pullHead ??= self::HEAD;
         $published = new PublishedReviews(new ConfiguredProjectModes(['spent' => 'reviewer-for-loop']), new HandedOverChanges(new InMemoryLedger()));
         $handler = new PublishReviewCyclesHandOverHandler($published, $github->forge(), $this->publications(), new ReviewCycleHandOvers($this->recordsTo, new NullLogger(), []), new ReviewCycleAnswer(), $this->noLaterVerdicts(), new NullLogger());
-        foreach ($this->handOvers->queued as $handOver) {
+        foreach ($handOvers ?? $this->handOvers->queued as $handOver) {
             $handler($handOver);
         }
     }
