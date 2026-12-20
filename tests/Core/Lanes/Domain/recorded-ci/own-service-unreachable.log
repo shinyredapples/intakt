@@ -1,0 +1,7 @@
+Run bin/console doctrine:migrations:migrate --no-interaction
+In ExceptionConverter.php line 101:
+  An exception occurred in the driver: could not translate host name "database" to address: Temporary failure in name resolution
+In Exception.php line 28:
+  SQLSTATE[08006] [7] could not translate host name "database" to address: Temporary failure in name resolution
+cURL error 28: Connection timed out after 10001 milliseconds for http://localhost:8080/health
+##[error]Process completed with exit code 1.
