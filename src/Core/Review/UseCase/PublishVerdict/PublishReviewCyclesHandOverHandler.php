@@ -65,7 +65,7 @@ final readonly class PublishReviewCyclesHandOverHandler
         }
     }
 
-    // Derived from the handed-over head alone and encoded as a list, so a redelivery finds the comment an earlier try or the previous release posted, whatever limit it named, and no two heads share a token. Making a comment that names an older limit match a newer claim is issue #5293.
+    // Derived from the handed-over head alone and encoded as a list, so no two heads share a token and every claim of the head shares one; the forge then counts only a comment under it that states this limit (issue #5293), so a redelivery finds the comment an earlier try or the previous release posted at that limit, and a claim at another limit gets one comment stating it.
     private function tokenOf(PublishReviewCyclesHandOver $command): ReviewToken
     {
         return new ReviewToken('review-cycles-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));

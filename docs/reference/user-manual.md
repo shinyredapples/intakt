@@ -1770,6 +1770,8 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. Both numbers are the limit in force when the head was handed over, even if `intakt.lanes.review_cycle_limit` changed since.
 
+  When you put the head back and it is handed over again under another limit, it gets one new comment naming that limit before its status changes, so the comment and the status always agree; a hand-over at a limit an earlier comment already names reuses that comment.
+
   A new commit runs out of cycles too: the change goes to the Maintainer.
 
   Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, and a newer hand-over for a CI that never started publishes nothing.
