@@ -12,7 +12,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class DeclaredTests
 {
     private const string TEST_CLASS = '/(?:Test|Tests|TestCase)$/';
-    private const string TEST_METHOD = '/^test/i';
+    // Case-sensitive, because PHPUnit runs only methods whose names start with a lowercase `test`.
+    private const string TEST_METHOD = '/^test/';
     private const string CLASS_KIND = 'class';
     private const array MODIFIERS = [T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC, T_ABSTRACT, T_FINAL];
     private const array NOT_RUN = [T_PROTECTED, T_PRIVATE, T_ABSTRACT];
@@ -20,7 +21,13 @@ final readonly class DeclaredTests
     // Only a declaration of a PHPUnit-named test class or a public `test…` method of such a class proves a test exists, so a helper or a reference never does; the head's code is read, never loaded.
     public static function find(Checkout $checkout, string $target): DeclarationSearch
     {
-        [$class, $method] = self::partsOf($target);
+        $parts = self::partsOf($target);
+
+        if (null === $parts) {
+            return DeclarationSearch::Uncertain;
+        }
+
+        [$class, $method] = $parts;
         $sources = DeclaredNames::sourcesMentioning($checkout, [$class ?? $method]);
 
         if (null === $sources) {
@@ -42,16 +49,29 @@ final readonly class DeclaredTests
         };
     }
 
-    // A leading `\` is kept on the class, because `\CartTest` names the global class and must not match `Shop\CartTest`.
+    // A leading `\` is kept on the class, because `\CartTest` names the global class and must not match `Shop\CartTest`. A malformed target, or a bare one shaped both like a test class and a test method, has no single reading and gives null.
     /**
-     * @return array{?string, string}
+     * @return array{?string, string}|null
      */
-    private static function partsOf(string $target): array
+    private static function partsOf(string $target): ?array
     {
         $plain = preg_replace('/\(\)$/', '', trim($target)) ?? '';
         $cut = strrpos($plain, '::');
 
-        return false === $cut ? (1 === preg_match(self::TEST_METHOD, $plain) ? [null, $plain] : [$plain, '']) : [substr($plain, 0, $cut), substr($plain, $cut + 2)];
+        if (false !== $cut) {
+            $class = substr($plain, 0, $cut);
+            $method = substr($plain, $cut + 2);
+
+            return '' === $class || '' === $method ? null : [$class, $method];
+        }
+
+        $asMethod = 1 === preg_match(self::TEST_METHOD, $plain);
+
+        return match (true) {
+            '' === $plain, $asMethod && 1 === preg_match(self::TEST_CLASS, $plain) => null,
+            $asMethod => [null, $plain],
+            default => [$plain, ''],
+        };
     }
 
     /**
@@ -63,7 +83,7 @@ final readonly class DeclaredTests
 
         return match (true) {
             str_contains($name, '::') => 'method' === $declaration['kind'] && '' !== $method && self::isTestMember($name, $class, $method),
-            default => null !== $class && '' === $method && in_array($declaration['kind'], PhpLooseScan::CLASS_LIKES, true) && self::sameClass($name, $class) && 1 === preg_match(self::TEST_CLASS, $name),
+            default => null !== $class && '' === $method && self::CLASS_KIND === $declaration['kind'] &&self::sameClass($name, $class) && 1 === preg_match(self::TEST_CLASS, $name),
         };
     }
 

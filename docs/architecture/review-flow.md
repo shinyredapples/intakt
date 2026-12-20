@@ -494,7 +494,7 @@ For a `file` or `test` target (#4805), `refutedByTargetOf()` reads the claim wit
 
 `DecidedRounds::targetOf()` then asks `CheckedOutFile::existenceOf()` for a file (`Declared` for a regular file at exactly that path, `NotFound` when nothing is there, `Uncertain` for a folder, a link or a path under one, or a path outside the checkout).
 
-For a test it asks `DeclaredTests::find()` (`Declared` for one certain declaration of a class named `…Test`, `…Tests` or `…TestCase`, or of a public, non-abstract `test…` method of such a class; a reference, a comment, a helper, an interface or trait method or a name declared twice is not one).
+For a test it asks `DeclaredTests::find()` (`Declared` for one certain declaration of a class named `…Test`, `…Tests` or `…TestCase`, or of a public, non-abstract method of such a class whose name starts with a lowercase `test`; a reference, a comment, a helper, an interface or trait of that name or its method, or a name declared twice is not one). A bare target starting with a lowercase `test` is read as a method, any other bare target as a class; a bare target shaped like both, or one with an empty part around `::`, is `Uncertain`.
 
 A test target starting with `\` names a global class. Any private, protected or abstract method of that name in a file read leaves the test `Uncertain`, because a declaration carries no visibility. 
 

@@ -97,8 +97,36 @@ final class DeclaredTestsTest extends TestCase
         $this->write('tests/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\ninterface CartTest\n{\n    public function testSaves(): void;\n}\n\ntrait OrderTest\n{\n    public function testRefunds(): void\n    {\n    }\n}\n");
 
         self::assertSame(
-            [DeclarationSearch::NotFound, DeclarationSearch::NotFound],
-            [$this->search('CartTest::testSaves'), $this->search('OrderTest::testRefunds')],
+            [DeclarationSearch::NotFound, DeclarationSearch::NotFound, DeclarationSearch::NotFound, DeclarationSearch::NotFound],
+            [$this->search('CartTest::testSaves'), $this->search('OrderTest::testRefunds'), $this->search('CartTest'), $this->search('OrderTest')],
+        );
+    }
+
+    public function testAClassNamedLikeATestMethodIsSearchedAsAClass(): void
+    {
+        $this->write('tests/OrderTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class OrderTest\n{\n    public function testCartTest(): void\n    {\n    }\n}\n");
+
+        self::assertSame(DeclarationSearch::NotFound, $this->search('TestCartTest'));
+
+        $this->write('tests/TestCartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class TestCartTest\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('TestCartTest'));
+    }
+
+    public function testABareTargetThatCouldBeAClassOrAMethodIsUncertain(): void
+    {
+        $this->write('tests/OrderTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class OrderTest\n{\n    public function testCartTest(): void\n    {\n    }\n}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('testCartTest'));
+    }
+
+    public function testATargetWithAnEmptyClassOrMethodIsUncertain(): void
+    {
+        $this->write('tests/CartTest.php', self::CART_TEST);
+
+        self::assertSame(
+            [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain],
+            [$this->search('CartTest::'), $this->search('CartTest::()'), $this->search('::testSaves')],
         );
     }
 
