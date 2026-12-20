@@ -27,7 +27,8 @@ final class GateChildTreeTest extends TestCase
 
     public function testAProgramThatATimedOutGateChildStartedIsStoppedWithIt(): void
     {
-        $child = new ProcessRunner()->runToItsEnd($this->gateLeavingADescendant('sleep(10);'), sys_get_temp_dir(), 1);
+        // Because the gate prints only once its descendant wrote its group, a busy machine can take over a second for that, and its sleep still outlasts this timeout.
+        $child = new ProcessRunner()->runToItsEnd($this->gateLeavingADescendant('sleep(10);'), sys_get_temp_dir(), self::SECONDS_TO_WAIT);
 
         self::assertSame(ProcessRunner::TIMED_OUT, $child->exitCode);
         self::assertStringContainsString('started', $child->output);

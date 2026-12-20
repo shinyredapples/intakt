@@ -30,7 +30,8 @@ final readonly class CommitSubjectsGate implements Gate
             return GateResult::failedBecause($this->name(), 'no base branch found, pass --base=<ref>');
         }
 
-        $log = $workspace->git(['log', '--format=%H%x09%P%x09%s', $mergeBase.'..HEAD']);
+        // Because git's %s holds no line break, the subject it reports ends at the first one, and the whole message follows.
+        $log = $workspace->git(['log', '-z', '--format=%H%x09%P%x09%s%n%B', $mergeBase.'..HEAD']);
 
         if (!$log->succeeded()) {
             return GateResult::failedBecause($this->name(), 'git log failed: '.$log->firstErrorLine());
@@ -47,14 +48,17 @@ final readonly class CommitSubjectsGate implements Gate
     private function nonConformingCommits(Workspace $workspace, string $log): array
     {
         $findings = [];
-        $lines = array_values(array_filter(explode("\n", $log), static fn (string $line): bool => '' !== $line));
+        $records = array_values(array_filter(explode("\0", $log), static fn (string $record): bool => '' !== trim($record)));
 
-        foreach ($lines as $line) {
-            [$hash, $parents, $subject] = explode("\t", $line, 3) + ['', '', ''];
+        foreach ($records as $record) {
+            [$hash, $parents, $rest] = explode("\t", ltrim($record, "\n"), 3) + ['', '', ''];
+            [$subject, $message] = explode("\n", $rest, 2) + ['', ''];
 
-            if (!$this->isGithubTestMerge($workspace, $hash, $parents) && !$this->conforms($subject)) {
-                $findings[] = substr($hash, 0, 8).' '.$subject;
+            if ($this->isGithubTestMerge($workspace, $hash, $parents)) {
+                continue;
             }
+
+            $findings = [...$findings, ...$this->subjectFindings($hash, $subject), ...$this->referenceFindings($hash, $message)];
         }
 
         return $findings;
@@ -90,8 +94,35 @@ final readonly class CommitSubjectsGate implements Gate
         return null !== $baseTip && $workspace->git(['merge-base', '--is-ancestor', $commit, $baseTip])->succeeded();
     }
 
-    private function conforms(string $subject): bool
+    // Because a subject may carry an address with secrets in its query string, the finding names the commit and the rule, never the subject text.
+    /**
+     * @return list<string>
+     */
+    private function subjectFindings(string $hash, string $subject): array
     {
-        return mb_strlen($subject) <= self::MAXIMUM_LENGTH && 1 === preg_match(self::CONVENTIONAL_SUBJECT, $subject);
+        if (mb_strlen($subject) > self::MAXIMUM_LENGTH) {
+            return [substr($hash, 0, 8).' subject: longer than '.self::MAXIMUM_LENGTH.' characters ('.mb_strlen($subject).')'];
+        }
+
+        return 1 === preg_match(self::CONVENTIONAL_SUBJECT, $subject) ? [] : [substr($hash, 0, 8).' subject: not in the form type(scope): subject'];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function referenceFindings(string $hash, string $message): array
+    {
+        $findings = [];
+
+        foreach (new OtherProjectReferences()->in($message) as [$line, $reference]) {
+            $where = substr($hash, 0, 8).' '.(1 === $line ? 'subject' : 'message line '.$line);
+            $findings[] = $where.': '.match ($reference) {
+                null => 'could not read it for references to another project; shorten or simplify the line',
+                OtherProjectReferences::AFTER_AN_ADDRESS => $reference.' may link another project; put the address in backticks or add <!-- upstream-link: <reason> --> on its line',
+                default => $reference.' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line',
+            };
+        }
+
+        return $findings;
     }
 }
