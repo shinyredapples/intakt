@@ -1781,6 +1781,12 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
 - a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
 
+  A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt when it is judged, and every pass over an open pull request queues one retry once that time has come.
+
+  The pauses are 5 minutes after the judging, then 15, 45 and 60 minutes after each failed retry, and hourly from then on. A retry reuses the round's own comment and writes only the status that is missing, so no second comment appears.
+
+  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass. A round whose review failed before it was judged is not covered here.
+
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 
   A head the review lane hands over because its change used its review cycles also gets `error`, with the description `Review cycles used up (4 of 4); handed over to the Maintainer` and one comment, `**Review by Intakt** (head <first 12 characters of the head>) ` followed by the same text and the invisible marker. Both numbers are the limit in force when the head was handed over, even if `intakt.lanes.review_cycle_limit` changed since.

@@ -854,6 +854,20 @@ The round stays unjudged. `DecidedRounds` asks the model nothing for a round who
 
 The success path is unchanged: the `judge` transition queues `PublishVerdict` (`QueuePublicationOfDecidedRound`). `ChainStamp` was not used: it dispatches the next message once the handler has returned, outside the verdict step's transaction, so a worker stopping in between would lose the publication, while the `judge` transition queues it with the verdict step's record.
 
+**Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
+
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the hand-over recovery, so one failure stops none of the others).
+
+`RecoverVerdictPublication` acts only in `reviewer-for-loop` mode. It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and a round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
+
+Two passes at one deadline therefore queue one retry, and a crash leaves either both the entry and the next deadline or neither.
+
+`PublishVerdictHandler` drops a retry (a command with a retry number) under the change's publication lock when the round's publication is recorded or `ListedHeads::headOf()` no longer names the round's head, besides the `judgedAfter()` guard every publication has.
+
+Only a recorded publication counts: a refused write, or the `error` status of a replay or an unreviewable head, leaves the round retried.
+
+Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.php` (a refused status after the comment, a restart after judgment, the 5, 15, 45, 60, 60 minute schedule on a pinned clock, a replacement head, a retry after another worker's record, two passes, an unjudged round, a replay, live mode), `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`. Rounds stranded before judgment stay with #5193 part 2.
+
 On its next poll `review()` finds the failure through `Review/UseCase/DecideRound/FailedVerdictSteps`: the ledger event, or a parked verdict step in the failure transport. It ends at once as `blocked` with the reason `the judging failed` and an empty act list, so `intakt:review` exits with 11 instead of waiting for its upper wait (see [No outcome in time](#no-outcome-in-time) and the review command in [Forge contract](forge-contract.md)).
 
 The poll lists at most `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) parked messages with `all(500)`, which the Doctrine transport reads in no set order. They are read in a bound rather than filtered by class because `PhpSerializer` stores no message type a query could select on, so a parked verdict step past the bound leaves its round to the upper wait, which ends it as `no outcome in time`.
