@@ -14,7 +14,7 @@ enum HoldReason: string
 
     public const string NEEDS_OUTSIDE_CHANGE = 'Needs outside change:';
 
-    // Only a line of exactly that start with words after it, so a mention of it inside a sentence holds nothing; it decides no more than that the head waits for main, which a steered Developer could reach by making no commit at all.
+    // Only a line of exactly that start with words after it, so a mention of it inside a sentence holds nothing; without it a rework with no commit fails and holds nothing, with it a later move of main lets one run merge main, and the run cap bounds what a steered Developer gains by writing it.
     public static function ofUnchangedRework(Rework $rework, ?string $pullRequestText): ?self
     {
         $lines = preg_split('/\R/u', $pullRequestText ?? '');

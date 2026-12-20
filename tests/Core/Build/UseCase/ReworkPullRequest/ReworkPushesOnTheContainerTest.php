@@ -162,6 +162,32 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN, $released->getDisplay());
     }
 
+    public function testAReleasedReworkMayHandBackAMergeOfMainAndPushesIt(): void
+    {
+        $this->leaveTheHeadUnchanged(self::NEEDS_OUTSIDE);
+        $this->rework('first-clone');
+        $this->bundleAMergeOfTheMovedMain();
+        $this->holds()->releaseWhereMainMoved('acme');
+
+        $released = $this->rework('second-clone');
+
+        self::assertSame(Command::SUCCESS, $released->getStatusCode(), $released->getDisplay());
+        self::assertStringEndsWith("rework pushed: the new head is on feat/10, the branch of pull request 10\n", $released->getDisplay());
+        self::assertSame(1, (int) $this->onTheRemote('rev-list', '--count', '--merges', 'feat/10', '^'.$this->sentBack));
+    }
+
+    public function testAnOrdinaryReworkRefusesTheMergeOfMainTheSameBundleCarries(): void
+    {
+        $this->bundleAMergeOfTheMovedMain();
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringNotContainsString('rework pushed', $tester->getDisplay());
+        self::assertStringContainsString('hand_back_check failed', $tester->getDisplay());
+        self::assertSame($this->sentBack, $this->onTheRemote('rev-parse', 'feat/10'));
+    }
+
     public function testAnUnchangedReworkThatNamesNoOutsideChangeStillFailsAndHoldsNothing(): void
     {
         $this->leaveTheHeadUnchanged("feat(widgets): add the thing\n\nNothing to change here.\n");
@@ -297,6 +323,22 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $files = new Filesystem();
         $files->remove($this->folder.'/output/'.RunBuildJob::BUNDLE);
         $files->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, $text);
+    }
+
+    // The builder's work after main moved: a commit of its own and a merge of the new main, bundled as docker/job/build.sh does.
+    private function bundleAMergeOfTheMovedMain(): void
+    {
+        $this->moveMain();
+        $job = $this->folder.'/merge-job';
+        new Process(['git', 'clone', '--quiet', '--branch', 'feat/10', $this->remote->path, $job])->mustRun();
+        $files = new Filesystem();
+        $files->dumpFile($job.'/b.txt', 'two');
+        new Process(['git', 'add', 'b.txt'], $job)->mustRun();
+        new Process(['git', ...self::IDENTITY, 'commit', '--quiet', '-m', 'Rework task 42'], $job)->mustRun();
+        new Process(['git', ...self::IDENTITY, 'merge', '--quiet', '--no-ff', '-m', 'Merge main', 'origin/main'], $job)->mustRun();
+        $files->remove($this->folder.'/output/'.RunBuildJob::BUNDLE);
+        new Process(['git', 'bundle', 'create', '--quiet', $this->folder.'/output/'.RunBuildJob::BUNDLE, 'feat/10', '^origin/main'], $job)->mustRun();
+        $files->remove($job);
     }
 
     private function only(LedgerEventKind $kind): RecordedEvent
