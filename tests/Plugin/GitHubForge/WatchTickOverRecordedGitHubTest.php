@@ -149,6 +149,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -161,7 +162,6 @@ use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\ReviewLaneOverRecordedCi
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
-use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use LogicException;

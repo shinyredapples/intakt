@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// Plain code with no model call (docs/design/05-architecture/07-reviews.md#an-oversized-head-goes-to-the-maintainer-not-to-the-reviewers): code by its changed lines, prose by its word diff, both in characters and summed once, after the move check.
+// Plain code, because no model may decide a size (docs/design/05-architecture/07-reviews.md): code by its changed lines, prose by its word diff, in characters and summed once, after the move check.
 final readonly class PushedHeadSize
 {
     public function __construct(public int $characters)
     {
     }
 
-    // The whole change, the merge base to the head, never the latest push alone.
+    // The whole change, because the contract measures the pull request and never the latest push alone.
     public static function ofPatch(string $patch): self
     {
         $characters = 0;
@@ -24,7 +24,7 @@ final readonly class PushedHeadSize
         return new self($characters);
     }
 
-    // At the limit still fits, one character above it does not.
+    // Strictly above, because a head at the limit still fits the size contract.
     public function isPast(int $limit): bool
     {
         return $this->characters > $limit;

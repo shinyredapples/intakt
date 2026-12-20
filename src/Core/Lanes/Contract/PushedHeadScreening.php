@@ -6,11 +6,11 @@ namespace Intakt\Core\Lanes\Contract;
 
 enum PushedHeadScreening
 {
-    // Measured, and within the project's review size limit.
+    // Named apart from Unread, because only a measured head may start a build or a review.
     case Within;
-    // Past the split tier: handed over to the Maintainer for a split, so no build, review or hold follows.
+    // Handed over to the Maintainer for a split, because a review of it would cost more than its size contract allows.
     case PastSplitTier;
-    // The forge could not give the whole change of exactly this head, so nothing may start on it yet.
+    // Never treated as within, because a failed read must not authorize a review or a rework.
     case Unread;
 
     public function mayProceed(): bool

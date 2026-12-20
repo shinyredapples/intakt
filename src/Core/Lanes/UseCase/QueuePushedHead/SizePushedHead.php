@@ -28,7 +28,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
-// Every pushed head against the size contract, from the forge's diff and without a model call (docs/design/05-architecture/07-reviews.md): a head past the split tier is neither reviewed nor sent back, it goes to the Maintainer for a split (#468).
+// Without a model call, because a size is plain code (docs/design/05-architecture/07-reviews.md): a head past the split tier is neither reviewed nor sent back, since the Developer cannot split a pushed pull request, so it goes to the Maintainer (#468).
 final readonly class SizePushedHead implements PushedHeadSizing
 {
     public function __construct(

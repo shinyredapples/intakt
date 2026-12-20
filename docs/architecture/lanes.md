@@ -1078,4 +1078,8 @@ Tests, on SQLite:
 
 ## Size screening of a pushed head
 
-Built in part 1 of #5321. Before any CI read, send-back or admission, `LookAtHeads` asks `PushedHeadSizing::screen()` about each due head. `SizePushedHead` reads the whole change of exactly that commit from the forge (`Forge::change()`, merge base to head), measures it with `PushedHeadSize` (code by changed lines, Markdown and text files by a word diff, matched moved lines under `docs/` left out, all in characters and summed once) and compares it with `ReviewSizeLimits::for()`. A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A read that fails, or that returns another commit, leaves the head unstarted for a later tick. `DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run.
+Built in part 1 of #5321. Before any CI read, send-back or admission, `LookAtHeads` asks `PushedHeadSizing::screen()` about each due head. `SizePushedHead` reads the whole change of exactly that commit from the forge (`Forge::change()`, merge base to head), measures it with `PushedHeadSize` (code by changed lines, Markdown and text files by a word diff, matched moved lines under `docs/` left out, all in characters and summed once) and compares it with `ReviewSizeLimits::for()`.
+
+A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row.
+
+A read that fails, or that returns another commit, leaves the head unstarted for a later tick. `DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run.

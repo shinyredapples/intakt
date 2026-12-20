@@ -9,6 +9,6 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 
 interface PushedHeadSizing
 {
-    // Measures the whole change of this exact commit against the project's size contract once, and records an oversize head as a split request to the Maintainer; the same commit asked again gets the recorded answer without another forge read.
+    // Once per commit, because the recorded answer spares another forge read of the whole change; an oversize head is recorded as a split request to the Maintainer.
     public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening;
 }

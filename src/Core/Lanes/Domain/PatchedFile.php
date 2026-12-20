@@ -17,7 +17,7 @@ final readonly class PatchedFile
     ) {
     }
 
-    // Every Markdown or plain-text file anywhere in the repository (docs/design/05-architecture/07-reviews.md), whatever its folder.
+    // Whatever its folder, because the size contract counts every Markdown or plain-text file as prose (docs/design/05-architecture/07-reviews.md).
     public function isProse(): bool
     {
         return in_array(strtolower(pathinfo($this->path, PATHINFO_EXTENSION)), self::PROSE_EXTENSIONS, true);

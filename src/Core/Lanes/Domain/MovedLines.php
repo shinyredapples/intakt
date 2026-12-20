@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// The move check of docs/design/05-architecture/07-reviews.md: a removed line that reappears among the added lines of the whole change leaves the size measure with its partner, one to one.
+// One to one, because each match consumes one removed and one added occurrence (docs/design/05-architecture/07-reviews.md): a removed line that reappears among the added lines leaves the measure with its partner.
 final class MovedLines
 {
     /**
@@ -34,7 +34,7 @@ final class MovedLines
     }
 
     /**
-     * @param list<PatchedFile>                            $files
+     * @param list<PatchedFile>                   $files
      * @param callable(ChangeBlock): list<string> $lines
      *
      * @return array<string, int>
