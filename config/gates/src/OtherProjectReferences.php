@@ -63,12 +63,6 @@ final readonly class OtherProjectReferences
         return [$references, $openAddresses];
     }
 
-    // Because a text the pattern cannot read may end in an address, a failed match counts as one.
-    private function endsInAnAddress(string $text): bool
-    {
-        return 0 !== preg_match(self::ADDRESS_BEFORE, $text);
-    }
-
     /**
      * @param list<string> $comments
      */
@@ -124,5 +118,11 @@ final readonly class OtherProjectReferences
         }
 
         return 'github.com/'.$repository.'/'.(null !== $match['number'] ? $match['kind'].'/'.$match['number'] : 'commit/'.$match['sha']);
+    }
+
+    // Because a text the pattern cannot read may end in an address, a failed match counts as one.
+    private function endsInAnAddress(string $text): bool
+    {
+        return 0 !== preg_match(self::ADDRESS_BEFORE, $text);
     }
 }

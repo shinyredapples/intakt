@@ -57,15 +57,6 @@ final readonly class MarkdownHtmlBlock
         return $closes ? self::outside() : $this;
     }
 
-    // Because up to three spaces before a block outside a list item are no container, such a block also holds the unindented lines after it.
-    /**
-     * @param array<array-key, string> $opening
-     */
-    private static function columnOf(array $opening): int
-    {
-        return '' === ($opening[2] ?? '') ? 0 : strlen($opening[1]);
-    }
-
     private function opened(string $line): self
     {
         if (1 === preg_match(self::START.self::COMMENT, $line, $opening)) {
@@ -77,5 +68,14 @@ final readonly class MarkdownHtmlBlock
 
         // Because a pattern that cannot read the line must not hide what follows, only a matched start opens an element block.
         return 1 === preg_match(self::START.self::ELEMENT, $line, $opening) ? new self(MarkdownHtmlKind::Element, self::columnOf($opening)) : self::outside();
+    }
+
+    // Because up to three spaces before a block outside a list item are no container, such a block also holds the unindented lines after it.
+    /**
+     * @param array<array-key, string> $opening
+     */
+    private static function columnOf(array $opening): int
+    {
+        return '' === ($opening[2] ?? '') ? 0 : strlen($opening[1]);
     }
 }
