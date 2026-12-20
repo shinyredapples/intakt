@@ -20,7 +20,7 @@ The owl's call is one of three outcomes:
 
 - **Approve:** the panel's rule is met.
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
-- **Blocked:** no approval counted, say a reviewer failed or the round is a replay. If none could judge, the loop's comment lists why.
+- **Blocked:** the round cannot pass, say a reviewer failed, the approvals fall short of the quorum or the round is a replay. Only when no reviewer could give a verdict does the loop post a comment listing why.
 
 Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
 
