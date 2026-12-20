@@ -22,7 +22,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployEnd::class)]
 final class DeployProcessesOnTheInstallTest extends TestCase
 {
-    private const int SECONDS_TO_WAIT = 180;
+    private const int SECONDS_TO_WAIT = 60;
 
     private const int SIGKILL = 9;
 
