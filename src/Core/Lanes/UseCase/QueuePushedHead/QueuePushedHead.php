@@ -8,6 +8,7 @@ use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -35,7 +36,7 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         try {
             $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now());
             $this->landing->release($project, $change, LandingRelease::NoLongerReady);
-        } catch (Exception $failure) {
+        } catch (Exception|LandingNotChanged $failure) {
             $this->logger->error('Could not queue a pushed head in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
 
             throw $failure;

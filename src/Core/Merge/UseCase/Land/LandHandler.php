@@ -30,7 +30,7 @@ final readonly class LandHandler
         $lock = $this->locks->acquireFor($land->project);
 
         try {
-            if (!$this->slots->markJobStarted(new ChangeHead($land->project, $land->change, $land->head), $this->clock->now())) {
+            if (!$this->slots->markJobStarted($land->project, $land->turn, $this->clock->now())) {
                 return;
             }
 
@@ -43,7 +43,7 @@ final readonly class LandHandler
     // One transaction for the record and the release, because a job killed in between and handed out again must record the hand-off once: either both are stored and the slot no longer names this head, or neither is.
     private function recordTheHandOffAndGiveTheSlotBack(Land $land): void
     {
-        if (!$this->slots->free($land->project, $land->change, $land->head)) {
+        if (!$this->slots->freeTurn($land->project, $land->turn)) {
             return;
         }
 

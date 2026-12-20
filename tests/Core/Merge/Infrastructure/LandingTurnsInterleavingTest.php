@@ -14,6 +14,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
@@ -44,6 +45,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ChangeHead::class)]
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(LandingRelease::class)]
+#[UsesClass(LandingNotChanged::class)]
 final class LandingTurnsInterleavingTest extends KernelTestCase
 {
     private const string FIRST = '1111111111111111111111111111111111111111';
@@ -74,7 +76,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
 
         $this->beforeTheFirstWorkerCommits(
             fn (): bool => $this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady),
-            fn () => $this->secondLanding()(new Land('alpha', '7', self::FIRST)),
+            fn () => $this->secondLanding()(new Land('alpha', '7', self::FIRST, 1)),
         );
 
         self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
@@ -105,7 +107,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         return new HandReadyHead($this->secondSlots(), $this->secondTurns(), $this->rig->clock);
     }
 
-    // A driver error is the competitor's lock wait running out, because the forced order leaves it no other reason to fail; a real failure fails again in the run after the commit.
+    // A driver error, or the landing queue's LandingNotChanged that wraps it, is the competitor's lock wait running out, because the forced order leaves it no other reason to fail; a real failure fails again in the run after the commit.
     private function beforeTheFirstWorkerCommits(Closure $firstWorker, Closure $competitor): void
     {
         $waited = false;
@@ -114,7 +116,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
 
             try {
                 $competitor();
-            } catch (DriverException) {
+            } catch (DriverException|LandingNotChanged) {
                 $waited = true;
             }
         });

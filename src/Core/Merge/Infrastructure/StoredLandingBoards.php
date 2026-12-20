@@ -22,27 +22,23 @@ final readonly class StoredLandingBoards implements LandingBoards
     ) {
     }
 
-    // In one transaction, so a hand-on that commits between the two reads cannot show one head both landing and waiting.
     public function of(string $project): LandingBoard
     {
-        return $this->slots->inOneTransaction(fn (): LandingBoard => new LandingBoard(
-            $this->holderOf($project),
-            array_map(static fn (ReadyHead $ready): LandingHead => new LandingHead(new ChangeId($ready->change), new CommitId($ready->head), $ready->readyAt), $this->slots->waiting($project)),
-        ));
-    }
-
-    private function holderOf(string $project): ?LandingHead
-    {
-        $holder = $this->slots->holderOf($project);
+        [$holder, $ready] = $this->slots->boardOf($project);
         if (!$holder instanceof LandingSlot || null === $holder->change || null === $holder->head) {
-            return null;
+            return [] === $ready ? LandingBoard::empty() : new LandingBoard(null, array_map($this->waitingHead(...), $ready));
         }
 
-        return new LandingHead(
-            new ChangeId($holder->change),
-            new CommitId($holder->head),
-            $this->slots->readyAtOf($project, $holder->change) ?? $holder->takenAt ?? new DateTimeImmutable('@0'),
-            $holder->takenAt,
+        $own = array_find($ready, static fn (ReadyHead $head): bool => $head->change === $holder->change);
+
+        return new LandingBoard(
+            new LandingHead(new ChangeId($holder->change), new CommitId($holder->head), $own?->readyAt ?? $holder->takenAt ?? new DateTimeImmutable('@0'), $holder->takenAt),
+            array_map($this->waitingHead(...), array_values(array_filter($ready, static fn (ReadyHead $head): bool => $head->change !== $holder->change))),
         );
+    }
+
+    private function waitingHead(ReadyHead $ready): LandingHead
+    {
+        return new LandingHead(new ChangeId($ready->change), new CommitId($ready->head), $ready->readyAt);
     }
 }

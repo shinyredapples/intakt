@@ -10,7 +10,6 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
-use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
@@ -23,18 +22,6 @@ final readonly class LandingSlots
     public function __construct(
         private Connection $connection,
     ) {
-    }
-
-    /**
-     * @template T
-     *
-     * @param Closure(): T $work
-     *
-     * @return T
-     */
-    public function inOneTransaction(Closure $work): mixed
-    {
-        return $this->connection->transactional(static fn (): mixed => $work());
     }
 
     // The project's slot row is locked before anything is read, because a hand-off and a release that both read before either wrote can each miss the other's change: the release finds no ready head while the hand-off finds the slot held, and a ready head waits for an arrival that may never come. A competing change of the same project waits for the commit and then reads what this one wrote. The row is opened outside the transaction, because a duplicate insert aborts a PostgreSQL transaction.
@@ -95,13 +82,25 @@ final readonly class LandingSlots
         }
     }
 
-    // False when another head holds the slot, so a take that lost the race changes nothing.
-    public function take(ReadyHead $ready, DateTimeImmutable $at): bool
+    // Null when another head holds the slot, so a take that lost the race changes nothing; otherwise the take's turn, which no earlier take of the project had.
+    public function take(ReadyHead $ready, DateTimeImmutable $at): ?int
     {
-        return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL WHERE project = ? AND change_id IS NULL',
+        $taken = $this->connection->executeStatement(
+            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL, turn = turn + 1 WHERE project = ? AND change_id IS NULL',
             [$ready->change, $ready->head, $at, $ready->project],
             [Types::STRING, Types::STRING, self::UTC_INSTANT, Types::STRING],
+        );
+
+        return 1 === $taken ? $this->holderOf($ready->project)?->turn : null;
+    }
+
+    // Only while the slot still holds this take, so a landing job or a check that read an earlier take of the same head leaves a later one in place.
+    public function freeTurn(string $project, int $turn): bool
+    {
+        return 1 === $this->connection->executeStatement(
+            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
+            [$project, $turn],
+            [Types::STRING, Types::INTEGER],
         );
     }
 
@@ -122,24 +121,25 @@ final readonly class LandingSlots
         );
     }
 
-    // Only while the slot still holds this head, so a landing job handed out again after its head gave the slot back starts nothing. Read again when the update counts no row, because MySQL counts only changed rows and a job handed out again within the second it started changes none.
-    public function markJobStarted(ChangeHead $landing, DateTimeImmutable $at): bool
+    // Only while the slot still holds this take, so a landing job handed out again after its head gave the slot back, even one whose head took it again since, starts nothing. Read again when the update counts no row, because MySQL counts only changed rows and a job handed out again within the second it started changes none.
+    public function markJobStarted(string $project, int $turn, DateTimeImmutable $at): bool
     {
         $marked = $this->connection->executeStatement(
-            'UPDATE landing_slot SET job_started_at = ? WHERE project = ? AND change_id = ? AND head = ?',
-            [$at, $landing->project, $landing->change, $landing->head],
-            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE landing_slot SET job_started_at = ? WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
+            [$at, $project, $turn],
+            [self::UTC_INSTANT, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $marked || false !== $this->connection->fetchOne(
-            'SELECT 1 FROM landing_slot WHERE project = ? AND change_id = ? AND head = ?',
-            [$landing->project, $landing->change, $landing->head],
+            'SELECT 1 FROM landing_slot WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
+            [$project, $turn],
+            [Types::STRING, Types::INTEGER],
         );
     }
 
     public function holderOf(string $project): ?LandingSlot
     {
-        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at FROM landing_slot WHERE project = ? AND change_id IS NOT NULL', [$project])));
+        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL', [$project])));
     }
 
     /**
@@ -147,7 +147,30 @@ final readonly class LandingSlots
      */
     public function held(): array
     {
-        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
+        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
+    }
+
+    // One statement, because a statement reads one snapshot on every engine and isolation level, so a hand-on that commits meanwhile cannot show one head both landing and waiting, or a holder without its ready time.
+    /**
+     * @return array{?LandingSlot, list<ReadyHead>} the holder, and every ready head of the project oldest first, the holder's included
+     */
+    public function boardOf(string $project): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, h.change_id AS ready_change, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
+            [$project],
+        );
+        $first = array_first($rows);
+        if (null === $first) {
+            return [null, []];
+        }
+
+        $ready = array_values(array_filter($rows, static fn (array $row): bool => null !== $row['ready_change']));
+
+        return [
+            null === $first['change_id'] ? null : array_first($this->slotsOf([$first])),
+            array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row['project'], $row['ready_change'], $row['ready_head'], $row['ready_at']), $ready),
+        ];
     }
 
     // By the time each head became ready, then by change, so two heads ready in the same second still take the slot in one stable order.
@@ -161,17 +184,12 @@ final readonly class LandingSlots
             [$project],
         );
 
-        return array_map(fn (array $row): ReadyHead => new ReadyHead(
-            $this->text($row['project']),
-            $this->text($row['change_id']),
-            $this->text($row['head']),
-            $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'),
-        ), $rows);
+        return array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row['project'], $row['change_id'], $row['head'], $row['ready_at']), $rows);
     }
 
-    public function readyAtOf(string $project, string $change): ?DateTimeImmutable
+    private function readyHeadOf(mixed $project, mixed $change, mixed $head, mixed $readyAt): ReadyHead
     {
-        return $this->instant($this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ?', [$project, $change]));
+        return new ReadyHead($this->text($project), $this->text($change), $this->text($head), $this->instant($readyAt) ?? new DateTimeImmutable('@0'));
     }
 
     /**
@@ -187,6 +205,7 @@ final readonly class LandingSlots
             $this->text($row['head']),
             $this->instant($row['taken_at']),
             $this->instant($row['job_started_at']),
+            is_numeric($row['turn']) ? (int) $row['turn'] : 0,
         ), $rows);
     }
 

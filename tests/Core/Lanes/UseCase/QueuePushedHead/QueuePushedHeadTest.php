@@ -16,6 +16,7 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\Infrastructure\StartingEntry;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
@@ -36,6 +38,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(StartingEntry::class)]
+#[UsesClass(LandingNotChanged::class)]
 final class QueuePushedHeadTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
@@ -70,6 +73,22 @@ final class QueuePushedHeadTest extends KernelTestCase
         $landing->expects($this->once())->method('release')->with('alpha', new ChangeId('7'), LandingRelease::NoLongerReady)->willReturn(true);
 
         new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+    }
+
+    public function testALandingReleaseThatFailsIsLoggedWithTheHeadAndFailsTheCallerSoItCanTryAgain(): void
+    {
+        $failure = LandingNotChanged::of('alpha', new RuntimeException('the ledger is full'));
+        $landing = self::createStub(LandingQueue::class);
+        $landing->method('release')->willThrowException($failure);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with(
+            'Could not queue a pushed head in the review lane.',
+            self::callback(static fn (array $context): bool => '7' === $context['change'] && self::HEAD === $context['head'] && $failure === $context['exception']),
+        );
+
+        $this->expectExceptionObject($failure);
+
+        new QueuePushedHead($this->heads(), $this->clock, $logger, $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }
 
     public function testAStaleRoundsHeadRequeuedIntoAnEmptyQueueIsDueAtTheClocksNow(): void

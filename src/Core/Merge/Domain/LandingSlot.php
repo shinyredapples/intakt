@@ -25,6 +25,9 @@ final readonly class LandingSlot
         // Set by the landing job once it holds the project's landing lock, so a free lock with this set proves the job died.
         #[ORM\Column(name: 'job_started_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $jobStartedAt = null,
+        // Counts every take of the slot and never goes back, so a landing job or a check that read an earlier take of the same head cannot act on a later one.
+        #[ORM\Column(options: ['default' => 0])]
+        public int $turn = 0,
     ) {
     }
 }

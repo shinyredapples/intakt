@@ -22,6 +22,8 @@ use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
@@ -39,9 +41,9 @@ final class LandingRig implements MessageBusInterface
 
     public readonly LockFactory $lockFactory;
 
-    private readonly Connection $connection;
+    public readonly Ledger $ledger;
 
-    private readonly Ledger $ledger;
+    private readonly Connection $connection;
 
     public function __construct(TestContainer $container)
     {
@@ -68,9 +70,9 @@ final class LandingRig implements MessageBusInterface
         return new LandingSlots($this->connection);
     }
 
-    public function turns(): LandingTurns
+    public function turns(?Ledger $ledger = null): LandingTurns
     {
-        return new LandingTurns($this->slots(), $this->ledger, $this, $this->clock);
+        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock);
     }
 
     public function queue(): HandReadyHead
@@ -83,9 +85,9 @@ final class LandingRig implements MessageBusInterface
         return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock);
     }
 
-    public function check(): CheckLandingSlotsHandler
+    public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler
     {
-        return new CheckLandingSlotsHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock);
+        return new CheckLandingSlotsHandler($this->slots(), $this->turns($ledger), new LandingJobLocks($locks ?? $this->lockFactory), $this->clock, $logger);
     }
 
     public function boards(): StoredLandingBoards

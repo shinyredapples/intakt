@@ -46,7 +46,30 @@ final class LandingSlotsTest extends KernelTestCase
 
         $taken = [$slots->take($first, $this->rig->clock->now()), $slots->take($second, $this->rig->clock->now())];
 
-        self::assertSame([true, [true, false], '7'], [$bothSawItFree, $taken, $this->rig->holderOf('alpha')]);
+        self::assertSame([true, [1, null], '7'], [$bothSawItFree, $taken, $this->rig->holderOf('alpha')]);
+    }
+
+    public function testEachTakeOfTheSlotHasATurnNoEarlierTakeHad(): void
+    {
+        $slots = $this->rig->slots();
+        $slots->open('alpha');
+        $ready = new ReadyHead('alpha', '7', self::FIRST, $this->rig->clock->now());
+
+        $turns = [$slots->take($ready, $this->rig->clock->now()), $slots->freeTurn('alpha', 1), $slots->take($ready, $this->rig->clock->now())];
+
+        self::assertSame([1, true, 2], $turns);
+    }
+
+    public function testFreeingAnEarlierTurnLeavesTheLaterTakeOfTheSameHeadHoldingTheSlot(): void
+    {
+        $slots = $this->rig->slots();
+        $slots->open('alpha');
+        $ready = new ReadyHead('alpha', '7', self::FIRST, $this->rig->clock->now());
+        $slots->take($ready, $this->rig->clock->now());
+        $slots->freeTurn('alpha', 1);
+        $slots->take($ready, $this->rig->clock->now());
+
+        self::assertSame([false, false, '7'], [$slots->freeTurn('alpha', 1), $slots->markJobStarted('alpha', 1, $this->rig->clock->now()), $this->rig->holderOf('alpha')]);
     }
 
     public function testAReleaseDeliveredAgainAfterTheSlotMovedOnLeavesTheNewHolderInPlace(): void

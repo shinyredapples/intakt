@@ -39,6 +39,18 @@ final readonly class LandingTurns
         return true;
     }
 
+    // For a caller that read the holder before it took the project's turn: only the take it read is released, so a later take of the same head, which its reading never saw, keeps the slot.
+    public function releaseTurn(LandingSlot $read, LandingRelease $why): bool
+    {
+        if (!$this->slots->freeTurn($read->project, $read->turn)) {
+            return false;
+        }
+
+        $this->handOnFreed(new ChangeHead($read->project, (string) $read->change, $read->head), $why);
+
+        return true;
+    }
+
     // Runs inside the caller's transaction that freed the slot, so the release, its ledger line and the next holder's take commit together or not at all.
     public function handOnFreed(ChangeHead $freed, LandingRelease $why): void
     {
@@ -51,12 +63,13 @@ final readonly class LandingTurns
     public function giveToTheOldest(string $project): void
     {
         $oldest = array_first($this->slots->waiting($project));
-        if (!$oldest instanceof ReadyHead || !$this->slots->take($oldest, $this->clock->now())) {
+        $turn = $oldest instanceof ReadyHead ? $this->slots->take($oldest, $this->clock->now()) : null;
+        if (!$oldest instanceof ReadyHead || null === $turn) {
             return;
         }
 
         $this->record(LedgerEventKind::LandingSlotTaken, $project, ['change' => $oldest->change, 'head' => $oldest->head]);
-        $this->commands->dispatch(new Land($project, $oldest->change, $oldest->head));
+        $this->commands->dispatch(new Land($project, $oldest->change, $oldest->head, $turn));
     }
 
     // Thrown rather than returned, because a transaction that committed a slot change without its ledger line would leave the board and the history disagreeing.

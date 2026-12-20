@@ -44,7 +44,7 @@ final class LandHandlerTest extends KernelTestCase
     public function testALandingJobHandedOutAgainAfterItLandedRecordsTheHandOffOnce(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);
-        $job = new Land('alpha', '7', self::FIRST);
+        $job = new Land('alpha', '7', self::FIRST, 1);
         $this->rig->land()($job);
 
         $this->rig->land()($job);
@@ -56,9 +56,9 @@ final class LandHandlerTest extends KernelTestCase
     public function testALandingJobHandedOutAgainInTheSecondItStartedStillLands(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->slots()->markJobStarted(new ChangeHead('alpha', '7', self::FIRST), $this->rig->clock->now());
+        $this->rig->slots()->markJobStarted('alpha', 1, $this->rig->clock->now());
 
-        $this->rig->land()(new Land('alpha', '7', self::FIRST));
+        $this->rig->land()(new Land('alpha', '7', self::FIRST, 1));
 
         self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
@@ -67,7 +67,7 @@ final class LandHandlerTest extends KernelTestCase
     {
         $this->rig->hand('alpha', '7', self::FIRST);
         $this->rig->hand('alpha', '8', self::SECOND);
-        $job = new Land('alpha', '7', self::FIRST);
+        $job = new Land('alpha', '7', self::FIRST, 1);
         $this->rig->land()($job);
 
         $this->rig->land()($job);
@@ -81,9 +81,35 @@ final class LandHandlerTest extends KernelTestCase
         $this->rig->hand('alpha', '7', self::FIRST);
         $this->rig->hand('alpha', '7', self::SECOND);
 
-        $this->rig->land()(new Land('alpha', '7', self::FIRST));
+        $this->rig->land()(new Land('alpha', '7', self::FIRST, 1));
 
         self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
+    // The slot released at its wait ceiling while the job waited in the queue, and the same head took it again with a job of its own: the first job is delivered only now.
+    public function testALandingJobOfAnEarlierTakeOfTheSameHeadLeavesTheLaterTakeHoldingTheSlot(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->clock->sleep(20 * 60);
+        $this->rig->check()();
+        $this->rig->hand('alpha', '7', self::FIRST);
+
+        $this->rig->land()(new Land('alpha', '7', self::FIRST, 1));
+
+        self::assertSame(['7', 2], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 wait_ceiling', 'landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
+    public function testTheLandingJobOfTheLaterTakeLandsIt(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->clock->sleep(20 * 60);
+        $this->rig->check()();
+        $this->rig->hand('alpha', '7', self::FIRST);
+
+        $this->rig->land()(new Land('alpha', '7', self::FIRST, 2));
+
+        self::assertSame([null, 'landing_slot_released alpha 7 merged'], [$this->rig->holderOf('alpha'), array_last($this->rig->lines())]);
     }
 
     public function testALandingJobWhileAnotherJobOfTheProjectRunsIsRetriedLater(): void
@@ -93,7 +119,7 @@ final class LandHandlerTest extends KernelTestCase
 
         try {
             $this->expectException(LandingJobBusy::class);
-            $this->rig->land()(new Land('alpha', '7', self::FIRST));
+            $this->rig->land()(new Land('alpha', '7', self::FIRST, 1));
         } finally {
             $running->release();
         }
@@ -103,7 +129,7 @@ final class LandHandlerTest extends KernelTestCase
     {
         $this->rig->hand('alpha', '7', self::FIRST);
 
-        $this->rig->land()(new Land('alpha', '7', self::FIRST));
+        $this->rig->land()(new Land('alpha', '7', self::FIRST, 1));
 
         self::assertTrue(new LandingJobLocks($this->rig->lockFactory)->lockOf('alpha')->acquire());
     }

@@ -54,6 +54,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -253,6 +254,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
 #[UsesClass(QueuePushedHead::class)]
+#[UsesClass(LandingNotChanged::class)]
 #[UsesClass(ClosedChangeHeads::class)]
 #[UsesClass(ForgetClosedHeads::class)]
 #[UsesClass(PushedHead::class)]
@@ -453,6 +455,26 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([str_repeat(self::PENDING, 40)], $this->entities->getConnection()->fetchFirstColumn("SELECT head FROM review_lane_head WHERE project = 'alpha' AND change_id = '1'"));
+    }
+
+    public function testAHeadWhoseLandingReleaseFailedStaysUnqueuedAndTheHeadsAfterItAreStillQueued(): void
+    {
+        $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, new NothingLands());
+        $queue = self::createStub(ReviewLaneQueue::class);
+        $queue->method('queue')->willReturnCallback(static function (string $project, ChangeId $change, CommitId $head) use ($lane): void {
+            if ('1' === $change->value) {
+                throw LandingNotChanged::of($project, new RuntimeException('the ledger is full'));
+            }
+
+            $lane->queue($project, $change, $head);
+        });
+        $this->reviewLane = $queue;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame(['2'], $this->entities->getConnection()->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'alpha'"));
     }
 
     public function testAFailedQueueWriteLeavesTheOpenPullRequestToTheStatusPass(): void

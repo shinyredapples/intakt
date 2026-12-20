@@ -6,13 +6,14 @@ namespace Intakt\Core\Merge\UseCase\Land;
 
 use Intakt\Core\Platform\Contract\CommandMessage;
 
-// Names the change and the head both, because a landing job handed out again after the slot moved on must not land the next holder.
+// Names the take of the slot it was queued for, because a landing job handed out again after its head gave the slot back and took it again must not land, or give back, that later take.
 final readonly class Land implements CommandMessage
 {
     public function __construct(
         public string $project,
         public string $change,
         public string $head,
+        public int $turn,
     ) {
     }
 }

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Merge\UseCase\HandReadyHead;
 
+use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingNotRecorded;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
@@ -26,6 +30,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(HandReadyHead::class)]
 #[CoversClass(LandingTurns::class)]
 #[CoversClass(LandingSlots::class)]
+#[CoversClass(LandingNotChanged::class)]
+#[UsesClass(LandingNotRecorded::class)]
 #[UsesClass(LandHandler::class)]
 #[UsesClass(Land::class)]
 #[UsesClass(LandingJobLocks::class)]
@@ -46,7 +52,7 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->hand('alpha', '7', self::FIRST);
 
         self::assertSame('7', $this->rig->holderOf('alpha'));
-        self::assertEquals([new Land('alpha', '7', self::FIRST)], $this->rig->queued);
+        self::assertEquals([new Land('alpha', '7', self::FIRST, 1)], $this->rig->queued);
         self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
     }
 
@@ -99,7 +105,24 @@ final class HandReadyHeadTest extends KernelTestCase
 
         self::assertSame(['9', ['8']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
         self::assertSame('landing_slot_released alpha 7 '.$why->value, $this->rig->lines()[1]);
-        self::assertEquals(new Land('alpha', '9', self::THIRD), array_last($this->rig->queued));
+        self::assertEquals(new Land('alpha', '9', self::THIRD, 2), array_last($this->rig->queued));
+    }
+
+    public function testAReleaseWhoseLedgerLineIsRefusedFailsAsLandingNotChangedAndLeavesTheHolder(): void
+    {
+        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '8', self::SECOND);
+        $refusing = self::createStub(Ledger::class);
+        $refusing->method('append')->willReturn(AppendResult::failed('the ledger is full'));
+
+        try {
+            new HandReadyHead($this->rig->slots(), $this->rig->turns($refusing), $this->rig->clock)->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady);
+            self::fail('The refused line must reach the caller.');
+        } catch (LandingNotChanged $failure) {
+            self::assertInstanceOf(LandingNotRecorded::class, $failure->getPrevious());
+        }
+
+        self::assertSame(['7', ['8']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
     }
 
     public function testReleasingAWaitingHeadTakesItOutOfTheQueueAndLeavesTheHolder(): void

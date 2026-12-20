@@ -23,9 +23,4 @@ final readonly class LandingBoard
     {
         return new self(null, []);
     }
-
-    public function isEmpty(): bool
-    {
-        return !$this->holder instanceof LandingHead && [] === $this->waiting;
-    }
 }

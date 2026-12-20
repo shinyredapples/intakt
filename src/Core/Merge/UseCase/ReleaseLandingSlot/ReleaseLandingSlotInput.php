@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Merge\UseCase\ReleaseLandingSlot;
 
+use Intakt\Core\Merge\Contract\LandingRelease;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -17,6 +18,9 @@ final class ReleaseLandingSlotInput
     #[Argument('The pull request whose head waits or lands')]
     public string $change;
 
-    #[Argument('Why it gives its place back: merged, merged_head_ci_failed, no_longer_ready, wait_ceiling or job_died')]
+    // Completed from the enum, so a new reason needs no second list here; an unknown one is refused with the list.
+    #[Argument('Why it gives its place back, one of the landing release reasons', suggestedValues: static function (): array {
+        return array_column(LandingRelease::cases(), 'value');
+    })]
     public string $reason;
 }

@@ -46,6 +46,7 @@ final class Version20261219200000 extends AbstractMigration
                 Column::editor()->setUnquotedName('head')->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('taken_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('job_started_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('turn')->setTypeName(Types::INTEGER)->setDefaultValue(0)->create(),
             )
             ->setPrimaryKeyConstraint(
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'))->create(),

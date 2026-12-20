@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Watcher\Contract\ListedHeadsChanged;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
@@ -130,7 +131,7 @@ final readonly class ChangedHeads
         foreach ($this->find->unqueued($project) as $open) {
             try {
                 $this->reviewLane->queue($project, $open->id, $open->head);
-            } catch (Exception) {
+            } catch (Exception|LandingNotChanged) {
                 // The lane logged the failure; the head stays unqueued, so the next tick tries again and logs again while the failure lasts, on purpose: each line is one failed try.
                 continue;
             }
