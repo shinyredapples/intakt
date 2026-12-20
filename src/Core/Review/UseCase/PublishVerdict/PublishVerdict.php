@@ -14,4 +14,10 @@ final readonly class PublishVerdict implements CommandMessage
         public ?int $retry = null,
     ) {
     }
+
+    // Through isset(), because a message the release before queued is unserialized without the constructor, so its retry was never initialized.
+    public function isRetry(): bool
+    {
+        return isset($this->retry);
+    }
 }

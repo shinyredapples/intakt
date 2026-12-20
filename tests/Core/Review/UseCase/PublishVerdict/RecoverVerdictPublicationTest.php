@@ -11,10 +11,15 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
+use Intakt\Core\Review\Contract\MarkVerdictsStale;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
+use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
@@ -33,8 +38,10 @@ use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -52,6 +59,8 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 // Over the real stored rounds and a scripted GitHub, with the container's clock pinned, so every deadline is a moment the test names.
 #[Group('persistence')]
@@ -72,6 +81,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(StoredVerdicts::class)]
 #[UsesClass(FlagProjectAsReplayHandler::class)]
 #[UsesClass(FlagProjectAsReplay::class)]
+#[UsesClass(MarkVerdictsStaleHandler::class)]
+#[UsesClass(MarkVerdictsStale::class)]
 final class RecoverVerdictPublicationTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -190,6 +201,77 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         self::assertCount(1, $this->queue->queued);
     }
 
+    public function testAStaleMarkThatLandsWhileARetriedApprovalIsOnTheWayIsWithdrawnByThatSameRetry(): void
+    {
+        $roundId = $this->judgedRound();
+        $this->passAfterMinutes(5);
+        $published = [];
+        $forge = self::createStub(ForgeWrites::class);
+        $forge->method('publishVerdict')->willReturnCallback(function (string $project, ChangeId $change, PublishedVerdict $verdict) use ($roundId, &$published): bool {
+            // Marked here, because only a mark that commits after the retry was admitted and before its status is written forces the race.
+            if ([] === $published) {
+                $this->markStale($roundId);
+            }
+
+            $published[] = [$verdict->status, $verdict->description];
+
+            return true;
+        });
+
+        $this->deliverQueued($forge);
+
+        self::assertSame([[HeadStatus::Success, 'Intakt approves this head.'], [HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).']], $published);
+    }
+
+    public function testAPublicationQueuedByTheReleaseBeforeIsPublishedAsAFirstPublication(): void
+    {
+        $roundId = $this->judgedRound();
+        $payload = sprintf('O:%d:"%s":1:{s:7:"roundId";s:%d:"%s";}', strlen(PublishVerdict::class), PublishVerdict::class, strlen($roundId), $roundId);
+        $publication = unserialize($payload);
+        self::assertInstanceOf(PublishVerdict::class, $publication);
+
+        $this->deliver($publication);
+
+        self::assertSame([false, 1], [$publication->isRetry(), $this->writesOf(self::STATUS)]);
+    }
+
+    public function testAnAcceptedErrorStatusForAnUnreviewableHeadLeavesTheRoundUnpublishedAndRetriedAtTheNextDeadline(): void
+    {
+        $roundId = $this->judgedRound(new Verdict(Decision::Blocked, [], [], []));
+        $this->passAfterMinutes(5);
+        $this->deliverQueued();
+
+        $this->passAfterMinutes(5 + 15);
+        $this->deliverQueued();
+
+        self::assertSame([2, 2], [count($this->queue->queued), $this->writesOf(self::STATUS)]);
+        self::assertNull($this->fixture->transactions()->stored($roundId)->publishedAt());
+    }
+
+    public function testARetryIsQueuedInsideTheTransactionThatClaimsIt(): void
+    {
+        $this->judgedRound();
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([true], $this->queue->inTransaction);
+    }
+
+    public function testAQueueEntryTheTransportRefusesLeavesTheRetryDueForTheNextPass(): void
+    {
+        $this->judgedRound();
+        $this->queue->refuseNext = true;
+
+        try {
+            $this->passAfterMinutes(5);
+            self::fail('The refused queue entry was not reported.');
+        } catch (TransportException) {
+        }
+        $this->pass();
+
+        self::assertCount(1, $this->queue->queued);
+    }
+
     public function testAnUnjudgedRoundGetsNoAutomaticRetry(): void
     {
         $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
@@ -237,15 +319,15 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
         $this->github = new ScriptedGitHub();
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->queue = new QueuedVerdictPublications();
+        $this->queue = $this->freshQueue();
         $entities = $this->entities();
         $entities->persist(new SeenChange('alpha', self::PULL, new OpenChange(new ChangeId(self::PULL), new CommitId(SampleIdentity::HEAD), $this->start)));
         $entities->flush();
     }
 
-    private function judgedRound(): string
+    private function judgedRound(Verdict $every = new Verdict(Decision::Approve, [], [], [])): string
     {
-        $vendor = new VerdictPerRole([]);
+        $vendor = new VerdictPerRole([], null, $every);
         $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
         foreach ($this->fixture->bus->messages as $message) {
             $this->fixture->deliver($message, $vendor);
@@ -258,14 +340,14 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     }
 
     // A refused write is swallowed here, because Messenger would bring the message back and the next pass queues the retry on its own anyway.
-    private function deliver(PublishVerdict $publication): void
+    private function deliver(PublishVerdict $publication, ?ForgeWrites $forge = null): void
     {
         $handed = new HandedOverChanges($this->fixture->ledger());
         $protected = self::createStub(ProtectedHeads::class);
         $protected->method('of')->willReturn(ProtectedChanges::touching(new Paths()));
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
         $mirror = new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), new RecordingStatusLabels(['status:in-review']));
-        $handler = new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, new OwnerAsks($handed, $protected, $this->fixture->ledger()), $this->github->forge(), new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()));
+        $handler = new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, new OwnerAsks($handed, $protected, $this->fixture->ledger()), $forge ?? $this->github->forge(),new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()));
 
         try {
             $handler($publication);
@@ -297,12 +379,26 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now()));
     }
 
-    private function deliverQueued(): void
+    private function deliverQueued(?ForgeWrites $forge = null): void
     {
         foreach (array_slice($this->queue->queued, $this->delivered) as $publication) {
             ++$this->delivered;
-            $this->deliver($publication);
+            $this->deliver($publication, $forge);
         }
+    }
+
+    // The application's command bus, so the withdrawal the mark queues stays out of the retries this test counts.
+    private function markStale(string $roundId): void
+    {
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($roundId, WithdrawalCause::FailedCheck));
+    }
+
+    private function freshQueue(): QueuedVerdictPublications
+    {
+        return new QueuedVerdictPublications($this->entities()->getConnection());
     }
 
     private function writesOf(string $write): int
@@ -314,7 +410,7 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private function restart(): void
     {
         $this->entities()->clear();
-        $this->queue = new QueuedVerdictPublications();
+        $this->queue = $this->freshQueue();
         $this->delivered = 0;
     }
 

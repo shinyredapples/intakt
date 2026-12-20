@@ -46,18 +46,23 @@ final readonly class PublishVerdictHandler
             return;
         }
 
-        $this->publications->whileHeld($round->project(), $round->change(), fn () => $this->publishLatestStateOf($command));
+        $this->publications->whileHeld($round->project(), $round->change(), fn () => $this->admitAndPublish($command));
+    }
+
+    // Checked on entry only, because the re-publication after a stale mark sees the publication its own write just recorded, and must still withdraw that approval.
+    private function admitAndPublish(PublishVerdict $command): void
+    {
+        if ($command->isRetry() && $this->retryIsObsolete($this->rounds->stored($command->roundId))) {
+            return;
+        }
+
+        $this->publishLatestStateOf($command->roundId);
     }
 
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.
-    private function publishLatestStateOf(PublishVerdict $command): void
+    private function publishLatestStateOf(string $roundId): void
     {
-        $roundId = $command->roundId;
         $round = $this->rounds->stored($roundId);
-
-        if (null !== $command->retry && $this->retryIsObsolete($round)) {
-            return;
-        }
 
         // Dropped, because the later round's status is the one its commit stands at, and an older publication arriving after it (a retry, a stale mark's withdrawal) would replace it.
         if ($this->rounds->judgedAfter($round)) {
@@ -80,7 +85,7 @@ final readonly class PublishVerdictHandler
 
         // Read again after the write until nothing changed, because a failed boot marks the round without the lock, so its mark may commit while this round's approval is on the way.
         if ($this->rounds->stored($roundId)->hasStaleVerdicts() !== $published) {
-            $this->publishLatestStateOf($command);
+            $this->publishLatestStateOf($roundId);
         }
     }
 

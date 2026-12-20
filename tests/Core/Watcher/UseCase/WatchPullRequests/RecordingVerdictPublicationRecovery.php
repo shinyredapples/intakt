@@ -9,7 +9,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Override;
 
-// Keeps each change the pass asked about, in order, and fails for the ones a test names.
+// A recorder instead of the stored rounds, so a pass test shows every open pull request is asked on every pass and that one failing change stops none of the others.
 final class RecordingVerdictPublicationRecovery implements VerdictPublicationRecovery
 {
     /** @var list<string> */
