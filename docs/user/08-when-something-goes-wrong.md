@@ -37,7 +37,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** "The provider refused the key", or "The key has the form of no listed provider".
 - **Why:** the provider said no, or the text is not a whole key of a provider Intakt knows.
-- **What to do:** copy the whole key again from the provider's page and check it is still valid.
+- **What to do:** copy the whole key again from the provider's page; check it is still valid.
 
 ## A reviewer reads Blocked
 
@@ -51,10 +51,10 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
-## A reviewer answered but reads Running
+## An answered reviewer reads Running
 
-- **Why:** the database was busy as Intakt stored the answer; it stores it again soon, with no new model call.
-- **What to do:** nothing. If it stays busy, the reviewer reads **Blocked** and the head gets `error`.
+- **Why:** the database was busy; Intakt stores the answer again soon, without a new model call.
+- **What to do:** nothing; if it stays busy, the reviewer reads **Blocked** and the head `error`.
 
 A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` ([details](../reference/user-manual.md#retrying-a-review)).
 
@@ -68,7 +68,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
 - **Why:** offline, nothing new starts and a cut-off reviewer waits, then resumes its conversation.
-- **What to do:** wait. Start a refused start again; the rest goes on by itself.
+- **What to do:** wait. Retry a refused start; the rest goes on by itself.
 
 ## The round ends with "no outcome in time"
 
@@ -97,12 +97,12 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## You want to know which part of Intakt is failing
 
-- **What you see:** reviews stall, or the Projects page shows a red broken count beside **Health**.
-- **Why:** a part of Intakt itself is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
+- **What you see:** reviews stall, or Projects shows a red broken count beside **Health**.
+- **Why:** a part of Intakt is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
   1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
-  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute; with none watched, Health is fresh on each load and the Projects count updates with the next background job.
+  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute; with none watched, Health is fresh on each load.
   4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
@@ -115,7 +115,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 - **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
 - **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
-- **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, fix the reason in the message (for example a full disk) and run it again.
+- **What to do:** for the first, remove the named file from the mirror and run the command again. For the second, fix the named reason (a full disk, say) and run it again.
 
 ## Main does not boot: "Operation not permitted"
 
@@ -158,13 +158,13 @@ With another published port, say 8080, use it in all three places: `http://local
 After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
 - **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. The model call reason means a review in your ledger (of another project, or another recording you played) already has a model call id this recording uses, so the review list has no run of it.
+- **Why:** the reason says it. The model call reason means a review in your ledger (another project's, or of another recording you played) already uses a model call id of this recording, so the review list has no run of it.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** once it ends, reload and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
-  - **Another review used a model call, and it was an earlier demo run of another recording:** remove the demo project with `intakt:demo:remove`, then press Play, which creates it again.
+  - **Another review used a model call, and it was an earlier demo run of another recording:** run `intakt:demo:remove`, then press Play, which recreates the project.
   - **Another review used a model call, and it is another project's review that must stay:** install a recording made with other model calls. The log names the call.
-  - **You removed the demo project with `intakt:demo:remove`:** press Play again. It creates the project again.
+  - **You removed the demo project with `intakt:demo:remove`:** press Play; it recreates the project.
   - **The page still shows the completed run after a removal:** reload it; a page opened after the refusal does not show it.
 
 ## A page says "The form token is missing or wrong"
@@ -189,7 +189,7 @@ bin/install-check .                   # the repository you are in, for trying a 
 It prints one line per step (`passed`, `failed` or `skipped`) and, under a failed step, the last lines of its log, with keys, the MCP owner token, and any user, password, query or fragment in an address shown as `[redacted]` (from an address's `?` or `#` the rest of that line is hidden with it). It exits 0 when every step passed, 1 when a step failed (also a step that ran longer than 30 minutes, which is stopped with everything it started, or containers that would not stop) and 2 when it could not run (no `docker compose`, a clone that fails, a README without the install block) or could not report. It needs Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free. The logs, the screenshots and `report.json` are kept in `var/install-check/<date>-<time>-<6 hex digits>/`. The containers are stopped and the clone is removed at the end, also when a step failed. Each run has its own Docker Compose project, so it never stops or removes another install's containers.
 A check that could not run still exits 2 and writes `report.json`, with one failed step `could not run`, so a reporting run files a task for it too. A later run that gets as far as the install commands closes that task, even when one of them fails.
 
-When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again.
+When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while it keeps failing, closed when it passes.
 
 The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as; without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
 

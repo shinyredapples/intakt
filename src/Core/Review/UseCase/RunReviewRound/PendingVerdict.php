@@ -33,4 +33,10 @@ final readonly class PendingVerdict implements StampInterface
     {
         return ReviewerState::Running === $reviewer->state() && $reviewer->conversationId()->toRfc4122() === $this->conversationId;
     }
+
+    // Whether a failed message may block the reviewer: any unfinished one, or with an answer only the attempt that gave it, because another worker may have started a new attempt after the answer's store rolled back.
+    public static function leavesBlockable(RoundReviewer $reviewer, ?self $answered): bool
+    {
+        return $answered instanceof self ? $answered->isFor($reviewer) : !$reviewer->isFinished();
+    }
 }

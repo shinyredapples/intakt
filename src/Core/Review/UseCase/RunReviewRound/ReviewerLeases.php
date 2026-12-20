@@ -110,7 +110,7 @@ final readonly class ReviewerLeases
         $this->record($reviewer, fn (RoundReviewer $stored) => $this->moves->block($stored, $reason));
     }
 
-    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone. A message that carries an answer blocks only the attempt that gave it, because another worker may have started a new attempt after its store rolled back.
+    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
     public function recordBlocked(string $reviewerId, string $reason = self::MESSAGE_FAILED, ?PendingVerdict $answered = null): Uuid
     {
         $row = Uuid::fromString($reviewerId);
@@ -118,7 +118,7 @@ final readonly class ReviewerLeases
         return $this->inOneTransaction(function () use ($row, $reason, $answered): Uuid {
             $reviewer = $this->lockedRow($row);
 
-            if (!$reviewer->isFinished() && (!$answered instanceof PendingVerdict || $answered->isFor($reviewer))) {
+            if (PendingVerdict::leavesBlockable($reviewer, $answered)) {
                 $this->moves->block($reviewer, $reason);
             }
 

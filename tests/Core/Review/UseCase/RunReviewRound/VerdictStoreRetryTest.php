@@ -55,7 +55,7 @@ use Symfony\Component\Messenger\Worker;
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
 final class VerdictStoreRetryTest extends KernelTestCase
 {
-    // The async transport's max_retries in config/packages/messenger.yaml.
+    // The async transport's max_retries in config/packages/messenger.yaml, because a delivery that already came back that often has no ordinary retry left.
     private const int MAX_RETRIES = 2;
     private RoundFixture $fixture;
     private VerdictPerRole $reviewers;
@@ -139,7 +139,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         $answered = $this->fixture->reviewer($reviewerId)->conversationId();
         $this->fixture->clock->sleep(2.5);
 
-        // Between the last store's rollback and the block, the order in which another worker can take the reviewer after the ceiling.
+        // Between the last store's rollback and the block, because that is when another worker can take the reviewer after the ceiling and start a new attempt.
         $this->consume($ledger, beforeTheBlock: function () use ($reviewerId): void {
             $this->fixture->clock->sleep(RoundReviewer::REVIEW_CEILING_SECONDS + 1);
             $this->fixture->leases($this->fixture->entities)->take($reviewerId);
@@ -204,7 +204,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         $this->failed = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
     }
 
-    // A first delivery that already came back as often as the transport's max_retries allow, as after held or rate-limited deliveries.
+    // Already at the transport's max_retries, as after held or rate-limited deliveries, so only the stores' own bound can let the verdict come back.
     private function consumeAfterUsedUpRetries(RefusingVerdictsFirst $ledger): void
     {
         foreach ($this->fixture->bus->messages as $message) {
@@ -214,12 +214,11 @@ final class VerdictStoreRetryTest extends KernelTestCase
         $this->consume($ledger);
     }
 
-    // The two sends back after the first delivery: each with the delay of a first and a second store, and the verdict stored without a new call.
     private function assertStoredAfterTwoOwnDelays(): void
     {
         $sent = $this->queue->getSent();
         self::assertCount(3, $sent);
-        // Within a tenth of the transport's delays, because the strategy adds up to that much jitter.
+        // Within a tenth of the first and the second delay, because the strategy adds up to that much jitter.
         self::assertEqualsWithDelta(1000, $sent[1]->last(DelayStamp::class)?->getDelay(), 100);
         self::assertEqualsWithDelta(2000, $sent[2]->last(DelayStamp::class)?->getDelay(), 200);
         self::assertSame([ReviewerState::Verdict], $this->states());
@@ -242,7 +241,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->queue]), new ServiceLocator(['async' => static fn (): RetryStrategyInterface => $strategy])));
 
         if ($beforeTheBlock instanceof Closure) {
-            // After the retry listener decided, before the block, as the listeners' order in the application puts another worker's chance.
+            // Between the retry listener and the block, because only there is willRetry() decided while the reviewer is not yet blocked.
             $events->addListener(WorkerMessageFailedEvent::class, static function (WorkerMessageFailedEvent $event) use ($beforeTheBlock): void {
                 if (!$event->willRetry()) {
                     $beforeTheBlock();
