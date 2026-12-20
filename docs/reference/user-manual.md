@@ -3347,7 +3347,7 @@ The review lane's red-CI send-backs of the change count too: two in a row are fr
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
-It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached` or `run_limit_reached`, and exits with 1 for a refusal.
+It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
@@ -3368,6 +3368,10 @@ Then it runs the steps of `intakt:build:task` on the pull request's branch: task
 When the branch moved or was deleted after the decision, the clone step fails and no build job runs, so feedback on one head is never applied to another. There is no pull request step: the pull request keeps its title and text, and shows the new head.
 
 It prints each step that passed, then `rework pushed: the new head is on <branch>, the branch of pull request <n>` and exits with 0. A failed step prints `<step> failed: <reason>` and exits with 1, and a parked task prints the parking line as `intakt:build:task` does.
+
+When the builder makes no commit because a finding needs something outside the pull request, it writes a line starting `Needs outside change:` into `PR.md`. The rework then prints `rework held (<reason>): ...` after the failed build job, exits with 0, pushes nothing and records a `rework_held` event, so the unchanged head gets no new review. The reason is `red_ci` for a red-CI send-back, otherwise `outside_change`. If main cannot be read or the ledger refuses the event, it prints `rework not held: <reason>` and exits with 1.
+
+While the head stands held, a request is refused with `held` and counts no run; a new head pushed to the pull request is not held. While a hold stands, the watcher reads main every minute: once main moves, it releases the hold (a `rework_hold_released` event), and the next rework of that head is asked to merge main first and may hand back that one merge.
 
 A question a rework parks is stored with the pull request and the sent-back head the decision accepted, never a head read later. As for any task, a later run of the issue whose build job passes removes it, and a newer run's question replaces it: on the same head it keeps that pull request and head, on another head it names that head, and from a first build it names none.
 
