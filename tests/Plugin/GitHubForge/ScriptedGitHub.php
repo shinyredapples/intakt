@@ -79,6 +79,9 @@ final class ScriptedGitHub
 
     public bool $pullMerged = false;
 
+    // The head every read of one pull request names, so a test can push between two steps; null names none, as before.
+    public ?string $pullHead = null;
+
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
 
@@ -224,7 +227,7 @@ final class ScriptedGitHub
         }
 
         if (1 === preg_match('~/pulls/(\d+)$~', $path, $number)) {
-            return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...$this->pull ?? []]);
+            return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...(null === $this->pullHead ? [] : ['head' => ['sha' => $this->pullHead]]), ...$this->pull ?? []]);
         }
 
         if (1 === preg_match('~/commits/([0-9a-f]{40})/status$~', $path, $head)) {

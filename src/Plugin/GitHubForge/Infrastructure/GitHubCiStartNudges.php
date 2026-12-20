@@ -31,13 +31,15 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
         return $address->stateIn($this->decoded($this->calls->readInPlace($this->pathOf($project, $address->number), [])->body));
     }
 
-    // Without the check against the project's repository, because a verdict goes to the pull request its round names, as the post that follows it does.
+    // Without the check against the project's repository, because a verdict goes to the pull request its round names, as the post that follows it does. One read for the state and the head, so a caller that needs both sees one moment of the pull request.
     /**
+     * @return array<mixed>
+     *
      * @throws ForgeReadFailed
      */
-    public function stateAt(PullRequestAddress $address): BranchChangeState
+    public function pullAt(PullRequestAddress $address): array
     {
-        return $address->stateIn($this->decoded($this->calls->readInPlace($address->pullRequestPath(), [])->body));
+        return $this->decoded($this->calls->readInPlace($address->pullRequestPath(), [])->body);
     }
 
     // Closed and reopened, because GitHub sends a reopened event that starts the pull request's workflows, and nothing else of the pull request changes. The reopen is sent also when the close failed, because GitHub may have closed it anyway, and a pull request left closed would never be reviewed.

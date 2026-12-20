@@ -25,6 +25,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
@@ -37,7 +38,7 @@ use JsonException;
 use NoDiscard;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetween
+final readonly class GitHubForge implements Forge, ForgeWrites, PublishedAnswers, ChangedFilesBetween
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
@@ -151,6 +152,19 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         return $this->app->whenConfigured(fn (): bool => $this->publishAsTheApp($change, $verdict));
     }
 
+    // Read without the verdict lock, because it posts nothing; a delivery that posts rechecks under the lock.
+    public function arePublished(ChangeId $change, PublishedVerdict $verdict): bool
+    {
+        if (!$this->app->whenConfigured(static fn (): bool => true)) {
+            return true;
+        }
+
+        $address = PullRequestAddress::of($change);
+        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => [...$verdict->comments()]];
+
+        return [] === $this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication) && [] === $this->statuses->notYetPublished($address, $verdict);
+    }
+
     private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
     {
         $comments = [...$verdict->comments()];
@@ -192,7 +206,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 
-        return $this->whileOpen->postedWhileOpen($change, $verdict->head, function () use ($address, $verdict, $bodies, $statuses): void {
+        return $this->whileOpen->postedWhileOpen($change, $verdict, function () use ($address, $verdict, $bodies, $statuses): void {
             $this->postEach($address->issuePath().'/comments', array_map(static fn (string $body): array => ['body' => $body], $bodies));
             // Before the status, so a head never shows the approval without the findings it leaves open.
             $this->openFindings->write($address, $verdict->head, $verdict->openFindings);

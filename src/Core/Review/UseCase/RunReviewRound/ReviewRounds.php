@@ -18,6 +18,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterVerdicts;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\KeptPublication;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -27,6 +28,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Override;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
@@ -34,7 +36,7 @@ use Symfony\Component\Uid\UuidV7;
 use Throwable;
 
 // The stored rounds: opened with their reviewers, and completed by whichever reviewer finishes last, because an earlier finisher finds the guard closed and a message delivered twice finds the round complete.
-final readonly class ReviewRounds
+final readonly class ReviewRounds implements LaterVerdicts
 {
     // Three, because each retry follows a commit of another round of the change, and more rounds than that rarely start at once.
     private const int ATTEMPTS = 3;
@@ -162,6 +164,13 @@ final readonly class ReviewRounds
             ->getResult();
 
         return $this->newestFirst($rounds, static fn (ReviewRound $round): string => $round->change(), $change);
+    }
+
+    // Across every spelling of the change, because a round left under an old spelling still published a verdict on the head.
+    #[Override]
+    public function publishedSince(string $project, string $change, string $head, DateTimeImmutable $since): bool
+    {
+        return array_any($this->ofEverySpelling($project, $change), static fn (ReviewRound $round): bool => $round->headHash() === $head && ($round->publishedAt() ?? $since) > $since);
     }
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
