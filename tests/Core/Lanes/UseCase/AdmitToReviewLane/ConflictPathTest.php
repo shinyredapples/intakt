@@ -56,6 +56,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
@@ -315,7 +316,7 @@ final class ConflictPathTest extends KernelTestCase
     private function admit(int $freeSlots): array
     {
         $conflictPath = new TakeConflictPath($this->conflictReads(), $this->issues(), new ConflictingFiles([$this->mainBranch()], $this->comparisons()), $this->comments(), $this->heads(), $this->ledger, new NullLogger());
-        $look = new LookAtQueuedHead($this->greenCi(), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), $conflictPath);
+        $look = new LookAtQueuedHead($this->greenCi(), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger(), NoTransientRetries::create(self::getContainer()->get(EntityManagerInterface::class))), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), $conflictPath);
         $cycles = new ReviewCycles(self::getContainer()->get(ChangeRequests::class), new ChangePublications(self::getContainer()->get(LockFactory::class)), $this->heads(), new InMemoryLedger(), new QueuedCycleHandOvers(), new NullLogger(), 3);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
