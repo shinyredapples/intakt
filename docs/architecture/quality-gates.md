@@ -533,7 +533,7 @@ Only the following load adds the aliases (below) and first swaps every route for
 
 That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks it) is an intended exception to the rule against magic methods (`intakt.noMagicMethod`): no named method can see a copy.
 
-Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
+Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost`, `unobserved` and `changed` answers of both loads count.
 
 Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
 
