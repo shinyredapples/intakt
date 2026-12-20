@@ -131,7 +131,7 @@ final readonly class MarkdownProse
         return [$position, MarkdownLineKind::Code === $position->kind ? MarkdownHtmlBlock::outside() : MarkdownHtmlBlock::outside()->after($line)];
     }
 
-    // Because GFM opens a table only at a header row followed by a delimiter row with as many cells, and then reads every line up to a blank line or the start of another block (a heading, a thematic break, a list item) as a row of its own, even one without "|", no code span spans two of them; a "|" outside a table is text.
+    // Because GFM opens a table only at a header row followed by a delimiter row with as many cells, and then reads every line up to a blank line or the start of another block (a heading, a thematic break, a list item, an HTML block; a fence is blank here and a quote marker starts another run) as a row of its own, even one without "|", no code span spans two of them; a "|" outside a table is text.
     /**
      * @param array<int, string> $lines
      *
@@ -146,7 +146,7 @@ final readonly class MarkdownProse
         foreach ($numbers as $index => $number) {
             $line = $lines[$number];
             $next = $numbers[$index + 1] ?? null;
-            $inTable = ($inTable && !$this->startsABlock($line)) || (null !== $next && $this->opensATable($line, $lines[$next]));
+            $inTable = ($inTable && !$this->startsABlock($line) && !MarkdownHtmlBlock::startsAt($line)) || (null !== $next && $this->opensATable($line, $lines[$next]));
             $rows[$number] = $inTable;
         }
 
@@ -238,9 +238,10 @@ final readonly class MarkdownProse
         return array_any(self::LINES_OF_THEIR_OWN, static fn (string $pattern): bool => 0 !== preg_match($pattern, $line));
     }
 
+    // Because a line no pattern can read may start a block, a failed match counts as one, so it ends a table or a paragraph.
     private function startsABlock(string $line): bool
     {
-        return '' === trim($line) || array_any(self::BLOCK_STARTS, static fn (string $pattern): bool => 1 === preg_match($pattern, $line));
+        return '' === trim($line) || array_any(self::BLOCK_STARTS, static fn (string $pattern): bool => 0 !== preg_match($pattern, $line));
     }
 
     // Because GitHub reads each table cell alone, every cell after the first starts a paragraph of its own.

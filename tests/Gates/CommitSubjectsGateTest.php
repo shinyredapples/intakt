@@ -297,6 +297,9 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'in a table inside a numbered item' => ["fix: round half up\n\n10. | a | `b |\n    |---|---|\n    | symfony/ai#12 | `c |"];
         yield 'in a table inside an item with a parenthesis' => ["fix: round half up\n\n1234) | a | `b |\n      |---|---|\n      | symfony/ai#12 | `c |"];
         yield 'after a heading that ends a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n## Notes\n`a|b` symfony/ai#12 and `more`"];
+        yield 'after a heading and a blank line that end a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n## Notes\n\n`a|b` symfony/ai#12 and `more`"];
+        yield 'after an HTML comment line that ends a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n<!-- note -->\n`a|b` symfony/ai#12 and `more`"];
+        yield 'after a fence that ends a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n```\ncode\n```\n`a|b` symfony/ai#12 and `more`"];
     }
 
     #[DataProvider('referencesSharingATokenWithAnAddress')]
