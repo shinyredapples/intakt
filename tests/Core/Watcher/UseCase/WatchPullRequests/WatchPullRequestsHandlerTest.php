@@ -460,14 +460,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAHeadWhoseLandingReleaseFailedStaysUnqueuedAndTheHeadsAfterItAreStillQueued(): void
     {
         $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, new NothingLands());
+        $byChange = [
+            '1' => static fn (string $project): never => throw LandingNotChanged::of($project, new RuntimeException('the ledger is full')),
+            '2' => $lane->queue(...),
+        ];
         $queue = self::createStub(ReviewLaneQueue::class);
-        $queue->method('queue')->willReturnCallback(static function (string $project, ChangeId $change, CommitId $head) use ($lane): void {
-            if ('1' === $change->value) {
-                throw LandingNotChanged::of($project, new RuntimeException('the ledger is full'));
-            }
-
-            $lane->queue($project, $change, $head);
-        });
+        $queue->method('queue')->willReturnCallback(static fn (string $project, ChangeId $change, CommitId $head) => $byChange[$change->value]($project, $change, $head));
         $this->reviewLane = $queue;
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));

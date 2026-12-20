@@ -150,14 +150,14 @@ final readonly class LandingSlots
         return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
     }
 
-    // One statement, because a statement reads one snapshot on every engine and isolation level, so a hand-on that commits meanwhile cannot show one head both landing and waiting, or a holder without its ready time.
+    // One statement, because a statement reads one snapshot on every engine and isolation level, so a hand-on that commits meanwhile cannot show one head both landing and waiting, or a holder without its ready time. The ready heads come oldest first and include the holder's, which gives the board the holder's ready time.
     /**
-     * @return array{?LandingSlot, list<ReadyHead>} the holder, and every ready head of the project oldest first, the holder's included
+     * @return array{?LandingSlot, list<ReadyHead>}
      */
     public function boardOf(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, h.change_id AS ready_change, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
+            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
             [$project],
         );
         $first = array_first($rows);
@@ -165,11 +165,11 @@ final readonly class LandingSlots
             return [null, []];
         }
 
-        $ready = array_values(array_filter($rows, static fn (array $row): bool => null !== $row['ready_change']));
+        $ready = array_values(array_filter($rows, static fn (array $row): bool => null !== $row['ready_change_id']));
 
         return [
             null === $first['change_id'] ? null : array_first($this->slotsOf([$first])),
-            array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row['project'], $row['ready_change'], $row['ready_head'], $row['ready_at']), $ready),
+            array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row, 'ready_'), $ready),
         ];
     }
 
@@ -184,12 +184,16 @@ final readonly class LandingSlots
             [$project],
         );
 
-        return array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row['project'], $row['change_id'], $row['head'], $row['ready_at']), $rows);
+        return array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row), $rows);
     }
 
-    private function readyHeadOf(mixed $project, mixed $change, mixed $head, mixed $readyAt): ReadyHead
+    // Prefixed, because the board's single-statement row holds the slot's own change_id and head under the plain names.
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function readyHeadOf(array $row, string $prefix = ''): ReadyHead
     {
-        return new ReadyHead($this->text($project), $this->text($change), $this->text($head), $this->instant($readyAt) ?? new DateTimeImmutable('@0'));
+        return new ReadyHead($this->text($row['project']), $this->text($row[$prefix.'change_id']), $this->text($row[$prefix.'head']), $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'));
     }
 
     /**

@@ -32,7 +32,7 @@ final readonly class StoredLandingBoards implements LandingBoards
         $own = array_find($ready, static fn (ReadyHead $head): bool => $head->change === $holder->change);
 
         return new LandingBoard(
-            new LandingHead(new ChangeId($holder->change), new CommitId($holder->head), $own?->readyAt ?? $holder->takenAt ?? new DateTimeImmutable('@0'), $holder->takenAt),
+            new LandingHead(new ChangeId($holder->change), new CommitId($holder->head), $own->readyAt ?? $holder->takenAt ?? new DateTimeImmutable('@0'), $holder->takenAt),
             array_map($this->waitingHead(...), array_values(array_filter($ready, static fn (ReadyHead $head): bool => $head->change !== $holder->change))),
         );
     }

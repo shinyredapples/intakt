@@ -46,6 +46,17 @@ final readonly class HandReadyHead implements LandingQueue
         return $this->inTurnOf($project, fn (): bool => $this->turns->release(new ChangeHead($project, $change->value), $why));
     }
 
+    // A newer head of the change that holds the slot means the holder is no longer what was approved, so it gives the slot back before the newer head queues.
+    private function releaseAnOlderHeadOfTheChange(string $project, string $change, string $head): void
+    {
+        $holder = $this->slots->holderOf($project);
+        if (!$holder instanceof LandingSlot || $holder->change !== $change || $holder->head === $head) {
+            return;
+        }
+
+        $this->turns->release(new ChangeHead($project, $change, $holder->head), LandingRelease::NoLongerReady);
+    }
+
     /**
      * @template T
      *
@@ -60,16 +71,5 @@ final readonly class HandReadyHead implements LandingQueue
         } catch (Exception|LandingNotRecorded|ExceptionInterface $failure) {
             throw LandingNotChanged::of($project, $failure);
         }
-    }
-
-    // A newer head of the change that holds the slot means the holder is no longer what was approved, so it gives the slot back before the newer head queues.
-    private function releaseAnOlderHeadOfTheChange(string $project, string $change, string $head): void
-    {
-        $holder = $this->slots->holderOf($project);
-        if (!$holder instanceof LandingSlot || $holder->change !== $change || $holder->head === $head) {
-            return;
-        }
-
-        $this->turns->release(new ChangeHead($project, $change, $holder->head), LandingRelease::NoLongerReady);
     }
 }

@@ -86,7 +86,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 7'], $this->rig->lines());
     }
 
-    // The slot released at its wait ceiling while the job waited in the queue, and the same head took it again with a job of its own: the first job is delivered only now.
+    // An order a busy queue can deliver in: the take's turn, not its head, must decide, because the same head took the slot again after its wait ceiling while its first job still waited.
     public function testALandingJobOfAnEarlierTakeOfTheSameHeadLeavesTheLaterTakeHoldingTheSlot(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);
