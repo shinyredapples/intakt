@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -46,13 +47,20 @@ final readonly class CiReruns
         return true;
     }
 
-    public function recordRequested(ReviewLaneHead $head, DateTimeImmutable $at): void
+    // In one transaction with the head's restarted wait, so a worker that stops between the two writes leaves neither: the claim then stays unconfirmed and the head goes back, instead of waiting on a confirmed rerun from its first pending read.
+    /**
+     * @param Closure(): void $restartPending
+     */
+    public function recordRequested(ReviewLaneHead $head, DateTimeImmutable $at, Closure $restartPending): void
     {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_ci_rerun SET requested_at = ? WHERE project = ? AND change_id = ? AND head = ?',
-            [$at, $head->project, $head->change, $head->head],
-            [ReviewLaneHeads::UTC_INSTANT],
-        );
+        $this->connection()->transactional(static function (Connection $connection) use ($head, $at, $restartPending): void {
+            $connection->executeStatement(
+                'UPDATE review_lane_ci_rerun SET requested_at = ? WHERE project = ? AND change_id = ? AND head = ?',
+                [$at, $head->project, $head->change, $head->head],
+                [ReviewLaneHeads::UTC_INSTANT],
+            );
+            $restartPending();
+        });
     }
 
     private function connection(): Connection

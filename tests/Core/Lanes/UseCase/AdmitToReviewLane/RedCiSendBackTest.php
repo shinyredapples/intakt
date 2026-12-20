@@ -68,6 +68,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
+use LogicException;
 use Throwable;
 
 #[Group('persistence')]
@@ -419,6 +420,54 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame([['widgets 701#1'], [], $this->head('1')], [$this->reruns, $this->sendBacks(), $this->queued()?->head]);
     }
 
+    public function testALookWhoseExcerptCouldNotBeReadWhileAnotherLookAsksForTheRerunNeitherAsksAgainNorSendsTheHeadBack(): void
+    {
+        $this->push('1');
+        $this->result = $this->failedTransiently('runner-lost.log', 1);
+        $this->duringRerun = function (): void {
+            $this->clock->sleep(60);
+            $this->result = new FailedJobsResult(1, null, [new FailedCiRun('701', 1)]);
+            $this->admit(self::RED, 1);
+        };
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([['widgets 701#1'], [], $this->head('1')], [$this->reruns, $this->sendBacks(), $this->queued()?->head]);
+    }
+
+    public function testALateReadWithoutAnExcerptOfTheAttemptAlreadyRerunKeepsTheHeadWaitingWithoutASecondRerun(): void
+    {
+        $this->push('1');
+        $this->result = $this->failedTransiently('registry-timeout.log', 1);
+        $this->admit(self::RED, 1);
+
+        $this->clock->sleep(60);
+        $this->result = new FailedJobsResult(1, null, [new FailedCiRun('701', 1)]);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([['widgets 701#1'], [], $this->head('1')], [$this->reruns, $this->sendBacks(), $this->queued()?->head]);
+    }
+
+    public function testAConfirmedRerunWhoseRestartedWaitCouldNotBeWrittenStaysUnconfirmedAndTheHeadGoesBack(): void
+    {
+        $this->push('1');
+        $queued = $this->queued();
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+        $reruns = new CiReruns(self::getContainer()->get(EntityManagerInterface::class));
+        $reruns->claim(CiRerun::claimedFor($queued, $this->failedTransiently('runner-lost.log', 1), $this->clock->now()));
+
+        try {
+            $reruns->recordRequested($queued, $this->clock->now(), static fn () => throw new LogicException('The worker stopped.'));
+            self::fail('The stopped write must not pass.');
+        } catch (LogicException) {
+        }
+        $this->clock->sleep(60);
+        $this->result = $this->failedTransiently('runner-lost.log', 1);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([null, [], null, 1], [$reruns->of($queued)?->requestedAt, $this->reruns, $this->queued(), count($this->sendBacks())]);
+    }
+
     public function testACancelledHeadIsNeverRerunEvenWithATransientLog(): void
     {
         $this->push('1');
@@ -440,7 +489,7 @@ final class RedCiSendBackTest extends KernelTestCase
     public function testAHeadTheWorkflowScanClearedIsSentBackWithTheRedactedExcerptBesideItsFailedJobCount(): void
     {
         $this->push('1');
-        $this->result = new FailedJobsResult(self::FAILED_JOBS, new RedactedCiExcerpt('Run tests', "Error: a test failed\nAuthorization: [REDACTED]"));
+        $this->result = new FailedJobsResult(self::FAILED_JOBS, new RedactedCiExcerpt('Run tests', "Error: a test failed\nAuthorization: [REDACTED]"), []);
 
         $this->admit(self::RED, 1);
 
@@ -451,7 +500,7 @@ final class RedCiSendBackTest extends KernelTestCase
     public function testAHeadTheWorkflowScanDidNotClearIsSentBackWithItsFailedJobCountAndNoExcerpt(): void
     {
         $this->push('1');
-        $this->result = new FailedJobsResult(self::FAILED_JOBS, null);
+        $this->result = new FailedJobsResult(self::FAILED_JOBS, null, []);
 
         $this->admit(self::RED, 1);
 
@@ -515,7 +564,7 @@ final class RedCiSendBackTest extends KernelTestCase
             self::assertInstanceOf(ReviewLaneHead::class, $entry);
             $this->heads()->recordFinished($entry, $this->clock->now(), (int) $this->heads()->startLook($entry));
 
-            return new FailedJobsResult(self::FAILED_JOBS, new RedactedCiExcerpt('Run tests', 'Error: a test failed'));
+            return new FailedJobsResult(self::FAILED_JOBS, new RedactedCiExcerpt('Run tests', 'Error: a test failed'), []);
         });
         $this->jobs = $jobs;
 
@@ -553,7 +602,7 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('resultOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): FailedJobsResult => new FailedJobsResult(CiRunState::Failed === $ci->decidingState() ? 0 : 1, null));
+        $jobs->method('resultOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): FailedJobsResult => new FailedJobsResult(CiRunState::Failed === $ci->decidingState() ? 0 : 1, null, []));
         $this->jobs = $jobs;
 
         $this->admit(self::RED, 1);
@@ -614,7 +663,7 @@ final class RedCiSendBackTest extends KernelTestCase
         new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
         $this->ledger = self::getContainer()->get(Ledger::class);
-        $this->result = new FailedJobsResult(self::FAILED_JOBS, null);
+        $this->result = new FailedJobsResult(self::FAILED_JOBS, null, []);
         $jobs = self::createStub(FailedJobs::class);
         $jobs->method('resultOf')->willReturnCallback(fn (): FailedJobsResult => $this->result);
         $this->jobs = $jobs;

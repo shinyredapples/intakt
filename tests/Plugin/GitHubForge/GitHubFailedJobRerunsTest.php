@@ -109,6 +109,7 @@ final class GitHubFailedJobRerunsTest extends TestCase
         yield 'empty' => [''];
         yield 'zero' => ['0'];
         yield 'a sign' => ['-701'];
+        yield 'a trailing newline' => ["701\n"];
     }
 
     #[DataProvider('runIdsThatAreNoRunId')]

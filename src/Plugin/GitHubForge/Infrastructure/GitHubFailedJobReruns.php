@@ -31,7 +31,7 @@ final readonly class GitHubFailedJobReruns implements FailedJobReruns
     #[Override]
     public function rerunFailedJobsOf(string $project, FailedCiRun $run): void
     {
-        if (1 !== preg_match('/^[1-9]\d*$/', $run->id)) {
+        if (1 !== preg_match('/\A[1-9]\d*\z/', $run->id)) {
             throw new ForgeWriteFailed(sprintf('No GitHub rerun of the run "%s", which is no run id.', $run->id));
         }
 

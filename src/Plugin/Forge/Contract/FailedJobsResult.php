@@ -14,7 +14,7 @@ final readonly class FailedJobsResult
         public int $count,
         public ?RedactedCiExcerpt $excerpt,
         // The runs the counted jobs belong to, each once, so a rerun asks for exactly those.
-        public array $runs = [],
+        public array $runs,
     ) {
     }
 }

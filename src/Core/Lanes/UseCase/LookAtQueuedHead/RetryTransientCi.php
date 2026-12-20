@@ -42,11 +42,11 @@ final readonly class RetryTransientCi
     public function __invoke(ReviewLaneHead $red, int $look, FailedJobsResult $failed): RerunDecision
     {
         // Checked before anything is read or claimed, because a project whose CI reruns another controller owns must see no request from Intakt in either order of the two.
-        if (!($this->owners[$red->project] ?? true) || !TransientCiFailure::of($failed) instanceof TransientCiFailure) {
+        if (!($this->owners[$red->project] ?? true)) {
             return RerunDecision::GoesBack;
         }
 
-        // Not waited for, because the look that holds it decides this head, and this one finds the head due again next turn.
+        // Taken before the failure is classified, because a second look whose excerpt could not be read must still find the first look's request in flight or confirmed, not send the head back. Not waited for, because the look that holds it decides this head, and this one finds the head due again next turn.
         $lock = $this->locks->createLock(self::LOCK.hash('sha256', json_encode([$red->project, $red->change, $red->head], JSON_THROW_ON_ERROR)));
         if (!$lock->acquire(false)) {
             return RerunDecision::Undecided;
@@ -67,32 +67,35 @@ final readonly class RetryTransientCi
             return $earlier->awaits($failed) ? RerunDecision::Waits : RerunDecision::GoesBack;
         }
 
+        $signature = TransientCiFailure::of($failed);
+        if (!$signature instanceof TransientCiFailure) {
+            return RerunDecision::GoesBack;
+        }
+
         // Checked under the lock, because a later look that found the head green or running during the failed-job read must not be answered with a rerun of what it no longer sees.
         if (!$this->heads->isLatestLook($red, $look) || !$this->reruns->claim(CiRerun::claimedFor($red, $failed, $this->clock->now()))) {
             return RerunDecision::Undecided;
         }
 
-        return $this->requested($red, $failed);
+        return $this->requested($red, $failed, $signature);
     }
 
     // Asked only after the claim is stored, so a request that fails, or a worker that stops mid-way, spends the head's one rerun instead of asking twice.
-    private function requested(ReviewLaneHead $red, FailedJobsResult $failed): RerunDecision
+    private function requested(ReviewLaneHead $red, FailedJobsResult $failed, TransientCiFailure $signature): RerunDecision
     {
-        $signature = TransientCiFailure::of($failed)?->value;
         try {
             foreach ($failed->runs as $run) {
                 $this->forge->rerunFailedJobsOf($red->project, $run);
             }
         } catch (ForgeWriteFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('The forge did not rerun the transiently failed CI of a red head, so it goes back as red CI.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'signature' => $signature, 'reason' => $failure->getMessage()]);
+            $this->logger->warning('The forge did not rerun the transiently failed CI of a red head, so it goes back as red CI.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'signature' => $signature->value, 'reason' => $failure->getMessage()]);
 
             return RerunDecision::GoesBack;
         }
 
         $now = $this->clock->now();
-        $this->reruns->recordRequested($red, $now);
-        $this->heads->restartPending($red, $now);
-        $this->logger->info('A red head failed transiently, so its failed CI jobs run once more and it waits for them.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'signature' => $signature]);
+        $this->reruns->recordRequested($red, $now, fn () => $this->heads->restartPending($red, $now));
+        $this->logger->info('A red head failed transiently, so its failed CI jobs run once more and it waits for them.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'signature' => $signature->value]);
 
         return RerunDecision::Waits;
     }

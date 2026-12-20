@@ -15,11 +15,11 @@ enum TransientCiFailure: string
     case RegistryServerError = 'registry_server_error';
     case RunnerLost = 'runner_lost';
 
-    // A registry or the forge on the same line, because a network error reaching anything else may be the project's own code at work.
-    private const string REGISTRY = '/(?:^|[\s\'"(\/@:])(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|ghcr\.io|packagist\.org|getcomposer\.org|npmjs\.org|yarnpkg\.com|pypi\.org|pythonhosted\.org|docker\.io|rubygems\.org|crates\.io)(?![a-z0-9.-])/i';
+    // A registry or the forge as the host on the same line, never after a path's slash, because a network error reaching anything else may be the project's own code at work.
+    private const string REGISTRY = '/(?:^|[\s\'"(@=]|:\/\/)(?:[a-z0-9-]+\.)*(?:github\.com|githubusercontent\.com|ghcr\.io|packagist\.org|getcomposer\.org|npmjs\.org|yarnpkg\.com|pypi\.org|pythonhosted\.org|docker\.io|rubygems\.org|crates\.io)(?![a-z0-9.-])/i';
 
-    // Any of these anywhere in the excerpt makes it a finding of the project, because a test or gate may print network errors of its own.
-    private const string FINDING = '/^\s*(?:FAILURES!|ERRORS!|Tests: \d+, Assertions|There (?:was|were) \d+ (?:failure|error)s?:|\d+\) [\w\\\\]+::\w+|\[ERROR\] Found \d+ error|not ok \d+|FAIL\b)/im';
+    // Any of these anywhere in the excerpt, also behind a timestamp or an annotation like ##[error], makes it a finding of the project, because a test or gate may print network errors of its own.
+    private const string FINDING = '/(?:^|[\s\]])(?:FAILURES!|ERRORS!|Tests: \d+, Assertions|There (?:was|were) \d+ (?:failure|error)s?:|\d+\) [\w\\\\]+::\w+|\[ERROR\] Found \d+ error|not ok \d+|FAIL\b|Failed asserting\b|AssertionError\b|Assertion failed\b)/im';
 
     public static function of(FailedJobsResult $failed): ?self
     {
@@ -45,8 +45,10 @@ enum TransientCiFailure: string
     {
         return match ($this) {
             self::NameResolution => '/could not resolve host|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)|temporary failure in name resolution|name or service not known/i',
-            self::ConnectionLost => '/connection timed out|operation timed out|connection reset by peer|ETIMEDOUT|ECONNRESET|failed to connect to/i',
-            self::RegistryServerError => '/\b(?:HTTP(?:\/[\d.]+)?(?: error)?|status(?: code)?:?|returned)\s+5\d\d\b|\b5\d\d\s+(?:internal server error|bad gateway|service unavailable|gateway time-?out)\b/i',
+            // A refused connection is neither, because nothing listened, so it is no network outage on the way.
+            self::ConnectionLost => '/connection timed out|operation timed out|connection reset by peer|ETIMEDOUT|ECONNRESET|failed to connect to .*\btimed out\b/i',
+            // Only with an HTTP status before the number, so a size or a count that starts with 5 is no server error.
+            self::RegistryServerError => '/\b(?:HTTP(?:\/[\d.]+)?(?: error)?|status(?: code)?:?|returned (?:error|(?:HTTP )?status(?: code)?):?)\s+5\d\d\b(?!\s*(?:bytes?|[kmg]i?b|ms|s|seconds?)\b)|\b5\d\d\s+(?:internal server error|bad gateway|service unavailable|gateway time-?out)\b/i',
             self::RunnerLost => '/the runner has received a shutdown signal|runner\b.*\blost communication with the server/i',
         };
     }
