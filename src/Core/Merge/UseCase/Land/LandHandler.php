@@ -14,6 +14,7 @@ use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Symfony\Component\Clock\ClockInterface;
 
 // Re-reads and records the hand-off only, because parts 3 and 4 of #344 add the main merge and the fast-forward.
@@ -55,8 +56,20 @@ final readonly class LandHandler
             return;
         }
 
-        $refusal = $this->readiness->refusalOf($land, $readyAt);
+        $refusal = $this->readAgain($land, $readyAt);
         $this->slots->inTurnOf($land->project, fn () => $this->recordTheOutcomeAndGiveTheSlotBack($land, $refusal));
+    }
+
+    // A rate limit says nothing about the head, so the head keeps the slot and the job waits for the reset instead of being refused.
+    private function readAgain(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
+    {
+        try {
+            return $this->readiness->refusalOf($land, $readyAt);
+        } catch (ForgeRateLimited $limit) {
+            $this->slots->markJobWaiting($land->project, $land->turn);
+
+            throw LandingHeld::untilReset($limit, $land->project, $this->clock->now());
+        }
     }
 
     // Before the job counts as started, so the timed check never takes a held job for a dead one.

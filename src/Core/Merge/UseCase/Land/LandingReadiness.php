@@ -31,7 +31,10 @@ final readonly class LandingReadiness
     ) {
     }
 
-    // Null when the head may land. Main is read first and again last, so a push to main while the rest is read rejects the head (test_fixpass_git.py).
+    // Null when the head may land. Main is read first and again last, so a push to main while the rest is read rejects the head (test_fixpass_git.py). A rate limit is no answer about the head, so it reaches the caller.
+    /**
+     * @throws ForgeRateLimited
+     */
     public function refusalOf(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
     {
         try {
@@ -41,7 +44,7 @@ final readonly class LandingReadiness
                 ?? $this->pullRequestRefusal($land, $readyAt, $main)
                 ?? $this->ciRefusal($land)
                 ?? $this->mainRefusal($land, $main);
-        } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited) {
+        } catch (ChangeNotFound|ForgeReadFailed) {
             return LandingRefusal::Unreadable;
         }
     }

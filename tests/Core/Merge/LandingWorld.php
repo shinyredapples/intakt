@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
@@ -57,6 +58,8 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     public StartDecision $merges = StartDecision::Start;
 
     public bool $unreachable = false;
+
+    public ?DateTimeImmutable $rateLimitedUntil = null;
 
     /** @var Closure(): string */
     public Closure $mainTip;
@@ -134,6 +137,10 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     private function failIfUnreachable(): void
     {
+        if ($this->rateLimitedUntil instanceof DateTimeImmutable) {
+            throw new ForgeRateLimited($this->rateLimitedUntil);
+        }
+
         if ($this->unreachable) {
             throw new ForgeReadFailed('GitHub did not answer.');
         }

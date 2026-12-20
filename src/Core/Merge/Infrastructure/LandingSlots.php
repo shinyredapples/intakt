@@ -153,6 +153,16 @@ final readonly class LandingSlots
         );
     }
 
+    // A job that waits for a retry holds no lock, so a start mark left behind would make the timed check take it for a dead job.
+    public function markJobWaiting(string $project, int $turn): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE landing_slot SET job_started_at = NULL WHERE project = ? AND turn = ?',
+            [$project, $turn],
+            [Types::STRING, Types::INTEGER],
+        );
+    }
+
     public function holderOf(string $project): ?LandingSlot
     {
         return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));

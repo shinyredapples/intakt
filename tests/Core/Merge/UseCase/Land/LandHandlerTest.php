@@ -201,14 +201,70 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
-    // Main first and last, so a push to main while the rest is read is seen.
+    // The merge-only reference case (test_merge_only.py): main first and last, so a push to main while the rest is read is seen.
     public function testTheLandingReadsMainThenTheTaskThePullRequestAndCiThenMainAgain(): void
     {
-        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $main = new TemporaryRepository();
 
-        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+        try {
+            $main->commitEmpty('Initial');
+            $this->rig->world->mainTip = static fn (): string => $main->objectAt('main');
+            $this->rig->hand('alpha', '7', LandingRig::FIRST);
+
+            $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+        } finally {
+            $main->remove();
+        }
 
         self::assertSame(['main', 'task 12', 'pull request', 'ci', 'main'], $this->rig->world->reads);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+    }
+
+    // A rate limit says nothing about the head, so the queue of approved heads must not be refused one after another until the reset.
+    public function testARateLimitedReadKeepsTheHeadInTheSlotAndRetriesTheJobAtTheReset(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->rateLimitedUntil = $this->rig->clock->now()->modify('+90 seconds');
+
+        try {
+            $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+            self::fail('A rate-limited landing must be retried.');
+        } catch (LandingHeld $held) {
+            self::assertSame(90_000, $held->getRetryDelay());
+        }
+
+        self::assertSame(['7', null, ['landing_slot_taken alpha 7']], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->lines()]);
+    }
+
+    public function testARateLimitedJobIsNotTakenForADeadOne(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->rateLimitedUntil = $this->rig->clock->now()->modify('+90 seconds');
+
+        try {
+            $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+        } catch (LandingHeld) {
+        }
+        $this->rig->check()();
+
+        self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
+    public function testARateLimitedJobRetriedAfterTheResetHandsTheHeadOff(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->rateLimitedUntil = $this->rig->clock->now()->modify('+90 seconds');
+        $job = new Land('alpha', '7', LandingRig::FIRST, 1);
+        try {
+            $this->rig->land()($job);
+        } catch (LandingHeld) {
+        }
+        $this->rig->world->rateLimitedUntil = null;
+
+        $this->rig->land()($job);
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
     /**
@@ -266,23 +322,6 @@ final class LandHandlerTest extends KernelTestCase
         }
 
         self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 main_moved', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
-    }
-
-    public function testAMainThatStaysWhereItWasLetsTheHeadLand(): void
-    {
-        $main = new TemporaryRepository();
-
-        try {
-            $main->commitEmpty('Initial');
-            $this->rig->world->mainTip = static fn (): string => $main->objectAt('main');
-            $this->rig->hand('alpha', '7', LandingRig::FIRST);
-
-            $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
-        } finally {
-            $main->remove();
-        }
-
-        self::assertSame('landing_slot_released alpha 7 merged', array_last($this->rig->lines()));
     }
 
     // A forge read is slow, so the turn can end while it runs; the job then records nothing.
