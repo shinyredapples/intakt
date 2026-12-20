@@ -973,7 +973,10 @@ The canary and a reviewer's probes run in Intakt's own service, so when Intakt r
 
 1. Save `docker/seccomp-probe.json` from the release beside your compose file.
 2. Give the service `security_opt: [seccomp=./seccomp-probe.json, systempaths=unconfined]`, as the [job containers example](#running-intakt-in-docker-with-job-containers) does. Never use `seccomp=unconfined`, `privileged` or `cap_add`.
-3. Make sure the host allows unprivileged user namespaces. On Ubuntu 23.10 and later, AppArmor blocks them until `kernel.apparmor_restrict_unprivileged_userns=0` is set, as for [self-hosted CI](self-hosted-ci.md).
+3. Make sure the host allows unprivileged user namespaces. On Ubuntu 23.10 and later, AppArmor blocks them until `kernel.apparmor_restrict_unprivileged_userns=0` is set. That setting holds for every program on the host, not only Intakt, so set it only on a host you accept that for.
+4. Make sure no AppArmor profile blocks `mount` in Intakt's container. On a host with AppArmor (Ubuntu and Debian, for example), Docker gives every container its `docker-default` profile, which does, and the sysctl above does not change that. Intakt does not lift it (no `apparmor=unconfined`), so such a host is not supported for probes: the sandbox cannot mount its `/proc` and the ledger records `probes_unavailable`. A host without AppArmor (for example one with SELinux) meets this as it is.
+
+The same two host needs apply to [self-hosted CI](self-hosted-ci.md).
 
 A Claude Code or Codex reviewer in a review job (except the Technical writer's, which gets no probe tool) can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
 

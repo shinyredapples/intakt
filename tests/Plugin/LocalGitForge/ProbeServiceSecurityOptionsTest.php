@@ -36,11 +36,19 @@ final class ProbeServiceSecurityOptionsTest extends TestCase
 
     public function testTheSetupCommandRunsTheServiceWithTheProbeProfileAndUnmaskedSystemPaths(): void
     {
-        $setup = new Filesystem()->readFile(dirname(__DIR__, 3).'/docs/design/05-architecture/11-setup.md');
-        preg_match('/^docker run .+$/m', $setup, $command);
+        $command = $this->setupCommand();
 
-        self::assertMatchesRegularExpression('#--security-opt seccomp=\S*seccomp-probe\.json #', $command[0] ?? '');
-        self::assertStringContainsString('--security-opt systempaths=unconfined ', $command[0] ?? '');
+        self::assertMatchesRegularExpression('#--security-opt seccomp=\S*seccomp-probe\.json #', $command);
+        self::assertStringContainsString('--security-opt systempaths=unconfined ', $command);
+    }
+
+    public function testTheSetupCommandNeverUnconfinesSeccompOrAppArmorRunsPrivilegedOrAddsCapabilities(): void
+    {
+        $command = $this->setupCommand();
+
+        foreach (['seccomp=unconfined', 'apparmor=unconfined', '--privileged', '--cap-add'] as $option) {
+            self::assertStringNotContainsString($option, $command);
+        }
     }
 
     public function testTheDemoComposeFileSetsNoSecurityOption(): void
@@ -65,6 +73,15 @@ final class ProbeServiceSecurityOptionsTest extends TestCase
         self::assertIsArray($service);
 
         return $service;
+    }
+
+    private function setupCommand(): string
+    {
+        $setup = new Filesystem()->readFile(dirname(__DIR__, 3).'/docs/design/05-architecture/11-setup.md');
+        preg_match('/^docker run .+$/m', $setup, $command);
+        self::assertArrayHasKey(0, $command, 'The setup design has no "docker run" line.');
+
+        return $command[0];
     }
 
     private function example(): string
