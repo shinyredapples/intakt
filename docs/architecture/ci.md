@@ -117,6 +117,8 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   The gate tests run processes in a new user namespace and mount a fresh `/proc` there, so the container gets `.github/ci/seccomp-userns.json` (Docker's default seccomp profile plus `unshare` only with `CLONE_NEWUSER`, and `mount`) and `systempaths=unconfined` (the kernel refuses a new `/proc` in a user namespace while Docker's masks cover parts of the old one).
 
+  The release ships the same profile as `docker/seccomp-probe.json` for Intakt's own service ([Instance and probes](instance-and-probes.md)), and `ProbeSeccompProfileTest` fails when the two differ, so a change to one changes both.
+
   On runners discarded after the job only (GitHub-hosted, or `CI_DISPOSABLE_RUNNER` set to `true`), it also gets `apparmor=unconfined` (Docker's AppArmor profile forbids mount) and the job sets the `kernel.apparmor_restrict_unprivileged_userns=0` sysctl.
 - **`journeys` in `ci.yml`:** runs `bin/check --journeys` on the change in the CI image, with the same container options as the `journeys` job of `journeys.yml` (the seccomp profile, `systempaths=unconfined`, the Docker Hub login, on discarded runners `apparmor=unconfined` and the sysctl, and `/home/ci` and `/tmp` on tmpfs) and without Composer's cache. It keeps no output artifact and has no alarm: a failing journey fails the job and with it the pull request's or push's run, and files no task.
 
