@@ -6,8 +6,14 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
+use Intakt\Core\Budget\UseCase\Drain\DeployLaunch;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessFinding;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessScan;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessStatus;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessTable;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
+use Intakt\Core\Budget\UseCase\Drain\DeployScan;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -20,6 +26,12 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployGroupCleanup::class)]
 #[CoversClass(DeployRun::class)]
 #[CoversClass(DeployEnd::class)]
+#[CoversClass(DeployLaunch::class)]
+#[CoversClass(DeployProcessScan::class)]
+#[CoversClass(DeployProcessTable::class)]
+#[CoversClass(DeployProcessStatus::class)]
+#[CoversClass(DeployProcessFinding::class)]
+#[CoversClass(DeployScan::class)]
 final class DeployProcessesOnTheInstallTest extends TestCase
 {
     private const int SECONDS_TO_WAIT = 60;
@@ -110,11 +122,73 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertFalse($this->isLive($zombie));
     }
 
+    // The child reports only once it leads a session of its own, so the group signal cannot reach it and only its marker can find it.
+    public function testAMarkedChildInASessionOfItsOwnIsStoppedBeforeTheSuccessIsReturned(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-detached-child']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame((string) $child, $this->matched('/^session (\d+)$/m', $deploy)[1], 'The child should lead a session of its own.');
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+    }
+
+    public function testAChildThatClearsItsEnvironmentAndMovesToAnotherGroupOfTheSessionIsStopped(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-regrouped-child']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame([(string) $child, '0'], array_slice($this->matched('/^regrouped (\d+) with (\d+) variables$/m', $deploy), 1), 'The child should lead its own group with no environment.');
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+    }
+
+    // Its environment holds the marker inside another variable and with a longer value, so a match on anything but a whole entry stops it.
+    public function testADetachedChildWithoutTheExactMarkerEntrySurvivesTheCleanup(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-child-with-another-marker']);
+        $child = $this->pidAfter('child', $deploy);
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertTrue($this->isLive($child), 'A process the deploy did not mark should be left alone.');
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, string}>
+     */
+    public static function processesWhoseEnvironmentNeedNotBeRead(): iterable
+    {
+        yield 'one listed just before the launch' => [['unreadable-environment'], 'unreadable-environment'];
+        yield 'one that started before the newest process listed just before the launch' => [['newer-listed'], 'unreadable-environment'];
+        yield 'one of another user' => [[], 'unreadable-environment-of-another-user'];
+    }
+
+    // The same entry written only after the launch, of this user, ends not cleaned up (see membersTheCleanupCannotShowToBeGone()), so each case shows what lets the cleanup leave it.
+    /**
+     * @param list<string> $before
+     */
+    #[DataProvider('processesWhoseEnvironmentNeedNotBeRead')]
+    public function testAProcessWhoseEnvironmentCannotBeReadDoesNotHoldTheCleanupWhenItCannotBeTheDeploys(array $before, string $members): void
+    {
+        foreach ($before as $listed) {
+            $written = $this->onTheInstall([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', $listed], []);
+            self::assertSame(0, $written->getExitCode(), $written->getErrorOutput());
+        }
+
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', $members],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc'],
+        );
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
     public static function membersTheCleanupCannotShowToBeGone(): iterable
     {
+        yield 'a process started after the launch whose environment cannot be read' => ['unreadable-environment'];
         yield 'a live member' => ['live'];
         yield 'a member whose status cannot be read' => ['unreadable'];
         yield 'a zombie next to a live member' => ['zombie-and-live'];

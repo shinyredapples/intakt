@@ -228,13 +228,11 @@ It also kills a forked process that places an owner's drain after the drain land
 
 Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started, and `not_cleaned_up` when the group could not be shown to be gone), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
 
-Part 2 of #5184 adds the scan for marked processes beyond the group.
-
 **Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
 
 **Group tracking.** The launcher waits for one line on its input before it becomes `setsid`, so `run()` reads its process id while it surely still runs, then sends the line. `setsid` makes that id the id of the new session and process group, so a leader that exits at once still leaves its group, with every child it started, tracked.
 
-**The known limit.** A descendant that leaves the process group (by starting a session of its own, or by `setpgid()` while staying in the same session) and also clears its environment leaves the group and drops the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
+**The known limit.** A descendant in a session of its own that also clears its environment carries neither the session nor the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
 
 **Group cleanup** (issue #5335, part B of #5232). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms for members of the group, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded. The result is conservative:
 
@@ -254,7 +252,15 @@ No round starts at or after the deadline, and a round that ends after it is not 
 
 A limit: a member of another user that forks, exits and is reaped by its parent within a single scan leaves no entry to check, so its child escapes.
 
-The documented limit: the scan covers only the tracked group, and a marked descendant outside it is part 2 of #5184. The scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
+**Descendants outside the group** (issue #5336, part 1). `run()` lists the start times of every process (`/proc/<pid>/stat`) just before the launch and hands them, the group and the marker to `clean()` as a `DeployLaunch`. Each scan (`DeployProcessScan`) also finds a live process outside the group that is in the deploy's session (its id is the group's), also with a cleared environment, or whose `/proc/<pid>/environ` holds the whole entry `INTAKT_DEPLOY_MARKER=<marker>` between NULs.
+
+Such a process gets `SIGTERM` when the first scan finds it and `SIGKILL` on every round from 1 second on, each to its own pid; the cleanup ends `succeeded` only once a scan finds none left.
+
+A process listed before the launch with the same start time, or started before the newest one listed, cannot be the deploy's, and needs no read of the leader, which is reaped before the cleanup starts. Another process whose environment cannot be read keeps the scan going unless it holds none of the user's ids (`/proc/<pid>/status`), so it ends `not_cleaned_up` at the deadline.
+
+A listed process that ended (gone or a zombie) before its read may have forked a child the listing missed, so the scan lists again and reads only the new pids, up to 10 listings. A process that turns into a zombie or vanishes between its status and environment reads counts as ended too. A scan still unsettled after 10 listings proves nothing.
+
+The documented limit: the scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
 
 `DeployProcessesOnTheInstallTest` runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`.
 
@@ -267,6 +273,8 @@ A live child missing from an empty fake table stands for a member the listing mi
 An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings that alternate between empty and a live member end `not_cleaned_up` at the deadline with no two `SIGKILL`s at one clock time.
 
 A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
+
+For descendants outside the group it covers a marked child in a session of its own and a child that clears its environment and moves to another group of the session (both stopped before `succeeded`), a child whose environment holds the marker only inside another entry (left running), and a fake process whose environment cannot be read: `not_cleaned_up` when started after the launch, `succeeded` when listed before it, started before the newest listed one, or of another user. The zombie's holder starts a session of its own with an empty environment, the documented limit, and is left running.
 
 ### A long drain is an owner notice
 

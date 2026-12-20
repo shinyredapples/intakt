@@ -10,7 +10,7 @@ use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
-// Started through setsid, so the command and every process it starts share one new session and process group that outlive the leader, and each one inherits the marker in its environment. A descendant that leaves the group (a session of its own, or setpgid() within the same session) and also clears its environment carries neither, so the drain cannot find it: a known limit, documented in docs/architecture/lanes.md, not one code can close.
+// Started through setsid, so the command and every process it starts share one new session and process group that outlive the leader, and each one inherits the marker in its environment. A descendant in a session of its own that also clears its environment carries neither, so the drain cannot find it: a known limit, documented in docs/architecture/lanes.md, not one code can close.
 final readonly class DeployProcesses
 {
     public const string MARKER = 'INTAKT_DEPLOY_MARKER';
@@ -30,6 +30,7 @@ final readonly class DeployProcesses
     public function run(array $command, Closure $output): DeployRun
     {
         $marker = bin2hex(random_bytes(16));
+        $before = $this->cleanup->startTimesBeforeTheLaunch();
         $go = new InputStream();
         $launcher = new Process(
             ['sh', '-c', self::LAUNCHER, 'sh', ...$command],
@@ -51,7 +52,7 @@ final readonly class DeployProcesses
         }
 
         // A deploy process that may still run outranks the leader's own end: the caller must not reopen admission while one could still change the install.
-        if (!$this->cleanup->clean($group)) {
+        if (!$this->cleanup->clean(new DeployLaunch($group, $marker, $before))) {
             $end = DeployEnd::NotCleanedUp;
         }
 
