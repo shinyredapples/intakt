@@ -174,13 +174,11 @@ final class ScriptedGitHub
         return new GitHubPullRequestStates(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([$project => ['github' => $repository]])));
     }
 
-    public function landingReads(): GitHubLandingReads
+    public function landingReads(string $repository = 'acme/widgets'): GitHubLandingReads
     {
         [$calls, $checked] = $this->stack();
-        $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
-        $issueCalls = new PartIssueCalls($calls, $checked, new NextLinks());
 
-        return new GitHubLandingReads($issueCalls, new GitHubCiStartNudges($issueCalls, $repositories), $repositories, new GitHubMoments());
+        return new GitHubLandingReads(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories(['alpha' => ['github' => $repository]]), new GitHubMoments());
     }
 
     public function openFindings(): PullRequestOpenFindings

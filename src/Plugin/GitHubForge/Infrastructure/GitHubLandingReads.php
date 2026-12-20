@@ -17,13 +17,13 @@ use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
 use JsonException;
 use Override;
+use stdClass;
 
-// Each answer is checked against what was asked, because an answer for another pull request, issue or branch must fail the landing, never pass it.
+// Each answer is checked against what was asked, because an answer for another pull request, issue, repository or branch must fail the landing, never pass it.
 final readonly class GitHubLandingReads implements LandingReads
 {
     public function __construct(
         private PartIssueCalls $calls,
-        private GitHubCiStartNudges $pulls,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
     ) {
@@ -37,9 +37,9 @@ final readonly class GitHubLandingReads implements LandingReads
             throw ChangeNotFound::named($change);
         }
 
-        $pull = $this->pulls->pullAt($address);
+        $pull = $this->objectAt($address->pullRequestPath());
 
-        return new LandingPullRequest($address->stateIn($pull), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull));
+        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull));
     }
 
     // GitHub answers a pull request on the issues path too, so an answer that is one is not the task asked for.
@@ -47,11 +47,11 @@ final readonly class GitHubLandingReads implements LandingReads
     public function taskOf(string $project, int $number): LandingTask
     {
         $issue = $this->objectAt($this->repositories->addressOf($project)->path().'/issues/'.$number);
-        if ($number !== ($issue['number'] ?? null) || array_key_exists('pull_request', $issue)) {
+        if ($number !== ($issue->number ?? null) || property_exists($issue, 'pull_request')) {
             throw new ForgeReadFailed(sprintf('GitHub answered the read of issue #%d with something else.', $number));
         }
 
-        $open = match ($issue['state'] ?? null) {
+        $open = match ($issue->state ?? null) {
             'open' => true,
             'closed' => false,
             default => throw new ForgeReadFailed(sprintf('GitHub answered the read of issue #%d without a known state.', $number)),
@@ -60,43 +60,41 @@ final readonly class GitHubLandingReads implements LandingReads
         return new LandingTask($open, $this->updatedAtOf($issue), $this->labelsOf($issue));
     }
 
+    // GitHub compares owner and repository names without case, so the configured spelling may differ from the answer's.
     #[Override]
     public function mainOf(string $project): BranchTip
     {
-        $repository = $this->repositories->addressOf($project)->path();
-        $name = $this->textIn($this->objectAt($repository), 'default_branch');
-        $branch = $this->objectAt($repository.'/branches/'.implode('/', array_map(rawurlencode(...), explode('/', $name))));
+        $address = $this->repositories->addressOf($project);
+        $repository = $this->objectAt($address->path());
+        if (0 !== strcasecmp($address->owner().'/'.$address->name(), $this->textIn($repository, 'full_name'))) {
+            throw new ForgeReadFailed(sprintf('GitHub answered the read of repository %s/%s with another repository.', $address->owner(), $address->name()));
+        }
 
-        if ($name !== ($branch['name'] ?? null)) {
+        $name = $this->textIn($repository, 'default_branch');
+        $branch = $this->objectAt($address->path().'/branches/'.implode('/', array_map(rawurlencode(...), explode('/', $name))));
+        if ($name !== ($branch->name ?? null)) {
             throw new ForgeReadFailed(sprintf('GitHub answered the read of branch %s with another branch.', $name));
         }
 
         return new BranchTip($name, $this->commitIn($branch, 'commit'));
     }
 
-    // Read in place, because what answers after a redirect is not the item asked for.
+    // Read in place, because what answers after a redirect is not the item asked for. Decoded as objects, because only then does `{}` stay apart from `[]`.
     /**
-     * @return array<mixed>
-     *
      * @throws ForgeReadFailed
      */
-    private function objectAt(string $path): array
+    private function objectAt(string $path): stdClass
     {
-        $answer = $this->calls->readInPlace($path, [])->body;
         try {
-            $decoded = json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+            $decoded = json_decode($this->calls->readInPlace($path, [])->body, false, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $invalid) {
             throw new ForgeReadFailed('GitHub answered a landing read with something other than JSON.', $invalid->getCode(), previous: $invalid);
         }
 
-        // `[]` decodes to the same empty array as `{}`, so only the first character tells an object from a list.
-        return is_array($decoded) && str_starts_with(ltrim($answer), '{') ? $decoded : throw new ForgeReadFailed('GitHub answered a landing read with something other than an object.');
+        return $decoded instanceof stdClass ? $decoded : throw new ForgeReadFailed('GitHub answered a landing read with something other than an object.');
     }
 
-    /**
-     * @param array<mixed> $data
-     */
-    private function commitIn(array $data, string $key): CommitId
+    private function commitIn(stdClass $data, string $key): CommitId
     {
         try {
             return new CommitId($this->textIn($data, $key, 'sha'));
@@ -105,38 +103,29 @@ final readonly class GitHubLandingReads implements LandingReads
         }
     }
 
-    /**
-     * @param array<mixed> $data
-     */
-    private function textIn(array $data, string ...$keys): string
+    private function textIn(stdClass $data, string ...$keys): string
     {
         $value = $data;
         foreach ($keys as $key) {
-            $value = is_array($value) ? ($value[$key] ?? null) : null;
+            $value = $value instanceof stdClass ? (get_object_vars($value)[$key] ?? null) : null;
         }
 
         return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered a landing read without "%s".', implode('.', $keys)));
     }
 
-    /**
-     * @param array<mixed> $item
-     */
-    private function updatedAtOf(array $item): DateTimeImmutable
+    private function updatedAtOf(stdClass $item): DateTimeImmutable
     {
         return $this->moments->parse($this->textIn($item, 'updated_at'));
     }
 
-    // Every label must have a name, because a label the read cannot name could be the one that stops the landing.
-    /**
-     * @param array<mixed> $item
-     */
-    private function labelsOf(array $item): Labels
+    // A list of named labels only, because a label the read cannot name, or labels that are no list, could hide the one that stops the landing.
+    private function labelsOf(stdClass $item): Labels
     {
-        $labels = $item['labels'] ?? null;
+        $labels = $item->labels ?? null;
         if (!is_array($labels)) {
-            throw new ForgeReadFailed('GitHub answered a landing read without its labels.');
+            throw new ForgeReadFailed('GitHub answered a landing read without a list of labels.');
         }
 
-        return new Labels(...array_map(fn (mixed $label): string => is_array($label) ? $this->textIn($label, 'name') : throw new ForgeReadFailed('GitHub answered a landing read with a label that has no name.'), array_values($labels)));
+        return new Labels(...array_map(fn (mixed $label): string => $label instanceof stdClass ? $this->textIn($label, 'name') : throw new ForgeReadFailed('GitHub answered a landing read with a label that has no name.'), $labels));
     }
 }

@@ -16,7 +16,6 @@ use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingTask;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
-use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLandingReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
@@ -30,7 +29,6 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GitHubLandingReads::class)]
-#[UsesClass(GitHubCiStartNudges::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(RepositoryAddress::class)]
@@ -122,6 +120,32 @@ final class GitHubLandingReadsTest extends TestCase
         $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
 
+    // Decoded without objects, `{}` would read as an empty list and hide a hands-off label.
+    public function testPullRequestLabelsThatAreNoListFailTheRead(): void
+    {
+        $this->github->recorded['/repos/acme/widgets/pulls/8'] = str_replace('"labels":[{"id":1,"name":"hands-off","color":"ededed"}]', '"labels":{}', $this->pullAnswer());
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
+    }
+
+    public function testTaskLabelsThatAreNoListFailTheRead(): void
+    {
+        $this->github->recorded['/repos/acme/widgets/issues/12'] = '{"number":12,"state":"open","updated_at":"2026-12-19T08:30:00Z","labels":{}}';
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->taskOf('alpha', 12);
+    }
+
+    public function testATaskWithoutLabelsIsReadWithNone(): void
+    {
+        $this->recordIssue(['labels' => []]);
+
+        self::assertEquals(new Labels(), $this->github->landingReads()->taskOf('alpha', 12)->labels);
+    }
+
     public function testATaskIsReadWithItsStateEditTimeAndLabels(): void
     {
         $this->recordIssue();
@@ -179,6 +203,35 @@ final class GitHubLandingReadsTest extends TestCase
         $this->github->landingReads()->mainOf('alpha');
     }
 
+    // Otherwise both main reads could agree on another repository's default branch and let a retargeted pull request through.
+    public function testAnAnswerForAnotherRepositoryFailsTheMainRead(): void
+    {
+        $this->recordMain('release', 'release');
+        $this->github->recorded['/repos/acme/widgets'] = json_encode(['full_name' => 'acme/gadget', 'default_branch' => 'release'], JSON_THROW_ON_ERROR);
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->mainOf('alpha');
+    }
+
+    public function testARepositoryAnswerWithoutItsNameFailsTheMainRead(): void
+    {
+        $this->recordMain('main', 'main');
+        $this->github->recorded['/repos/acme/widgets'] = '{"default_branch":"main"}';
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->mainOf('alpha');
+    }
+
+    public function testARepositoryNamedInAnotherCaseIsTheWatchedOne(): void
+    {
+        $this->github->recorded['/repos/Acme/Widgets'] = json_encode(['full_name' => 'acme/widgets', 'default_branch' => 'main'], JSON_THROW_ON_ERROR);
+        $this->github->recorded['/repos/Acme/Widgets/branches/main'] = json_encode(['name' => 'main', 'commit' => ['sha' => self::MAIN]], JSON_THROW_ON_ERROR);
+
+        self::assertSame('main', $this->github->landingReads('Acme/Widgets')->mainOf('alpha')->name);
+    }
+
     public function testARepositoryAnswerWithoutADefaultBranchFailsTheMainRead(): void
     {
         $this->github->recorded['/repos/acme/widgets'] = '{"full_name":"acme/widgets"}';
@@ -226,7 +279,15 @@ final class GitHubLandingReadsTest extends TestCase
      */
     private function recordPull(array $changes = []): void
     {
-        $this->github->recorded['/repos/acme/widgets/pulls/8'] = json_encode([
+        $this->github->recorded['/repos/acme/widgets/pulls/8'] = $this->pullAnswer($changes);
+    }
+
+    /**
+     * @param array<string, mixed> $changes
+     */
+    private function pullAnswer(array $changes = []): string
+    {
+        return json_encode([
             'number' => 8,
             'state' => 'open',
             'merged' => false,
