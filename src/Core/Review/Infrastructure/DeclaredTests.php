@@ -83,7 +83,7 @@ final readonly class DeclaredTests
 
         return match (true) {
             str_contains($name, '::') => 'method' === $declaration['kind'] && '' !== $method && self::isTestMember($name, $class, $method),
-            default => null !== $class && '' === $method && self::CLASS_KIND === $declaration['kind'] &&self::sameClass($name, $class) && 1 === preg_match(self::TEST_CLASS, $name),
+            default => null !== $class && '' === $method && self::CLASS_KIND === $declaration['kind'] && self::sameClass($name, $class) && 1 === preg_match(self::TEST_CLASS, $name),
         };
     }
 
