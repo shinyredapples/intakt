@@ -116,7 +116,7 @@ final readonly class DeclaredTests
      */
     private static function extendsNoTestCase(PhpTokens $tokens, array $owners): bool
     {
-        $shortNames = array_map(static fn (string $owner): string => strtolower((string) array_last(explode('\\', $owner))), $owners);
+        $shortNames = array_map(static fn (string $owner): string => strtolower(array_last(explode('\\', $owner))), $owners);
 
         for ($i = 0, $last = $tokens->last(); $i <= $last && [] !== $shortNames; ++$i) {
             $name = $tokens->at($i)->is(T_CLASS) ? $tokens->declaredNameAfter($i) : null;

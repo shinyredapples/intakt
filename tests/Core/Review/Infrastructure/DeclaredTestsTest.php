@@ -181,8 +181,8 @@ final class DeclaredTestsTest extends TestCase
 
     public function testAMethodOfAShortClassNameDeclaredInTwoNamespacesIsUncertain(): void
     {
-        $this->write('A.php', "<?php namespace A; class CartTest extends \\PHPUnit\\Framework\\TestCase {}");
-        $this->write('B.php', "<?php namespace B; class CartTest extends \\PHPUnit\\Framework\\TestCase { public function testSaves() {} }");
+        $this->write('A.php', '<?php namespace A; class CartTest extends \\PHPUnit\\Framework\\TestCase {}');
+        $this->write('B.php', '<?php namespace B; class CartTest extends \\PHPUnit\\Framework\\TestCase { public function testSaves() {} }');
 
         self::assertSame(
             [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::NotFound, DeclarationSearch::Declared],
