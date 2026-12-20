@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployLaunch;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
@@ -33,7 +32,7 @@ final class DeployGroupCleanupTest extends TestCase
      */
     private array $signals = [];
 
-    // The marked process ends and an unrelated one gets its pid between the first scan and its SIGTERM, which the group SIGTERM stands in for.
+    // The group SIGTERM goes out between the first scan and the outsider's own SIGTERM, so reusing the pid there forces that order.
     public function testAnOutsiderWhosePidIsReusedBeforeItsSigtermIsNotSignaled(): void
     {
         $clean = $this->clean(function (int $target, int $signal): void {
@@ -46,25 +45,23 @@ final class DeployGroupCleanupTest extends TestCase
         self::assertSame([], $this->signalsTo(4245));
     }
 
-    // The marked process survives SIGTERM; once the grace has passed, the scan finds it again and its pid is reused right after its environment read, before its SIGKILL.
+    // The marked process survives SIGTERM, so a scan after the grace finds it again; its pid is reused right after that scan's environment read, because only then does the scan already hold it while its SIGKILL is still to go.
     public function testAnOutsiderWhosePidIsReusedBeforeItsSigkillIsNotSignaled(): void
     {
-        $kill = new DateTimeImmutable('2026-12-20 10:00:01 UTC');
-        $reused = false;
-        ScriptedProcessTable::$before = function (string $access) use ($kill, &$reused): void {
-            if ($reused || !str_ends_with($access, '/4245/environ') || $this->clock->now() < $kill) {
+        $kill = $this->clock->now()->modify('+1 second');
+        ScriptedProcessTable::script(function (string $access) use ($kill): void {
+            if (!str_ends_with($access, '/4245/environ') || $this->clock->now() < $kill) {
                 return;
             }
 
-            $reused = true;
             file_put_contents($this->directory.'/4245/stat', $this->stat(900));
-            // The environment read under way still shows the marker; the next scan shows the new process's own.
-            ScriptedProcessTable::$before = function (string $access): void {
+            // The environment read under way must still show the marker, so the new process's own environment is written only at the next read.
+            ScriptedProcessTable::script(function (string $access): void {
                 if (str_ends_with($access, '/4245/stat')) {
                     file_put_contents($this->directory.'/4245/environ', '');
                 }
-            };
-        };
+            });
+        });
 
         $clean = $this->clean(static function (int $target, int $signal): void {
         });
@@ -94,9 +91,25 @@ final class DeployGroupCleanupTest extends TestCase
 
     protected function tearDown(): void
     {
-        ScriptedProcessTable::$before = null;
+        ScriptedProcessTable::script(null);
         stream_wrapper_unregister(ScriptedProcessTable::SCHEME);
         new Filesystem()->remove($this->directory);
+    }
+
+    // The outsider leads its own session and group, so only its marker makes it the deploy's.
+    private function outsider(int $startedAt, string $environment): void
+    {
+        if (!is_dir($this->directory.'/4245')) {
+            mkdir($this->directory.'/4245');
+        }
+
+        file_put_contents($this->directory.'/4245/stat', $this->stat($startedAt));
+        file_put_contents($this->directory.'/4245/environ', $environment);
+    }
+
+    private function stat(int $startedAt): string
+    {
+        return sprintf("4245 (a b) S 1 4245 4245%s %d 0\n", str_repeat(' 0', 15), $startedAt);
     }
 
     /**
@@ -124,20 +137,5 @@ final class DeployGroupCleanupTest extends TestCase
     private function signalsTo(int $pid): array
     {
         return array_values(array_filter($this->signals, static fn (array $sent): bool => $pid === $sent[0] && 0 !== $sent[1]));
-    }
-
-    private function outsider(int $startedAt, string $environment): void
-    {
-        if (!is_dir($this->directory.'/4245')) {
-            mkdir($this->directory.'/4245');
-        }
-
-        file_put_contents($this->directory.'/4245/stat', $this->stat($startedAt));
-        file_put_contents($this->directory.'/4245/environ', $environment);
-    }
-
-    private function stat(int $startedAt): string
-    {
-        return sprintf("4245 (a b) S 1 4245 4245%s %d 0\n", str_repeat(' 0', 15), $startedAt);
     }
 }

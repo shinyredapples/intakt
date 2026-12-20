@@ -10,8 +10,9 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class DeployScan
 {
+    // Each outsider's start time by its pid, so a signal reaches only the process the scan found.
     /**
-     * @param array<int, int> $outsiders the start time of each outsider by its pid, so a signal reaches only the process the scan found
+     * @param array<int, int> $outsiders
      */
     private function __construct(
         public array $outsiders,
@@ -20,39 +21,36 @@ final readonly class DeployScan
     }
 
     /**
-     * @param array<int, DeployProcessFinding> $findings
-     * @param array<int, int|null>             $startTimes
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
      */
-    public static function settled(array $findings, array $startTimes): self
+    public static function settled(array $seen): self
     {
         $alive = [DeployProcessFinding::Member, DeployProcessFinding::Outsider, DeployProcessFinding::Undetermined];
 
-        return new self(self::outsidersIn($findings, $startTimes), !array_any($findings, static fn (DeployProcessFinding $finding): bool => in_array($finding, $alive, true)));
+        return new self(self::outsidersIn($seen), !array_any($seen, static fn (array $process): bool => in_array($process[0], $alive, true)));
     }
 
     // A scan whose listing failed, or whose last listing still showed a process that newly ended, cannot show that nothing is left.
     /**
-     * @param array<int, DeployProcessFinding> $findings
-     * @param array<int, int|null>             $startTimes
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
      */
-    public static function unsettled(array $findings, array $startTimes): self
+    public static function unsettled(array $seen): self
     {
-        return new self(self::outsidersIn($findings, $startTimes), false);
+        return new self(self::outsidersIn($seen), false);
     }
 
     /**
-     * @param array<int, DeployProcessFinding> $findings
-     * @param array<int, int|null>             $startTimes
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
      *
      * @return array<int, int>
      */
-    private static function outsidersIn(array $findings, array $startTimes): array
+    private static function outsidersIn(array $seen): array
     {
         $outsiders = [];
 
-        foreach ($findings as $pid => $finding) {
-            if (DeployProcessFinding::Outsider === $finding && null !== ($startTimes[$pid] ?? null)) {
-                $outsiders[$pid] = $startTimes[$pid];
+        foreach ($seen as $pid => [$finding, $startedAt]) {
+            if (DeployProcessFinding::Outsider === $finding && null !== $startedAt) {
+                $outsiders[$pid] = $startedAt;
             }
         }
 

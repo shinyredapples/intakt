@@ -30,35 +30,32 @@ final readonly class DeployProcessScan
     #[NoDiscard]
     public function scan(DeployLaunch $launch): DeployScan
     {
-        $findings = [];
-        $startTimes = [];
+        $seen = [];
 
         for ($listings = 0; $listings < self::MOST_LISTINGS; ++$listings) {
             $listing = $this->table->pids();
 
             if (null === $listing) {
-                return DeployScan::unsettled($findings, $startTimes);
+                return DeployScan::unsettled($seen);
             }
 
-            [$read, $readStartTimes] = [[], []];
+            $read = [];
 
             foreach ($listing as $pid) {
                 $status = $this->table->statusOf($pid);
-                $read[$pid] = $this->findingOf($pid, $status, $launch);
-                $readStartTimes[$pid] = $status?->startedAt;
+                $read[$pid] = [$this->findingOf($pid, $status, $launch), $status?->startedAt];
             }
 
-            $newlyEnded = self::hasNewlyEnded($read, $readStartTimes, $findings, $startTimes);
+            $newlyEnded = self::hasNewlyEnded($read, $seen);
             // A process an earlier listing of this scan showed alive keeps that finding when a later one lacks it, so only a later scan can show it gone.
-            $findings = array_replace($findings, $read);
-            $startTimes = array_replace($startTimes, $readStartTimes);
+            $seen = array_replace($seen, $read);
 
             if (!$newlyEnded) {
-                return DeployScan::settled($findings, $startTimes);
+                return DeployScan::settled($seen);
             }
         }
 
-        return DeployScan::unsettled($findings, $startTimes);
+        return DeployScan::unsettled($seen);
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
@@ -75,26 +72,6 @@ final readonly class DeployProcessScan
         if ($now instanceof DeployProcessStatus && !$now->isZombie() && $now->startedAt === $startedAt) {
             ($this->signal)($pid, $signal);
         }
-    }
-
-    // A zombie the listing before already showed ended with the same start time forked nothing since, so it lets the scan settle; a process gone before its read may be a reused pid, so it never does.
-    /**
-     * @param array<int, DeployProcessFinding> $findings
-     * @param array<int, int|null>             $startTimes
-     * @param array<int, DeployProcessFinding> $previous
-     * @param array<int, int|null>             $previousStartTimes
-     */
-    private static function hasNewlyEnded(array $findings, array $startTimes, array $previous, array $previousStartTimes): bool
-    {
-        foreach ($findings as $pid => $finding) {
-            $unchanged = DeployProcessFinding::Ended === ($previous[$pid] ?? null) && null !== $startTimes[$pid] && ($previousStartTimes[$pid] ?? null) === $startTimes[$pid];
-
-            if (DeployProcessFinding::Ended === $finding && !$unchanged) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function findingOf(int $pid, ?DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding
@@ -152,5 +129,23 @@ final readonly class DeployProcessScan
         }
 
         return [] === array_intersect($ids, [posix_getuid(), posix_geteuid()]) ? DeployProcessFinding::Unrelated : DeployProcessFinding::Undetermined;
+    }
+
+    // A zombie the scan already showed ended with the same start time forked nothing since, so it lets the scan settle; a process gone before its read may be a reused pid, so it never does.
+    /**
+     * @param array<int, array{DeployProcessFinding, int|null}> $read
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
+     */
+    private static function hasNewlyEnded(array $read, array $seen): bool
+    {
+        foreach ($read as $pid => [$finding, $startedAt]) {
+            $unchanged = null !== $startedAt && [DeployProcessFinding::Ended, $startedAt] === ($seen[$pid] ?? null);
+
+            if (DeployProcessFinding::Ended === $finding && !$unchanged) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -6,15 +6,10 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures;
 
 use Closure;
 
-// A process table that wraps a folder and calls the test before every listing and every read, with "listing" or the path read, so a test can change a process at an exact point of a scan, as a real race cannot be timed.
+// A process table that wraps a folder and calls the test before every listing and every read, with "listing" or the path read, so a test can change a process at an exact point of a scan, as a real race cannot be timed. The call is kept in the default stream context, because the stream layer builds a new wrapper for every access.
 final class ScriptedProcessTable
 {
     public const string SCHEME = 'scripted';
-
-    /**
-     * @var (Closure(string): void)|null
-     */
-    public static ?Closure $before = null;
 
     public mixed $context = null;
 
@@ -28,9 +23,17 @@ final class ScriptedProcessTable
      */
     private $file;
 
+    /**
+     * @param (Closure(string): void)|null $before
+     */
+    public static function script(?Closure $before): void
+    {
+        stream_context_set_default([self::SCHEME => ['before' => $before]]);
+    }
+
     public function dir_opendir(string $path): bool
     {
-        self::tell('listing');
+        $this->tell('listing');
         $entries = scandir(self::folder($path));
 
         if (false === $entries) {
@@ -65,7 +68,7 @@ final class ScriptedProcessTable
 
     public function stream_open(string $path, string $mode): bool
     {
-        self::tell(self::folder($path));
+        $this->tell(self::folder($path));
         $file = @fopen(self::folder($path), $mode);
 
         if (false === $file) {
@@ -94,10 +97,14 @@ final class ScriptedProcessTable
         }
     }
 
-    private static function tell(string $access): void
+    private function tell(string $access): void
     {
-        if (self::$before instanceof Closure) {
-            (self::$before)($access);
+        $context = is_resource($this->context) ? $this->context : stream_context_get_default();
+        $options = stream_context_get_options($context)[self::SCHEME] ?? [];
+        $before = is_array($options) ? ($options['before'] ?? null) : null;
+
+        if ($before instanceof Closure) {
+            $before($access);
         }
     }
 

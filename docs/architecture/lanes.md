@@ -254,11 +254,15 @@ A limit: a member of another user that forks, exits and is reaped by its parent 
 
 **Descendants outside the group** (issue #5336, part 1). `run()` lists the start times of every process (`/proc/<pid>/stat`) just before the launch and hands them, the group and the marker to `clean()` as a `DeployLaunch`. Each scan (`DeployProcessScan`) also finds a live process outside the group that is in the deploy's session (its id is the group's), also with a cleared environment, or whose `/proc/<pid>/environ` holds the whole entry `INTAKT_DEPLOY_MARKER=<marker>` between NULs.
 
-Such a process gets `SIGTERM` when the first scan finds it and `SIGKILL` on every round from 1 second on, each to its own pid; the cleanup ends `succeeded` only once a scan finds none left. Right before each signal it reads the pid's status again and signals only a live process with the start time the scan read, so a pid that ended and was reused in between is left alone. A pid reused in the moment between that read and the signal is accepted, because PHP has no pidfd.
+Such a process gets `SIGTERM` when the first scan finds it and `SIGKILL` on every round from 1 second on, each to its own pid; the cleanup ends `succeeded` only once a scan finds none left.
+
+Right before each signal it reads the pid's status again and signals only a live process with the start time the scan read, so a pid that ended and was reused in between is left alone. A pid reused in the moment between that read and the signal is accepted, because PHP has no pidfd.
 
 A process listed before the launch with the same start time, or started before the newest one listed, cannot be the deploy's, and needs no read of the leader, which is reaped before the cleanup starts. Another process whose environment cannot be read keeps the scan going unless it holds none of the user's ids (`/proc/<pid>/status`), so it ends `not_cleaned_up` at the deadline.
 
-A listed process that ended (gone or a zombie) before its read may have forked a child the listing missed, so the scan lists again, up to 10 listings, and reads every listed pid again, because a pid can be reused: a process counts as the same only with the same start time. A process that turns into a zombie or vanishes between its status and environment reads counts as ended too. The scan settles once a listing shows no process that ended since the listing before; a zombie unchanged since then does not hold it. A zombie outside the group and the session that started before the launch cannot be the deploy's and forces no further listing. A process an earlier listing of the scan showed alive keeps that finding for the rest of the scan. A scan still unsettled after 10 listings proves nothing.
+A listed process that ended (gone or a zombie) before its read may have forked a child the listing missed, so the scan lists again, up to 10 listings, and reads every listed pid again, because a pid can be reused: a process counts as the same only with the same start time. A process that turns into a zombie or vanishes between its status and environment reads counts as ended too.
+
+The scan settles once a listing shows no process that ended since the listing before; a zombie unchanged since then does not hold it. A zombie outside the group and the session that started before the launch cannot be the deploy's and forces no further listing. A process an earlier listing of the scan showed alive keeps that finding for the rest of the scan. A scan still unsettled after 10 listings proves nothing.
 
 The documented limit: the scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
 
@@ -278,7 +282,11 @@ For descendants outside the group it covers a marked child in a session of its o
 
 A fake process whose environment cannot be read ends `not_cleaned_up` when started after the launch, `succeeded` when listed before it, started before the newest listed one, or of another user. The zombie's holder starts a session of its own with an empty environment, the documented limit, and is left running.
 
-`DeployProcessScanTest` forces each order on `Fixtures/ScriptedProcessTable`, a table that lets the test change a process right before a listing or a read: a parent that is a zombie by its read with its marked child only in the next listing, and the same when it turns into a zombie between its status and environment reads (both found by the same scan); an ended pid reused by a marked process before the next listing; a process a later listing lacks (kept); an unchanged zombie (settles after 2 listings); one listed before the launch (1 listing); and a new ended process in every listing (unsettled after 10). `DeployGroupCleanupTest` reuses a marked process's pid right before its `SIGTERM` and right before its `SIGKILL` (neither signal reaches the new process), and a marked process that outlasts the deadline ends `not_cleaned_up`.
+`DeployProcessScanTest` forces each order on `Fixtures/ScriptedProcessTable`, a table that lets the test change a process right before a listing or a read: a parent that is a zombie by its read with its marked child only in the next listing, and the same when it turns into a zombie between its status and environment reads (both found by the same scan).
+
+It also covers an ended pid reused by a marked process before the next listing, a process a later listing lacks (kept), an unchanged zombie (settles after 2 listings), one listed before the launch (1 listing) and a new ended process in every listing (unsettled after 10).
+
+`DeployGroupCleanupTest` reuses a marked process's pid right before its `SIGTERM` and right before its `SIGKILL` (neither signal reaches the new process), and a marked process that outlasts the deadline ends `not_cleaned_up`.
 
 ### A long drain is an owner notice
 

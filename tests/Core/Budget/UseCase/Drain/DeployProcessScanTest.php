@@ -34,11 +34,13 @@ final class DeployProcessScanTest extends TestCase
     // The parent is a zombie by its read, as one that forked and exited after the listing; its child is in the next listing only, so a scan that trusts one listing misses it.
     public function testAChildOfAProcessThatEndedAfterTheListingIsFoundByTheSameScan(): void
     {
-        $this->process(4245, 'S', 4245, 500, $this->marked());
+        $this->process(4245, 'S', 500);
+        $this->mark(4245);
         $this->script(function (string $access): void {
             if (str_ends_with($access, '/4245/stat') && !is_dir($this->directory.'/4246')) {
-                $this->process(4246, 'S', 4246, 501, $this->marked());
-                $this->process(4245, 'Z', 4245, 500, '');
+                $this->process(4246, 'S', 501);
+                $this->mark(4246);
+                $this->process(4245, 'Z', 500);
             }
         });
 
@@ -52,10 +54,11 @@ final class DeployProcessScanTest extends TestCase
     // The ended pid is reused by a marked process before the next listing, so a listing that reads only new pids keeps the old ended finding and settles as gone.
     public function testAReusedPidOfAnEndedProcessIsReadAgainAsTheNewProcess(): void
     {
-        $this->process(4245, 'Z', 4245, 500, '');
+        $this->process(4245, 'Z', 500);
         $this->script(function (string $access): void {
             if ('listing' === $access && 2 === $this->listings) {
-                $this->process(4245, 'S', 4245, 600, $this->marked());
+                $this->process(4245, 'S', 600);
+                $this->mark(4245);
             }
         });
 
@@ -65,14 +68,15 @@ final class DeployProcessScanTest extends TestCase
         self::assertFalse($scan->gone);
     }
 
-    // It is alive at its status read and a zombie with an empty environment by its environment read, as the kernel shows a process that forked and exited in between.
+    // The kernel shows a process that forked and exited between its status and environment reads as a zombie with an empty environment, so only the second status read shows it ended.
     public function testAProcessThatEndsBetweenItsStatusAndEnvironmentReadsListsAgainForItsChild(): void
     {
-        $this->process(4245, 'S', 4245, 500, '');
+        $this->process(4245, 'S', 500);
         $this->script(function (string $access): void {
             if (str_ends_with($access, '/4245/environ') && !is_dir($this->directory.'/4246')) {
-                $this->process(4246, 'S', 4246, 501, $this->marked());
-                $this->process(4245, 'Z', 4245, 500, '');
+                $this->process(4246, 'S', 501);
+                $this->mark(4246);
+                $this->process(4245, 'Z', 500);
             }
         });
 
@@ -82,11 +86,12 @@ final class DeployProcessScanTest extends TestCase
         self::assertFalse($scan->gone);
     }
 
-    // A zombie forces a second listing, which lacks the marked process, as a listing the table got wrong would.
+    // The zombie forces a second listing, and that listing lacks the marked process, so the test shows which listing the scan trusts.
     public function testAProcessALaterListingLacksKeepsItsFindingForTheRestOfTheScan(): void
     {
-        $this->process(4245, 'Z', 4245, 500, '');
-        $this->process(4246, 'S', 4246, 501, $this->marked());
+        $this->process(4245, 'Z', 500);
+        $this->process(4246, 'S', 501);
+        $this->mark(4246);
         $this->script(function (string $access): void {
             if ('listing' === $access && 2 === $this->listings) {
                 new Filesystem()->rename($this->directory.'/4246', $this->directory.'/hidden');
@@ -101,7 +106,7 @@ final class DeployProcessScanTest extends TestCase
 
     public function testAZombieUnchangedSinceTheListingBeforeLetsTheScanSettle(): void
     {
-        $this->process(4245, 'Z', 4245, 500, '');
+        $this->process(4245, 'Z', 500);
         $this->script(static function (string $access): void {
         });
 
@@ -111,12 +116,12 @@ final class DeployProcessScanTest extends TestCase
         self::assertSame(2, $this->listings);
     }
 
-    // Each listing shows one more process that ended since the one before, as a host where processes keep ending, so no listing settles.
+    // Each listing shows one more process that ended since the one before, because a host where processes keep ending must not keep the scan listing forever.
     public function testAScanWhoseListingsKeepShowingNewlyEndedProcessesStopsUnsettledAfterTenListings(): void
     {
         $this->script(function (string $access): void {
             if ('listing' === $access) {
-                $this->process(4300 + $this->listings, 'Z', 4300 + $this->listings, 500 + $this->listings, '');
+                $this->process(4300 + $this->listings, 'Z', 500 + $this->listings);
             }
         });
 
@@ -128,7 +133,7 @@ final class DeployProcessScanTest extends TestCase
 
     public function testAZombieListedBeforeTheLaunchForcesNoFurtherListing(): void
     {
-        $this->process(4245, 'Z', 4245, 500, '');
+        $this->process(4245, 'Z', 500);
         $this->script(static function (string $access): void {
         });
 
@@ -147,9 +152,39 @@ final class DeployProcessScanTest extends TestCase
 
     protected function tearDown(): void
     {
-        ScriptedProcessTable::$before = null;
+        ScriptedProcessTable::script(null);
         stream_wrapper_unregister(ScriptedProcessTable::SCHEME);
         new Filesystem()->remove($this->directory);
+    }
+
+    // Each process leads its own group and session, so only its marker can make it the deploy's.
+    private function process(int $pid, string $state, int $startedAt): void
+    {
+        if (!is_dir($this->directory.'/'.$pid)) {
+            mkdir($this->directory.'/'.$pid);
+        }
+
+        file_put_contents($this->directory.'/'.$pid.'/stat', sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $pid, $pid, str_repeat(' 0', 15), $startedAt));
+        file_put_contents($this->directory.'/'.$pid.'/environ', '');
+    }
+
+    private function mark(int $pid): void
+    {
+        file_put_contents($this->directory.'/'.$pid.'/environ', DeployProcesses::MARKER."=marker\0");
+    }
+
+    /**
+     * @param Closure(string): void $then
+     */
+    private function script(Closure $then): void
+    {
+        ScriptedProcessTable::script(function (string $access) use ($then): void {
+            if ('listing' === $access) {
+                ++$this->listings;
+            }
+
+            $then($access);
+        });
     }
 
     /**
@@ -163,34 +198,5 @@ final class DeployProcessScanTest extends TestCase
         );
 
         return $scan->scan(new DeployLaunch(self::GROUP, 'marker', $before));
-    }
-
-    /**
-     * @param Closure(string): void $then
-     */
-    private function script(Closure $then): void
-    {
-        ScriptedProcessTable::$before = function (string $access) use ($then): void {
-            if ('listing' === $access) {
-                ++$this->listings;
-            }
-
-            $then($access);
-        };
-    }
-
-    private function marked(): string
-    {
-        return DeployProcesses::MARKER."=marker\0";
-    }
-
-    private function process(int $pid, string $state, int $group, int $startedAt, string $environment): void
-    {
-        if (!is_dir($this->directory.'/'.$pid)) {
-            mkdir($this->directory.'/'.$pid);
-        }
-
-        file_put_contents($this->directory.'/'.$pid.'/stat', sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $group, $group, str_repeat(' 0', 15), $startedAt));
-        file_put_contents($this->directory.'/'.$pid.'/environ', $environment);
     }
 }
