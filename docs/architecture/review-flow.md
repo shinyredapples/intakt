@@ -350,7 +350,7 @@ A reviewer's later review of a change is shown only the delta from the head it l
 
 `ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
 
-`ReviewerPrompt` then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
+`ReviewerPrompt`, through `ReReviewMessages`, then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
 
 After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line lie outside every hunk of the delta as a P3. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
 
