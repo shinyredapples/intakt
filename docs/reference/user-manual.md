@@ -1313,6 +1313,12 @@ A route a loader of your own (one outside Symfony) returns under an attribute ro
 
 Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes.
 
+Both loads must hold the same routes, with the same path, defaults, requirements, options, host, schemes, methods and condition. Otherwise the gate fails with `cannot judge a collection that changes between loads`, naming the routes that differ. This also holds when a loader returns the same route object or collection again and changes it.
+
+In such a kernel the console has already loaded the routes once before the gate boots the kernel again, so a PHP route file that declares a function or class unguarded fails, and the finding ends with PHP's error, such as `Cannot redeclare function probe_path()` or `Cannot redeclare class ProbePaths`.
+
+For a function, guard it with `function_exists`, use a closure inside the returned configurator, or move the code into a class that Composer autoloads. For a class declared in the route file, guard it with `class_exists`, or move it to its own file that Composer autoloads.
+
 A config route that first load serves under a name that ends with an attribute route's name, such as one under a `name_prefix` only that load applies, fails with `may replace an attribute route whose final name the gate cannot tell`, also when the later load registers the same route again. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
@@ -1323,7 +1329,7 @@ A tag without a `command`, or with `command: null`, takes the attribute's name. 
 
 Commands of hidden services (an ID starting with a dot) are judged too. The gate fails when the console does not boot, prints no JSON, or lists a command without its class and tags.
 
-A failure names the exit code when the console exited with a nonzero one; no text the console printed is repeated, since it may hold a configuration value. Run `php bin/console debug:container --tag=console.command --show-hidden --env=prod` (and once without `--show-hidden`) to see the commands.
+A failure names the exit code when the console exited with a nonzero one; no text the console printed is repeated, since it may hold a configuration value, except PHP's error for a function or class declared twice. Run `php bin/console debug:container --tag=console.command --show-hidden --env=prod` (and once without `--show-hidden`) to see the commands.
 
 ## When `bin/check` reports an event subscriber
 

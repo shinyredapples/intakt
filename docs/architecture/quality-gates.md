@@ -501,7 +501,35 @@ The plain run also lists the routes the router serves, so no other console boots
 
 The hook boots the kernel untouched (it never calls `preBoot()`). When the router is Symfony's own or the routing component's `Router`, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes.
 
-When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. Only then does it load twice, so a PHP route file that declares a function or class fails that second load, and the gate fails with its read error (a known limit).
+When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. The gate then judges the boot's collection by what the reload recorded, so the two must be the same collection (below).
+
+The hook reads the values of the boot's routes before the reload, through one extra call to the boot's collection's `all()` (collection code that counts its calls sees it).
+
+It reads the reload's routes and their values right after the reload, before any further call on the boot's collection (its resources or its routes), so a route object or a collection that a loader returns again and changes on the reload, or that the boot's collection changes back on such a call, still counts as changed.
+
+Only then does a PHP route file load more than once in the hooked run. The console's own kernel already loaded the routes when it booted, so the gate's own `boot()` of the kernel is the second load.
+
+A route file that declares a function or class unguarded fails there, before the reload, and the gate fails with the read error, the exit code (255) and PHP's own error line, such as `Cannot redeclare function probe_path()` or `Cannot redeclare class ProbePaths` (an accepted limit: avoiding the second load would need `preBoot()`).
+
+To keep such a route file, guard the function with `if (!function_exists('probe_path')) { ... }`, use a closure inside the returned configurator, or move the function into a class that Composer autoloads. Guard a class the file declares with `class_exists`, or move it to a file that Composer autoloads.
+
+`BootedConsole::answerAtShutdown()` never repeats what the hooked console prints on either output, since the change's code may print anything there, also text shaped like PHP's error.
+
+Instead it prepends a recorder (`BootedConsole::RECORD_FATAL_ERROR`) in front of the hook: an output buffer whose handler runs when PHP flushes it at the end of the run. PHP still does that after a fatal error in a shutdown function, unlike the later shutdown functions. The handler writes the message of `error_get_last()` to a file of its own, only for a fatal error type PHP raises (`E_ERROR`, `E_COMPILE_ERROR`, `E_CORE_ERROR`), never one a script triggers.
+
+Of that message the finding repeats only a `Cannot redeclare ...` or `Cannot declare ..., because the name is already in use` error that starts it (an uncaught exception's message starts with `Uncaught`), cut before the path PHP adds, so it names nothing but the declared name, with its method for a method a class declares twice (`Cannot redeclare ProbeTwice::path()`). Any other failure is named by its exit code alone.
+
+Each load compares the boot's collection with the reload, when the boot loaded one (decision 2 of 2026-12-06 on issue #4431). Both must hold the same route names, and each route the same path, defaults, requirements, options, host, schemes, methods and condition. Order and priority are not compared here; the replacement check below compares the priority.
+
+The values are read from the arrays the calls main makes already returned, as `Route` stores them (through reflection, so no getter of a route subclass runs), before any lookup or compile can change them. They are compared like the digest below compares them, with the controller as the listing shows it.
+
+Any difference fails the gate, with one finding that names every differing route (in the boot's order, then the reload's):
+
+```
+Routes "x", "y" differ between the load the kernel's boot made and the one the gate made again, so the gate cannot judge a collection that changes between loads: register the same routes, with the same values, on every load.
+```
+
+The answer's `changed` list carries those names, and `Routing\RouteLoads::merged()` joins the lists of both loads into that one finding.
 
 The gate runs this hook twice, in a plain load and a following load (the hook's second name, `plain` or `follow`). The plain load records the routes and checks them by recorded name alone, as the gate did before final names.
 
@@ -515,7 +543,7 @@ Only the following load adds the aliases (below) and first swaps every route for
 
 That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks it) is an intended exception to the rule against magic methods (`intakt.noMagicMethod`): no named method can see a copy.
 
-Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
+Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost`, `unobserved` and `changed` answers of both loads count.
 
 Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
 
@@ -654,14 +682,15 @@ These fail the gate:
 
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a console that does not boot, named by its exit code alone;
-- output that is no JSON route, service or command list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
+- output that is no JSON route, service or command list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console, except PHP's error for a name declared twice in a hooked run, above);
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service;
 - a service list without a `kernel` class, since the routes are listed in a run that boots that class;
-- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or one that writes no `classes` list or no `routes` object;
+- an attribute run that fails, named by its exit code (nothing else the console printed in that run is repeated, as the change's code may write a configuration value to the error output; only PHP's error for a function or class declared twice follows the code), or one that writes no `classes` list or no `routes` object;
+- a boot and a reload that load different routes, with the finding above;
 - a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
 - a run whose reload holds aliases that resolve in a circle at a name the boot's first load held, since Symfony refuses such an alias when the hook looks up each of those names, as the check by recorded name does (named by the exit code);
 - a collection that answers a lookup with a config route, as a replacement: the route each lookup returns is judged as well, and each name is decided right after its own lookup, so a later lookup or priority read that changes the route, also through a PHP reference among its values, changes no verdict;
-- a run that answers the imported classes without a valid route listing, exactly one SHA-256 digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere` or an `unobserved` list.
+- a run that answers the imported classes without a valid route listing, exactly one SHA-256 digest of the loaded routes, or an `unnamed`, a `replaced`, a `lost`, a `lostAnywhere`, an `unobserved` or a `changed` list.
 
 Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
 
@@ -680,7 +709,12 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - rejected as a replacement: a YAML or PHP config route under an attribute route's name that changes only a default, one that repeats the attribute exactly, one with a vendor controller, one at the attribute's bare path that replaces a route of a `prefix` import, and a vendor route a loader outside Symfony returns under an attribute route's name;
-- rejected as a replacement: YAML routes that name no controller under both attribute route names, and, with the first-load kernel below, one that names no controller only the first load registers;
+- rejected as a replacement: YAML routes that name no controller under both attribute route names, and, with the first-load kernel below, one that names no controller only the first load registers (also as changing between loads);
+- with a kernel whose `boot()` loads the routes and imports `config/first-load/` on that load and `config/reload/` on every later one: rejected as changing between loads, a route of its own name only the first load registers, two names each load registers one of, and a route whose path, defaults, requirements, options, host, schemes, methods or condition alone differ; passing, the same routes in another order (`RegistrationGateTest`);
+- with a kernel whose `boot()` loads the routes: failing with PHP's error line and no path, a PHP route file that declares a function or a class unguarded; passing, one that guards its function with `function_exists`; rejected as changing between loads, a route whose controller and another default are one PHP reference and whose value differs between the loads, so the comparison never writes through that reference, and not rejected when the value is the same (`RegistrationGateTest`);
+- with a kernel whose `boot()` loads the routes, rejected as changing between loads: a route object the reload changes and returns again, and a collection the kernel keeps and the reload fills with a changed route, and a shared route the boot's collection changes back when its routes or its resources are read after the reload (`RegistrationGateTest`);
+- failing with `Cannot redeclare ProbeTwice::path()`, a hooked console that loads a class declaring a method twice (`RegistrationGateTest`);
+- failing by its exit code alone, with nothing it printed repeated: a hooked console that prints a redeclaration-shaped line on both outputs, and one that dies on an uncaught exception whose message is one (`RegistrationGateTest`);
 - rejected as a replacement, under the final name: a vendor route at the prefixed name of a `name_prefix` import, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` or a localized `prefix` encloses, beside a bare import, and a replacement under an import whose defaults set `_canonical_route`;
 - rejected as a replacement: a vendor route at the name of an attribute route still served under a second name (also with a `_canonical_route` the attribute or import defaults set), and a route at a displaced route's prefixed name while a sibling is served under a second name;
 - rejected as lost: a config route whose name ends with that of an attribute route a loader outside Symfony copied into a collection of its own, also a vendor route over a prefixed clone the loader adds beside the intact import (the clones themselves are lost as well, also with no config route), and a vendor route over the only copy of a route a loader re-keyed keeping its aliases;
@@ -693,13 +727,13 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected as lost anywhere: a route over a clone a PHP route file made under an unrelated name beside the intact original, and a route over the only copy of a route moved to an unrelated name while a second class declares the route's loaded name;
 - rejected as differing: a route whose `_locale` host requirement alone differs, also when a loader compiled it before the requirement was removed, floats that differ only below a lowered `serialize_precision`, and a resource (also the same one in both loads), and references that differ only in which value their first occurrence holds; failing: an answer whose digest list a route file emptied, and reloaded aliases in a circle at the names of routes only the boot's first load registers;
 - rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader` (also when YAML routes with no controller replace every one of them, which the unobserved class alone refuses), those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource, and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
-- with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
+- with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller (each but the priority also as changing between loads), and an exact repeat the reload registers again;
 - with the routing component's router and a kernel whose `boot()` loads the routes: rejected as a replacement, a config route a collection's lookup returns in place of the attribute route its listing holds; rejected as unverified, a locale path in one collection every load shares, which compiling would turn into the attribute's path;
 - with that kernel: rejected as lost, routes without a controller that replace both routes inside a nested import a `namePrefix('p_')` only the first load applies (`RegistrationGateLookupOrderTest`, like the next two items);
 - with the routing component's router and that kernel: rejected as a replacement, a first-load replacement a later lookup, a priority read of an unrelated route, a write through a referenced default or a read of the aliases would make equal to the attribute route, also when an unrecorded name looks up the attribute route, and one a priority read only the final-name checks make removes from the collection;
 - with the routing component's router, without that kernel: rejected as unnamed, a closure controller a read of the aliases turns into a name; rejected as main rejects it, a route whose `getMethods()` rewrites its `/{_controller}` path, and a controller pair whose reference a read of the aliases rewrites;
 - without that kernel: rejected as unverified, a route config adds from a localized route's compiled copy, listed with the compiled path;
-- with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
+- with that kernel: rejected as unnamed and as changing between loads, one only the first load registers with an object controller; rejected as a replacement and as changing between loads, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
 - with that kernel: rejected as lost, routes without a controller that both loads add after the imports under the `p_` names of a `namePrefix('p_')` only the first load applies to the bare import, or of a prefixed import only the first load adds beside it;
 - passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces, and a vendor route of a loader outside Symfony under a name of its own;
 - rejected as lost anywhere (failing closed): a vendor route `legacy_probe_show_probe` beside a second bare import of the same class, and a route without a controller at `show` over the copy of `probe_show_probe` a second import of the same class moved there, beside the intact first import; rejected as lost anywhere: a route without a controller at the prefixed name of a route whose marked alias config renamed onto the name a second import of the same class serves (`RegistrationGateTrackedPlacesTest`);
@@ -707,7 +741,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - passing: an attribute route that declares `_canonical_route: null`; no replacement finding for a `name_prefix` import beside a bare one;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
-- passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
+- passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment, while the boot loads no routes;
 - passing, with only the two `debug:router --help` runs of the hook: a route that names no controller in a tree without attribute imports;
 - passing, behind the routing component's router in a tree without attribute imports: a route whose other default is an array that holds itself (Symfony's own router and its `debug:router` listing walk every default, so there the console fails and the gate fails closed);
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
@@ -732,7 +766,7 @@ Command service "x" of <Class> is tagged console.command with the command "n", w
 Command service "x" of <Class> is tagged console.command with a command name that is not a string (int). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.
 ```
 
-A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
+A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code (followed only by PHP's error for a name declared twice, as for routes), and one that writes no answer or no attribute names fails it with a fixed message.
 
 Tests in `tests/Gates/RegistrationGateCommandsTest.php`, on the fixture's real command listings:
 

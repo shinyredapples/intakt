@@ -401,7 +401,7 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
             return new \Symfony\Component\Routing\RouteCollection();
             PHP);
 
-        self::assertSame([self::UNREADABLE.'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route, of attribute loads the gate did not watch or of exactly one digest of the loaded routes'], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::UNREADABLE.'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route, of attribute loads the gate did not watch, of routes that changed between loads or of exactly one digest of the loaded routes'], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     private function sandboxCopyingAnImportUnderAPrefix(): Sandbox

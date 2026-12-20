@@ -94,7 +94,188 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.yaml', 'glob');\n        }\n");
         $sandbox->write('config/first-load/probe.yaml', "probe_show_probe:\n    path: /probe\n");
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteOfItsOwnNameThatOnlyTheBootsFirstLoadRegistersFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadDifferentRoutesWhileBooting($sandbox);
+        $sandbox->write('config/first-load/probe.yaml', "probe_extra:\n    path: /extra\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_extra"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    #[DataProvider('routesThatChangeBetweenLoads')]
+    public function testARouteThatChangesBetweenTheBootsLoadAndTheReloadFailsTheGate(string $firstLoad, string $reload, string $names): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadDifferentRoutesWhileBooting($sandbox);
+        $sandbox->write('config/first-load/probe.yaml', $firstLoad);
+        $sandbox->write('config/reload/probe.yaml', $reload);
+
+        self::assertSame([sprintf(self::CHANGED, $names)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function routesThatChangeBetweenLoads(): iterable
+    {
+        $route = static fn (string $values): string => "probe_extra:\n    path: /extra/{id}\n".$values;
+
+        yield 'its name' => ["probe_boot:\n    path: /extra\n", "probe_reload:\n    path: /extra\n", '"probe_boot", "probe_reload"'];
+        yield 'its path' => [$route(''), "probe_extra:\n    path: /other/{id}\n", '"probe_extra"'];
+        yield 'its defaults' => [$route("    defaults: {page: 1}\n"), $route("    defaults: {page: 2}\n"), '"probe_extra"'];
+        yield 'its requirements' => [$route("    requirements: {id: '\\d+'}\n"), $route("    requirements: {id: '\\w+'}\n"), '"probe_extra"'];
+        yield 'its options' => [$route("    options: {probe: first}\n"), $route("    options: {probe: second}\n"), '"probe_extra"'];
+        yield 'its host' => [$route("    host: first.localhost\n"), $route("    host: second.localhost\n"), '"probe_extra"'];
+        yield 'its schemes' => [$route("    schemes: [http]\n"), $route("    schemes: [https]\n"), '"probe_extra"'];
+        yield 'its methods' => [$route("    methods: [GET]\n"), $route("    methods: [POST]\n"), '"probe_extra"'];
+        yield 'its condition' => [$route("    condition: 'request.isSecure()'\n"), $route("    condition: '!request.isSecure()'\n"), '"probe_extra"'];
+    }
+
+    public function testRoutesTheBootsLoadAndTheReloadRegisterEquallyInAnotherOrderPassTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadDifferentRoutesWhileBooting($sandbox);
+        $sandbox->write('config/first-load/probe.yaml', "probe_first:\n    path: /first\nprobe_second:\n    path: /second\n    methods: [GET]\n");
+        $sandbox->write('config/reload/probe.yaml', "probe_second:\n    path: /second\n    methods: [GET]\nprobe_first:\n    path: /first\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    #[DataProvider('declarationsARouteFileRepeats')]
+    public function testARouteFileWhoseDeclarationTheBootAlreadyLoadedFailsTheGateWithPhpsErrorLine(string $declaration, string $path, string $error): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', "<?php\n".$declaration."\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_declared', ".$path.");\n};\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255: '.$error, $run->findingsOf('registration'));
+        self::assertStringNotContainsString($sandbox->root, $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function declarationsARouteFileRepeats(): iterable
+    {
+        yield 'a function' => ["function probe_path(): string\n{\n    return '/declared';\n}", 'probe_path()', 'Cannot redeclare function probe_path()'];
+        yield 'a class' => ["final class ProbePaths\n{\n    public const string PATH = '/declared';\n}", 'ProbePaths::PATH', 'Cannot redeclare class ProbePaths'];
+    }
+
+    public function testARouteFileThatGuardsItsFunctionPassesTheGateWhenTheBootAlreadyLoadedIt(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', "<?php\nif (!function_exists('probe_path')) {\n    function probe_path(): string\n    {\n        return '/declared';\n    }\n}\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_declared', probe_path());\n};\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because a class that declares a method twice fails every console that loads it, only the hooked run loads it here, as only that run records PHP's error.
+    public function testAHookedConsoleThatLoadsAClassDeclaringAMethodTwiceFailsTheGateNamingTheMethod(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('twice.php', "<?php\nfinal class ProbeTwice\n{\n    public function path(): void\n    {\n    }\n\n    public function path(): void\n    {\n    }\n}\n");
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "if ('' !== ini_get('auto_prepend_file')) {\n    require dirname(__DIR__).'/twice.php';\n}\n\$input = new ArgvInput();");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255: Cannot redeclare ProbeTwice::path()', $run->findingsOf('registration'));
+        self::assertStringNotContainsString($sandbox->root, $run->findingsOf('registration'));
+    }
+
+    #[DataProvider('outputsThatResembleARedeclaration')]
+    public function testAHookedConsoleThatOnlyPrintsARedeclarationFailsTheGateWithoutRepeatingIt(string $failure): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "if ('' !== ini_get('auto_prepend_file')) {\n    ".$failure."\n}\n\$input = new ArgvInput();");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture_sensitive_value', $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function outputsThatResembleARedeclaration(): iterable
+    {
+        $message = 'PHP Fatal error:  Cannot redeclare function fixture_sensitive_value() in console on line 1';
+
+        yield 'on both outputs' => ["fwrite(STDERR, '".$message."'.PHP_EOL);\n    echo '".$message."', PHP_EOL;\n    exit(255);"];
+        yield 'as the message of an uncaught exception' => ["throw new \\RuntimeException('Cannot redeclare function fixture_sensitive_value()');"];
+    }
+
+    public function testDefaultsThatShareTheControllersReferenceStillCountWhenTheyDifferBetweenLoads(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', $this->sharedControllerRoute('$GLOBALS[\'probe_loads\']'));
+
+        self::assertContains(sprintf(self::CHANGED, '"probe_shared"'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testDefaultsThatShareTheControllersReferenceAndMatchBetweenLoadsAreNotReportedAsChanged(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', $this->sharedControllerRoute('1'));
+
+        self::assertNotContains(sprintf(self::CHANGED, '"probe_shared"'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because the console's own kernel loads the routes before the gate's kernel boots, the methods alternate with each load, so the boot's load and the reload always differ.
+    public function testARouteObjectTheReloadChangesAndReturnsAgainFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.php', "<?php\n\$GLOBALS['probe_loads'] = (\$GLOBALS['probe_loads'] ?? 0) + 1;\n\$GLOBALS['probe_route'] ??= new \\Symfony\\Component\\Routing\\Route('/shared');\n\$GLOBALS['probe_route']->setMethods(1 === \$GLOBALS['probe_loads'] % 2 ? ['GET'] : ['POST']);\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', \$GLOBALS['probe_route']);\n\nreturn \$collection;\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_shared"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testACollectionTheReloadFillsAgainFailsTheGateWhenItsRoutesChange(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, "    use MicroKernelTrait;\n", "    use MicroKernelTrait {\n        loadRoutes as private loadOwnRoutes;\n    }\n\n    private ?\\Symfony\\Component\\Routing\\RouteCollection \$kept = null;\n\n    public function loadRoutes(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\RouteCollection\n    {\n        \$this->kept ??= new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$this->kept->addCollection(\$this->loadOwnRoutes(\$loader));\n\n        return \$this->kept;\n    }\n");
+        $sandbox->write('config/routes/probe.php', "<?php\n\$GLOBALS['probe_loads'] = (\$GLOBALS['probe_loads'] ?? 0) + 1;\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', new \\Symfony\\Component\\Routing\\Route('/shared', methods: 1 === \$GLOBALS['probe_loads'] % 2 ? ['GET'] : ['POST']));\n\nreturn \$collection;\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_shared"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because a kernel's first load returns GET and a collection that restores GET whenever it is read, while its reload sets the shared route to POST, the boot's read after the reload would turn the reload's route back into the boot's.
+    public function testARouteTheBootsCollectionRestoresWhenReadAfterTheReloadFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, "    use MicroKernelTrait;\n", "    use MicroKernelTrait {\n        loadRoutes as private loadOwnRoutes;\n    }\n\n    private int \$routeLoads = 0;\n\n    public function loadRoutes(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\RouteCollection\n    {\n        \$collection = new class extends \\Symfony\\Component\\Routing\\RouteCollection {\n            public bool \$restores = false;\n\n            public function all(): array\n            {\n                if (\$this->restores && isset(\$GLOBALS['probe_route'])) {\n                    \$GLOBALS['probe_route']->setMethods(['GET']);\n                }\n\n                return parent::all();\n            }\n        };\n        \$GLOBALS['probe_reload'] = 0 < \$this->routeLoads;\n        \$collection->restores = 0 === \$this->routeLoads++;\n        \$collection->addCollection(\$this->loadOwnRoutes(\$loader));\n\n        return \$collection;\n    }\n");
+        $sandbox->write('config/routes/probe.php', "<?php\n\$GLOBALS['probe_route'] ??= new \\Symfony\\Component\\Routing\\Route('/shared');\n\$GLOBALS['probe_route']->setMethods(\$GLOBALS['probe_reload'] ? ['POST'] : ['GET']);\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', \$GLOBALS['probe_route']);\n\nreturn \$collection;\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_shared"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    // Because the boot's collection is asked for its resources before its routes, a collection that restores GET when its resources are read would turn the reload's route back into the boot's before the reload is read.
+    public function testARouteTheBootsCollectionRestoresWhenItsResourcesAreReadAfterTheReloadFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, "    use MicroKernelTrait;\n", "    use MicroKernelTrait {\n        loadRoutes as private loadOwnRoutes;\n    }\n\n    private int \$routeLoads = 0;\n\n    public function loadRoutes(\\Symfony\\Component\\Config\\Loader\\LoaderInterface \$loader): \\Symfony\\Component\\Routing\\RouteCollection\n    {\n        \$collection = new class extends \\Symfony\\Component\\Routing\\RouteCollection {\n            public bool \$restores = false;\n\n            public function getResources(): array\n            {\n                if (\$this->restores && isset(\$GLOBALS['probe_route'])) {\n                    \$GLOBALS['probe_route']->setMethods(['GET']);\n                }\n\n                return parent::getResources();\n            }\n        };\n        \$GLOBALS['probe_reload'] = 0 < \$this->routeLoads;\n        \$collection->restores = 0 === \$this->routeLoads++;\n        \$collection->addCollection(\$this->loadOwnRoutes(\$loader));\n\n        return \$collection;\n    }\n");
+        $sandbox->write('config/routes/probe.php', "<?php\n\$GLOBALS['probe_route'] ??= new \\Symfony\\Component\\Routing\\Route('/shared');\n\$GLOBALS['probe_route']->setMethods(\$GLOBALS['probe_reload'] ? ['POST'] : ['GET']);\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', \$GLOBALS['probe_route']);\n\nreturn \$collection;\n");
+
+        self::assertSame([sprintf(self::CHANGED, '"probe_shared"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testRoutesThatNameNoControllerAreListedAndCheckedInTheTwoRunsThatReadTheImports(): void
@@ -258,5 +439,24 @@ final class RegistrationGateTest extends RegistrationGateTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('bin/console not found', $run->findingsOf('registration'));
+    }
+
+    private function loadRoutesWhileBooting(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+    }
+
+    // Because Route copies the defaults it is given, only a closure bound to the route can make its controller and another default one PHP reference; the value counts the loads, so the boot's load and the reload differ when it is the count.
+    private function sharedControllerRoute(string $value): string
+    {
+        return "<?php\n\$GLOBALS['probe_loads'] = (\$GLOBALS['probe_loads'] ?? 0) + 1;\n\$shared = [".$value.", 'not', 'a pair'];\n\$route = new \\Symfony\\Component\\Routing\\Route('/shared');\n(function () use (&\$shared): void {\n    \$this->defaults = ['_controller' => &\$shared, 'page' => &\$shared];\n})->call(\$route);\n\$collection = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$collection->add('probe_shared', \$route);\n\nreturn \$collection;\n";
+    }
+
+    private function loadDifferentRoutesWhileBooting(Sandbox $sandbox): void
+    {
+        $this->loadRoutesWhileBooting($sandbox);
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "'glob');\n", "'glob');\n        \$routes->import(__DIR__.'/../config/'.(\$this->routesLoaded ? 'reload' : 'first-load').'/*.yaml', 'glob');\n");
+        $sandbox->write('config/first-load/none.yaml', "# Because the glob import needs a file to match.\n");
+        $sandbox->write('config/reload/none.yaml', "# Because the glob import needs a file to match.\n");
     }
 }
