@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Doctrine\DBAL\Connection;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewTools;
@@ -97,7 +98,7 @@ $vendor = static function () use ($projects, $now, $root, $model, $container, $s
     return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, $cooldowns, new NullLogger(), $clock), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, $clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $clock, $servers);
 };
 
-// Two files, the second named only past the prompt's 100000-byte ceiling.
+// Two files, the second named only past the prompt's 100000-byte ceiling, so a reviewer that reads only what the prompt shows misses it.
 $first = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n@@ -1 +1,9001 @@\n-<?php echo 0;\n+<?php echo 1;\n".str_repeat("+// filler line\n", 9_000);
 $diff = $first."diff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n@@ -1 +1 @@\n-<?php echo 0;\n+<?php echo 2;\n";
 echo 'diff: '.strlen($diff).' bytes, changed files src/a.php and src/b.php'.PHP_EOL;
@@ -121,17 +122,19 @@ foreach ($cases as $name => $recording) {
     }
 
     echo $name.PHP_EOL;
-    $rows = $container->get('doctrine')->getConnection()->fetchAllAssociative('SELECT state, verdict, failure FROM round_reviewer WHERE round_id = ? ORDER BY role_name', [Uuid::fromString($roundId)->toBinary()]);
+    $connection = $container->get('doctrine')->getConnection();
+    assert($connection instanceof Connection);
+    $rows = $connection->fetchAllAssociative('SELECT state, verdict, failure FROM round_reviewer WHERE round_id = ? ORDER BY role_name', [Uuid::fromString($roundId)->toBinary()]);
     foreach ($rows as $row) {
-        if (null === $row['verdict']) {
-            echo '  reviewer state: '.$row['state'].', failure: '.json_encode($row['failure']).PHP_EOL;
+        if (!is_string($row['verdict'])) {
+            echo '  reviewer state: '.json_encode($row['state']).', failure: '.json_encode($row['failure']).PHP_EOL;
 
             continue;
         }
 
-        $verdict = json_decode((string) $row['verdict'], true, 32, JSON_THROW_ON_ERROR);
+        $verdict = json_decode($row['verdict'], true, 32, JSON_THROW_ON_ERROR);
         assert(is_array($verdict) && is_array($verdict['findings']));
-        echo '  reviewer state: '.$row['state'].', verdict: '.json_encode($verdict['verdict']).', finding ids: '.json_encode(array_column($verdict['findings'], 'id')).PHP_EOL;
+        echo '  reviewer state: '.json_encode($row['state']).', verdict: '.json_encode($verdict['verdict']).', finding ids: '.json_encode(array_column($verdict['findings'], 'id')).PHP_EOL;
     }
 }
 
