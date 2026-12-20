@@ -143,7 +143,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
     {
         $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n".$change);
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     /**
@@ -163,15 +163,16 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertCount(1, $findings);
+        self::assertCount(2, $findings);
         self::assertStringStartsWith('Route "probe_show_probe" is served by a closure, an object of an anonymous class, one set at run time or a controller that names no class and method', $findings[0]);
+        self::assertSame(sprintf(self::CHANGED, '"probe_show_probe"'), $findings[1]);
     }
 
     public function testAConfigRouteOnlyTheBootsFirstLoadRegistersWithAVendorControllerFailsTheGate(): void
     {
         $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testAnExactRepeatOfAnAttributeRouteOnlyTheBootsFirstLoadRegistersPassesTheGate(): void
@@ -203,7 +204,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "        if (!\$this->routesLoaded) {\n", "        if (\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/later-load/*.yaml', 'glob');\n        }\n        if (!\$this->routesLoaded) {\n");
         $sandbox->write('config/later-load/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults: {source: config}\n");
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testAPrefixOnlyTheBootsFirstLoadAppliesCannotHideEqualConfigRoutesThatReplaceItsAttributeRoutes(): void
