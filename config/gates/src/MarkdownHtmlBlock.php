@@ -45,15 +45,6 @@ final readonly class MarkdownHtmlBlock
         return $this->isOpen() && ('' === trim($line) || strspn($line, ' ') >= $this->column);
     }
 
-    // Because up to three spaces before a block outside a list item are no container, such a block also holds the unindented lines after it.
-    /**
-     * @param array<array-key, string> $opening
-     */
-    private static function columnOf(array $opening): int
-    {
-        return '' === ($opening[2] ?? '') ? 0 : strlen($opening[1]);
-    }
-
     public function after(string $line): self
     {
         if (!$this->holds($line)) {
@@ -64,6 +55,15 @@ final readonly class MarkdownHtmlBlock
         $closes = MarkdownHtmlKind::Comment === $this->kind ? str_contains($line, self::COMMENT_CLOSING) : '' === trim($line);
 
         return $closes ? self::outside() : $this;
+    }
+
+    // Because up to three spaces before a block outside a list item are no container, such a block also holds the unindented lines after it.
+    /**
+     * @param array<array-key, string> $opening
+     */
+    private static function columnOf(array $opening): int
+    {
+        return '' === ($opening[2] ?? '') ? 0 : strlen($opening[1]);
     }
 
     private function opened(string $line): self
