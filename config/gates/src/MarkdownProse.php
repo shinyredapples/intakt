@@ -131,7 +131,7 @@ final readonly class MarkdownProse
         return [$position, MarkdownLineKind::Code === $position->kind ? MarkdownHtmlBlock::outside() : MarkdownHtmlBlock::outside()->after($line)];
     }
 
-    // Because GFM opens a table only at a header row followed by a delimiter row with as many cells, and then reads every line up to a blank line as a row of its own, even one without "|", no code span spans two of them; a "|" outside a table is text.
+    // Because GFM opens a table only at a header row followed by a delimiter row with as many cells, and then reads every line up to a blank line or the start of another block (a heading, a thematic break, a list item) as a row of its own, even one without "|", no code span spans two of them; a "|" outside a table is text.
     /**
      * @param array<int, string> $lines
      *
@@ -146,7 +146,7 @@ final readonly class MarkdownProse
         foreach ($numbers as $index => $number) {
             $line = $lines[$number];
             $next = $numbers[$index + 1] ?? null;
-            $inTable = '' !== trim($line) && ($inTable || (null !== $next && $this->opensATable($line, $lines[$next])));
+            $inTable = ($inTable && !$this->startsABlock($line)) || (null !== $next && $this->opensATable($line, $lines[$next]));
             $rows[$number] = $inTable;
         }
 
@@ -159,6 +159,10 @@ final readonly class MarkdownProse
         if (!str_contains($delimiter, '|')) {
             return false;
         }
+
+        // The list marker belongs to the item, not to the table, so both rows are read at the item's content column.
+        $header = (string) preg_replace(MarkdownLineKinds::LIST_ITEM, '', $header, 1);
+        $delimiter = ltrim($delimiter, " \t");
 
         $matches = preg_match(self::DELIMITER_ROW, $delimiter);
         $headerCells = $this->cellCount($header);

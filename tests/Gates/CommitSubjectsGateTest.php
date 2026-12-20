@@ -231,6 +231,8 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'a code span after an autolink holding a backtick' => ['fix: <https://example.org/a`b> `owner/repo#12`'];
         yield 'a code span after an HTML tag holding a backtick' => ['fix: <span title="a`b"> `owner/repo#12` </span>'];
         yield 'a code span after a code span holding a pipe outside a table' => ['fix: `a|b` `owner/repo#12`'];
+        yield 'a code span after a heading that ends a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n## Notes\n`a|b owner/repo#12`"];
+        yield 'a code span in a table inside a list item' => ["fix: round half up\n\n- | a | `owner/repo#12` |\n  |---|---|"];
         yield 'a code span after a processing instruction holding a backtick' => ['fix: <?a`b?> `owner/repo#12`'];
         yield 'a code span across pipes whose delimiter row has fewer cells' => ["fix: round half up\n\n| a | `b |\n|---|\n| symfony/ai#12 | `c |"];
     }
@@ -291,6 +293,10 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after a code span holding a pipe outside a table' => ['fix: `a|b` symfony/ai#12 and `more`'];
         yield 'after an autolink holding a pipe outside a table' => ['fix: <urn:a|b`c> symfony/ai#12 and `more`'];
         yield 'after an HTML attribute holding a pipe outside a table' => ['fix: <span title="a|b`c"></span> symfony/ai#12 and `more`'];
+        yield 'in a table inside a list item' => ["fix: round half up\n\n- | a | `b |\n  |---|---|\n  | symfony/ai#12 | `c |"];
+        yield 'in a table inside a numbered item' => ["fix: round half up\n\n10. | a | `b |\n    |---|---|\n    | symfony/ai#12 | `c |"];
+        yield 'in a table inside an item with a parenthesis' => ["fix: round half up\n\n1234) | a | `b |\n      |---|---|\n      | symfony/ai#12 | `c |"];
+        yield 'after a heading that ends a table' => ["fix: notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n## Notes\n`a|b` symfony/ai#12 and `more`"];
     }
 
     #[DataProvider('referencesSharingATokenWithAnAddress')]
