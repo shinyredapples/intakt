@@ -7,10 +7,8 @@ namespace Intakt\Core\Review\Infrastructure;
 use Closure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
-use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\CheckoutReads;
 use Intakt\Core\Review\Contract\ReadAnswer;
-use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
@@ -18,6 +16,7 @@ use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
+use Intakt\Core\Review\Infrastructure\Repository\ReadFile;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
 use Symfony\AI\Agent\Agent;
@@ -51,7 +50,6 @@ final readonly class ReviewerAgent implements Reviewer
         private ReviewerRuns $runs,
         // Defaulted, because the checks have no state or settings to wire.
         private OpenFindingIds $ids = new OpenFindingIds(),
-        private DiffPaths $paths = new DiffPaths(),
     ) {
     }
 
@@ -80,7 +78,7 @@ final readonly class ReviewerAgent implements Reviewer
         $this->ids->refuseClaimedFailureIds($verdict);
 
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
-        $cut = $this->stillCut($request->brief, $fenced, $platform);
+        $cut = $this->stillCut($request, $fenced, $platform);
 
         // Plain code refuses it, because the note asking the reviewer to read the rest is only prompt text, and a steered or lazy reviewer could approve code it never saw.
         if ($cut && $counted->mayCountAsApproval()) {
@@ -134,16 +132,21 @@ final readonly class ReviewerAgent implements Reviewer
     }
 
     // A cut diff stops counting as cut only when the CLI's own events show every file it changes that the head holds read through this call's checkout; a cut task or tool answer stays cut, because no read shows what was left out of it.
-    private function stillCut(ReviewBrief $brief, FencedToolbox $fenced, PlatformInterface $platform): bool
+    private function stillCut(ReviewRequest $request, FencedToolbox $fenced, PlatformInterface $platform): bool
     {
-        return $fenced->cutAnAnswer() || ($this->prompt->cutsInputOf($brief) && !$this->readTheCutDiffFileByFile($brief, $platform));
+        return $fenced->cutAnAnswer() || ($this->prompt->cutsInputOf($request->brief) && !$this->readTheCutDiffFileByFile($request, $platform));
     }
 
-    private function readTheCutDiffFileByFile(ReviewBrief $brief, PlatformInterface $platform): bool
+    // Each file only when one read answers it whole, because the review server cuts the answer for a larger one, and a read of part of a file showed the reviewer part of the change.
+    private function readTheCutDiffFileByFile(ReviewRequest $request, PlatformInterface $platform): bool
     {
-        return !$this->prompt->cutsTheTaskOf($brief)
+        $files = $this->prompt->changedFilesAtHeadOf($request->brief);
+        $reader = new ReadFile($request->checkout);
+
+        return !$this->prompt->cutsTheTaskOf($request->brief)
             && $platform instanceof CheckoutReads
-            && $platform->readEveryFileOf(new Paths(...$this->paths->atHead($brief->change->diff)));
+            && $platform->readEveryFileOf($files)
+            && array_all([...$files], $reader->answersWhole(...));
     }
 
     private function answerOf(ExecutionInterface $execution, ReviewerConversation $reviewer): Verdict

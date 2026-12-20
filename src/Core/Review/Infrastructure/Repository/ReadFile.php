@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure\Repository;
 
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\PathNotInCheckout;
+use Intakt\Core\Review\Contract\PathOutsideCheckout;
 use Intakt\Core\Review\Contract\ReviewTool;
 use Intakt\Plugin\Forge\Contract\FileContent;
 use Symfony\AI\Agent\Toolbox\Attribute\AsTool;
@@ -25,6 +27,18 @@ final readonly class ReadFile
     public function __invoke(#[Schema(description: 'Path of the file, relative to the repository root.')] string $path): string
     {
         return $this->contentAt($this->checkout->resolve($path), $path);
+    }
+
+    // By the rule contentAt() cuts by, because a read of a file this tool answers only in part showed the reviewer part of it; a path it cannot answer is never read whole.
+    public function answersWhole(string $path): bool
+    {
+        try {
+            $real = $this->checkout->resolve($path);
+
+            return is_file($real) && ($this->sizeOf($real, $path) <= self::MAX_BYTES || $this->holdsANulByte($real, $path));
+        } catch (PathOutsideCheckout|PathNotInCheckout|PathNotReadable) {
+            return false;
+        }
     }
 
     // Takes the path the checkout resolved, so a caller that records the file reads the very file it records; the asked path is the one a refusal names.

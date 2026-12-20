@@ -103,19 +103,24 @@ $first = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n
 $diff = $first."diff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n@@ -1 +1 @@\n-<?php echo 0;\n+<?php echo 2;\n";
 echo 'diff: '.strlen($diff).' bytes, changed files src/a.php and src/b.php'.PHP_EOL;
 
+// The head's src/a.php for each case, because the review server answers a file over 100000 bytes only in part, and such a read must not count.
+$small = "<?php echo 1;\n";
 $cases = [
-    'every changed file read (src/a.php, src/b.php)' => 'review-server-all-files',
-    'src/b.php skipped (src/a.php read twice, src/b.php only searched)' => 'review-server-skipped-file',
+    'every changed file read (src/a.php, src/b.php)' => ['review-server-all-files', $small],
+    'src/b.php skipped (src/a.php read twice, src/b.php only searched)' => ['review-server-skipped-file', $small],
+    'every changed file read, but src/a.php is 100001 bytes at the head' => ['review-server-all-files', str_repeat('x', 100_001)],
 ];
 
-foreach ($cases as $name => $recording) {
+foreach ($cases as $name => [$recording, $first]) {
+    $files->dumpFile($root.'/head/src/a.php', $first);
+    $files->dumpFile($root.'/head/src/b.php', "<?php echo 2;\n");
     // Without the recordings' resolved ids, because a first round has no open finding to resolve.
     $session = str_replace('\"resolved\":[\"F1\",\"F2\"]', '\"resolved\":[]', (string) file_get_contents(__DIR__.'/../Plugin/SymfonyAiVendor/Fixtures/codex/'.$recording.'.jsonl'));
     $files->dumpFile($root.'/'.$recording.'.jsonl', $session);
     $files->dumpFile($root.'/bin/codex', sprintf("#!/bin/sh\ncat '%s'\n", $root.'/'.$recording.'.jsonl'));
     chmod($root.'/bin/codex', 0o700);
 
-    $fixture = new RoundFixture($container);
+    $fixture = new RoundFixture($container, checkoutRoot: $root.'/head');
     $roundId = $fixture->startWithDiffAtHead('codex-cut', str_repeat('a', 40), $diff);
     foreach ($fixture->bus->messages as $message) {
         $fixture->deliver($message, $vendor());

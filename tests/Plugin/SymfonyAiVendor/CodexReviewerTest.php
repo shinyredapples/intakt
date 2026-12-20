@@ -58,6 +58,7 @@ use Intakt\Core\Review\Infrastructure\FencedToolbox;
 use Intakt\Core\Review\Infrastructure\IssuedReviewServerAccesses;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\MalformedToolCalls;
+use Intakt\Core\Review\Infrastructure\Repository\ReadFile;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\ReviewerRuns;
@@ -166,6 +167,7 @@ use Throwable;
 #[UsesClass(ReviewCredential::class)]
 #[UsesClass(Kernel::class)]
 #[UsesClass(DiffPaths::class)]
+#[UsesClass(ReadFile::class)]
 #[UsesClass(Paths::class)]
 final class CodexReviewerTest extends KernelTestCase
 {
@@ -396,7 +398,7 @@ final class CodexReviewerTest extends KernelTestCase
     {
         $this->replaying('review-server-all-files');
 
-        $verdict = $this->review($this->servers(), $this->requestInRound($this->cutDiff()))->verdict;
+        $verdict = $this->review($this->servers(), $this->cutDiffAtHead())->verdict;
 
         self::assertSame(Decision::Approve, $verdict->verdict);
         self::assertSame(ApprovalProof::CheckoutRead, $verdict->proof());
@@ -406,9 +408,18 @@ final class CodexReviewerTest extends KernelTestCase
     {
         $this->replaying('review-server-skipped-file');
 
-        $verdict = $this->review($this->servers(), $this->requestInRound($this->cutDiff()))->verdict;
+        $verdict = $this->review($this->servers(), $this->cutDiffAtHead())->verdict;
 
         self::assertSame(Decision::Blocked, $verdict->verdict);
+        self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
+    }
+
+    public function testACutDiffApprovalStaysBlockedWhenAChangedFileTheCliReadIsTooLargeForTheReviewServerToAnswerWhole(): void
+    {
+        $this->replaying('review-server-all-files');
+
+        $verdict = $this->review($this->servers(), $this->cutDiffAtHead(firstFile: str_repeat('x', 100_001)))->verdict;
+
         self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
     }
 
@@ -416,7 +427,7 @@ final class CodexReviewerTest extends KernelTestCase
     {
         $this->replaying('review-server-file-refused-or-elsewhere');
 
-        $verdict = $this->review($this->servers(), $this->requestInRound($this->cutDiff()))->verdict;
+        $verdict = $this->review($this->servers(), $this->cutDiffAtHead())->verdict;
 
         self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
     }
@@ -425,7 +436,7 @@ final class CodexReviewerTest extends KernelTestCase
     {
         $this->replaying('review-server-all-files');
 
-        $verdict = $this->review($this->servers(), $this->request($this->cutDiff()))->verdict;
+        $verdict = $this->review($this->servers(), $this->cutDiffAtHead(inRound: false))->verdict;
 
         self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
     }
@@ -434,7 +445,7 @@ final class CodexReviewerTest extends KernelTestCase
     {
         $this->replaying('review-server-all-files');
 
-        $this->review($this->servers(), $this->requestInRound($this->cutDiff()));
+        $this->review($this->servers(), $this->cutDiffAtHead());
 
         self::assertStringContainsString(ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ, (string) array_last($this->arguments()));
     }
@@ -706,6 +717,17 @@ final class CodexReviewerTest extends KernelTestCase
         $first = "diff --git a/src/a.php b/src/a.php\n--- a/src/a.php\n+++ b/src/a.php\n@@ -1 +1,9001 @@\n-<?php echo 0;\n+<?php echo 1;\n".str_repeat("+// filler line\n", 9_000);
 
         return $first."diff --git a/src/b.php b/src/b.php\n--- a/src/b.php\n+++ b/src/b.php\n@@ -1 +1 @@\n-<?php echo 0;\n+<?php echo 2;\n";
+    }
+
+    // At a head that holds both changed files, because a read counts only for a file the review server answers whole.
+    private function cutDiffAtHead(bool $inRound = true, string $firstFile = "<?php echo 1;\n"): ReviewRequest
+    {
+        $files = new Filesystem();
+        $files->dumpFile($this->root.'/head/src/a.php', $firstFile);
+        $files->dumpFile($this->root.'/head/src/b.php', "<?php echo 2;\n");
+        $request = $inRound ? $this->requestInRound($this->cutDiff()) : $this->request($this->cutDiff());
+
+        return new ReviewRequest(new Checkout($this->root.'/head'), $request->brief, $request->conversation);
     }
 
     private function vendor(?ReviewServerAccesses $servers): SymfonyAiVendor
