@@ -15,7 +15,7 @@ final readonly class DeployProcessScan
     // A busy host where processes keep ending can keep each listing unsettled; past this many the scan proves nothing and the next round tries again.
     private const int MOST_LISTINGS = 10;
 
-    private const int ESRCH = 3;
+    public const int ESRCH = 3;
 
     /**
      * @param Closure(int, int): int $signal
@@ -31,12 +31,13 @@ final readonly class DeployProcessScan
     public function scan(DeployLaunch $launch): DeployScan
     {
         $seen = [];
+        $previous = [];
 
         for ($listings = 0; $listings < self::MOST_LISTINGS; ++$listings) {
             $listing = $this->table->pids();
 
             if (null === $listing) {
-                return DeployScan::unsettled();
+                return DeployScan::unsettled($seen);
             }
 
             $read = [];
@@ -46,22 +47,38 @@ final readonly class DeployProcessScan
                 $read[$pid] = [$this->findingOf($pid, $status, $launch), $status?->startedAt];
             }
 
-            $newlyEnded = self::hasNewlyEnded($read, $seen);
-            // A process an earlier listing of this scan showed alive keeps that finding when a later one lacks it, so only a later scan can show it gone.
-            $seen = array_replace($seen, $read);
+            $newlyEnded = self::hasNewlyEnded($read, $seen) || self::hasReplacedALiveOne($read, $previous);
+            $seen = self::keepingTheLive($seen, $read);
+            $previous = $read;
 
             if (!$newlyEnded) {
                 return DeployScan::settled($seen);
             }
         }
 
-        return DeployScan::unsettled();
+        return DeployScan::unsettled($seen);
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
     public function signal(int $target, int $signal): bool
     {
-        return in_array(($this->signal)($target, $signal), [0, self::ESRCH], true);
+        return in_array($this->errorOf($target, $signal), [0, self::ESRCH], true);
+    }
+
+    // The error number itself, so the cleanup can tell a group that is gone (ESRCH) from a refused signal and stop signaling it.
+    public function errorOf(int $target, int $signal): int
+    {
+        return ($this->signal)($target, $signal);
+    }
+
+    // The pid the scan found may have ended and been reused since, so the signal goes only to a live process that still has the start time the scan read; PHP offers no pidfd to close the short gap between this read and kill(2).
+    public function signalTheSame(int $pid, int $startedAt, int $signal): void
+    {
+        $now = $this->table->statusOf($pid);
+
+        if ($now instanceof DeployProcessStatus && !$now->isZombie() && $now->startedAt === $startedAt) {
+            ($this->signal)($pid, $signal);
+        }
     }
 
     private function findingOf(int $pid, ?DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding
@@ -137,5 +154,43 @@ final readonly class DeployProcessScan
         }
 
         return false;
+    }
+
+    // A pid the listing before showed alive that now holds another start time is a new process, so the earlier one ended in between and may have forked a child the listing missed.
+    /**
+     * @param array<int, array{DeployProcessFinding, int|null}> $read
+     * @param array<int, array{DeployProcessFinding, int|null}> $previous
+     */
+    private static function hasReplacedALiveOne(array $read, array $previous): bool
+    {
+        return array_any($read, static fn (array $process, int $pid): bool => self::replaces($process, $previous[$pid] ?? null));
+    }
+
+    // A process an earlier listing of this scan showed alive keeps that finding when a later one lacks it or shows a new process under its pid, so only a later scan can show it gone.
+    /**
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
+     * @param array<int, array{DeployProcessFinding, int|null}> $read
+     *
+     * @return array<int, array{DeployProcessFinding, int|null}>
+     */
+    private static function keepingTheLive(array $seen, array $read): array
+    {
+        foreach ($read as $pid => $process) {
+            if (!self::replaces($process, $seen[$pid] ?? null)) {
+                $seen[$pid] = $process;
+            }
+        }
+
+        return $seen;
+    }
+
+    /**
+     * @param array{DeployProcessFinding, int|null}      $process
+     * @param array{DeployProcessFinding, int|null}|null $earlier
+     */
+    private static function replaces(array $process, ?array $earlier): bool
+    {
+        return null !== $earlier && null !== $earlier[1] && null !== $process[1] && $earlier[1] !== $process[1]
+            && in_array($earlier[0], [DeployProcessFinding::Member, DeployProcessFinding::Outsider, DeployProcessFinding::Undetermined], true);
     }
 }

@@ -46,6 +46,7 @@ final class DeployProcessScanTest extends TestCase
 
         $scan = $this->scan();
 
+        self::assertSame([4246 => 501], $scan->outsiders);
         self::assertFalse($scan->gone);
         self::assertSame(2, $this->listings);
     }
@@ -63,7 +64,27 @@ final class DeployProcessScanTest extends TestCase
 
         $scan = $this->scan();
 
+        self::assertSame([4245 => 600], $scan->outsiders);
         self::assertFalse($scan->gone);
+    }
+
+    // A zombie forces a second listing, and before it the marked process forks and ends and an unrelated process takes its pid, so a listing that replaces the earlier finding settles as gone without seeing the child.
+    public function testAPidReadAgainWithAnotherStartTimeKeepsTheEarlierLiveFindingAndListsAgain(): void
+    {
+        $this->process(4245, 'S', 500);
+        $this->mark(4245);
+        $this->process(4300, 'Z', 510);
+        $this->script(function (string $access): void {
+            if ('listing' === $access && 2 === $this->listings) {
+                $this->process(4245, 'S', 700);
+            }
+        });
+
+        $scan = $this->scan();
+
+        self::assertSame([4245 => 500], $scan->outsiders);
+        self::assertFalse($scan->gone);
+        self::assertSame(3, $this->listings);
     }
 
     // The kernel shows a process that forked and exited between its status and environment reads as a zombie with an empty environment, so only the second status read shows it ended.
@@ -80,8 +101,8 @@ final class DeployProcessScanTest extends TestCase
 
         $scan = $this->scan();
 
+        self::assertSame([4246 => 501], $scan->outsiders);
         self::assertFalse($scan->gone);
-        self::assertSame(2, $this->listings);
     }
 
     // The zombie forces a second listing, and that listing lacks the marked process, so the test shows which listing the scan trusts.
@@ -98,6 +119,7 @@ final class DeployProcessScanTest extends TestCase
 
         $scan = $this->scan();
 
+        self::assertSame([4246 => 501], $scan->outsiders);
         self::assertFalse($scan->gone);
     }
 

@@ -10,12 +10,16 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class DeployScan
 {
+    // Each outsider's start time by its pid, so a signal reaches only the process the scan found.
+    /**
+     * @param array<int, int> $outsiders
+     */
     private function __construct(
+        public array $outsiders,
         public bool $gone,
     ) {
     }
 
-    // An outsider counts as alive too: it is never signaled, so only its own end lets the cleanup succeed.
     /**
      * @param array<int, array{DeployProcessFinding, int|null}> $seen
      */
@@ -23,12 +27,33 @@ final readonly class DeployScan
     {
         $alive = [DeployProcessFinding::Member, DeployProcessFinding::Outsider, DeployProcessFinding::Undetermined];
 
-        return new self(!array_any($seen, static fn (array $process): bool => in_array($process[0], $alive, true)));
+        return new self(self::outsidersIn($seen), !array_any($seen, static fn (array $process): bool => in_array($process[0], $alive, true)));
     }
 
     // A scan whose listing failed, or whose last listing still showed a process that newly ended, cannot show that nothing is left.
-    public static function unsettled(): self
+    /**
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
+     */
+    public static function unsettled(array $seen): self
     {
-        return new self(false);
+        return new self(self::outsidersIn($seen), false);
+    }
+
+    /**
+     * @param array<int, array{DeployProcessFinding, int|null}> $seen
+     *
+     * @return array<int, int>
+     */
+    private static function outsidersIn(array $seen): array
+    {
+        $outsiders = [];
+
+        foreach ($seen as $pid => [$finding, $startedAt]) {
+            if (DeployProcessFinding::Outsider === $finding && null !== $startedAt) {
+                $outsiders[$pid] = $startedAt;
+            }
+        }
+
+        return $outsiders;
     }
 }

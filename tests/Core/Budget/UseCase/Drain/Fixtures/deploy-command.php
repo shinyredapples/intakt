@@ -80,10 +80,11 @@ if ('hold-a-zombie' === $mode) {
     sleep(600);
 }
 
-// A child in a session of its own that keeps the marker, so only the marker scan finds it; it ends on its own after the seconds given, if any.
-if ('leave-a-detached-child' === $mode) {
+// A child in a session of its own that keeps the marker, so only the marker scan finds it; one ignoring SIGTERM ends only by the SIGKILL after the grace, so an early end leaves it running.
+if (in_array($mode, ['leave-a-detached-child', 'leave-a-detached-child-ignoring-sigterm'], true)) {
+    $ignore = 'leave-a-detached-child-ignoring-sigterm' === $mode ? 'pcntl_signal(SIGTERM, SIG_IGN); ' : '';
     $child = proc_open(
-        [PHP_BINARY, '-r', 'posix_setsid(); echo getmypid(), " ", posix_getsid(0), "\n"; sleep((int) $argv[1]);', '--', $arguments[2] ?? '600'],
+        [PHP_BINARY, '-r', $ignore.'posix_setsid(); echo getmypid(), " ", posix_getsid(0), "\n"; sleep(600);'],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
     );

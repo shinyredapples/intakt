@@ -32,28 +32,62 @@ final class DeployGroupCleanupTest extends TestCase
      */
     private array $signals = [];
 
-    // Its pid could be reused by an unrelated process between any read and kill(2), so the marked process gets no signal at all and holds the cleanup until the deadline.
-    public function testAnOutsiderIsNeverSignaledAndALiveOneEndsNotCleanedUp(): void
-    {
-        $clean = $this->clean(static function (int $target, int $signal): void {
-        });
-
-        self::assertFalse($clean);
-        self::assertSame([], $this->signalsTo(4245));
-        self::assertContains([-self::GROUP, 9], $this->signals);
-    }
-
-    // The group SIGTERM goes out right after the first scan found the outsider, so ending it there forces an outsider that ends on its own while the cleanup waits.
-    public function testAnOutsiderThatEndsOnItsOwnBeforeTheDeadlineLetsTheCleanupSucceed(): void
+    // The group SIGTERM goes out between the first scan and the outsider's own SIGTERM, so reusing the pid there forces that order.
+    public function testAnOutsiderWhosePidIsReusedBeforeItsSigtermIsNotSignaled(): void
     {
         $clean = $this->clean(function (int $target, int $signal): void {
             if (-self::GROUP === $target && 15 === $signal) {
-                file_put_contents($this->directory.'/4245/stat', str_replace(' S ', ' Z ', $this->stat(500)));
+                $this->outsider(900, '');
             }
         });
 
         self::assertTrue($clean);
         self::assertSame([], $this->signalsTo(4245));
+    }
+
+    // The marked process survives SIGTERM, so a scan after the grace finds it again; its pid is reused right after that scan's environment read, because only then does the scan already hold it while its SIGKILL is still to go.
+    public function testAnOutsiderWhosePidIsReusedBeforeItsSigkillIsNotSignaled(): void
+    {
+        $kill = $this->clock->now()->modify('+1 second');
+        ScriptedProcessTable::script(function (string $access) use ($kill): void {
+            if (!str_ends_with($access, '/4245/environ') || $this->clock->now() < $kill) {
+                return;
+            }
+
+            file_put_contents($this->directory.'/4245/stat', $this->stat(900));
+            // The environment read under way must still show the marker, so the new process's own environment is written only at the next read.
+            ScriptedProcessTable::script(function (string $access): void {
+                if (str_ends_with($access, '/4245/stat')) {
+                    file_put_contents($this->directory.'/4245/environ', '');
+                }
+            });
+        });
+
+        $clean = $this->clean(static function (int $target, int $signal): void {
+        });
+
+        self::assertTrue($clean);
+        self::assertSame([[4245, 15]], $this->signalsTo(4245));
+    }
+
+    // The group's SIGTERM finds it gone while the marked process outside it still runs, so every later round would signal a number an unrelated group may take by then.
+    public function testAGroupASignalFoundGoneGetsNoFurtherSignal(): void
+    {
+        $clean = $this->clean(static function (int $target, int $signal): void {
+        });
+
+        self::assertFalse($clean);
+        self::assertSame([[-self::GROUP, 15]], $this->signalsTo(-self::GROUP));
+    }
+
+    // The marked process ignores every signal the cleanup may send, so no scan shows it gone before the deadline.
+    public function testAnOutsiderThatOutlastsTheDeadlineEndsNotCleanedUp(): void
+    {
+        $clean = $this->clean(static function (int $target, int $signal): void {
+        });
+
+        self::assertFalse($clean);
+        self::assertContains([4245, 9], $this->signals);
     }
 
     protected function setUp(): void
