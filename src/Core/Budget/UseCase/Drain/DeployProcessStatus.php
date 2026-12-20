@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Drain;
 
-// The fields of a /proc/<pid>/stat line the deploy cleanup reads: the state (field 3), the process group (field 5) and num_threads (field 20, proc_pid_stat(5)).
+// Holds the zombie rule in one place, so every reader of a stat line agrees on it; field numbers follow proc_pid_stat(5).
 final readonly class DeployProcessStatus
 {
     // The command name in parentheses may hold spaces and parentheses itself, so the greedy match ends at the line's last ")".

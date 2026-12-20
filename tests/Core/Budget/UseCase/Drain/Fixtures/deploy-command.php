@@ -124,7 +124,7 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    // Fields through num_threads (field 20 of proc_pid_stat(5)) and one beyond, as the kernel writes more after it.
+    // One field past num_threads (field 20 of proc_pid_stat(5)), because the kernel writes more after it.
     $format = static fn (int $pid, string $state, int $threads = 1): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0\n", $pid, $state, getmypid(), getmypid(), $threads);
     mkdir($arguments[2].'/4242', 0777, true);
 

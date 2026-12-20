@@ -169,7 +169,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         yield 'state X with two threads' => ['dead-with-two-threads'];
     }
 
-    // A process whose main thread exited with pthread_exit shows Z while its other threads still run; the member may be signaled and the group SIGKILL is delivered, which forces the order in which a cleanup that trusts every Z or X ends succeeded at once while those threads run.
+    // The member may be signaled and the group SIGKILL is delivered, because that forces the order in which a cleanup that trusts every Z or X ends succeeded at once, while a process whose main thread exited with pthread_exit still runs its other threads.
     #[DataProvider('membersWhoseMainThreadExitedWhileAnotherRuns')]
     public function testAMemberInStateZOrXWithASecondThreadKeepsTheGroupPresentUntilNotCleanedUp(string $members): void
     {
