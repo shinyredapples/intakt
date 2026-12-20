@@ -136,7 +136,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertGreaterThanOrEqual(10, (int) $moved[1], 'The cleanup should have kept scanning until its deadline.');
     }
 
-    // The cleanup's process table is empty while a live child runs in the group, the order of a member that forked after the listing and exited before its read: a cleanup that trusts that scan returns at once and leaves the child running.
+    // An empty process table next to a live child in the group forces the order of a member that forked after the listing and exited before its read, because a real race cannot be timed; a cleanup that trusts that scan leaves the child running.
     public function testAMemberTheListingMissedIsKilledBeforeTheGroupCountsAsGone(): void
     {
         $deploy = $this->deploy(
