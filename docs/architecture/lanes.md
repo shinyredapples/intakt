@@ -753,13 +753,13 @@ It is routed to the `async` transport (`config/packages/messenger.yaml`), so it 
 
 `Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverHandler` publishes only where a verdict would be published (`PublishedReviews::arePublishedFor()`: a `reviewer-for-loop` project or a pull request handed to Intakt). It holds the change's publication lock (`ChangePublications::whileHeld()`, refused for Messenger to retry while busy).
 
-**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::limitToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
+**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::claimToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
 
 A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
 
 A row from before #5292 has no `limit`: it publishes the limit an operator confirmed for its ledger event id in the container parameter `intakt.review.verified_cycle_limits` (`ReviewServices::VERIFIED_CYCLE_LIMITS`, empty by default). Without one, or with a confirmed value that is not an integer of at least 1 (a quoted `'4'` included), it writes nothing and logs a warning naming the event id and hand-over time to confirm.
 
-A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, and the warning says so: a limit confirmed afterwards is used only by a later delivery for the head, and none is sent by itself. Finding such a skipped hand-over again on a later pass is issue #5294.
+A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, and the warning says so: a limit confirmed afterwards is published by the next pass over the open change ([below](#catching-up-a-missing-publication)).
 
 It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
 
@@ -773,7 +773,19 @@ So a retry at 5 finds that comment and writes nothing, or only the missing statu
 
 Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
 
-A change that names no pull request (`ChangeNotFound`) is logged and dropped. No round is stored or recorded as published. A head handed over after a missed CI start publishes nothing, as before. Recovery of heads handed over before this was built is part 2 of #5230.
+A change that names no pull request (`ChangeNotFound`) is logged and dropped. No round is stored or recorded as published. A head handed over after a missed CI start publishes nothing, as before.
+
+#### Catching up a missing publication
+
+Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls `Review/Contract/ReviewCycleRecovery::recoverFor()` for each open change, also on an unchanged listing and also for a change with no round (`StatusMirrors`, a failure of its own that stops no other change and is rethrown at the end of the pass). `RecoverReviewCyclesHandOver` acts only in `reviewer-for-loop` mode.
+
+It reads the newest `review_cycles_handed_over` or `ci_start_handed_over` row of the change's current head, as the delivery does. It schedules nothing when that row is a missed CI start, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`LaterVerdicts::publishedSince()`).
+
+Otherwise it builds the answer (`ReviewCycleAnswer`, the same wording and token the delivery uses) and asks the forge whether it is shown (`Plugin/Forge/Contract/PublishedAnswers::arePublished()`: the comment through the marker and its text, the status through the head's statuses; no write, and true for a forge that publishes nothing). Only when either is missing it dispatches `PublishReviewCyclesHandOver` with the claim's limit.
+
+A head that shows both costs reads and queues nothing, so a later pass writes no second comment and no second status; a publication cut off after the comment gets only the missing status on the next pass; a head handed over before the limit was recorded is caught up once its confirmed limit is configured.
+
+The pass reads without the publication lock, so the delivery decides again under it: it reads the newest claim, skips a head with a later verdict, and the forge reads the pull request once more just before the first write (`PublishedVerdict::onlyWhileCurrent()`), posting nothing for a closed or merged change or a head the change no longer stands at ([Forge contract](forge-contract.md#forge-writes)).
 
 ### Sending red CI back
 

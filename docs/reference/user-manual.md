@@ -1790,7 +1790,9 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
 
-  Only a later delivery for the head uses a limit you confirm: the skipped delivery is not sent again, and Intakt does not yet look for skipped hand-overs by itself.
+  Intakt looks for a missing answer on every pass over an open pull request, so a limit you confirm is published on the next pass.
+
+  The same pass publishes the answer for a head handed over before answers were published, once and without a new push; it skips a head the pull request has moved from, a closed pull request and a head with a later verdict, and writes nothing when the comment and the status are already shown. A hand-over for a CI that never started keeps its own behavior.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
 
