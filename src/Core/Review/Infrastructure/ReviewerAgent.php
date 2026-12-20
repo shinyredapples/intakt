@@ -136,12 +136,14 @@ final readonly class ReviewerAgent implements Reviewer
     // A cut diff stops counting as cut only when the CLI's own events show every file it changes that the head holds read through this call's checkout; a cut task or tool answer stays cut, because no read shows what was left out of it.
     private function stillCut(ReviewBrief $brief, FencedToolbox $fenced, PlatformInterface $platform): bool
     {
-        return $this->prompt->cutsTheTaskOf($brief) || $fenced->cutAnAnswer() || ($this->prompt->cutsTheDiffOf($brief) && !$this->readEveryChangedFile($brief, $platform));
+        return $fenced->cutAnAnswer() || ($this->prompt->cutsInputOf($brief) && !$this->readTheCutDiffFileByFile($brief, $platform));
     }
 
-    private function readEveryChangedFile(ReviewBrief $brief, PlatformInterface $platform): bool
+    private function readTheCutDiffFileByFile(ReviewBrief $brief, PlatformInterface $platform): bool
     {
-        return $platform instanceof CheckoutReads && $platform->readEveryFileOf(new Paths(...$this->paths->atHead($brief->change->diff)));
+        return !$this->prompt->cutsTheTaskOf($brief)
+            && $platform instanceof CheckoutReads
+            && $platform->readEveryFileOf(new Paths(...$this->paths->atHead($brief->change->diff)));
     }
 
     private function answerOf(ExecutionInterface $execution, ReviewerConversation $reviewer): Verdict

@@ -71,9 +71,9 @@ A rejected finding is also remembered, when the project memory has an embedding 
 
 ## When the change is too long
 
-A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note. A subscription reviewer (Claude or Codex) in a review job also gets the whole change as a file, named in the note.
+A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note. A Claude or Codex reviewer in a review job also gets the whole change as a file.
 
-An approval counts only when the job's record shows one whole read of that file; otherwise it is `blocked` with `cut-approval`. A Codex reviewer inside Intakt instead must have read every changed file.
+Its approval counts only after it reads that file whole. A Codex reviewer inside Intakt must read every changed file. Otherwise: `cut-approval`.
 
 ## The next pass keeps the ids
 
