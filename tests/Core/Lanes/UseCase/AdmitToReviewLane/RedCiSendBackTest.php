@@ -659,17 +659,6 @@ final class RedCiSendBackTest extends KernelTestCase
         return $this->looking($runs)->lookedAt($queued);
     }
 
-    // While the blocker is open, every failure of the head reads as the audit alone, so the hold answers from the switch only.
-    private function holds(): HoldForOpenBlocker
-    {
-        $marks = self::createStub(BlockerMarks::class);
-        $marks->method('hasOpenBlockerBesides')->willReturnCallback(fn (): bool => $this->blockerOpen);
-        $evidence = self::createStub(CiGateEvidence::class);
-        $evidence->method('soleFailedGateOf')->willReturn(MarkConfirmedBlocker::ADVISORY_GATE);
-
-        return new HoldForOpenBlocker($marks, $evidence, new NullLogger());
-    }
-
     private function publications(): ChangePublications
     {
         return new ChangePublications(self::getContainer()->get(LockFactory::class));
@@ -726,6 +715,17 @@ final class RedCiSendBackTest extends KernelTestCase
         });
 
         return $changes;
+    }
+
+    // While the blocker is open, every failure of the head reads as the audit alone, so the hold answers from the switch only.
+    private function holds(): HoldForOpenBlocker
+    {
+        $marks = self::createStub(BlockerMarks::class);
+        $marks->method('hasOpenBlockerBesides')->willReturnCallback(fn (): bool => $this->blockerOpen);
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('soleFailedGateOf')->willReturn(MarkConfirmedBlocker::ADVISORY_GATE);
+
+        return new HoldForOpenBlocker($marks, $evidence, new NullLogger());
     }
 
     /**
