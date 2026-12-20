@@ -3413,7 +3413,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
     }
 
-    // As a rework that changes only PR.md writes it: the same head, listed again with a new update time, under a task whose revision Review reads as changed.
+    // The same head listed again under a task whose revision Review reads as changed, because a rework that changes only PR.md leaves the head where it was.
     private function rewriteTheText(): void
     {
         $this->description = 'The body, rewritten by the rework.';

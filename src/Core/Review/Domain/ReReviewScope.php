@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\ScopedReReview;
 
-// The diff one reviewer is shown, and the earlier review it is scoped from when it is a delta: docs/design/05-architecture/07-reviews.md
+// The diff and the earlier review travel together, because a reviewer shown a delta must be told which head it starts from (docs/design/05-architecture/07-reviews.md).
 final readonly class ReReviewScope
 {
     private function __construct(

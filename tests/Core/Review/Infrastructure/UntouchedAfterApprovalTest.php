@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(Finding::class)]
 final class UntouchedAfterApprovalTest extends TestCase
 {
-    // The delta changes lines 10 to 12 of src/Cart.php only.
+    // One hunk, lines 10 to 12 of src/Cart.php, because each case puts its finding inside or outside it.
     private const string DELTA = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -10,2 +10,3 @@\n context\n+added\n context\n";
 
     public function testANewP2OnCodeTheDeltaLeavesUntouchedAfterTheReviewersApprovalCountsAsAP3(): void
@@ -89,16 +89,16 @@ final class UntouchedAfterApprovalTest extends TestCase
         self::assertSame(Severity::P2, new UntouchedAfterApproval()->applyTo($brief, $verdict)->findings[0]->severity);
     }
 
+    private function finding(Severity $severity, ?string $file, ?int $line): Finding
+    {
+        return new Finding('F1', $severity, $file, $line, null, 'The total ignores the discount.', FixableBy::Developer, false, 'Storytelling', null);
+    }
+
     private function countedAfter(Decision $earlier, Finding $finding): Finding
     {
         $since = new ScopedReReview('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', new Verdict($earlier, [], [], []));
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'task', self::DELTA), [], 2, since: $since);
 
         return new UntouchedAfterApproval()->applyTo($brief, new Verdict(Decision::Changes, [$finding], [], []))->findings[0];
-    }
-
-    private function finding(Severity $severity, ?string $file, ?int $line): Finding
-    {
-        return new Finding('F1', $severity, $file, $line, null, 'The total ignores the discount.', FixableBy::Developer, false, 'Storytelling', null);
     }
 }

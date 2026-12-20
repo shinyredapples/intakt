@@ -14,7 +14,7 @@ use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
-// The delta from the head a reviewer last reviewed to the head under review, without what a merge of main brought in; null for each fallback to the whole diff of docs/design/05-architecture/07-reviews.md.
+// Null for each fallback, because the whole diff is always a valid review and a delta mixed with a rewrite, a conflict or a generated file is not (docs/design/05-architecture/07-reviews.md).
 final readonly class DeltaSinceReview
 {
     private const int GIT_SECONDS = 60;

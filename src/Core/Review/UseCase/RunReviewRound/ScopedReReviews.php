@@ -18,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 
-// A reviewer's later review of a change is scoped to the delta from the head it last reviewed: docs/design/05-architecture/07-reviews.md
+// Scoped per reviewer, because each one last reviewed its own head and a reviewer that missed a round must still see what changed since (docs/design/05-architecture/07-reviews.md).
 final readonly class ScopedReReviews
 {
     public function __construct(
@@ -58,7 +58,7 @@ final readonly class ScopedReReviews
             $head = $earlier->headHash();
             $verdict = $earlier->number() < $round->number() && null !== $head ? $this->verdictOfRole($earlier, $reviewer->roleName()) : null;
 
-            if ($verdict instanceof Verdict && null !== $head) {
+            if ($verdict instanceof Verdict) {
                 $last = new ScopedReReview($head, $verdict);
             }
         }

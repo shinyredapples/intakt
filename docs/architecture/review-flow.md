@@ -922,7 +922,9 @@ It then dispatches `PublishVerdict` again after every mark, also one already mad
 
 `ReviewRound::standingAt()` then answers `stale` on `head` whatever identity it is asked about, so `VerdictsOfRoundHandler` counts none of the round's verdicts.
 
-`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`, or for `WithdrawalCause::TextRewritten` `Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+
+For `WithdrawalCause::TextRewritten` the description is `Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.`
 
 `PublishVerdictHandler` serializes the publications of one project and change through `ChangePublications`, a lock keyed by both (hashed from a JSON list, so no name can end where another begins) and held from the read of the round's state through the forge write; it is tried without waiting, and a busy change throws `PublicationBusy`, a `RecoverableMessageHandlingException` that Messenger always brings back, so a later publication reads the round only after the holder's write.
 
