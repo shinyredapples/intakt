@@ -188,12 +188,6 @@ final readonly class RoutesUseTheirAttributes
         return $this->isApplicationClass($read, $class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
     }
 
-    // Because a subclass outside the Intakt\ namespace serves the methods it inherits from an application controller, the booted console answers whether a parent at any depth is in the namespace.
-    private function isApplicationClass(mixed $read, string $class): bool
-    {
-        return $this->isOwn($class) || (is_array($read) && true === ($read['own'] ?? null));
-    }
-
     private function classIn(mixed $read): ?string
     {
         return is_array($read) && is_string($read['class'] ?? null) && is_array($read['routes'] ?? null) ? $read['class'] : null;
@@ -208,6 +202,12 @@ final readonly class RoutesUseTheirAttributes
     private function unloadable(string $name): string
     {
         return sprintf('Route "%s" is served by a controller class the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name);
+    }
+
+    // Because a subclass outside the Intakt\ namespace serves the methods it inherits from an application controller, the booted console answers whether a parent at any depth is in the namespace.
+    private function isApplicationClass(mixed $read, string $class): bool
+    {
+        return $this->isOwn($class) || (is_array($read) && true === ($read['own'] ?? null));
     }
 
     private function isDeclaredIn(mixed $read, string $name, Route $route): bool
