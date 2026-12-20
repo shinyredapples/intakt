@@ -42,31 +42,32 @@ final class ReviewSizeScriptTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string, string, int}>
+     * @return iterable<string, array{array{string, string, string}, string, int}>
      */
     public static function loopCounts(): iterable
     {
         $page = str_repeat('x', 2000)."\n".str_repeat('one ', 200);
 
-        yield 'a new file of 2400 lines of 49 characters' => ['file.php', '', str_repeat(str_repeat('x', 49)."\n", 2400), '', 122525];
-        yield 'a new file of 2400 lines of 50 characters' => ['file.php', '', str_repeat(str_repeat('x', 50)."\n", 2400), '', 124925];
-        yield 'a new file of 4000 lines of 49 characters' => ['file.php', '', str_repeat(str_repeat('x', 49)."\n", 4000), '', 204125];
-        yield 'an edit of one line of code' => ['file.php', "<?php\n\nreturn 1;\n", "<?php\n\nreturn 2;\n", '', 140];
-        yield 'an edit of prose in a markdown file, as a word diff' => ['page.md', $page."cat end\n", $page."dog end\n", '', 1328];
-        yield 'the same edit in a text file, as a plain diff' => ['page.txt', $page."cat end\n", $page."dog end\n", '', 3729];
-        yield 'a new file at the target' => ['src.php', '', str_repeat('a', 119881)."\n", '', 120000];
-        yield 'a new file one character above the target' => ['src.php', '', str_repeat('a', 119882)."\n", '', 120001];
-        yield 'a new file of 40000 short lines' => ['file.php', '', str_repeat("xxx\n", 40000), '', 200126];
-        yield 'a new file marked -diff' => ['file.gen', '', str_repeat("abcdefghij\n", 12000), "*.gen -diff\n", 144126];
-        yield 'a new file with LF at the target' => ['src.php', '', str_repeat('a', 119881)."\n", '', 120000];
-        yield 'a new file with CRLF at the target' => ['src.php', '', str_repeat('a', 119881)."\r\n", '', 120001];
-        yield 'a short file with LF' => ['file.php', '', "abcde\n", '', 127];
-        yield 'a short file with CRLF' => ['file.php', '', "abcde\r\n", '', 128];
+        yield 'a new file of 2400 lines of 49 characters' => [['file.php', '', str_repeat(str_repeat('x', 49)."\n", 2400)], '', 122525];
+        yield 'a new file of 2400 lines of 50 characters' => [['file.php', '', str_repeat(str_repeat('x', 50)."\n", 2400)], '', 124925];
+        yield 'a new file of 4000 lines of 49 characters' => [['file.php', '', str_repeat(str_repeat('x', 49)."\n", 4000)], '', 204125];
+        yield 'an edit of one line of code' => [['file.php', "<?php\n\nreturn 1;\n", "<?php\n\nreturn 2;\n"], '', 140];
+        yield 'an edit of prose in a markdown file, as a word diff' => [['page.md', $page."cat end\n", $page."dog end\n"], '', 1328];
+        yield 'the same edit in a text file, as a plain diff' => [['page.txt', $page."cat end\n", $page."dog end\n"], '', 3729];
+        yield 'a new file at the target' => [['src.php', '', str_repeat('a', 119881)."\n"], '', 120000];
+        yield 'a new file one character above the target' => [['src.php', '', str_repeat('a', 119882)."\n"], '', 120001];
+        yield 'a new file of 40000 short lines' => [['file.php', '', str_repeat("xxx\n", 40000)], '', 200126];
+        yield 'a new file marked -diff' => [['file.gen', '', str_repeat("abcdefghij\n", 12000)], "*.gen -diff\n", 144126];
+        yield 'a new file with LF at the target' => [['src.php', '', str_repeat('a', 119881)."\n"], '', 120000];
+        yield 'a new file with CRLF at the target' => [['src.php', '', str_repeat('a', 119881)."\r\n"], '', 120001];
+        yield 'a short file with LF' => [['file.php', '', "abcde\n"], '', 127];
+        yield 'a short file with CRLF' => [['file.php', '', "abcde\r\n"], '', 128];
     }
 
     #[DataProvider('loopCounts')]
-    public function testTheMeasureEqualsTheLoopsCountOfTheRenderedDiff(string $path, string $before, string $after, string $attributes, int $expected): void
+    public function testTheMeasureEqualsTheLoopsCountOfTheRenderedDiff(array $change, string $attributes, int $expected): void
     {
+        [$path, $before, $after] = $change;
         if ('' !== $attributes) {
             $this->main = $this->history->commitFile('.gitattributes', $attributes, 'chore: attributes');
         }
