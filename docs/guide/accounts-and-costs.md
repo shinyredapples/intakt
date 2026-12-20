@@ -82,7 +82,7 @@ Intakt used to have a **shadow mode**, for trying it alongside your process with
 
 If a build loop already builds and merges a project, you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's Claude reviewer, and its verdicts count.
 
-Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a verdict block the loop reads. A head out of review cycles gets an error and a one-line comment, each posted once even on a retry.
+Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a verdict block the loop reads. When no reviewer could give a verdict, the error comes with a comment naming each reviewer's reason and no verdict block. A head out of review cycles gets an error and a one-line comment, each posted once even on a retry.
 
 The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, and a retry after a half-failed post reuses the posted comment.
 

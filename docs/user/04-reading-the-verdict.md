@@ -36,6 +36,10 @@ A pull request merged or closed before its verdict is posted gets no comment or 
 
 Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
+## When no reviewer could judge
+
+If every reviewer failed or was blocked, a loop change shows the `intakt/review` error "Intakt could not review this head." and one comment listing each reviewer's reason, for example a cut change or missing tools ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+
 ## Out of review cycles
 
 A loop change then shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and one comment per limit, earlier hand-overs too (older ones need your confirmed limit) ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
