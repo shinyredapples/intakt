@@ -26,6 +26,8 @@ Migration `Version20261219200000` adds two tables, mapped by `Domain\LandingSlot
 
 Every hand-off and release runs in one transaction with its ledger lines (`LedgerEventKind::LandingSlotTaken`, `LandingHandedOff`, `LandingSlotReleased`, the last with the reason) and the next holder's queued `UseCase\Land\Land` message, which the Doctrine transport writes on the same connection. A ledger line that is not stored throws `LandingNotRecorded` and rolls the slot change back.
 
+That transaction is `LandingSlots::inTurnOf(project)`: it locks the project's `landing_slot` row before it reads (`SELECT ... FOR UPDATE`; on SQLite an empty write takes the database write lock). A hand-off and a release of the same project therefore run one after the other, so a release cannot miss a head handed off meanwhile, and a release cannot act on a holder that has since changed.
+
 The reasons are the backed enum `Contract\LandingRelease`: `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`.
 
 ## Who calls it
@@ -66,4 +68,4 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 `tests/Core/Merge/` (group `persistence`, on the test database with the mapped schema and the real ledger): `HandReadyHeadTest` (two heads ready at once land one after the other with one hand-off each; each reason hands the slot to the oldest ready head; projects do not block each other).
 
-`LandHandlerTest` (a job handed out again records once, also in the second it started; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job), `LandingSlotsTest` (two takes that both read a free slot; a release delivered again), and the command tests. `QueuePushedHeadTest` covers the push's release.
+`LandHandlerTest` (a job handed out again records once, also in the second it started; a busy lock retries), `CheckLandingSlotsHandlerTest` (the ceiling at 20 minutes and one second before it; a died, a running and a queued job), `LandingSlotsTest` (two takes that both read a free slot; a release delivered again), `LandingTurnsInterleavingTest` (a second connection's release or landing forced in before a hand-off or release commits), and the command tests. `QueuePushedHeadTest` covers the push's release.

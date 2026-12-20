@@ -34,7 +34,7 @@ final readonly class LandHandler
                 return;
             }
 
-            $this->slots->inOneTransaction(fn () => $this->recordTheHandOffAndGiveTheSlotBack($land));
+            $this->slots->inTurnOf($land->project, fn () => $this->recordTheHandOffAndGiveTheSlotBack($land));
         } finally {
             $lock->release();
         }

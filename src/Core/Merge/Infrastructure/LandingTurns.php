@@ -15,7 +15,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// Every release and every take of the slot goes through here inside the caller's transaction, so the ledger line, the slot's next holder and its queued landing job commit together or not at all.
+// Every release and every take of the slot goes through here inside the caller's LandingSlots::inTurnOf transaction, so the ledger line, the slot's next holder and its queued landing job commit together or not at all, and what it reads cannot change before the commit.
 final readonly class LandingTurns
 {
     public function __construct(
@@ -26,7 +26,7 @@ final readonly class LandingTurns
     ) {
     }
 
-    // Takes the change's head out of the queue; when it held the slot, the oldest ready head takes it next. The head is matched only when named, so a release that read an older holder leaves a newer one alone. The slot is written before anything else, because on SQLite only the write lock of the first write keeps another release out until the commit.
+    // Takes the change's head out of the queue; when it held the slot, the oldest ready head takes it next. The head is matched only when named, so a release delivered again after the change's newer head took the slot leaves that head alone.
     public function release(ChangeHead $released, LandingRelease $why): bool
     {
         $holder = $this->slots->holderOf($released->project);
@@ -50,7 +50,6 @@ final readonly class LandingTurns
     // Queued in the transaction that took the slot, because the Doctrine transport writes on the same connection, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
     public function giveToTheOldest(string $project): void
     {
-        $this->slots->open($project);
         $oldest = array_first($this->slots->waiting($project));
         if (!$oldest instanceof ReadyHead || !$this->slots->take($oldest, $this->clock->now())) {
             return;

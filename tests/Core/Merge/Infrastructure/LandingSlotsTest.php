@@ -53,9 +53,9 @@ final class LandingSlotsTest extends KernelTestCase
     {
         $this->rig->hand('alpha', '7', self::FIRST);
         $this->rig->hand('alpha', '8', self::SECOND);
-        $this->rig->slots()->inOneTransaction(fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::JobDied));
+        $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::JobDied));
 
-        $again = $this->rig->slots()->inOneTransaction(fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::JobDied));
+        $again = $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::JobDied));
 
         self::assertSame([false, '8'], [$again, $this->rig->holderOf('alpha')]);
     }
@@ -65,7 +65,7 @@ final class LandingSlotsTest extends KernelTestCase
         $this->rig->hand('alpha', '7', self::FIRST);
         $this->rig->hand('alpha', '7', self::THIRD);
 
-        $released = $this->rig->slots()->inOneTransaction(fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::WaitCeiling));
+        $released = $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::WaitCeiling));
 
         self::assertSame([false, self::THIRD], [$released, $this->rig->slots()->holderOf('alpha')?->head]);
     }

@@ -45,7 +45,7 @@ final readonly class CheckLandingSlotsHandler
 
     private function release(LandingSlot $holder, LandingRelease $why): void
     {
-        $this->slots->inOneTransaction(fn (): bool => $this->turns->release(new ChangeHead($holder->project, (string) $holder->change, $holder->head), $why));
+        $this->slots->inTurnOf($holder->project, fn (): bool => $this->turns->release(new ChangeHead($holder->project, (string) $holder->change, $holder->head), $why));
     }
 
     // Only a job that started counts, because a landing job still queued behind other work holds no lock yet and has not died; a lock another worker holds is a job still running.

@@ -8,10 +8,12 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 
 // Plain conditional statements, because two workers that read the same free slot must not both take it: only the update that still finds the slot free changes its row, on every engine and isolation level.
 final readonly class LandingSlots
@@ -33,6 +35,25 @@ final readonly class LandingSlots
     public function inOneTransaction(Closure $work): mixed
     {
         return $this->connection->transactional(static fn (): mixed => $work());
+    }
+
+    // The project's slot row is locked before anything is read, because a hand-off and a release that both read before either wrote can each miss the other's change: the release finds no ready head while the hand-off finds the slot held, and a ready head waits for an arrival that may never come. A competing change of the same project waits for the commit and then reads what this one wrote. The row is opened outside the transaction, because a duplicate insert aborts a PostgreSQL transaction.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return T
+     */
+    public function inTurnOf(string $project, Closure $work): mixed
+    {
+        $this->open($project);
+
+        return $this->connection->transactional(function () use ($project, $work): mixed {
+            $this->lock($project);
+
+            return $work();
+        });
     }
 
     // The same head handed again keeps its place, so a repeated hand-off never sends a head to the back of the queue; a newer head of the change takes the older one's row with its own time.
@@ -167,6 +188,23 @@ final readonly class LandingSlots
             $this->instant($row['taken_at']),
             $this->instant($row['job_started_at']),
         ), $rows);
+    }
+
+    // SQLite has no FOR UPDATE and needs none, because the empty write takes its database write lock as the transaction's first statement.
+    private function lock(string $project): void
+    {
+        SqliteWriteLock::takeFirst($this->connection, 'landing_slot', 'project');
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return;
+        }
+
+        $this->connection->createQueryBuilder()
+            ->select('project')
+            ->from('landing_slot')
+            ->where('project = ?')
+            ->setParameter(0, $project)
+            ->forUpdate()
+            ->fetchOne();
     }
 
     private function text(mixed $value): string
