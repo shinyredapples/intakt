@@ -8,9 +8,9 @@ Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
 - The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** merges approved work into main, one piece at a time for the whole install, whichever worker approved it.
+- The **landing step** lets approved work through one at a time per project. *(Planned:)* It merges into main; today it records the hand-off.
 
-The benches work **independently**: while one task is being reviewed, the next one is already being built. They hand work to each other, like an assembly line.
+The benches work **independently**: while one task is reviewed, the next is already being built. They hand work on like an assembly line.
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
   s2 -- finished work --> rq
   rq --> r1[Review worker 1]
   rq --> r2[Review worker 2]
-  r1 -- approved --> land[Landing step: one at a time]
+  r1 -- approved --> land[Landing step: one at a time per project]
   r2 -- approved --> land
   land --> main[(Main)]
   r1 -- changes needed --> q

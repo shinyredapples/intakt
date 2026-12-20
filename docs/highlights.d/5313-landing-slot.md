@@ -1,0 +1,4 @@
+## Symfony components
+
+| Lock per project landing job, not waited for | one landing job of a project at a time (`LandingJobLocks`, keyed by the project's hash); a second delivery that finds the lock held throws `LandingJobBusy`, a `RecoverableMessageHandlingException` retried after 5 seconds, and the timed check reads a free lock beside a started job as a job that died | in progress | T62 (#5313, part 1 of #344), `src/Core/Merge/UseCase/Land/LandHandler.php`, `src/Core/Merge/Infrastructure/LandingJobLocks.php` |
+| Scheduler (landing slots) | the landing slot check (`#[AsSchedule('landing')]`, one `RecurringMessage` every minute) releases a holder past the 20-minute wait ceiling or whose landing job died; consumed beside the watcher by the image's scheduler process (`scheduler_landing`) | in progress | T62 (#5313, part 1 of #344), `src/Core/Merge/UseCase/CheckLandingSlots/LandingSchedule.php` |

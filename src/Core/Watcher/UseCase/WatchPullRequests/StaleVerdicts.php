@@ -6,11 +6,13 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Review\Contract\HeadIdentity;
 use Intakt\Core\Review\Contract\IdentityAtHead;
+use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\Standing;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
+use Intakt\Core\Review\Contract\VerdictStanding;
 use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
@@ -40,6 +42,23 @@ final readonly class StaleVerdicts
         foreach ($this->rounds->openRoundsBefore($project->name, $open) as $round) {
             $this->check($round, $project->startAt($open, $task, $round->labels()));
         }
+    }
+
+    // The round on the unchanged head itself, because an approval counts only for the exact head and pull request text it was given on, and the task Review records holds that text; withdrawn like a refused head's, so the forge loses the approval and the head is reviewed again. Any other term that changed at the same head is left as before.
+    public function noteRewrittenText(WatchedProject $project, OpenChange $open, WatchedTask $task): void
+    {
+        $round = $this->rounds->roundAt($project->name, $open);
+        if (!$round instanceof StartedRound || $round->isStale() || $round->withdrawalWasRequested()) {
+            return;
+        }
+
+        $standing = $this->standingOf($round, $project->startAt($open, $task, $round->labels()));
+        if (!in_array(IdentityField::TaskRevision, $standing->changed, true)) {
+            return;
+        }
+
+        $this->rounds->oweWithdrawalOnce($round, WithdrawalCause::TextRewritten, $this->ledger->verdictsStale(...));
+        $this->withdrawOwed($project, $open);
     }
 
     // Only the round on the refused head itself, because no identity tells Review that a head stopped booting or that its CI turned red (a round started by age, or a rerun); the rounds of earlier heads booted, so the moved-head check judges them. It reads no repository, because it runs before that check and must owe the withdrawal even when that check then fails.
@@ -84,12 +103,16 @@ final readonly class StaleVerdicts
 
     private function check(StartedRound $round, StartReviewAtHead $start): void
     {
-        $current = $this->ask(new IdentityAtHead($start, new CommitId($round->head())), HeadIdentity::class);
-        $verdicts = $this->ask(new VerdictsOfRound($round->roundId(), $current->identity, $current->move), RoundVerdicts::class);
-
-        if (Standing::Stale === $verdicts->standing->standing) {
+        if (Standing::Stale === $this->standingOf($round, $start)->standing) {
             $this->rounds->markStaleOnce($round, $this->ledger->verdictsStale(...));
         }
+    }
+
+    private function standingOf(StartedRound $round, StartReviewAtHead $start): VerdictStanding
+    {
+        $current = $this->ask(new IdentityAtHead($start, new CommitId($round->head())), HeadIdentity::class);
+
+        return $this->ask(new VerdictsOfRound($round->roundId(), $current->identity, $current->move), RoundVerdicts::class)->standing;
     }
 
     /**

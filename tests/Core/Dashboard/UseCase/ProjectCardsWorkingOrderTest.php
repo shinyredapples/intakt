@@ -17,6 +17,9 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Merge\Contract\LandingBoard;
+use Intakt\Core\Merge\Contract\LandingBoards;
+use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Tests\Support\ReplayMarkBus;
@@ -32,6 +35,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ReplayMarks::class)]
 #[UsesClass(LedgerOpenPullRequestCounts::class)]
 #[UsesClass(BuildSlots::class)]
+#[UsesClass(LandingBoard::class)]
 final class ProjectCardsWorkingOrderTest extends WebTestCase
 {
     // A judged earlier round of the second change put it first in the order of judgments, so a sort by start time alone would have kept it first on the tie.
@@ -54,6 +58,8 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
         $container->set(BuildSlots::class, new BuildSlots($slots));
         // A stub for the stored publication status, because the card reads it from the review_round table, which this test does not create.
         $container->set(StoredLatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
+        // An empty landing board, because the card reads the landing holder and queue from tables this test does not create.
+        $container->set(StoredLandingBoards::class, self::createConfiguredStub(LandingBoards::class, ['of' => LandingBoard::empty()]));
         $cards = $container->get(ProjectCards::class);
         self::assertInstanceOf(ProjectCards::class, $cards);
         $pages = $container->get(LedgerReviewPages::class);

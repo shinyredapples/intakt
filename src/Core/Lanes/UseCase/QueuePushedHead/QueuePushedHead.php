@@ -8,6 +8,8 @@ use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
+use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Psr\Log\LoggerInterface;
@@ -23,15 +25,29 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         private ReviewLaneHeads $heads,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        private LandingQueue $landing,
     ) {
     }
 
+    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place.
     public function queue(string $project, ChangeId $change, CommitId $head): void
     {
         try {
             $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now());
-        } catch (Exception $failure) {
+            $this->landing->releaseOnPush($project, $change, $head);
+        } catch (Exception|LandingNotChanged $failure) {
             $this->logger->error('Could not queue a pushed head in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
+
+            throw $failure;
+        }
+    }
+
+    public function releaseClosed(string $project, array $open): void
+    {
+        try {
+            $this->landing->releaseClosed($project, $open);
+        } catch (LandingNotChanged $failure) {
+            $this->logger->error('Could not release closed pull requests from landing.', ['project' => $project, 'exception' => $failure]);
 
             throw $failure;
         }

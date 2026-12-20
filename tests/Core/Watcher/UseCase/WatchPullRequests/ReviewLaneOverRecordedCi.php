@@ -23,6 +23,7 @@ use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
+use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use Psr\Log\LoggerInterface;
@@ -47,7 +48,7 @@ final readonly class ReviewLaneOverRecordedCi
 
     public function queue(): QueuePushedHead
     {
-        return new QueuePushedHead($this->heads(), $this->clock, $this->logger);
+        return new QueuePushedHead($this->heads(), $this->clock, $this->logger, new NothingLands());
     }
 
     public function admission(): AdmitToReviewLane

@@ -100,7 +100,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
-  A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
+  A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale (once the head moves, or on the same head, where the watcher withdraws them), never keep them.
 
   On GitHub only the author and accounts with write access can edit a title, so a title that counts was written by one of them. The check asks about the author, not about whoever last set the title, so a title a collaborator set before losing write access still counts.
 
@@ -119,6 +119,8 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
   The description's overflow follows the instruction in the stored task. The verdict step reads the whole stored task, that overflow included, and the verdict identity hashes it, so an edit of the description changes the task revision, also an edit in the overflow. The one exception is an edit from one empty or whitespace-only description to another: `WatchedTaskText` drops such a description, so the task, and so the task revision, stays unchanged.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
+
+  Earlier verdict (#5319): a scoped re-review also gives the reviewer its own verdict on the head it last reviewed, fenced as `earlier verdict`: the head, the decision and the findings. The findings are model text from an earlier head, so they stay fenced, and the verdict only chooses what the reviewer is shown: plain code never counts it as a vote on the new head, and a steered one can at most mislead the reviewer as any finding text can.
 
   The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
 
