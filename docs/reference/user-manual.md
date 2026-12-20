@@ -3391,7 +3391,9 @@ When the builder makes no commit because a finding needs something outside the p
 
 The reason is `red_ci` for a red-CI send-back, otherwise `outside_change`. If main cannot be read or the ledger refuses the event, it prints `rework not held: <reason>` and exits with 1.
 
-While the head stands held, a request is refused with `held` and counts no run; a new head pushed to the pull request is not held. While a hold stands, the watcher reads main every minute: once main moves, it releases the hold (a `rework_hold_released` event), and the next rework of that head is asked to merge main first and may hand back that one merge. The release itself starts no review of the unchanged head; only a new head pushed to the pull request does.
+While the head stands held, a request is refused with `held` and counts no run; a new head pushed to the pull request is not held. While a hold stands, the watcher reads main every minute: once main moves, it releases the hold (a `rework_hold_released` event), and the next rework of that head is asked to merge main first and may hand back that one merge.
+
+The release itself starts no review of the unchanged head; only a new head pushed to the pull request does.
 
 A question a rework parks is stored with the pull request and the sent-back head the decision accepted, never a head read later. As for any task, a later run of the issue whose build job passes removes it, and a newer run's question replaces it: on the same head it keeps that pull request and head, on another head it names that head, and from a first build it names none.
 
