@@ -52,28 +52,34 @@ final readonly class DeployGroupCleanup
 
     private function isStillPresent(int $group): bool
     {
-        foreach (scandir($this->processTable) ?: [] as $entry) {
-            if (!ctype_digit($entry)) {
-                continue;
-            }
+        $entries = scandir($this->processTable);
 
-            $path = $this->processTable.'/'.$entry.'/stat';
-            // The process may exit between the listing and the read: a read that fails is told apart below by whether its folder is still there.
-            $stat = is_file($path) ? @file_get_contents($path) : false;
+        return false !== $entries && array_any($entries, fn (string $entry): bool => ctype_digit($entry) && $this->mayBeAliveInTheGroup($this->processTable.'/'.$entry, $group));
+    }
 
-            if (false === $stat || 1 !== preg_match(self::STAT, $stat, $fields)) {
-                if (is_dir($this->processTable.'/'.$entry)) {
-                    return true;
-                }
+    private function mayBeAliveInTheGroup(string $folder, int $group): bool
+    {
+        $stat = $this->statOf($folder.'/stat');
 
-                continue;
-            }
-
-            if ((int) $fields[2] === $group && !in_array($fields[1], ['Z', 'X'], true)) {
-                return true;
-            }
+        // A process that exits between the listing and the read has no folder left and is gone; a folder whose status cannot be read is a process of unknown state.
+        if (null === $stat) {
+            return is_dir($folder);
         }
 
-        return false;
+        return $stat['group'] === $group && !in_array($stat['state'], ['Z', 'X'], true);
+    }
+
+    /**
+     * @return array{state: string, group: int}|null
+     */
+    private function statOf(string $path): ?array
+    {
+        $stat = is_file($path) ? @file_get_contents($path) : false;
+
+        if (false === $stat || 1 !== preg_match(self::STAT, $stat, $fields)) {
+            return null;
+        }
+
+        return ['state' => $fields[1], 'group' => (int) $fields[2]];
     }
 }

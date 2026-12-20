@@ -153,7 +153,7 @@ if (array_key_exists('deploy', $options)) {
                 assert([] !== $command);
                 // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved.
                 $clock = new MockClock();
-                $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup($clock, 10, (string) $options['cleanup-proc']) : new DeployGroupCleanup();
+                $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup($clock, 10, is_string($options['cleanup-proc']) ? $options['cleanup-proc'] : '/proc') : new DeployGroupCleanup();
                 $started = $clock->now();
                 $run = new DeployProcesses($cleanup)->run($command, static function (string $type, string $data): void {
                     echo $data;

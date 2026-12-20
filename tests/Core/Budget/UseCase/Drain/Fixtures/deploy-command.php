@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 // A local stand-in for a deploy command, so DeployProcessesOnTheInstallTest sees from inside the deploy what the supervisor gave it: each mode reports before it exits, so the test reads what it saw instead of racing it.
-$mode = $argv[1] ?? '';
+/** @var list<string> $arguments */
+$arguments = $_SERVER['argv'];
+$mode = $arguments[1] ?? '';
 
 if ('report' === $mode) {
     echo 'report ', getmypid(), ' ', posix_getsid(0), ' ', posix_getpgid(0), ' ', getenv('INTAKT_DEPLOY_MARKER'), ' ', getenv('APP_ENV'), "\n";
@@ -17,7 +19,7 @@ if ('signal' === $mode) {
 }
 
 if ('fail' === $mode) {
-    exit((int) ($argv[2] ?? 1));
+    exit((int) ($arguments[2] ?? 1));
 }
 
 if ('leave-a-child' === $mode) {
@@ -30,11 +32,11 @@ if ('leave-a-child' === $mode) {
     // Read before the leader exits, so the child is surely in the group when the test looks.
     echo 'child ', trim((string) fgets($pipes[1])), "\n";
 
-    if ('fail' === ($argv[2] ?? '')) {
+    if ('fail' === ($arguments[2] ?? '')) {
         exit(3);
     }
 
-    if ('signal' === ($argv[2] ?? '')) {
+    if ('signal' === ($arguments[2] ?? '')) {
         posix_kill((int) getmypid(), 9);
         sleep(60);
     }
@@ -42,7 +44,7 @@ if ('leave-a-child' === $mode) {
     exit(0);
 }
 
-// A zombie in the leader's group whose parent stays outside the group and never reaps it: the leader leaves only once it has seen the state Z.
+// A zombie in the leader's group whose parent stays outside the group and never reaps it: the leader leaves only once it has seen the state Z, because the test must not race the member's exit.
 if ('leave-a-zombie' === $mode) {
     $holder = proc_open(
         [PHP_BINARY, __FILE__, 'hold-a-zombie', (string) getmypid()],
@@ -65,7 +67,7 @@ if ('leave-a-zombie' === $mode) {
 if ('hold-a-zombie' === $mode) {
     posix_setpgid(0, 0);
     $member = proc_open(
-        [PHP_BINARY, '-r', 'if (!posix_setpgid(0, (int) $argv[1])) { exit(3); } echo getmypid(), "\n";', '--', $argv[2]],
+        [PHP_BINARY, '-r', 'if (!posix_setpgid(0, (int) $argv[1])) { exit(3); } echo getmypid(), "\n";', '--', $arguments[2]],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
     );
@@ -78,17 +80,17 @@ if ('hold-a-zombie' === $mode) {
 // A process table of its own for the cleanup, with members the command writes before it exits: what a live process looks like, one whose status line cannot be read, and a zombie next to a live process.
 if ('fake-members' === $mode) {
     $format = static fn (int $pid, string $state): string => sprintf("%d (a b) %s 1 %d %d 0\n", $pid, $state, getmypid(), getmypid());
-    mkdir($argv[2].'/4242', 0777, true);
+    mkdir($arguments[2].'/4242', 0777, true);
 
-    if ('unreadable' === $argv[3]) {
-        mkdir($argv[2].'/4242/stat');
+    if ('unreadable' === $arguments[3]) {
+        mkdir($arguments[2].'/4242/stat');
     } else {
-        file_put_contents($argv[2].'/4242/stat', $format(4242, 'zombie-and-live' === $argv[3] ? 'Z' : 'S'));
+        file_put_contents($arguments[2].'/4242/stat', $format(4242, 'zombie-and-live' === $arguments[3] ? 'Z' : 'S'));
     }
 
-    if ('zombie-and-live' === $argv[3]) {
-        mkdir($argv[2].'/4243', 0777, true);
-        file_put_contents($argv[2].'/4243/stat', $format(4243, 'S'));
+    if ('zombie-and-live' === $arguments[3]) {
+        mkdir($arguments[2].'/4243', 0777, true);
+        file_put_contents($arguments[2].'/4243/stat', $format(4243, 'S'));
     }
 
     exit(0);

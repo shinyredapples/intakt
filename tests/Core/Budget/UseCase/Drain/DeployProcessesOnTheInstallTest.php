@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
+use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
-use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -81,18 +81,17 @@ final class DeployProcessesOnTheInstallTest extends TestCase
     {
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-zombie']);
 
-        if (1 !== preg_match('/^holder (\d+) zombie (\d+)$/m', $deploy->getOutput(), $seen)) {
-            self::fail($deploy->getOutput());
-        }
+        $seen = $this->matched('/^holder (\d+) zombie (\d+)$/m', $deploy);
 
         $this->holder = (int) $seen[1];
+        $zombie = (int) $seen[2];
         [$end, $group] = $this->deployed($deploy);
 
         self::assertSame(DeployEnd::Succeeded->value, $end);
-        self::assertSame('Z', $this->stateOf((int) $seen[2]), 'The member should still be a zombie when the result is returned.');
+        self::assertSame('Z', $this->stateOf($zombie), 'The member should still be a zombie when the result is returned.');
         self::assertNotSame($group, posix_getpgid($this->holder), 'The parent should be outside the group.');
         self::assertTrue($this->isLive($this->holder));
-        self::assertFalse($this->isLive((int) $seen[2]));
+        self::assertFalse($this->isLive($zombie));
     }
 
     /**
@@ -114,8 +113,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         );
 
         self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
-        self::assertMatchesRegularExpression('/^cleanup clock moved (\d+) seconds$/m', $deploy->getOutput());
-        preg_match('/^cleanup clock moved (\d+) seconds$/m', $deploy->getOutput(), $moved);
+        $moved = $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy);
         self::assertGreaterThanOrEqual(10, (int) $moved[1], 'The cleanup should have kept scanning until its deadline.');
     }
 
@@ -175,14 +173,22 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
     private function pidAfter(string $word, Process $deploy): int
     {
-        if (1 !== preg_match('/^'.$word.' (\d+)$/m', $deploy->getOutput(), $pid)) {
+        return (int) $this->matched('/^'.$word.' (\d+)$/m', $deploy)[1];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function matched(string $pattern, Process $deploy): array
+    {
+        if (1 !== preg_match($pattern, $deploy->getOutput(), $matches)) {
             self::fail($deploy->getOutput());
         }
 
-        return (int) $pid[1];
+        return array_values($matches);
     }
 
-    // The one place that says what alive means: a process that is gone or a zombie is not.
+    // The one rule for what alive means in these tests, because the zombie case depends on it: a process that is gone or a zombie is not alive.
     private function isLive(int $pid): bool
     {
         return !in_array($this->stateOf($pid), [null, 'Z', 'X'], true);
