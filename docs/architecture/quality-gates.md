@@ -503,7 +503,9 @@ The hook boots the kernel untouched (it never calls `preBoot()`). When the route
 
 When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. The gate then judges the boot's collection by what the reload recorded, so the two must be the same collection (below).
 
-The hook reads the values of the boot's routes before the reload, through one extra call to the boot's collection's `all()` before the reload (collection code that counts its calls sees it), and the reload's routes and their values right after the reload, before any further call on the boot's collection (its resources or its routes), so a route object or a collection that a loader returns again and changes on the reload, or that the boot's collection changes back on such a call, still counts as changed.
+The hook reads the values of the boot's routes before the reload, through one extra call to the boot's collection's `all()` (collection code that counts its calls sees it).
+
+It reads the reload's routes and their values right after the reload, before any further call on the boot's collection (its resources or its routes), so a route object or a collection that a loader returns again and changes on the reload, or that the boot's collection changes back on such a call, still counts as changed.
 
 Only then does a PHP route file load more than once in the hooked run. The console's own kernel already loaded the routes when it booted, so the gate's own `boot()` of the kernel is the second load.
 
