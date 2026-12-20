@@ -31,7 +31,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 final class RegistrationGateCompiledRoutesTest extends RegistrationGateTestCase
 {
     // Because the cases below import the controller a second time beside the kernel's own import, whose routes are then served nowhere, their config route is also lost anywhere.
-    private const string DIFFERS ='The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
+    private const string DIFFERS = 'The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.';
 
     // Because the check by recorded name judges the route a lookup of each first-load name returns, a collection whose lookup answers with a config route hides no replacement behind the attribute route its listing holds.
     public function testAConfigRouteALookupReturnsInsteadOfTheListedAttributeRouteFailsTheGateWhenBootLoadsRoutes(): void
