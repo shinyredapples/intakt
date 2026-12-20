@@ -3584,6 +3584,16 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return 0 < $this->entities->getRepository(StartedRound::class)->count(['project' => 'alpha', 'change' => $change]);
     }
 
+    // The hold must follow a real review round, because a hold of a head no round reviewed would hide the case the tests prove.
+    private function reviewedGreenHeadHeldForAnOutsideChange(): HeldHeads
+    {
+        $holds = $this->heldHeadsOnSqlite();
+        $this->startRoundOnGreenHead();
+        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
+
+        return $holds;
+    }
+
     // The production holds on the SQLite ledger, wired into the tick, because the release reads the holds of a project by kind, which the in-memory ledger does not answer.
     private function heldHeadsOnSqlite(): HeldHeads
     {
@@ -3604,16 +3614,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
 
         return $ledger;
-    }
-
-    // A green head of pull request 7 reviewed once, then held for an outside change, on the production holds.
-    private function reviewedGreenHeadHeldForAnOutsideChange(): HeldHeads
-    {
-        $holds = $this->heldHeadsOnSqlite();
-        $this->startRoundOnGreenHead();
-        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
-
-        return $holds;
     }
 
     private function startRoundOnGreenHead(): void
