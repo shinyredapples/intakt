@@ -34,7 +34,7 @@ final readonly class DeployProcessStatus
         return new self($pid, $fields[1], (int) $fields[2], (int) $fields[3], (int) $fields[4]);
     }
 
-    // A zombie (state Z or X) holds no memory and runs nothing; only its parent has not reaped it.
+    // A zombie (state Z or X) counts as ended because it holds no memory and runs nothing; only its parent has not reaped it.
     public function isZombie(): bool
     {
         return in_array($this->state, ['Z', 'X'], true);

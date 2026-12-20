@@ -274,7 +274,9 @@ An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings 
 
 A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
 
-For descendants outside the group it covers a marked child in a session of its own and a child that clears its environment and moves to another group of the session (both stopped before `succeeded`), a child whose environment holds the marker only inside another entry (left running), and a fake process whose environment cannot be read: `not_cleaned_up` when started after the launch, `succeeded` when listed before it, started before the newest listed one, or of another user. The zombie's holder starts a session of its own with an empty environment, the documented limit, and is left running.
+For descendants outside the group it covers a marked child in a session of its own and a child that clears its environment and moves to another group of the session (both stopped before `succeeded`), a child whose environment holds the marker only inside another entry (left running).
+
+A fake process whose environment cannot be read ends `not_cleaned_up` when started after the launch, `succeeded` when listed before it, started before the newest listed one, or of another user. The zombie's holder starts a session of its own with an empty environment, the documented limit, and is left running.
 
 ### A long drain is an owner notice
 

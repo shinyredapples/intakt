@@ -63,7 +63,7 @@ final readonly class DeployProcessTable
     }
 
     /**
-     * @return list<int>|null the real, effective and saved user id
+     * @return list<int>|null
      */
     public function userIdsOf(int $pid): ?array
     {

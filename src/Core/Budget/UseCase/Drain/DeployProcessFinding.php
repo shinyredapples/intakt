@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Drain;
 
-// What one read of a listed process showed the cleanup.
 enum DeployProcessFinding: string
 {
     // Alive in the deploy's group, so the group signal reaches it.
@@ -15,7 +14,7 @@ enum DeployProcessFinding: string
 
     case Unrelated = 'unrelated';
 
-    // Gone or a zombie: it runs nothing more, but may have forked a child the listing missed.
+    // Gone or a zombie, so it runs nothing more, but the scan lists again because it may have forked a child the listing missed.
     case Ended = 'ended';
 
     // It may be alive and the deploy's, but the read cannot tell.

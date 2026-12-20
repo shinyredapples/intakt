@@ -171,29 +171,30 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    /** @param array<string, string|null> $files */
-    $process = static function (int $pid, string $state, int $group, array $files = []) use ($table, $members): void {
-        $folder = $table.'/'.$pid;
-        if (!is_dir($folder)) {
-            mkdir($folder);
-        }
-        $files += ['stat' => sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $group, $group, str_repeat(' 0', 15), 'newer-listed' === $members ? 600 : 500)];
-        foreach ($files as $name => $content) {
-            // A folder stands for a file that cannot be read.
-            null === $content ? (is_dir($folder.'/'.$name) || mkdir($folder.'/'.$name)) : file_put_contents($folder.'/'.$name, $content);
-        }
-    };
+    $startedAt = 'newer-listed' === $members ? 600 : 500;
+    $stat = static fn (int $pid, string $state, int $group): string => sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $group, $group, str_repeat(' 0', 15), $startedAt);
     $uids = static fn (int $uid): string => sprintf("Name:\ta b\nUid:\t%d\t%d\t%d\t%d\n", $uid, $uid, $uid, $uid);
+    $group = (int) getmypid();
 
-    match ($members) {
-        'none' => null,
-        'unreadable' => $process(4242, 'S', (int) getmypid(), ['stat' => null]),
-        'live', 'zombie' => $process(4242, 'live' === $members ? 'S' : 'Z', (int) getmypid()),
-        'zombie-and-live' => [$process(4242, 'Z', (int) getmypid()), $process(4243, 'S', (int) getmypid())],
-        'unreadable-environment' => $process(4245, 'S', 4000, ['environ' => null, 'status' => $uids(posix_getuid())]),
-        'unreadable-environment-of-another-user' => $process(4245, 'S', 4000, ['environ' => null, 'status' => $uids(posix_getuid() + 1)]),
-        'newer-listed' => $process(4246, 'S', 4000, ['environ' => '']),
+    /** @var array<int, array<string, string|null>> $processes */
+    $processes = match ($members) {
+        'none' => [],
+        'unreadable' => [4242 => ['stat' => null]],
+        'live', 'zombie' => [4242 => ['stat' => $stat(4242, 'live' === $members ? 'S' : 'Z', $group)]],
+        'zombie-and-live' => [4242 => ['stat' => $stat(4242, 'Z', $group)], 4243 => ['stat' => $stat(4243, 'S', $group)]],
+        'unreadable-environment' => [4245 => ['stat' => $stat(4245, 'S', 4000), 'environ' => null, 'status' => $uids(posix_getuid())]],
+        'unreadable-environment-of-another-user' => [4245 => ['stat' => $stat(4245, 'S', 4000), 'environ' => null, 'status' => $uids(posix_getuid() + 1)]],
+        'newer-listed' => [4246 => ['stat' => $stat(4246, 'S', 4000), 'environ' => '']],
+        default => exit(2),
     };
+
+    foreach ($processes as $pid => $files) {
+        is_dir($table.'/'.$pid) || mkdir($table.'/'.$pid);
+        foreach ($files as $name => $content) {
+            // A folder stands for a file that cannot be read, because reading it fails.
+            null === $content ? (is_dir($table.'/'.$pid.'/'.$name) || mkdir($table.'/'.$pid.'/'.$name)) : file_put_contents($table.'/'.$pid.'/'.$name, $content);
+        }
+    }
 
     exit(0);
 }
