@@ -70,6 +70,8 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertEqualsWithDelta(1000, $sentBack->last(DelayStamp::class)?->getDelay(), 100);
         self::assertSame([ReviewerState::Running, ReviewerState::Verdict], $this->states());
         self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
+        // No judging yet, because only a judged round (or one whose judging failed for good) is published, so nothing can publish error while the store is pending.
+        self::assertSame([], $this->fixture->judgings());
         self::assertSame(2, $this->reviewers->calls);
 
         $this->fixture->clock->sleep(1.5);
