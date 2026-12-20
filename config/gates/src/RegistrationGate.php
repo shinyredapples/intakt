@@ -220,7 +220,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because the boot's collection may change a route the reload shares with it on any call, the reload's routes and values are read before the next call on the boot's collection; this is the first call on the reload either way, so main's order of calls on it is kept.
             $reloaded = null === $booted ? null : $routes->all();
             $reloadValues = null === $bootValues ? [] : array_map($comparable, $reloaded ?? []);
-            $exposed =null === $exposed ? [] : $exposed->getArrayCopy();
+            $exposed = null === $exposed ? [] : $exposed->getArrayCopy();
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
             // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
             $final = $classOf(($booted ?? $routes)->getResources());
