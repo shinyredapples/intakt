@@ -189,6 +189,17 @@ final class LedgerRounds
         return array_values($first);
     }
 
+    // Grouped and ordered as reviews() groups and orders them, so it is the review reviews() lists last for the project, and not the newest start, because a later round of an older change must not move its review (#5329); known from the starts alone, without deciding, pricing or marking any round.
+    /**
+     * @return list<string>
+     */
+    public function roundsOfTheLatestReviewOf(string $project): array
+    {
+        $latest = array_last(array_filter($this->grouped(), static fn (array $rounds): bool => $rounds[0]->project === $project));
+
+        return null === $latest ? [] : array_map(static fn (ReviewedRound $member): string => $member->round, $latest);
+    }
+
     /**
      * @param list<string> $rounds
      *

@@ -76,10 +76,19 @@ final readonly class LedgerReviewPages
         return array_first($this->rounds($this->ledger->readInOrder())->reviews());
     }
 
-    // The review whose first round started last, because a project may hold the reviews of more than one change.
+    // The review whose first round started last, because a project may hold the reviews of more than one change. Read from the starts that mention the project, then the rows that name that one review's rounds, never the whole ledger and never another review's rounds, because the demo tour asks on every dashboard page (#5329).
     public function latestReviewOf(string $project): ?Review
     {
-        return array_last(array_filter($this->rounds($this->ledger->readInOrder())->reviews(), static fn (Review $review): bool => $review->project === $project));
+        $rounds = $this->rounds($this->ledger->readOfKindsMentioning(new Mentions(json_encode($project, JSON_THROW_ON_ERROR)), LedgerEventKind::ReviewStarted));
+        $members = $rounds->roundsOfTheLatestReviewOf($project);
+
+        if ([] === $members) {
+            return null;
+        }
+
+        $this->addUnseen($rounds, $this->ledger->readMentioning(new Mentions(...$members)), []);
+
+        return $rounds->reviewOf($members[0]);
     }
 
     /**
