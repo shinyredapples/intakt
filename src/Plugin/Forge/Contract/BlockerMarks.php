@@ -16,11 +16,11 @@ interface BlockerMarks
      */
     public function markBlocker(string $project, int $issue, ChangeId $change): void;
 
-    // Only another open pull request of the project counts, because a blocker that merged or closed holds nothing back, an issue's mark alone may be half of a pair, and a head's own mark cannot excuse its own failure.
+    // Only another open pull request of the project counts, because a blocker that merged or closed holds nothing back, an issue's mark alone may be half of a pair, and a head's own mark cannot excuse its own failure. Named, so the lane can later ask whether that blocker merged.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
     #[NoDiscard('an open blocker nobody reads sends heads back for a failure their change did not cause')]
-    public function hasOpenBlockerBesides(string $project, ChangeId $change): bool;
+    public function openBlockerBesides(string $project, ChangeId $change): ?ChangeId;
 }

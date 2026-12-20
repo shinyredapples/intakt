@@ -75,7 +75,13 @@ final readonly class LookAtQueuedHead
             return null;
         }
 
-        return $this->answersFor($queued, $ci) && (CiRunState::Cancelled !== $ci->decidingState() || $this->isStillTheHeadOf($queued)) ? $ci : null;
+        if (!$this->answersFor($queued, $ci)) {
+            return null;
+        }
+
+        $judged = $queued->ciToJudge($ci);
+
+        return CiRunState::Cancelled !== $judged->decidingState() || $this->isStillTheHeadOf($queued) ? $judged : null;
     }
 
     // The forge's answer is untrusted, so an answer about another head counts as no read at all.
@@ -159,11 +165,11 @@ final readonly class LookAtQueuedHead
         return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
-    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due, so the next look decides again and sends it back once the blocker is no longer open.
+    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due, so the next look decides again: CI runs again once the blocker merged, and the head goes back once it closed unmerged.
     private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): void
     {
         $this->heads->recordFailed($queued, $number);
-        if (($this->holds)($queued, $ci)) {
+        if (($this->holds)($queued, $number, $ci)) {
             return;
         }
 

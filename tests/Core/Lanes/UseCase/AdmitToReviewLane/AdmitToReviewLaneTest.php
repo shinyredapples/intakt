@@ -1117,7 +1117,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), null === $this->blocker ? NoBlockerDetection::create() : ScriptedBlockerDetection::confirming($this->blocker), NoBlockerDetection::holding(), NoMainConflicts::create($this->heads()));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), null === $this->blocker ? NoBlockerDetection::create() : ScriptedBlockerDetection::confirming($this->blocker), NoBlockerDetection::holding($this->heads()), NoMainConflicts::create($this->heads()));
     }
 
     private function cycles(): ReviewCycles

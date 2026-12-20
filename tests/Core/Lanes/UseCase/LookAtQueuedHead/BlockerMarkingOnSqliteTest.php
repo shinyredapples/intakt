@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
+use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -17,16 +18,21 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\GateFailureOnMain;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RequestCiAfterBlockerMerge;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\ComparedFilesList;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerMarks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
@@ -39,10 +45,12 @@ use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -57,6 +65,10 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(RunBaseOfPullRequest::class)]
 #[CoversClass(LookAtQueuedHead::class)]
 #[CoversClass(HoldForOpenBlocker::class)]
+#[CoversClass(RequestCiAfterBlockerMerge::class)]
+#[CoversClass(AdmitHeads::class)]
+#[UsesClass(QueuePushedHead::class)]
+#[UsesClass(GitHubCiStartNudges::class)]
 #[UsesClass(AdmitToReviewLane::class)]
 #[UsesClass(GitHubOpenBlockers::class)]
 #[CoversClass(TaskOfChange::class)]
@@ -98,6 +110,12 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string UNREADABLE_MAIN = 'GitHub answered without a list of "workflow_runs".';
     private const string REJECTED_WRITE = 'GitHub answered 403 to a write.';
     private const array WRITES = ['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}', 'POST /repos/acme/widget/issues/4871/labels {"labels":["blocker"]}'];
+    // A close and a reopen per held head, in queue order, because GitHub starts a pull request's workflows again on its reopened event, against today's main.
+    private const array REQUESTS = [
+        'PATCH /repos/acme/widget/pulls/4872 {"state":"closed"}', 'PATCH /repos/acme/widget/pulls/4872 {"state":"open"}',
+        'PATCH /repos/acme/widget/pulls/4873 {"state":"closed"}', 'PATCH /repos/acme/widget/pulls/4873 {"state":"open"}',
+        'PATCH /repos/acme/widget/pulls/4874 {"state":"closed"}', 'PATCH /repos/acme/widget/pulls/4874 {"state":"open"}',
+    ];
 
     /** @var array<string, string> */
     private array $answers = [];
@@ -133,6 +151,19 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     // Keyed by number with true for a pull request, because GitHub lists issues and pull requests together; null answers a listing that is no list.
     /** @var ?array<int, bool> */
     private ?array $openMarked = [];
+
+    // The blocker #4871 as GitHub answers its read once its label is gone.
+    /** @var array{state: string, merged: bool} */
+    private array $blockerState = ['state' => 'closed', 'merged' => true];
+
+    /** @var list<string> */
+    private array $requests = [];
+
+    /** @var list<string> */
+    private array $watcherReads = [];
+
+    // A copy of the recording the forge's CI reads, so a tick can change what CI reports without touching the committed file.
+    private string $liveRecording = '';
 
     public function testAnAdvisoryFixWhoseAuditFailsOnMainsOwnHeadIsMarkedWithItsIssueAtItsFirstGreenLook(): void
     {
@@ -592,18 +623,91 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([self::PULL_4874], $this->sentBack());
     }
 
-    public function testHeldHeadsAreSentBackAtTheirNextLookOnceTheBlockerMerged(): void
+    public function testHeldHeadsGetCiRequestedAgainOnceTheBlockerMergedAndAreNotSentBack(): void
     {
         $this->answers = $this->threeHeadsFailingOnlyTheAudit();
         $admission = $this->admission();
         self::assertSame([], $admission(3), 'A red head takes no review slot.');
+        self::assertSame([], $this->requests, 'No CI is requested while the blocker is open.');
+
+        $this->blockerMerged();
+        self::assertSame([], $admission(4), 'A head waiting for its fresh CI takes no review slot, however many are free.');
+
         self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([], $this->sentBack());
+        self::assertSame(self::REQUESTS, $this->requests);
+    }
+
+    public function testHeldHeadsGoBackAsUsualOnceTheBlockerClosedWithoutMerging(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        self::assertSame([], $admission(3), 'A red head takes no review slot.');
 
         $this->openMarked = [4870 => false];
+        $this->blockerState = ['state' => 'closed', 'merged' => false];
         self::assertSame([], $admission(4), 'A red head takes no review slot, however many are free.');
 
         self::assertSame([self::PULL_4872 => false, self::PULL_4873 => false, self::PULL_4874 => false], $this->stillQueued());
         self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->sentBack());
+        self::assertSame([], $this->requests);
+    }
+
+    public function testAHeadWithASecondFailureIsSentBackWhenTheBlockerMergesAndGetsNoCiRequest(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        self::assertSame([], $admission(3), 'A red head takes no review slot.');
+
+        $this->answers['log/9873'] = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log') |> (static fn (string $log): string => str_replace('"failed":["audit"]', '"failed":["audit","tests"]', $log));
+        $this->blockerMerged();
+        self::assertSame([], $admission(4), 'A red head takes no review slot.');
+
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => false, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([self::PULL_4873], $this->sentBack());
+        self::assertSame([self::REQUESTS[0], self::REQUESTS[1], self::REQUESTS[4], self::REQUESTS[5]], $this->requests);
+    }
+
+    // Each tick reads every head as the watcher does and then lets the lane look and admit, at a pinned time a minute later than the last.
+    public function testWatcherTicksAfterTheRequestNeitherReworkNorRequestAgainWhileTheFreshCiIsPending(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        self::assertSame([], $this->tick($admission, '09:11'));
+        $this->blockerMerged();
+        self::assertSame([], $this->tick($admission, '09:12'));
+        self::assertSame(self::REQUESTS, $this->requests);
+
+        self::assertSame(['red', 'red', 'red'], $this->watcherReads, 'The watcher read this tick before the lane requested CI.');
+        self::assertSame([], $this->tick($admission, '09:13'), 'The old red result admits nothing.');
+        self::assertSame(['pending', 'pending', 'pending'], $this->watcherReads, 'The old red runs no longer read as red.');
+        $this->recordAgain('others-fresh-ci-pending.json');
+        self::assertSame([], $this->tick($admission, '10:01'));
+        self::assertSame(['pending', 'pending', 'pending'], $this->watcherReads);
+
+        self::assertSame(self::REQUESTS, $this->requests, 'No tick requests CI a second time.');
+        self::assertSame([], $this->sentBack(), 'No tick sends a head back for rework.');
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
+
+        $this->recordAgain('others-fresh-ci-green.json');
+        self::assertSame([self::PULL_4872, self::PULL_4873, self::PULL_4874], $this->tick($admission, '10:30'), 'Fresh green CI admits every head.');
+        self::assertSame(['green', 'green', 'green'], $this->watcherReads);
+    }
+
+    public function testAHeadWhoseFreshCiFailsAfterTheRequestGoesBackAsUsual(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        $this->tick($admission, '09:11');
+        $this->blockerMerged();
+        $this->tick($admission, '09:12');
+
+        $this->recordAgain('others-fresh-ci-red-on-one.json');
+        self::assertSame([self::PULL_4872, self::PULL_4874], $this->tick($admission, '10:30'));
+
+        self::assertSame(['green', 'red', 'green'], $this->watcherReads);
+        self::assertSame([self::PULL_4873], $this->sentBack());
+        self::assertSame(self::REQUESTS, $this->requests);
     }
 
     public function testAHeadsOwnBlockerMarkHoldsNothingButItHoldsTheOthers(): void
@@ -652,6 +756,10 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->openMarked = [];
+        $this->blockerState = ['state' => 'closed', 'merged' => true];
+        $this->requests = [];
+        $this->watcherReads = [];
+        $this->liveRecording = (string) tempnam(sys_get_temp_dir(), 'held-heads-');
         $this->markedByHand = [];
         $this->rejected = null;
         $this->recording = 'fix-green.json';
@@ -679,6 +787,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         }
         $_SERVER = [...$_SERVER, ...$this->savedServer];
         $_ENV = [...$_ENV, ...$this->savedEnv];
+        new Filesystem()->remove($this->liveRecording);
         parent::tearDown();
     }
 
@@ -721,7 +830,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::bootKernel();
         $container = self::getContainer();
         // The fix's own CI recorded green, so the look reaches its first green; the evidence reads go to the scripted GitHub.
-        $container->set(RecordedPullRequests::class, new RecordedPullRequests(__DIR__.'/recorded/'.$this->recording));
+        $this->recordAgain($this->recording);
+        $container->set(RecordedPullRequests::class, new RecordedPullRequests($this->liveRecording));
         EmptyDatabase::rowsIn($container);
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
@@ -763,6 +873,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
+            // The conflict check's reads of the held heads go on to the recorded trust, as before.
+            1 === preg_match('#^/repos/acme/widget/pulls/(\d+)$#', $path, $pull) && ('PATCH' === $method || '4871' === $pull[1]) => $this->pullRequest($method.' '.$path, (int) $pull[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
     }
@@ -828,6 +940,19 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
 
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+
+    // The blocker's read answers its scripted state; a close or a reopen of a held head is recorded and answered with the state it asked for.
+    private function pullRequest(string $request, int $number, string $body): MockResponse
+    {
+        if (str_starts_with($request, 'GET ')) {
+            return new MockResponse(json_encode(['number' => $number, ...$this->blockerState], JSON_THROW_ON_ERROR));
+        }
+
+        $this->requests[] = sprintf('%s %s', $request, $body);
+        $asked = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+
+        return new MockResponse(json_encode(['number' => $number, 'state' => is_array($asked) ? $asked['state'] ?? null : null], JSON_THROW_ON_ERROR));
     }
 
     private function download(string $method, string $url): ResponseInterface
@@ -1026,10 +1151,12 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return [...$this->otherFailing(self::BOARD_HEAD, 4872, $failed), ...$this->otherFailing(self::GUIDE_HEAD, 4873, $failed), ...$this->otherFailing(self::CLI_HEAD, 4874, $failed)];
     }
 
-    // The fix #4871 is not queued, because its round took its entry, so only the forge's mark can tell that the blocker is open.
+    // The fix #4871 is not queued, because its round took its entry, so only the forge's mark can tell that the blocker is open. Pinned, so the ticks of a test read the queue at the times they name.
     private function admission(): AdmitToReviewLane
     {
         $clock = $this->bootScripted();
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt('2026-12-11T09:10:00Z');
         $heads = self::getContainer()->get(ReviewLaneHeads::class);
         self::assertInstanceOf(ReviewLaneHeads::class, $heads);
         foreach ([self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD] as $change => $head) {
@@ -1039,6 +1166,38 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(AdmitToReviewLane::class, $admission);
 
         return $admission;
+    }
+
+    // The label leaves the fix when it merges, and GitHub then answers its read as merged.
+    private function blockerMerged(): void
+    {
+        $this->openMarked = [4870 => false];
+        $this->blockerState = ['state' => 'closed', 'merged' => true];
+    }
+
+    private function recordAgain(string $recording): void
+    {
+        new Filesystem()->copy(__DIR__.'/recorded/'.$recording, $this->liveRecording, true);
+    }
+
+    // The watcher's own reading of each head first, as its tick decides heads before the lane admits; returns the changes the lane admitted.
+    /**
+     * @return list<string>
+     */
+    private function tick(AdmitToReviewLane $admission, string $at): array
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt('2026-12-11T'.$at.':00Z');
+        $watcher = self::getContainer()->get(AdmitHeads::class);
+        self::assertInstanceOf(AdmitHeads::class, $watcher);
+        $this->watcherReads = array_map(
+            static fn (string $change, string $head): string => $watcher('widget', new OpenChange(new ChangeId($change), new CommitId($head), new DateTimeImmutable('2026-12-11T09:00:00Z')))->admission->value,
+            [self::PULL_4872, self::PULL_4873, self::PULL_4874],
+            [self::BOARD_HEAD, self::GUIDE_HEAD, self::CLI_HEAD],
+        );
+
+        return array_map(static fn (AdmittedHead $admitted): string => $admitted->head->change, $admission(3));
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\AdmitHeads;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
@@ -12,10 +13,12 @@ use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -150,7 +153,45 @@ final class AdmitHeadsTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        new AdmitHeads($forge, $this->listing, new AdmissionDecision(), new MockClock(), $this->log)('demo', $this->change('1', 'a'));
+        new AdmitHeads($forge, $this->listing, new AdmissionDecision(), new MockClock(), $this->log, self::createStub(ReviewLaneQueue::class))('demo', $this->change('1', 'a'));
+    }
+
+    public function testAHeadWhoseCiTheLaneRequestedAgainIsPendingNotRedUntilItsFreshRunStarts(): void
+    {
+        $decision = $this->afterTheRequest()('demo', $this->change('7', '7'));
+
+        self::assertSame([HeadAdmission::Pending, '2026-11-02T10:01:00+00:00'], [$decision->admission, $decision->readAgainAt?->format(DATE_ATOM)]);
+    }
+
+    public function testAHeadWhoseCiTheLaneRequestedAgainIsPendingWhileItsFreshRunRuns(): void
+    {
+        $decision = $this->afterTheRequest(CiRunState::Unfinished)('demo', $this->change('7', '7'));
+
+        self::assertSame(HeadAdmission::Pending, $decision->admission);
+    }
+
+    public function testAHeadWhoseCiTheLaneRequestedAgainIsGreenOnceItsFreshRunPassedDespiteTheOldRedRun(): void
+    {
+        $decision = $this->afterTheRequest(CiRunState::Succeeded)('demo', $this->change('7', '7'));
+
+        self::assertTrue($decision->startsRound());
+    }
+
+    public function testAHeadWhoseFreshRunFailedAfterTheRequestIsRed(): void
+    {
+        $decision = $this->afterTheRequest(CiRunState::Failed)('demo', $this->change('7', '7'));
+
+        self::assertSame(HeadAdmission::Red, $decision->admission);
+    }
+
+    public function testWithoutARequestTheSameOldRedRunMakesTheHeadRed(): void
+    {
+        $lane = self::createStub(ReviewLaneQueue::class);
+        $lane->method('freshCiAfter')->willReturn(null);
+
+        $decision = new AdmitHeads($this->heldHeadChecks(CiRunState::Succeeded), $this->listing, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log, $lane)('demo', $this->change('7', '7'));
+
+        self::assertSame(HeadAdmission::Red, $decision->admission);
     }
 
     protected function setUp(): void
@@ -159,7 +200,29 @@ final class AdmitHeadsTest extends TestCase
         $this->log = new RecordingLogger();
         $this->listing = new RecordedForge();
         $this->listing->opens('demo', RecordedForge::change('4', 'd', '2026-11-02T09:00:00Z'), RecordedForge::change('6', 'f', '2026-11-02T09:00:00Z'));
-        $this->admit = new AdmitHeads($this->forge, $this->listing, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log);
+        $this->admit = new AdmitHeads($this->forge, $this->listing, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log, self::createStub(ReviewLaneQueue::class));
+    }
+
+    // The lane requested CI again at 09:30 for a head whose only run failed at 09:00, while the blocker that held it was open.
+    private function afterTheRequest(?CiRunState $fresh = null): AdmitHeads
+    {
+        $lane = $this->createMock(ReviewLaneQueue::class);
+        $lane->expects($this->once())->method('freshCiAfter')->with('demo', new ChangeId('7'), new CommitId(str_repeat('7', 40)))->willReturn(new DateTimeImmutable('2026-11-02T09:00:00+00:00'));
+
+        return new AdmitHeads($this->heldHeadChecks($fresh), $this->listing, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log, $lane);
+    }
+
+    private function heldHeadChecks(?CiRunState $fresh): HeadChecks
+    {
+        $origin = new CiRunOrigin('ci', 'pull_request', null);
+        $runs = [new CiRun($origin, CiRunState::Failed, new DateTimeImmutable('2026-11-02T09:00:00+00:00'))];
+        if ($fresh instanceof CiRunState) {
+            $runs[] = new CiRun($origin, $fresh, new DateTimeImmutable('2026-11-02T09:31:00+00:00'));
+        }
+        $checks = self::createStub(HeadChecks::class);
+        $checks->method('ciStateOf')->willReturn(new CiState(new CommitId(str_repeat('7', 40)), $runs));
+
+        return $checks;
     }
 
     private function change(string $id, string $head): OpenChange

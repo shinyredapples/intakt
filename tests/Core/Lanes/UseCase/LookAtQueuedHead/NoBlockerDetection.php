@@ -6,10 +6,15 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RequestCiAfterBlockerMerge;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
+use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangedFilesBetween;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -30,10 +35,35 @@ final class NoBlockerDetection
         return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger());
     }
 
-    // No blocker is open, so a red head goes back as usual and no gate evidence is read.
-    public static function holding(): HoldForOpenBlocker
+    // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence, blocker state or head is read.
+    public static function holding(ReviewLaneHeads $heads): HoldForOpenBlocker
     {
-        return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger());
+        return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, new RequestCiAfterBlockerMerge(self::noRequests(), self::noEvidence(), self::noHeads(), $heads, new NullLogger()));
+    }
+
+    private static function noRequests(): CiStartNudges
+    {
+        return new class implements CiStartNudges {
+            public function stateOf(string $project, ChangeId $change): BranchChangeState
+            {
+                throw new LogicException('No blocker state is read while no blocker held the head.');
+            }
+
+            public function nudge(string $project, ChangeId $change): void
+            {
+                throw new LogicException('No CI is requested while no blocker held the head.');
+            }
+        };
+    }
+
+    private static function noHeads(): ChangeHeads
+    {
+        return new class implements ChangeHeads {
+            public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
+            {
+                throw new LogicException('No head is read while no blocker held it.');
+            }
+        };
     }
 
     private static function noIssues(): IssueOfChange
@@ -99,9 +129,9 @@ final class NoBlockerDetection
                 throw new LogicException('Nothing is marked without an issue.');
             }
 
-            public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
+            public function openBlockerBesides(string $project, ChangeId $change): ?ChangeId
             {
-                return false;
+                return null;
             }
         };
     }

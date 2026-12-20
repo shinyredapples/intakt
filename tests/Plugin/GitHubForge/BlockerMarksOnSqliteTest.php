@@ -176,7 +176,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     {
         $this->listed = [$this->markedIssue(4870), $this->marked(4871)];
 
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertSame(self::PULL_4871, $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
         self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100'], $this->reads);
     }
 
@@ -184,28 +184,28 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     {
         $this->listed = [$this->markedIssue(4870), $this->marked(4871)];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4871)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4871))?->value);
     }
 
     public function testAnIssueMarkedWithoutItsPullRequestIsNoOpenBlocker(): void
     {
         $this->listed = [$this->markedIssue(4870)];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testListedPullRequestsThatAreClosedOrUnmarkedAreNoOpenBlockers(): void
     {
         $this->listed = [[...$this->marked(4871), 'state' => 'closed'], [...$this->marked(4873), 'labels' => [['name' => 'intakt']]]];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testEveryListedBlockerCountsBesidesAPullRequestOfAnotherRepository(): void
     {
         $this->listed = [$this->marked(4871)];
 
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId('https://github.com/acme/gadget/pull/4871')));
+        self::assertSame(self::PULL_4871, $this->marks()->openBlockerBesides('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'))?->value);
     }
 
     public function testAMarkAPersonAppliedIsNoOpenBlocker(): void
@@ -213,7 +213,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871)];
         $this->events = [4871 => [$this->labeled(null)]];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testAMarkAnotherAppAppliedIsNoOpenBlocker(): void
@@ -221,7 +221,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871)];
         $this->events = [4871 => [$this->labeled(999)]];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testAMarkAPersonAppliedAgainAfterIntaktsIsNoOpenBlocker(): void
@@ -229,7 +229,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871)];
         $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'unlabeled', 'label' => ['name' => 'blocker']], $this->labeled(null), $this->labeled(self::APP, 'intakt')]];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testAMarkIntaktAppliedAgainAfterAPersonsIsAnOpenBlocker(): void
@@ -237,7 +237,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871)];
         $this->events = [4871 => [$this->labeled(null), $this->labeled(self::APP)]];
 
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertSame(self::PULL_4871, $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testAMarkIntaktAppliedAndThenRemovedIsNoOpenBlocker(): void
@@ -245,7 +245,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871)];
         $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'unlabeled', 'label' => ['name' => 'blocker']]]];
 
-        self::assertFalse($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertNull($this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testALabelingEventWithoutItsLabelFailsTheRead(): void
@@ -255,7 +255,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a labeling event without its label.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAnEventThatIsAJsonListAfterIntaktsMarkFailsTheRead(): void
@@ -265,7 +265,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an event that is not an object with its kind.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAnEventWithoutItsKindAfterIntaktsMarkFailsTheRead(): void
@@ -275,7 +275,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an event that is not an object with its kind.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAnEventOfAnotherKindAfterIntaktsMarkLeavesTheMarkInForce(): void
@@ -283,7 +283,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871)];
         $this->events = [4871 => [$this->labeled(self::APP), ['event' => 'referenced']]];
 
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertSame(self::PULL_4871, $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testAnUnreadableEventHistoryFailsTheRead(): void
@@ -293,7 +293,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub answered an event listing that is not a list.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAListingThatNamesANextPageFailsTheRead(): void
@@ -304,7 +304,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         try {
             $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
 
-            (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+            (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
         } finally {
             self::assertSame(['GET /repos/acme/widget/issues?state=open&labels=blocker&per_page=100'], $this->reads);
         }
@@ -319,7 +319,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     // Decision 5 of #5167: a full page fails even when its `Link` header names no next page, because a failing read never holds a head.
@@ -330,7 +330,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more open items marked blocker than one page of 100, more than this forge reads.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAPageOneShortOfFullWithACountedBlockerIsRead(): void
@@ -338,7 +338,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->listed = [$this->marked(4871), ...array_map($this->markedIssue(...), range(5001, 5098))];
         $this->events = [4871 => [$this->labeled(self::APP)]];
 
-        self::assertTrue($this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872)));
+        self::assertSame(self::PULL_4871, $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872))?->value);
     }
 
     public function testAListingThatIsAnObjectFailsTheRead(): void
@@ -347,7 +347,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub answered a listing of the open blocker marks that is not a list.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAListedMarkWithoutItsNumberFailsTheRead(): void
@@ -356,7 +356,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an open blocker mark without its number.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     public function testAMalformedIssueBesideACountedBlockerFailsTheRead(): void
@@ -366,7 +366,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an open blocker mark without its number.'));
 
-        (void) $this->marks()->hasOpenBlockerBesides('widget', new ChangeId(self::PULL_4872));
+        (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
     protected function setUp(): void

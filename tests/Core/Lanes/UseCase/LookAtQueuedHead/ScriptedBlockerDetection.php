@@ -145,7 +145,7 @@ final class ScriptedBlockerDetection
             {
             }
 
-            public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
+            public function openBlockerBesides(string $project, ChangeId $change): ?ChangeId
             {
                 throw new LogicException('Detection reads no open blocker.');
             }
