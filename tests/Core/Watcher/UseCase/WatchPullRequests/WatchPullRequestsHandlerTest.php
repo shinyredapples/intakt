@@ -22,6 +22,11 @@ use Intakt\Core\Budget\Domain\ItemFailureRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Contract\ReworkHolds;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
@@ -273,6 +278,10 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(LookedHead::class)]
 #[UsesClass(HeadLook::class)]
 #[UsesClass(ReviewSlots::class)]
+#[UsesClass(HeldHeads::class)]
+#[UsesClass(MainHead::class)]
+#[UsesClass(ReworkRequest::class)]
+#[UsesClass(PullRequestHead::class)]
 final class WatchPullRequestsHandlerTest extends KernelTestCase
 {
     private const string PENDING = 'a';
@@ -321,6 +330,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ReviewLaneQueue $requeue = null;
     private ?ReviewLaneAdmission $admission = null;
     private RecordingReviewCycleRecovery $recovery;
+
+    private RecordingVerdictPublicationRecovery $publication;
     // Read on every count, so a test can publish a request for changes between the admission and the round start.
     private int $completedCycles = 0;
     // Only the watcher's own CI read, so a test can force a listing's close right after it.
@@ -337,6 +348,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private MainCheckDurations $mainCheckDurations;
 
     private ?LockFactory $mainCheckLocks = null;
+
+    private ?ReworkHolds $reworkHolds = null;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -522,6 +535,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
+    }
+
+    public function testEveryTickReleasesTheReworkHoldsOfItsProjectAlsoWhenTheListingIsUnchanged(): void
+    {
+        $holds = $this->createMock(ReworkHolds::class);
+        $holds->expects($this->exactly(2))->method('releaseWhereMainMoved')->with('alpha');
+        $this->reworkHolds = $holds;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
     }
 
     public function testATickThatQueuesNoPushedHeadLeavesTheReviewLaneQueueEmpty(): void
@@ -1036,6 +1061,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame(['alpha#7', 'alpha#8', 'alpha#7', 'alpha#8'], $recovery->asked);
+    }
+
+    public function testEveryOpenPullRequestOnEveryPassIsAskedForItsUnpublishedVerdictAlsoWhenItsListingDidNotChange(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
+
+        self::assertSame(['alpha#7', 'alpha#8', 'alpha#7', 'alpha#8'], $this->publication->asked);
+    }
+
+    public function testWhenTheVerdictRetryOfTheFirstOfTwoPullRequestsFailsTheSecondIsStillAskedAndTheTickReportsTheFailure(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->publication->failing = ['7'];
+
+        $this->tickFailingWith('The verdict of 7 could not be queued.');
+
+        $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The verdict publication of {change} of {project} was not retried: {reason}' === $line[0]);
+        self::assertSame([['alpha#7', 'alpha#8'], '7'], [$this->publication->asked, $logged[1]['change'] ?? null]);
     }
 
     public function testWhenTheHandOverReadOfTheFirstOfTwoPullRequestsFailsTheSecondIsStillAskedAndTheTickReportsTheFailure(): void
@@ -3373,6 +3419,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->recovery = new RecordingReviewCycleRecovery();
+        $this->publication = new RecordingVerdictPublicationRecovery();
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
@@ -3820,9 +3867,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
-        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $logger);
+        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

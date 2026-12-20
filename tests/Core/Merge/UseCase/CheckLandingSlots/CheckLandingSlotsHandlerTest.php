@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Merge\UseCase\CheckLandingSlots;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
@@ -31,6 +32,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\PersistingStoreInterface;
+use Symfony\Component\Messenger\Exception\TransportException;
 
 #[Group('persistence')]
 #[CoversClass(CheckLandingSlotsHandler::class)]
@@ -106,6 +108,27 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
         self::assertSame(['7', '4'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
     }
 
+    public function testAPromotionRefusedAfterTheReleaseWasAppendedLetsTheNextProjectRecoverAndTheRetryLand(): void
+    {
+        $this->bothProjectsAtTheirCeiling();
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('append')->willReturnCallback(fn (LedgerEvent $event): AppendResult => 'alpha' === $event->subject && LedgerEventKind::LandingSlotTaken === $event->kind ? AppendResult::failed('the ledger is full') : $this->rig->ledger->append($event));
+        $this->rig->check($ledger, $this->loggerExpectingAFailureOfAlpha(LandingNotRecorded::class))();
+
+        $this->assertBetaRecoveredAndAlphaLandsOnRetry();
+    }
+
+    public function testAJobEnqueueRefusedAfterThePromotionWasAppendedLetsTheNextProjectRecoverAndTheRetryLand(): void
+    {
+        $this->bothProjectsAtTheirCeiling();
+        $this->rig->refusingJobsOf = 'alpha';
+
+        $this->rig->check(null, $this->loggerExpectingAFailureOfAlpha(TransportException::class))();
+
+        $this->rig->refusingJobsOf = null;
+        $this->assertBetaRecoveredAndAlphaLandsOnRetry();
+    }
+
     public function testALockStoreFailureInOneProjectIsLoggedAndTheNextProjectStillGetsItsSlotBack(): void
     {
         $this->rig->hand('beta', '3', LandingRig::FIRST);
@@ -177,5 +200,51 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->hand('alpha', '8', LandingRig::SECOND);
+    }
+
+    // Alpha is checked first, so its failure comes after its release was appended and before beta's release takes the freed ledger position.
+    private function bothProjectsAtTheirCeiling(): void
+    {
+        $this->twoHeadsReady();
+        $this->rig->hand('beta', '7', LandingRig::FIRST);
+        $this->rig->hand('beta', '8', LandingRig::SECOND);
+        $this->rig->clock->sleep(20 * 60);
+        $this->rig->queued = [];
+    }
+
+    /**
+     * @param class-string $failure
+     */
+    private function loggerExpectingAFailureOfAlpha(string $failure): LoggerInterface
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with(
+            'Could not check a project\'s landing slot.',
+            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && $context['exception'] instanceof $failure),
+        );
+
+        return $logger;
+    }
+
+    private function assertBetaRecoveredAndAlphaLandsOnRetry(): void
+    {
+        $before = ['landing_slot_taken alpha 7', 'landing_slot_taken beta 7'];
+        self::assertSame(['7', '8'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
+        self::assertSame([...$before, 'landing_slot_released beta 7 wait_ceiling', 'landing_slot_taken beta 8'], $this->rig->lines());
+        self::assertSame(['beta 8'], $this->queuedJobs());
+
+        $this->rig->check()();
+
+        self::assertSame(['8', '8'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
+        self::assertSame([...$before, 'landing_slot_released beta 7 wait_ceiling', 'landing_slot_taken beta 8', 'landing_slot_released alpha 7 wait_ceiling', 'landing_slot_taken alpha 8'], $this->rig->lines());
+        self::assertSame(['beta 8', 'alpha 8'], $this->queuedJobs());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queuedJobs(): array
+    {
+        return array_map(static fn (Land $job): string => $job->project.' '.$job->change, $this->rig->queued);
     }
 }

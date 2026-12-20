@@ -59,7 +59,6 @@ final class ParityRecordTest extends TestCase
             'CI, line 42: Red CI goes back before any reviewer and uses no cycle; the third bounce in a row counts.',
             'CI, line 43: The CI excerpt is redacted, fenced and capped.',
             'CI, line 44: A missed CI start is nudged once; a pull request the forge reports in conflict with main is not nudged but goes to Intakt\'s checked registry-file merge, or to a builder as a merge-main rework; an unreadable workflow fails closed.',
-            'Reviews, line 52: An unchanged head with an outside requirement goes on hold, not to review.',
             'Reviews, line 56: An out-of-limit reviewer gets a same-tier substitute whose verdict counts, and a catch-up is owed.',
             'Reviews, line 57: A rejection beside an out-of-limit reviewer goes to the builder without a substitute.',
             'Reviews, line 58: A crash during a catch-up neither loses nor doubles it.',

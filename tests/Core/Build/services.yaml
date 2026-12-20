@@ -7,8 +7,17 @@ parameters:
     env(REWORK_RECORDING): ''
     # Empty unless a run of intakt:build:rework names a recording of a pull request's text and reviews.
     env(REWORK_THREAD): ''
+    # Empty unless a run of intakt:build:rework names the file that holds main's commit.
+    env(REWORK_MAIN): ''
 
 services:
+    Intakt\Tests\Core\Build\RecordedMainBranch:
+        autowire: true
+    # Only the rework holds' read of main, because the watcher's and the cleanup's tests read the branches of their own forges.
+    Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead:
+        autowire: true
+        arguments:
+            $forges: ['@Intakt\Tests\Core\Build\RecordedMainBranch']
     Intakt\Tests\Core\Build\RecordedIssues:
         autowire: true
     Intakt\Plugin\GitHubForge\Contract\IssueReads: '@Intakt\Tests\Core\Build\RecordedIssues'

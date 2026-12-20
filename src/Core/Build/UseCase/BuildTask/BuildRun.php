@@ -10,6 +10,8 @@ use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\ContextFigures;
+use Intakt\Core\Build\Domain\HoldReason;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Uid\Uuid;
 
@@ -82,6 +84,12 @@ final readonly class BuildRun
     public function parkedPayload(): string
     {
         return json_encode(['project' => $this->project, 'task' => (string) $this->task, 'run' => $this->id], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    // Only in a rework, because a first build has no head that could wait; the build job's row stays failed, so an older release reads it as before.
+    public function holdAfter(object|string|null $result): ?HoldReason
+    {
+        return $this->rework instanceof Rework && $result instanceof BuildJobOutcome ? $result->holdIn($this->rework) : null;
     }
 
     // Length-prefixed, so no project name can make the key of another project's task.

@@ -246,7 +246,7 @@ final readonly class FillBuildSlotHandler
         return $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. Any write that fails after the lift was appended (a refused slot mark, a duplicate key, a refused task transition or commit) rolls the claim back in the database only, so either catch forgets what the entity manager flushed: the lift's ledger record would otherwise stay in the identity map and collide with the next record, which SQLite gives the same position. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal. Any write that fails after the lift was appended (a refused slot mark, a duplicate key, a refused task transition or commit) rolls the claim back in the database only, so either catch forgets what the entity manager flushed, which it would otherwise hold as stored. A start on expiring room is logged only after the commit, so a claim rolled back or refused at the commit leaves no line saying it started.
     private function claimed(FillBuildSlot $fill, Task $task, Walk $walk): Claim
     {
         $this->tasks->record($fill->project, $task->number);

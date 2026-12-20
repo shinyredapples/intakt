@@ -31,7 +31,7 @@ final readonly class LandingReadiness
     ) {
     }
 
-    // Null when the head may land. Main is read first and again last, so a push to main while the rest is read rejects the head (test_fixpass_git.py). A rate limit is no answer about the head, so it reaches the caller.
+    // CI is read before the task and the pull request so an edit made during the slow CI read is still seen, and main is read first and last so a push to main meanwhile rejects the head (test_fixpass_git.py); a rate limit is no answer about the head, so it reaches the caller.
     /**
      * @throws ForgeRateLimited
      */
@@ -40,13 +40,21 @@ final readonly class LandingReadiness
         try {
             $main = $this->forge->mainOf($land->project);
 
-            return $this->taskRefusal($land, $readyAt)
+            return $this->ciRefusal($land)
+                ?? $this->taskRefusal($land, $readyAt)
                 ?? $this->pullRequestRefusal($land, $readyAt, $main)
-                ?? $this->ciRefusal($land)
                 ?? $this->mainRefusal($land, $main);
         } catch (ChangeNotFound|ForgeReadFailed) {
             return LandingRefusal::Unreadable;
         }
+    }
+
+    // Green on exactly this head, never a settled or earlier green result, because a rerun that failed or still runs decides for the head now.
+    private function ciRefusal(Land $land): ?LandingRefusal
+    {
+        $ci = $this->checks->ciStateOf($land->project, new CommitId($land->head));
+
+        return $ci->head->hash === $land->head && CiRunState::Succeeded === $ci->decidingState() ? null : LandingRefusal::CiNotGreen;
     }
 
     // Only the task Intakt's own build record names, because a pull request's text is untrusted; a pull request no build opened has no task to read.
@@ -79,14 +87,6 @@ final readonly class LandingReadiness
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             default => null,
         };
-    }
-
-    // Green on exactly this head, never a settled or earlier green result, because a rerun that failed or still runs decides for the head now.
-    private function ciRefusal(Land $land): ?LandingRefusal
-    {
-        $ci = $this->checks->ciStateOf($land->project, new CommitId($land->head));
-
-        return $ci->head->hash === $land->head && CiRunState::Succeeded === $ci->decidingState() ? null : LandingRefusal::CiNotGreen;
     }
 
     private function mainRefusal(Land $land, BranchTip $before): ?LandingRefusal

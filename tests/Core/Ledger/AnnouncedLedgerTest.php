@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ledger;
 
+use Closure;
+use DateTimeImmutable;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
@@ -11,6 +13,7 @@ use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Types\Exception\InvalidFormat;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -20,6 +23,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventAppended;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
@@ -53,7 +57,7 @@ use Throwable;
 #[CoversClass(AnnouncingConnection::class)]
 #[CoversClass(LedgerEventAppended::class)]
 #[CoversClass(FailedCommitCheckMustBeUndone::class)]
-#[UsesClass(DoctrineLedger::class)]
+#[CoversClass(DoctrineLedger::class)]
 #[UsesClass(AppendResult::class)]
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
@@ -64,6 +68,10 @@ use Throwable;
 #[UsesClass(UtcDateTimeImmutableType::class)]
 final class AnnouncedLedgerTest extends KernelTestCase
 {
+    private const string FIRST = '{"n":"A"}';
+
+    private const string SECOND = '{"n":"B"}';
+
     /**
      * @var list<RecordedEvent>
      */
@@ -169,10 +177,8 @@ final class AnnouncedLedgerTest extends KernelTestCase
             $this->connection->executeStatement('SAVEPOINT "outer"');
             $this->appendOne();
             $this->connection->executeStatement('ROLLBACK TO "Outer"');
-            $this->manager->clear();
             $this->appendOne();
             $this->connection->executeStatement('ROLLBACK TO "outer"');
-            $this->manager->clear();
             $this->appendOne();
         });
 
@@ -201,10 +207,8 @@ final class AnnouncedLedgerTest extends KernelTestCase
             $rollback = $this->connection->prepare('ROLLBACK TO work');
             $this->appendOne();
             $rollback->executeStatement();
-            $this->manager->clear();
             $this->appendOne();
             $rollback->executeStatement();
-            $this->manager->clear();
             $this->appendOne();
         });
 
@@ -214,18 +218,135 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
     public function testAFullRollbackAnnouncesNothing(): void
     {
+        $thrown = null;
+
         try {
             $this->connection->transactional(function (): void {
                 $this->appendOne();
 
                 throw new LogicException('the work failed');
             });
-        } catch (LogicException) {
-            $this->manager->clear();
+        } catch (LogicException $failure) {
+            $thrown = $failure;
         }
 
+        self::assertInstanceOf(LogicException::class, $thrown);
         self::assertSame([], $this->storedIds());
         self::assertSame([], $this->announcedIds());
+    }
+
+    public function testAnAppendAfterAnOuterRollbackTakesTheFreedPositionAndLeavesOnlyItself(): void
+    {
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        $this->connection->rollBack();
+
+        $second = $this->appendPayload(self::SECOND);
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAnAppendAfterASavepointRollbackTakesTheFreedPositionAndCommitsOnlyItself(): void
+    {
+        $this->connection->beginTransaction();
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        $this->connection->rollBack();
+        self::assertSame(1, $this->connection->getTransactionNestingLevel());
+
+        $second = $this->appendPayload(self::SECOND);
+        $this->connection->commit();
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAnEventReadByKindBeforeAnOuterRollbackLeavesNoStaleRecordForTheNextAppend(): void
+    {
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        self::assertSame([self::FIRST], $this->payloadsOf($this->ledger->readOfKind(LedgerEventKind::OwnerAsked)));
+        $this->connection->rollBack();
+
+        $second = $this->appendPayload(self::SECOND);
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAnEventReadByKindBeforeASavepointRollbackLeavesNoStaleRecordForTheNextAppend(): void
+    {
+        $this->connection->beginTransaction();
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        self::assertSame([self::FIRST], $this->payloadsOf($this->ledger->readOfKind(LedgerEventKind::OwnerAsked)));
+        $this->connection->rollBack();
+        self::assertSame(1, $this->connection->getTransactionNestingLevel());
+
+        $second = $this->appendPayload(self::SECOND);
+        $this->connection->commit();
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAReadByKindThatFailsOnALaterRowLeavesNoStaleRecordForTheNextAppend(): void
+    {
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        $this->storeRowWithAnUnreadableTime();
+        $this->assertReadFailsOnTheTime(fn (): RecordedEvents => $this->ledger->readOfKind(LedgerEventKind::OwnerAsked));
+        $this->connection->rollBack();
+
+        $second = $this->appendPayload(self::SECOND);
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAMentionReadThatFailsOnALaterRowLeavesNoStaleRecordForTheNextAppend(): void
+    {
+        $this->connection->beginTransaction();
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        $this->storeRowWithAnUnreadableTime();
+        $this->assertReadFailsOnTheTime(fn (): RecordedEvents => $this->ledger->readMentioning(new Mentions('"n"')));
+        $this->connection->rollBack();
+
+        $second = $this->appendPayload(self::SECOND);
+        $this->connection->commit();
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAReadThatFailsKeepsARecordScheduledForUpdateSoTheFlushStillRefusesIt(): void
+    {
+        $record = $this->recordStoredPastTheLedger();
+        $this->manager->getUnitOfWork()->scheduleForUpdate($record);
+        $this->storeRowWithAnUnreadableTime();
+        $this->assertReadFailsOnTheTime(fn (): RecordedEvents => $this->ledger->readInOrder());
+
+        $this->expectException(LedgerEventsAreAppendOnly::class);
+
+        $this->manager->flush();
+    }
+
+    public function testAReadKeepsARecordScheduledForRemovalSoTheFlushStillRefusesIt(): void
+    {
+        $record = $this->recordStoredPastTheLedger();
+        $this->manager->remove($record);
+        $this->ledger->readInOrder();
+
+        $this->expectException(LedgerEventsAreAppendOnly::class);
+
+        $this->manager->flush();
+    }
+
+    public function testAReadKeepsARecordScheduledForUpdateSoTheFlushStillRefusesIt(): void
+    {
+        $record = $this->recordStoredPastTheLedger();
+        $this->manager->getUnitOfWork()->scheduleForUpdate($record);
+        $this->ledger->readOfKind(LedgerEventKind::OwnerAsked);
+
+        $this->expectException(LedgerEventsAreAppendOnly::class);
+
+        $this->manager->flush();
     }
 
     public function testACommitTheDatabaseRefusesAnnouncesNothing(): void
@@ -315,7 +436,6 @@ final class AnnouncedLedgerTest extends KernelTestCase
             $this->connection->commit();
         } catch (RuntimeException $failure) {
             $thrown = $failure;
-            $this->manager->clear();
         }
 
         self::assertInstanceOf(FailedCommitCheckMustBeUndone::class, $thrown);
@@ -530,6 +650,66 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
     }
 
+    private function recordStoredPastTheLedger(): EventRecord
+    {
+        $record = new EventRecord(Uuid::v7(), LedgerEventKind::OwnerAsked->value, self::FIRST, new DateTimeImmutable('2026-11-28 12:00:00'));
+        $this->manager->persist($record);
+        $this->manager->flush();
+
+        return $record;
+    }
+
+    // Stored past the ledger, because only a row written outside it can carry a time the column type cannot read.
+    private function storeRowWithAnUnreadableTime(): void
+    {
+        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::OwnerAsked->value, 'payload' => '{"n":"broken"}', 'recorded_at' => 'not a time'], ['id' => UuidType::NAME]);
+    }
+
+    /**
+     * @param Closure(): RecordedEvents $read
+     */
+    private function assertReadFailsOnTheTime(Closure $read): void
+    {
+        $thrown = null;
+
+        try {
+            $read();
+        } catch (InvalidFormat $failure) {
+            $thrown = $failure;
+        }
+
+        self::assertInstanceOf(InvalidFormat::class, $thrown);
+    }
+
+    private function appendPayload(string $payload): Uuid
+    {
+        $id = $this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, $payload))->id;
+        self::assertInstanceOf(Uuid::class, $id);
+
+        return $id;
+    }
+
+    // Position 1 is the one the undone event had, so the next event reuses it, and the manager must still be the open one.
+    private function assertOnlyStored(Uuid $second): void
+    {
+        self::assertTrue($this->manager->isOpen());
+        self::assertSame(0, $this->connection->getTransactionNestingLevel());
+        self::assertSame([['1', self::SECOND]], $this->connection->fetchAllNumeric('SELECT CAST(position AS TEXT), payload FROM ledger_event'));
+        self::assertSame([$second->toRfc4122()], $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+        self::assertSame([self::SECOND], $this->payloadsOf($this->ledger->readOfKind(LedgerEventKind::OwnerAsked)));
+        self::assertSame([self::SECOND], $this->payloadsOf($this->ledger->readInOrder()));
+        self::assertSame([$second->toRfc4122()], array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), iterator_to_array($this->ledger->readInOrder(), false)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function payloadsOf(RecordedEvents $events): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($events, false));
+    }
+
     /**
      * @return list<string>
      */
@@ -562,8 +742,6 @@ final class AnnouncedLedgerTest extends KernelTestCase
             $this->connection->executeStatement($savepoint);
             $this->appendOne();
             $this->connection->executeStatement($rollback);
-            // As the ledger's transactional callers do, because the rolled-back record stays in the identity map.
-            $this->manager->clear();
             $this->appendOne();
         });
 

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
+use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -33,6 +35,7 @@ final readonly class PublishVerdictHandler
         private RoundStatusMirror $mirror,
         private LoggerInterface $logger,
         private EventDispatcherInterface $events,
+        private ListedHeads $listed,
     ) {
     }
 
@@ -43,7 +46,23 @@ final readonly class PublishVerdictHandler
             return;
         }
 
-        $this->publications->whileHeld($round->project(), $round->change(), fn () => $this->publishLatestStateOf($command->roundId));
+        $this->publications->whileHeld($round->project(), $round->change(), fn () => $this->admitAndPublish($command));
+    }
+
+    // Checked on entry only, because the re-publication after a stale mark sees the publication its own write just recorded, and must still withdraw that approval.
+    private function admitAndPublish(PublishVerdict $command): void
+    {
+        if ($command->isRetry() && $this->retryIsObsolete($this->rounds->stored($command->roundId))) {
+            return;
+        }
+
+        $this->publishLatestStateOf($command->roundId);
+    }
+
+    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
+    private function retryIsObsolete(ReviewRound $round): bool
+    {
+        return $round->publishedAt() instanceof DateTimeImmutable || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
     }
 
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.
