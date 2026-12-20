@@ -109,7 +109,7 @@ $cases = [
 
 foreach ($cases as $name => $recording) {
     // Without the recordings' resolved ids, because a first round has no open finding to resolve.
-    $session = str_replace('\"resolved\":[\"F1\",\"F2\"]', '\"resolved\":[]', (string) file_get_contents(dirname(__DIR__).'/Plugin/SymfonyAiVendor/Fixtures/codex/'.$recording.'.jsonl'));
+    $session = str_replace('\"resolved\":[\"F1\",\"F2\"]', '\"resolved\":[]', (string) file_get_contents(__DIR__.'/../Plugin/SymfonyAiVendor/Fixtures/codex/'.$recording.'.jsonl'));
     $files->dumpFile($root.'/'.$recording.'.jsonl', $session);
     $files->dumpFile($root.'/bin/codex', sprintf("#!/bin/sh\ncat '%s'\n", $root.'/'.$recording.'.jsonl'));
     chmod($root.'/bin/codex', 0o700);
