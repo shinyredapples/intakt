@@ -106,7 +106,7 @@ final readonly class DeployGroupCleanup
         $status = $this->statusOf($folder.'/stat');
 
         // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed member to be gone.
-        if (null === $status) {
+        if (!$status instanceof DeployProcessStatus) {
             return is_dir($folder) || self::ESRCH !== ($this->signal)((int) basename($folder), 0);
         }
 
