@@ -15,7 +15,6 @@ use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Build\Contract\ReworkHolds;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
-use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
