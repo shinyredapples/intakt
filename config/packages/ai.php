@@ -42,6 +42,7 @@ use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Infrastructure\HeadsInFlightConfiguration;
+use Intakt\Core\Lanes\Infrastructure\TransientCiRerunConfiguration;
 use Intakt\Core\Lanes\Infrastructure\WeeklyShareConfiguration;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
@@ -129,6 +130,7 @@ return static function (ContainerConfigurator $container): void {
     $sizeLimits = [];
     $weeklyShares = [];
     $headsInFlight = [];
+    $transientReruns = [];
     $modes = [];
     $watches = [];
     $builds = [];
@@ -174,6 +176,12 @@ return static function (ContainerConfigurator $container): void {
             if (is_array($project) && array_key_exists(HeadsInFlightConfiguration::KEY, $project)) {
                 $headsInFlight[$key] = $project[HeadsInFlightConfiguration::KEY];
                 unset($project[HeadsInFlightConfiguration::KEY]);
+                $contentProjects[$name] = $project;
+            }
+
+            if (is_array($project) && array_key_exists(TransientCiRerunConfiguration::KEY, $project)) {
+                $transientReruns[$key] = $project[TransientCiRerunConfiguration::KEY];
+                unset($project[TransientCiRerunConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
@@ -251,6 +259,8 @@ return static function (ContainerConfigurator $container): void {
     $projectWeeklyShares = WeeklyShareConfiguration::sharesOf(array_keys($projects), $weeklyShares);
     // Null for a project without the setting, because its default is the build slots, a parameter set apart from the project file.
     $projectHeadsInFlight = HeadsInFlightConfiguration::limitsOf(array_keys($projects), $headsInFlight);
+    // On for a project without the setting, so an ordinary install reruns a transient failure once.
+    $projectTransientReruns = TransientCiRerunConfiguration::ownersOf(array_keys($projects), $transientReruns);
     /** @var array<string, array{mode: string}> $projectModes */
     $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $keyedByName($modes)]])['projects'];
     /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $projectWatches */
@@ -443,6 +453,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(BuildServices::SPLIT_LINES, array_map(static fn (array $project): int => $project['build']['split_lines'], $projectBuilds));
     $container->parameters()->set(LanesServices::WEEKLY_SHARES, $projectWeeklyShares);
     $container->parameters()->set(LanesServices::HEADS_IN_FLIGHT, $projectHeadsInFlight);
+    $container->parameters()->set(LanesServices::RERUN_TRANSIENT_CI, $projectTransientReruns);
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
     $container->parameters()->set(BranchCleanupServices::PROJECTS, $projectBranchCleanups);
     $container->parameters()->set(GitServices::PROTECTED_PATHS, array_map(static fn (array $project): array => $project['protected_paths'], $projectProtectedPaths));

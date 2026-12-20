@@ -38,6 +38,9 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
 
     private const array PROMPTS = ['prompt' => true, 'system_prompt' => true];
 
+    // The CLI logs a tool result whole up to 1 MiB but cuts it in the model's context to the model's far smaller default; at the CLI's four bytes a token this covers every result it logs whole, so a read the turn counts is one the model got whole, as review.sh sets for a job.
+    private const string WHOLE_TOOL_RESULTS = 'tool_output_token_limit=262144';
+
     // The CLI reads the bearer from this variable, so it is never on the command line, which the bridge logs and Process puts into its timeout message.
     private const string BEARER = 'INTAKT_REVIEW_SERVER_BEARER';
 
@@ -139,6 +142,7 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
             $key.'bearer_token_env_var='.$this->toml(self::BEARER),
             $key.'enabled_tools='.$this->toml([...$access->tools]),
             $key.'required=true',
+            self::WHOLE_TOOL_RESULTS,
         ];
     }
 

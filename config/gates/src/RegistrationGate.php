@@ -277,8 +277,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $lost[$name] = $anywhere || ($lost[$name] ?? false);
                 }
             }
-            // Because a name prefix only the boot's first load applies reaches no wrapped loader, so no reload records the final name it gives a place, a configured route only that load serves under a name that ends with a recorded route's name is lost too.
-            foreach (array_map(strval(...), array_keys(array_diff_key($firstLoad, $served))) as $name) {
+            // Because a name prefix or import only the boot's first load applies reaches no wrapped loader, so no reload records the final name it gives a place, a configured route that load serves under a name that ends with a recorded route's name is lost too, also when the reload serves an equal configured route under that name, since only a recorded route there tells the boot served no replacement.
+            foreach (array_map(strval(...), array_keys($firstLoad)) as $name) {
                 if (!isset($replaced[$name]) && array_any(array_unique($loadedNames), static fn (string $loadedName): bool => str_ends_with($name, $loadedName)) && $configuredAt($name)) {
                     $lost[$name] ??= false;
                 }

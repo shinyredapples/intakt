@@ -1,0 +1,9 @@
+Run vendor/bin/phpstan analyse --no-progress
+ ------ -------------------------------------------------------------------
+  Line   src/Plugin/GitHubForge/Infrastructure/GitHubCalls.php
+ ------ -------------------------------------------------------------------
+  42     Method GitHubCalls::retry() should return string but returns int.
+         Could not resolve host: api.github.com was logged instead.
+ ------ -------------------------------------------------------------------
+ [ERROR] Found 1 error
+##[error]Process completed with exit code 1.

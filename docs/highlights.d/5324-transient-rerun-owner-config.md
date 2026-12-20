@@ -1,0 +1,2 @@
+## Symfony components
+| Config tree for the transient CI rerun owner | each project's `rerun_transient_ci` is validated under a fixed key by its own `TreeBuilder` (a `variableNode` that defaults to true, with a `validate()` rule that refuses anything but true or false), so a project whose CI reruns another controller owns turns Intakt's rerun off, and any other value stops the boot with a message naming the key | in progress | T57 (#5324, part of #4421), `src/Core/Lanes/Infrastructure/TransientCiRerunConfiguration.php` |

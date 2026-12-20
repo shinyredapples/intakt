@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\FailedCiRun;
 use Intakt\Plugin\Forge\Contract\FailedJobsResult;
 use Intakt\Plugin\GitHubForge\Domain\CiDefinition;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
@@ -70,6 +71,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(CiExcerptEligibility::class)]
 #[CoversClass(FailedJobOfChange::class)]
 #[UsesClass(GitHubFailedJobs::class)]
+#[UsesClass(FailedCiRun::class)]
 #[UsesClass(CiLogExcerpt::class)]
 final class GitHubFailedJobsExcerptTest extends TestCase
 {
@@ -100,6 +102,14 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertStringContainsString('Error: a test failed', $result->excerpt->text);
         self::assertStringNotContainsString('abc123xyz', $result->excerpt->text);
         self::assertSame(1, $this->logRequests);
+    }
+
+    public function testTheResultNamesTheFailedRunAndTheAttemptItsJobsWereListedFor(): void
+    {
+        $head = $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+        $this->log = $this->checkoutLog($this->forgeMerge($head), $head);
+
+        self::assertEquals([new FailedCiRun('701', 1)], $this->resultOf($head)->runs);
     }
 
     public function testARiskyWorkflowOnTheHeadReturnsTheCountAloneWithoutDownloadingTheLog(): void

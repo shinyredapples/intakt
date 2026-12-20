@@ -40,19 +40,28 @@ final readonly class SendBackRedCi
         #[Target('stored')]
         private SerializerInterface $serializer,
         private LoggerInterface $logger,
+        private RetryTransientCi $retry,
     ) {
     }
 
-    // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back.
-    public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): void
+    // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back. True when the head waits on a rerun of its failed jobs instead.
+    public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): bool
     {
         $cause = CiRunState::Cancelled === $ci->decidingState() ? RedCiCause::CiCancelled : RedCiCause::CiFailed;
         $failedJobs = $this->failedJobsOf($red, $ci);
         if (!$failedJobs instanceof FailedJobsResult) {
-            return;
+            return false;
+        }
+
+        // Only a failed run, because a cancelled one shows no failure to classify, and its own path reads it again.
+        $rerun = RedCiCause::CiFailed === $cause ? ($this->retry)($red, $look, $failedJobs) : RerunDecision::GoesBack;
+        if (RerunDecision::GoesBack !== $rerun) {
+            return RerunDecision::Waits === $rerun;
         }
 
         $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, fn (): RedCiSentBack => $this->recordOf($red, $failedJobs, $cause)));
+
+        return false;
     }
 
     private function failedJobsOf(ReviewLaneHead $red, CiState $ci): ?FailedJobsResult

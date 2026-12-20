@@ -56,12 +56,12 @@ final readonly class LookAtQueuedHead
         $ci = $this->read($queued);
 
         // A look without a number found its entry replaced or taken, so it has nothing to write.
-        $firstGreenAt = null !== $number ? $this->record($queued, $ci, $number) : null;
+        $looked = null !== $number ? $this->record($queued, $ci, $number) : new LookedHead($queued, $this->lookOf($ci), null, $queued->blocker);
 
         // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again and goes first by the recorded mark.
-        $confirmed = $firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued);
+        $confirmed = $looked->firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued);
 
-        return new LookedHead($queued, $this->lookOf($ci), $firstGreenAt, $queued->blocker || $confirmed);
+        return $confirmed ? new LookedHead($looked->head, $looked->look, $looked->firstGreenAt, true) : $looked;
     }
 
     private function read(ReviewLaneHead $queued): ?CiState
@@ -109,30 +109,38 @@ final readonly class LookAtQueuedHead
     }
 
     // The clock is read once, after the forge read, so every time the look writes is no earlier than what it saw.
-    private function record(ReviewLaneHead $queued, ?CiState $ci, int $number): ?DateTimeImmutable
+    private function record(ReviewLaneHead $queued, ?CiState $ci, int $number): LookedHead
     {
         $now = $this->clock->now();
 
         $look = $this->lookOf($ci);
 
         if (HeadLook::Finished === $look) {
-            return $this->firstGreen($queued, $now, $number);
+            return new LookedHead($queued, $look, $this->firstGreen($queued, $now, $number), $queued->blocker);
+        }
+
+        // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
+        if (HeadLook::Failed === $look && $ci instanceof CiState) {
+            return $this->sendBackRed($queued, $number, $ci);
         }
 
         match ($look) {
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
-            // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-            HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
-            HeadLook::Unread, HeadLook::Conflicting => null,
+            HeadLook::Failed, HeadLook::Unread, HeadLook::Conflicting => null,
         };
 
-        return null;
+        return new LookedHead($queued, $look, null, $queued->blocker);
     }
 
     private function firstGreen(ReviewLaneHead $queued, DateTimeImmutable $now, int $number): ?DateTimeImmutable
     {
         return $this->heads->recordFinished($queued, $now, $number) ? $now : null;
+    }
+
+    private function lookOf(?CiState $ci): HeadLook
+    {
+        return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
     // Recorded only after the marks are written, so a head goes first only while people can see why.
@@ -154,19 +162,15 @@ final readonly class LookAtQueuedHead
         return true;
     }
 
-    private function lookOf(?CiState $ci): HeadLook
-    {
-        return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
-    }
-
-    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due, so the next look decides again and sends it back once the blocker is no longer open.
-    private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): void
+    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due with no rerun, so the next look decides again once the blocker is no longer open. A head that waits on a rerun of its failed jobs is read again, because the rerun restarted its pending time, and admission by age must count from there.
+    private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): LookedHead
     {
         $this->heads->recordFailed($queued, $number);
-        if (($this->holds)($queued, $ci)) {
-            return;
-        }
+        $held = ($this->holds)($queued, $ci);
+        $waiting = !$held && ($this->sendBack)($queued, $number, $ci) ? $this->heads->current($queued) : null;
 
-        ($this->sendBack)($queued, $number, $ci);
+        return $waiting instanceof ReviewLaneHead
+            ? new LookedHead($waiting, HeadLook::Pending, null, $waiting->blocker)
+            : new LookedHead($queued, HeadLook::Failed, null, $queued->blocker);
     }
 }
