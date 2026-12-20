@@ -810,14 +810,18 @@ Built in issue #5324 (part 2 of #4421), after [Merge](../design/05-architecture/
 
 Anything else, a cancelled head, and a head without an excerpt go back as red CI at once.
 
+`LookAtQueuedHead` asks [the blocker hold](#holding-red-heads-for-an-open-blocker) first, right after `recordFailed()`: a held head returns `Failed` at once, with no rerun and no send-back.
+
+**One retry owner per project.** A project's `rerun_transient_ci` (true or false, true when unset) is split off in `config/packages/ai.php` and validated per project by `Infrastructure\TransientCiRerunConfiguration::ownersOf()` under a fixed key, as `heads_in_flight` is; any other value stops the boot. The parameter `intakt.lanes.rerun_transient_ci` (`Contract\LanesServices::RERUN_TRANSIENT_CI`) maps each project to it. Where another controller already reruns the project's CI it is `false`, and `RetryTransientCi` answers `GoesBack` before it classifies, locks, claims or asks anything, because two one-rerun policies on one pull request ask the forge twice in either order. The head then goes back as red CI; a rerun the other controller started reads as `Pending` and waits like any pending head. Tests: `TransientCiRerunConfigurationTest`, `ProjectTiersTest`, and the `testWithIntaktsRerunsOff*` cases of `RedCiSendBackTest` (both orders, a non-transient failure, a second failure, no excerpt, a held head).
+
 For a match, `UseCase\LookAtQueuedHead\RetryTransientCi` takes a Symfony lock keyed by a hash of the head's project, change and commit, without waiting: a look that finds it held is `Undecided`. Under the lock it reads the head's row of `review_lane_ci_rerun` (`Infrastructure\CiReruns`, entity `Domain\CiRerun`, keyed by project, change and commit so it outlives the queue entry):
 
 - No row: unless `ReviewLaneHeads::isLatestLook()` still holds (a later look may have found the head green or running), it is `Undecided`. Otherwise it inserts the claim (a second insert is refused by the key), then calls the Forge contract `FailedJobReruns::rerunFailedJobsOf()` for the failed run. A refused or unanswered request is logged and `GoesBack`; a confirmed one sets `requested_at`, restarts `pending_since` (`ReviewLaneHeads::restartPending()`), so admission by age counts from the rerun, and `Waits`.
 - A row: `CiRerun::awaits()` is true only when the rerun was confirmed and every failed run is one it asked for, at the same attempt. Then the read is late and the head `Waits`; any other failure is the second one and `GoesBack`.
 
-`LookAtQueuedHead` reads a waiting head back (`ReviewLaneHeads::current()`) and returns it as `Pending`, so admission sets its look-again time like any pending head. The watcher's own read meanwhile records red CI on the head as before and keeps it queued, so its next read finds the rerun.
+`LookAtQueuedHead` reads a waiting head back (`ReviewLaneHeads::current()`) and returns it as `Pending`; when that row is gone (a push replaced the entry during the request) the look stays `Failed`. A late read of the attempt already rerun keeps the row's `pending_since` from the rerun, so admission sets its look-again time like any pending head. The watcher's own read meanwhile records red CI on the head as before and keeps it queued, so its next read finds the rerun.
 
-Tests: `tests/Core/Lanes/Domain/TransientCiFailureTest.php` (each recorded log under `tests/Core/Lanes/Domain/recorded-ci/`) and `tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (SQLite, `persistence` group): one rerun per recorded signature and the head waits, a second failure or a re-queued head goes back with no second rerun, a late read waits, findings and cancelled heads go back at once, a refused rerun goes back, a new commit gets its own rerun, an aged head waits afresh, a newer look prevents the rerun, and a look during the request neither asks again nor sends the head back.
+Tests: `tests/Core/Lanes/Domain/TransientCiFailureTest.php` (each recorded log under `tests/Core/Lanes/Domain/recorded-ci/`) and `tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (SQLite, `persistence` group): one rerun per recorded signature and the head waits, a second failure or a re-queued head goes back with no second rerun, a late read waits, findings and cancelled heads go back at once, a refused rerun goes back, a new commit gets its own rerun, an aged head waits afresh, a newer look prevents the rerun, a look during the request neither asks again nor sends the head back, a replaced entry is not reported `Pending`, mixed causes go back at once, and a held head gets neither a rerun nor a send-back until the blocker closes.
 
 ### Holding red heads for an open blocker
 
@@ -833,7 +837,7 @@ It answers true only when all of these hold, read in this order:
 
 The memory holds 1,000 heads; past that it forgets only the head looked at longest ago, so heads still held stay known.
 
-Once no other open pull request carries the label (the blocker merged or closed), the next look sends the head back as before. Asking CI to run again once the blocker merges is planned (part 2 of #4884).
+Once no other open pull request carries the label (the blocker merged or closed), the next look takes the ordinary path: it sends the head back, or [reruns a transient failure once](#rerunning-a-transient-failure-once). Asking CI to run again once the blocker merges is planned (part 2 of #4884).
 
 Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
