@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Tests\Gates;
+namespace Intakt\Tests\JourneyPage;
 
 use Intakt\Gates\HighlightAssembly;
 use Intakt\Gates\HighlightFragment;

@@ -14,11 +14,13 @@ use Override;
 final readonly class GitHubBlockerMarks implements BlockerMarks
 {
     // A label, because GitHub adds one to an issue and a pull request through the same endpoint and adding it twice keeps one.
-    private const string LABEL = 'blocker';
+    private const string LABEL = GitHubOpenBlockers::LABEL;
 
     public function __construct(
         private GitHubLabelWrites $writes,
         private WatchedRepositories $repositories,
+        private GitHubOpenBlockers $open,
+        private GitHubBlockerLabelings $labelings,
     ) {
     }
 
@@ -31,6 +33,16 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
 
         $this->writes->add($repository->path().'/issues/'.$issue, self::LABEL);
         $this->writes->add($pullRequest->issuePath(), self::LABEL);
+    }
+
+    // A change of another repository is no pull request of the listing, so every listed blocker counts besides it. Only a mark Intakt's own App applied counts, because a label a person or another bot adds orders nothing (docs/design/05-architecture/04-labels.md); an event history that cannot be read throws, so the head takes the ordinary path.
+    #[Override]
+    public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
+    {
+        $repository = $this->repositories->addressOf($project);
+        $own = $this->ownNumberIn($repository, $change);
+
+        return array_any($this->open->pullRequestsIn($repository), fn (int $number): bool => $number !== $own && $this->labelings->lastAppliedByIntakt($repository, $number));
     }
 
     /**
@@ -66,6 +78,15 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         }
         if ($issue === $pullRequest->number) {
             throw new ForgeWriteFailed(sprintf('The blocker issue #%d is its own pull request.', $issue));
+        }
+    }
+
+    private function ownNumberIn(RepositoryAddress $repository, ChangeId $change): ?int
+    {
+        try {
+            return $this->pullRequestIn($repository, $change)->number;
+        } catch (ChangeNotFound) {
+            return null;
         }
     }
 }

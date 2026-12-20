@@ -22,6 +22,7 @@ Worth knowing:
 - Every kept P1 and P2 reaches the act list, whatever the verdict step marked it, a gate gap too.
 - A gate-gap P3 never reaches the act list: marked `act` or `defer` it is a follow-up, marked `reject` it is rejected. An owner's proposal (a P3 the owner fixes, requirement starting with `Proposal:`) is routed the same way ([Technical writer lane](technical-writer.md)).
 - A P1 that recurs on another head gets an escalation review, and its verdict is kept and reused.
+- No round opens on red CI: the review lane sends the head back first, unless its one failed job shows a transient failure, which reruns that job once before the head can go back ([Red CI before a round](#red-ci-before-a-round)).
 
 The rest of this page is the detailed reference.
 
@@ -68,6 +69,8 @@ flowchart TD
 ```
 
 A built head reaches this flow only after its hand-back round ([Hand-back checks](hand-back.md#the-round)): `intakt:hand-back:check` checks the bundle and the pull request text, and a refusal goes back to the builder once with its fixed reason (`hand_back_sent_back`) and hands the task over the second time in a row (`hand_back_handed_over`), so no review is spent on it. Today nothing connects the two: the build lane (T56) will run the round, push an accepted head and send the reason to the builder or the hand-over to the maintainer agent. Before a push, `intakt:build:task` updates the project's mirror again, then runs the pre-push [check job](check-job.md) on the head merged into current main whenever main moved since the branch last merged it, with main as the first parent as in CI's merge. Current main is the mirror's `HEAD` when the job clones the mirror: the commit that update fetched, or a newer one when another update of the same mirror ran between that update and the clone. So while main stays at the commit the job cloned, the pre-push check and CI check the same merged tree; main that moves after the clone (while the check runs, or before CI starts) is not in the check, and CI checks the merge with the newer main. A conflict with current main ends the build at that check, and so does a merge that fails without git reporting a conflict, with a reason of its own.
+
+A pushed head waits in the review lane's queue. Before reading its CI, the lane asks the forge whether the head conflicts with main. A conflicting head never waits for CI, which the forge does not run on it, and leaves the queue at once: back to its builder to merge main, or, for a pull request no build of this install opened, with one comment naming the files both sides changed ([A head that conflicts with main](lanes.md#a-head-that-conflicts-with-main)).
 
 Every arrow into the ledger is an append of one event (`review_started`, `verdict_received`, `judge_done`, ...); the dashboard pages are rendered from the ledger (apart from the forge budget on `/reviews`, which comes from the forge's recorded readings, see [Dashboard](dashboard.md)), while the live updates reach the page through the Review module's `RoundUpdates` contract, which the Dashboard publishes to Mercure.
 
@@ -129,7 +132,9 @@ Only the counted vote changes. The verdicts `ChangeReview` shows, the stored ver
 
 Because a `changes` verdict of only P3 and `name` search target findings can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
 
-A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. The exception is a review job whose cut input is only the diff and whose own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A cut task still gets `cut-approval`.
+A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. There are two exceptions, both only when the cut input is the diff alone.
+
+A review job's own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A `codex` reviewer in Intakt's own process shows, in its CLI's events, a read through the round's review server of every file the diff changes that the head still holds, each small enough for the server to answer whole (`ReviewerAgent::stillCut()`, see [Reviewer agent](reviewer-agent.md)). A cut task still gets `cut-approval`.
 
 Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 
@@ -329,6 +334,30 @@ The check runs on the accepted head, and the push signs it into another commit, 
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
+
+## A scoped re-review
+
+A reviewer's later review of a change is shown only the delta from the head it last reviewed (#5319, [Reviews](../design/05-architecture/07-reviews.md)). `ReviewWithReviewerHandler` asks `ScopedReReviews::scopeOf()` for the diff of the reviewer's lane; the result is a `Domain/ReReviewScope` with the diff and, when it is a delta, a `Contract/ScopedReReview` (the reviewed head and the reviewer's earlier `Verdict`) that goes into `ReviewBrief::$since`.
+
+`ScopedReReviews` reads the change's stored rounds (`ReviewRounds::ofChange()`) and keeps the newest one before this round, with a recorded head, in which a reviewer of the same role name stored a verdict that is not one of Intakt's failure verdicts (`Verdict::isFailedReview()`). So a reviewer that missed a round, or failed in it, is scoped from its own last reviewed head, and a stored verdict only chooses what is shown: it is never a vote on the new head.
+
+`Infrastructure/DeltaSinceReview::of(checkout, reviewed, commits)` makes the delta in the round's checkout through `HardenedGit`, each call bounded to 60 seconds. It returns `null`, and the reviewer gets the whole diff, when:
+
+- the reviewed head is not an ancestor of the head under review (`merge-base --is-ancestor`), as after a rebase;
+- the round's base and head share no history (`merge-base <base> <head>`); otherwise that merge base is the part of the base the head holds, so what main gained without a merge into the branch stays out of the delta;
+- merging the reviewed head with that merge base conflicts (`merge-tree --write-tree --no-messages`); that merged tree is the delta's old side, so what a merge of main brought in drops out;
+- a changed path is generated, vendored or a lock file (`Domain/FullReviewPaths`);
+- any git call fails, a lost commit included, or the round's identity cannot be read.
+
+`ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
+
+A delta shorter than the whole diff stays scoped, even when it is close in size. The delta has no size limit of its own: `ReviewerPrompt` cuts whichever diff the reviewer is shown with the same `PromptCut`.
+
+`ReviewerPrompt`, through `ReReviewMessages`, then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
+
+After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line is not a line the delta adds (`Infrastructure/DiffAddedLines`) as a P3; a hunk's context lines count as untouched. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
+
+Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedReReviewTest.php` (`persistence` group, real git repositories), `tests/Core/Review/Infrastructure/DeltaSinceReviewTest.php`, `UntouchedAfterApprovalTest.php`, `ReviewerPromptReReviewTest.php`, `tests/Core/Review/Domain/ReReviewScopeTest.php` and `FullReviewPathsTest.php`.
 
 ## A caller in a later split part
 
@@ -891,7 +920,7 @@ A project whose rounds are a recording played back is flagged as a replay (issue
 
 ## A round marked stale
 
-`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) only when the round was not stale yet, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
+`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI), or whose pull request text changed on the same head (`WithdrawalCause::TextRewritten`, [Forge contract](forge-contract.md#open-pull-request-listing)): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) only when the round was not stale yet, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
 
 So a round marked before that migration keeps the failed check its null cause reads as.
 
@@ -899,7 +928,9 @@ It then dispatches `PublishVerdict` again after every mark, also one already mad
 
 `ReviewRound::standingAt()` then answers `stale` on `head` whatever identity it is asked about, so `VerdictsOfRoundHandler` counts none of the round's verdicts.
 
-`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, or for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+
+For `WithdrawalCause::TextRewritten` the description is `Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.`
 
 `PublishVerdictHandler` serializes the publications of one project and change through `ChangePublications`, a lock keyed by both (hashed from a JSON list, so no name can end where another begins) and held from the read of the round's state through the forge write; it is tried without waiting, and a busy change throws `PublicationBusy`, a `RecoverableMessageHandlingException` that Messenger always brings back, so a later publication reads the round only after the holder's write.
 
@@ -914,6 +945,16 @@ Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` a
 The refusal itself happens in the watcher, before any round of the head opens: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
+
+## Red CI before a round
+
+A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
+
+For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_back`, `RetryTransientCi` matches the redacted excerpt of a failed (not cancelled) head against the short list in `Lanes/Domain/TransientCiFailure` (issue #5324): a host that does not resolve, a connection that times out or is reset (not one refused), or an HTTP 5xx status, each on a line naming a registry or the forge as a host, and a runner that shut down or lost the server.
+
+A match on a head with exactly one failed job asks the forge once to rerun the failed jobs of that run, and the head waits like pending CI with its pending time started again. A second failure on the same head, a test or gate finding, anything the list does not name, or a head with no excerpt goes back as red CI at once.
+
+A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
 
 ## Retrying a head
 
@@ -933,7 +974,7 @@ The watcher's `RoundStarts` calls the same `ClosedPullRequestStop::readOpen()` b
 
 An `Open` read dispatches `StartReviewAtHead::afterAnOpenRead()` (`readOpen` true), and the handler then does not read again; a local branch leaves the read to the handler. A `PullRequestClosed` the handler still throws is caught like `StartRefused`.
 
-**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::pullAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is by `PullRequestAddress::stateIn()`; a hand-over also compares the head in that answer, #5294).
 
 The state is the last read before the first post, so a merge during the read of the comments still stops the verdict; a merge after the state read and before the posts is not caught.
 
@@ -941,13 +982,25 @@ A state other than `Open` logs `The pull request {change} is {state}, so the ver
 
 Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line; a failed read fails before the head is fetched; a start read open by its caller is not read again), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing).
 
-`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
+`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
 `RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
 
 **An empty diff.** `LocalChangeReview::startAt()` reads the change at the pinned head. When `ChangeAddress::pullRequestNumber()` names a pull request and the trimmed patch is empty, it throws the reportable `Forge\Contract\ForgeReadFailed` before `panelFor()` and `keepSnapshotOf()`, so no snapshot or round is stored. The watcher records `head_failed` and backs the head off. A binary or mode-only change is not empty; a local branch keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding`.
 
 Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
+
+## Rework feedback
+
+A send-back carries only what the builder can act on its branch: the judge's act list and the published pull request text ([The builder input](build-rework.md#the-builder-input)).
+
+- **The act list.** `StoredHeadActList` reads the act list of the head's latest judged round, one entry per place and cause across reviewers (`OnePerPlace`). `Review/Domain/BuilderFeedback::actListOf()` keeps the entries with `fixable_by` `developer` and orders them P1, P2, P3, in panel order within a severity.
+- **Owner evidence.** A Code reviewer reports a missing Evidence item the task leaves to the owner with a requirement that starts with `Needs the owner:` (`Finding::NEEDS_THE_OWNER`).
+- **Owner routing.** `ReviewWithReviewerHandler` applies `Domain/OwnerRouting` on every lane, which keeps the routing of an open owner finding on its repeat (also without the marker) and then applies `Domain/OwnerEvidence`, so the stored finding is the owner's with its severity kept. The reviewer prompt asks for such a finding as a P2, because an owner P3 waits on nobody.
+- **No send-back for the owner.** `StoredChangeRequests::areAskedOn()` answers no for a round whose act list holds no builder entry and an owner P1 or P2 (`BuilderFeedback::waitsOnlyOnTheOwner()`). `Finding::waitsOnTheOwner()` is the one rule for an owner P1 or P2, used by this check and by `LoopReviewComment::ownerFindings()`.
+- **The Needs-you card.** The publication of such a round records open owner findings, so the pull request reads `waiting-on-you` and shows as a Needs-you card. A steered reviewer that marks a real defect this way only moves it to the owner, who still has to approve the head.
+
+Tests: `BuilderFeedbackTest`, `OwnerEvidenceTest`, `OwnerRoutingTest`, `StoredHeadActListTest::testTheActListHoldsOnlyWhatTheBuilderCanActOnWithTheP1First`, `StoredChangeRequestsTest::testARoundAskingOnlyForEvidenceTheOwnerProvidesSendsNothingBack`, `TechnicalWriterLaneTest::testACodeReviewersFindingThatNeedsTheOwnerIsRecordedAsTheOwnersWithItsSeverity` and `PublishVerdictTest::testAFindingThatNeedsTheOwnerRecordsOpenOwnerFindingsSoTheHeadWaitsOnTheOwner`.
 
 ## A published verdict
 
@@ -1115,7 +1168,7 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
-`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the same test `areAskedOn()` applies.
+`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
 
 Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped.
 

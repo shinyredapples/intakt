@@ -18,6 +18,7 @@ return [
     'Core/Maintainer',
     'Core/Mcp',
     'Core/Memory',
+    'Core/Merge',
     'Core/Outage',
     'Core/Platform',
     'Core/Review',

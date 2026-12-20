@@ -310,6 +310,15 @@ final class ReviewerVerdictTest extends WebTestCase
         self::assertStringNotContainsString('UNTRUSTED earlier findings', $this->run->sent[0]);
     }
 
+    public function testTheCodeReviewerIsToldThatEvidenceTheOwnerProvidesGoesToTheOwner(): void
+    {
+        $this->run->review('Add a cart.', [], self::APPROVE);
+
+        $system = $this->run->conversations->load($this->run->conversation)->getSystemMessage()?->getContent();
+        self::assertIsString($system);
+        self::assertStringContainsString('"fixable_by" set to "owner", severity P2 and a requirement that starts with "'.Finding::NEEDS_THE_OWNER.'"', $system);
+    }
+
     public function testTheRoundTwoPromptCarriesEveryOpenFindingFencedAfterTheTask(): void
     {
         $this->run->open = [$this->run->openFinding('F1'), $this->run->openFinding('F2')];

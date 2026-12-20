@@ -35,6 +35,21 @@ final readonly class DiffPaths
         return array_values(array_unique($paths));
     }
 
+    // Without a deleted file or the old side of a rename, because neither is left at the head to read.
+    /**
+     * @return list<string>
+     */
+    public function atHead(string $diff): array
+    {
+        $paths = [];
+
+        foreach ($this->sectionsOf($this->headerLinesOf($diff)) as $section) {
+            $paths = [...$paths, ...$this->keptIn($section)];
+        }
+
+        return array_values(array_unique($paths));
+    }
+
     /**
      * @return list<string>
      */
@@ -90,5 +105,49 @@ final readonly class DiffPaths
     private function unquoted(string $path): string
     {
         return str_starts_with($path, '"') ? stripcslashes(substr($path, 1, -1)) : $path;
+    }
+
+    /**
+     * @param list<string> $headers
+     *
+     * @return list<list<string>>
+     */
+    private function sectionsOf(array $headers): array
+    {
+        $sections = [];
+
+        foreach ($headers as $line) {
+            if (str_starts_with($line, 'diff --git ') || [] === $sections) {
+                $sections[] = [];
+            }
+
+            $sections[array_key_last($sections)][] = $line;
+        }
+
+        return $sections;
+    }
+
+    /**
+     * @param list<string> $section
+     *
+     * @return list<string>
+     */
+    private function keptIn(array $section): array
+    {
+        // The whole section, because a deleted file is named on lines before its mode line too.
+        if (array_any($section, static fn (string $line): bool => str_starts_with($line, 'deleted file mode'))) {
+            return [];
+        }
+
+        $paths = [];
+        $gone = [];
+
+        foreach ($section as $line) {
+            $named = $this->pathsOn($line);
+            $paths = [...$paths, ...$named];
+            $gone = str_starts_with($line, 'rename from ') ? [...$gone, ...$named] : $gone;
+        }
+
+        return array_values(array_diff($paths, $gone));
     }
 }

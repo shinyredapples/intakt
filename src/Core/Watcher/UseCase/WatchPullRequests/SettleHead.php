@@ -28,6 +28,8 @@ final readonly class SettleHead
         $task = $project->taskAt($decision->change);
 
         if ($decision->startsRound()) {
+            // Before the start, because a round withdrawn for a rewritten text no longer keeps its head started.
+            $this->stale->noteRewrittenText($project, $decision->change, $task);
             $this->stale->noteMovedHead($project, $decision->change, $task);
             $this->starts->admittedAs($admitted)->startFor($project, $decision, $task);
 
@@ -40,6 +42,7 @@ final readonly class SettleHead
         $this->cancelled->publishFor($project->name, $decision);
         // Withdrawn before the stale check, because that check throws when the repository cannot be read and the head's next boot may pass or crash, so a withdrawal not owed by then would never be sent.
         $this->stale->noteRefusedHead($project, $decision);
+        $this->stale->noteRewrittenText($project, $decision->change, $task);
         $this->stale->noteMovedHead($project, $decision->change, $task);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
         $this->withoutRound->settled($project->name, $decision);

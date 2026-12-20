@@ -8,4 +8,5 @@ enum DeployEnd: string
 {
     case Succeeded = 'succeeded';
     case Failed = 'failed';
+    case NotCleanedUp = 'not_cleaned_up';
 }

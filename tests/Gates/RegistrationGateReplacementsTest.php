@@ -10,6 +10,7 @@ use Intakt\Gates\Registration\CommandDefinitions;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Registration\CommandsUseTheirAttribute;
 use Intakt\Gates\RegistrationGate;
+use Intakt\Gates\Routing\RouteLoads;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Intakt\Gates\ScratchDirectory;
 use Intakt\Gates\Workspace;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
+#[CoversClass(RouteLoads::class)]
 #[UsesClass(CommandsRegisteredByAttribute::class)]
 #[UsesClass(CommandDefinitions::class)]
 #[UsesClass(CommandsUseTheirAttribute::class)]
@@ -126,6 +128,16 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([self::REPLACEMENT], $result->findings);
     }
 
+    // Because Symfony refuses an alias that resolves in a circle, the check by recorded name fails on this config when it looks up the boot's names.
+    public function testReloadedAliasesInACircleAtTheNamesOfRoutesOnlyTheBootsFirstLoadRegistersFailTheGate(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /replaced\nprobe_show_probe_raw:\n    path: /replaced/raw\n");
+        $sandbox->write('config/routes/circle.php', "<?php\n\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n\$routes->addAlias('p_probe_show_probe', 'p_probe_show_probe_raw');\n\$routes->addAlias('p_probe_show_probe_raw', 'p_probe_show_probe');\n\nreturn \$routes;\n");
+
+        self::assertSame([self::UNREADABLE.'debug:router exited with 255'], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     #[DataProvider('firstLoadReplacementsThatChangeAValue')]
     public function testAConfigRouteOnlyTheBootsFirstLoadRegistersThatChangesAValueOfTheAttributeRouteFailsTheGate(string $change): void
     {
@@ -194,6 +206,29 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testAPrefixOnlyTheBootsFirstLoadAppliesCannotHideEqualConfigRoutesThatReplaceItsAttributeRoutes(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', '');
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix(\$this->routesLoaded ? '' : 'p_');");
+        $this->addControllerlessPrefixedRoutesAfterTheImports($sandbox);
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $findings);
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe_raw'), $findings);
+    }
+
+    public function testAPrefixedImportOnlyTheBootsFirstLoadAddsBesideTheBareOneCannotHideEqualConfigRoutesThatReplaceItsRoutes(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute')->namePrefix('p_');\n};\n");
+        $this->addControllerlessPrefixedRoutesAfterTheImports($sandbox);
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $findings);
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe_raw'), $findings);
+    }
+
     public function testAClassOnlyTheBootsFirstLoadImportsFailsTheGateAsUnobserved(): void
     {
         $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n");
@@ -225,6 +260,17 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertSame([self::UNOBSERVED], $result->findings);
     }
 
+    public function testControllerlessReplacementsOfEveryRouteAnAttributeImportPastTheWrappedLoadersLoadedFailTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importThroughOwnLoader($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::UNOBSERVED], $result->findings);
+    }
+
     public function testAVendorRouteALoaderOutsideSymfonyReturnsUnderAnAttributeRoutesNameFailsTheGate(): void
     {
         $sandbox = $this->routeSandbox();
@@ -247,6 +293,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         self::assertCount(2, $findings);
         self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
+        self::assertStringStartsWith('Route "probe_show_probe_raw" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[1]);
     }
 
     #[DataProvider('attributeLoaderSubclassesThatMerge')]
@@ -299,16 +346,16 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         return $sandbox;
     }
 
+    // Because these routes come after every import on both loads, each replaces the attribute route the boot's first load serves under its name, while the reload serves both apart.
+    private function addControllerlessPrefixedRoutesAfterTheImports(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "/../config/first-load/*.{php,yaml}', 'glob');\n        }\n", "/../config/first-load/*.{php,yaml}', 'glob');\n        }\n        \$routes->add('p_probe_show_probe', '/replaced');\n        \$routes->add('p_probe_show_probe_raw', '/replaced/raw');\n");
+    }
+
     private function importThroughOwnLoader(Sandbox $sandbox, string $beforeReturn): void
     {
         $kernel = $sandbox->root.'/src/Kernel.php';
         $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
         $this->addOwnLoader($kernel, "\$routes = new \\Symfony\\Component\\Routing\\Loader\\AttributeRouteControllerLoader()->load('".self::CONTROLLER."');\n        ".$beforeReturn.'return $routes;');
-    }
-
-    private function addOwnLoader(string $kernel, string $body): void
-    {
-        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
-        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        ".$body."\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
     }
 }

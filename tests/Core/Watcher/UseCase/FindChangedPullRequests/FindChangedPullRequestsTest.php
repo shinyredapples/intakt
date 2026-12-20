@@ -23,6 +23,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -247,8 +248,8 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $older = new SeenListings($this->entities, $this->locks);
         $newer = new SeenListings($newerEntities, $this->locks);
         $clock = new MockClock('2026-11-01 10:00:00');
-        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log);
-        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log);
+        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log, new NothingLands());
+        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log, new NothingLands());
         $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
         $b = RecordedForge::change('7', 'b', '2026-11-01T10:00:00Z');
         $this->recordWith($older, $a);

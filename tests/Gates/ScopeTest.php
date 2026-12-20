@@ -89,6 +89,7 @@ final class ScopeTest extends TestCase
             putenv('PATH='.$path);
         }
 
+        self::assertFileExists($sandbox->root.'/.git/racing/wrote', 'the racing writer must write info/attributes, or this test proves nothing');
         self::assertFileDoesNotExist($marker);
         self::assertSame(['note.txt'], $changed);
         $sandbox->remove();
@@ -210,7 +211,8 @@ final class ScopeTest extends TestCase
         $sandbox->write('.git/racing/git', implode("\n", [
             '#!/bin/sh',
             'case " $* " in *" --git-path info/attributes "*) exec '.$git.' "$@";; esac',
-            'printf "* filter=evil\n" > '.$attributes,
+            'printf "* filter=evil\n" > '.$attributes.' || exit 97',
+            'touch '.$sandbox->root.'/.git/racing/wrote',
             $git.' "$@"',
             'status=$?',
             'rm -f '.$attributes,

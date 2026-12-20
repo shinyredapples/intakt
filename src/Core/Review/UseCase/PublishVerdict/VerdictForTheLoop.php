@@ -89,6 +89,7 @@ final readonly class VerdictForTheLoop
         return match ($cause) {
             WithdrawalCause::CiCancelled => 'Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.',
             WithdrawalCause::FailedCheck => 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).',
+            WithdrawalCause::TextRewritten => 'Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.',
         };
     }
 

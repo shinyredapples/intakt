@@ -1,0 +1,8 @@
+Run actions/checkout@v4
+Syncing repository: acme/widgets
+Fetching the repository
+/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +refs/pull/7/merge:refs/remotes/pull/7/merge
+error: RPC failed; curl 56 Recv failure: Connection reset by peer
+fatal: unable to access 'https://github.com/acme/widgets/': Recv failure: Connection reset by peer
+The process '/usr/bin/git' failed with exit code 128
+##[error]The process '/usr/bin/git' failed with exit code 128

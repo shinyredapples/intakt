@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-Better, split it as you write it: a build aims for at most 120,000 characters of diff, below the review's 200,000 limit.
+Better, split it as you write it: a build measures itself against a 120,000-character target, below the review's 200,000 limit.
 
 Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a task estimated at 700 changed lines or more (or the project's number; at most one AI account caps that at 400, a lower number stays).
 
@@ -99,13 +99,15 @@ Every setting, option and rule is in the [complete reference](../reference/user-
 
 The `left-undone` check refuses a new TODO, FIXME or XXX comment in PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
-Strings, lines indented under a YAML `run: |` and shell here-document bodies do not count; a comment after such a body does.
+Strings, YAML `run: |` blocks and shell here-documents do not count; a comment after one does.
 
-A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
+A `TODO(#123): <reason>` comment naming an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
 `intakt:build:task` runs these steps, stopping at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
+
+The pre-push check refuses commits linking other projects ([reword them](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
 
 `intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks this install's sent-back pull request, three times at most, never a head the reviewed-head budget handed over (`review_budget_reached`, even approved). It builds on its branch with the task, findings, failed checks and reviews, and pushes signed, never forced; a question keeps its head ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 

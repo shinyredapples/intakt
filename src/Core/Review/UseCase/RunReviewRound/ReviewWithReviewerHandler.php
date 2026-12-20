@@ -23,6 +23,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\OwnerProposals;
+use Intakt\Core\Review\Domain\OwnerRouting;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -55,8 +56,10 @@ final readonly class ReviewWithReviewerHandler
         private StartGateWait $wait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
+        private ScopedReReviews $reReviews,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
+        private OwnerRouting $ownerRouting = new OwnerRouting(),
         private DocsPages $pages = new DocsPages(),
         private OpenFindingIds $ids = new OpenFindingIds(),
         private ReviewerLimits $limits = new ReviewerLimits(),
@@ -166,7 +169,8 @@ final readonly class ReviewWithReviewerHandler
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
         [$scoped, $backInScope] = $this->scopedOf($round);
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope);
+        $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff));
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since);
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()));
     }
@@ -262,7 +266,7 @@ final readonly class ReviewWithReviewerHandler
 
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
-        $verdict = $this->ownerRoutingKept($counted, $brief->open);
+        $verdict = $this->ownerRouting->keptOn($counted, $brief->open);
         if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor))) {
             $this->progress->publishStopOf($reviewer);
         }
@@ -296,20 +300,6 @@ final readonly class ReviewWithReviewerHandler
     private function proposalsLowered(ReviewLane $lane, Verdict $verdict): Verdict
     {
         return ReviewLane::Docs === $lane ? $this->proposals->applyToVerdict($verdict) : $verdict;
-    }
-
-    // After the goalpost rule, because it carries over only the severity: a repeat that drops the proposal marker or names the builder must not put an owner's proposal on the act list. On every lane, because Code reviewers are shown the writer's open proposals too.
-    /**
-     * @param list<Finding> $open
-     */
-    private function ownerRoutingKept(Verdict $verdict, array $open): Verdict
-    {
-        $proposals = $this->openProposals($open);
-
-        return $verdict->withFindings(array_map(
-            static fn (Finding $finding): Finding => $finding->repeat && isset($proposals[$finding->id]) ? $finding->withRoutingOf($proposals[$finding->id]) : $finding,
-            $verdict->findings,
-        ));
     }
 
     /**

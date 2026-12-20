@@ -10,11 +10,14 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\RedCiSentBack;
+use Intakt\Core\Review\Domain\BuilderFeedback;
 use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 
@@ -25,6 +28,8 @@ final readonly class StoredChangeRequests implements ChangeRequests
         private VerdictForTheLoop $verdicts,
         private Ledger $ledger,
         private LedgerPayloads $payloads,
+        private StoredFindings $findings,
+        private RoundLedgerReading $judgeSteps,
     ) {
     }
 
@@ -40,8 +45,8 @@ final readonly class StoredChangeRequests implements ChangeRequests
             return false;
         }
 
-        // With a comment only, because the loop also publishes a failure without one when it withdraws its review of a head that no longer boots, which asks for no change.
-        return $this->asksForChanges($round);
+        // With a comment only, because the loop also publishes a failure without one when it withdraws its review of a head that no longer boots, which asks for no change. Not when every entry is the owner's, because that request waits on the owner as a Needs-you card and the builder cannot settle it on its branch.
+        return $this->asksForChanges($round) && !$this->waitsOnlyOnTheOwner($round);
     }
 
     public function completedCycles(string $project, string $change): int
@@ -62,6 +67,11 @@ final readonly class StoredChangeRequests implements ChangeRequests
         $verdict = $this->verdicts->of($round);
 
         return HeadStatus::Failure === $verdict->status && null !== $verdict->comment;
+    }
+
+    private function waitsOnlyOnTheOwner(ReviewRound $round): bool
+    {
+        return new BuilderFeedback()->waitsOnlyOnTheOwner($this->findings->actListOf($round, $this->judgeSteps->judgeDoneOf($round->id()->toRfc4122())));
     }
 
     /**

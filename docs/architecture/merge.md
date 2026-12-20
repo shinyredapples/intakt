@@ -1,0 +1,65 @@
+# Merge and the landing slot
+
+Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. In #5313 (part 1 of T62), `Core/Merge` only records the hand-off. Parts 2 through 4 add the task, PR and CI checks, the merge of main, and the signed fast-forward with read-back.
+
+## The owner's rule
+
+The oldest ready head takes the next turn. The holder gives way after landing, failed CI on the merged head, loss of readiness, the wait ceiling or a dead job. A budget back-off leaves approved heads eligible.
+
+## The tables
+
+Migration `Version20261219200000` maps two tables.
+
+- `landing_slot` (`Domain\LandingSlot`) has one row per project, opened on first use. A free row has no `change_id`, `head`, `taken_at` or `job_started_at`. Its `turn` increases on every take.
+- `landing_head` (`Domain\ReadyHead`) keeps one row per project and change, including the holder. Waiters sort by `ready_at` in UTC, then by change ID within a second.
+
+`Infrastructure\LandingSlots::take()` updates only a free row. Only the winner receives a turn. `free()` checks the change and any supplied head. `freeTurn()` matches a single turn, protecting later takes of the same head from stale jobs and checks.
+
+## Handing a head to landing
+
+`UseCase\HandReadyHead\HandReadyHead` implements `Contract\LandingQueue`.
+
+- `handReadyHead(project, change, head)` preserves a repeated head's place. A replacement gets a new ready time. If the previous head held the slot it releases first.
+- `release(project, change, reason)` removes a waiter or frees a holder and promotes the oldest waiter. It returns false for an absent change.
+- `releaseOnPush(project, change, head)` releases a different commit as `no_longer_ready`. A repeated push of the same commit keeps its place.
+- `releaseClosed(project, open)` releases, waiting heads first, every head the listing does not name open at that commit.
+
+`LandingSlots::inTurnOf` locks the project row before reading so a release sees any preceding arrival. Server databases use `SELECT ... FOR UPDATE`. An empty write takes SQLite's write lock.
+
+The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlotReleased` with reason) and the next `Land` job commit on one connection via Doctrine. A refused entry throws `LandingNotRecorded` and rolls back. Database, queue and ledger errors reach callers as `Contract\LandingNotChanged`.
+
+## Who calls it
+
+- `intakt:lanes:land <project> <change> <head>` hands over a manually verified head. It requires a configured project, nonempty change and full lowercase hash. Automatic hand-off awaits the readiness check in part 2.
+- A listing calls `releaseClosed()` through `ReviewLaneQueue` before it queues pushes, so a closed or replaced head never takes the slot. On a failure it queues nothing and the next listing tries again.
+- A push reaches `QueuePushedHead::queue()`. It queues the head before `releaseOnPush()`. It logs and rethrows a failure. The watcher continues with other heads and retries this one next tick.
+- `intakt:merge:release <project> <change> <reason>` requires a configured project, nonempty change and exact `Contract\LandingRelease` value. Until part 3, only this command reports `merged_head_ci_failed`.
+
+## The landing step
+
+`UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
+
+The worker marks the start only for the current turn. It then frees that turn, records `landing_handed_off`, releases as `merged` and passes the slot on. Finally it releases the lock. The stub writes no forge state.
+
+Redelivery after commit finds a different or free turn and records nothing. A crash inside the transaction rolls it back. A retry in the same second can match without changing MySQL's row count, so `markJobStarted` rechecks ownership.
+
+## The timed check
+
+`UseCase\CheckLandingSlots\LandingSchedule` sends `CheckLandingSlots` every minute. The image consumes `scheduler_landing` alongside `scheduler_watcher` and `scheduler_retention`.
+
+`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`). Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
+
+The handler logs a failed release with project, change and head, continues with other projects and retries next minute.
+
+## Reading the slot
+
+The [project page](dashboard.md) and `intakt:merge:queue <project>` show the holder and ordered waiters. `Contract\LandingBoards::of(project)` uses `Infrastructure\StoredLandingBoards` and one `LandingSlots::boardOf()` snapshot for a consistent `LandingBoard` of `LandingHead` entries, or `LandingBoard::empty()`.
+
+```
+Landing: #7 at aaaaaaaaaaaa, ready 2026-12-19 10:00:00 UTC, since 2026-12-19 10:01:00 UTC
+Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
+```
+
+## Tests
+
+Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `LandingTurnsInterleavingTest` forces a competing connection to act before commit. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling and recovery.

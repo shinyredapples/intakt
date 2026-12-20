@@ -47,6 +47,7 @@ use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Domain\ChangeFindings;
 use Intakt\Core\Review\Domain\GoalpostRule;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
@@ -97,6 +98,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundOpening;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
@@ -106,6 +108,8 @@ use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -267,6 +271,14 @@ final readonly class RoundFixture
         return $this->startWith(new RunReviewRound(new ReviewTarget($subject, $this->identityFor($subject->task, $head)), $panel, new RequestedRound(self::CHANGE)), $queue);
     }
 
+    // As startSubjectAtHead(), on the commits of a repository the test wrote, so a later round can be scoped to the delta between real heads.
+    public function startSubjectOnCommits(ReviewSubject $subject, CommitRange $commits): string
+    {
+        $identity = new VerdictIdentity($commits, $this->identityFor($subject->task, $commits->head->hash)->terms);
+
+        return $this->startWith(new RunReviewRound(new ReviewTarget($subject, $identity), $this->panelOf(2), new RequestedRound(self::CHANGE)), $this->bus);
+    }
+
     public function identityFor(string $task, string $head): VerdictIdentity
     {
         return SampleIdentity::of($task, $this->panelOf(2), $head);
@@ -350,7 +362,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.
@@ -541,6 +553,23 @@ final readonly class RoundFixture
     public function transactions(): ReviewRounds
     {
         return $this->rounds($this->entities);
+    }
+
+    // Reviewed, judged and published at the clock's time, so a test places a published verdict of the head before or after another event by moving the clock.
+    public function publishedAtHead(string $change, string $head): void
+    {
+        $sent = count($this->bus->messages);
+        $judged = count($this->judgings());
+        $round = $this->startAtHead($change, $head);
+        $vendor = new VerdictPerRole([]);
+        foreach (array_slice($this->bus->messages, $sent) as $message) {
+            $this->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->judgings(), $judged) as $message) {
+            $this->judge($vendor)($message);
+        }
+
+        $this->transactions()->recordPublication($this->round($round), HeadStatus::Pending, OwnerFindings::None);
     }
 
     public function latestStatus(): StoredLatestRoundStatus

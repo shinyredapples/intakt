@@ -34,7 +34,7 @@ A pull request merged or closed before its verdict is posted gets no comment or 
 
 ## Out of review cycles
 
-Out of cycles, a loop change's next green commit shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and the same comment once; older hand-overs await your confirmed limit ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A loop change then shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and one comment per limit, earlier hand-overs too (older ones need your confirmed limit) ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
@@ -71,15 +71,15 @@ A rejected finding is also remembered, when the project memory has an embedding 
 
 ## When the change is too long
 
-A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note. A subscription reviewer (Claude or Codex) in a review job also gets the whole change as a file, named in the note.
+A change over about 100 kilobytes is cut to fit a reviewer's prompt. A Claude or Codex reviewer in a review job gets it as a file.
 
-An approval counts only when the job's record shows one whole read of that file; otherwise it is `blocked` with `cut-approval`.
+Its approval counts after it reads that file whole. A Codex reviewer inside Intakt must read each changed file whole, so no text file over 100 kilobytes. Otherwise: `cut-approval`.
 
 ## The next pass keeps the ids
 
 You fix F1 and F2, commit to the branch and press **Start round 2**. The path grows: Pass 1, Fix, Pass 2.
 
-In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer is shown only open findings on docs pages. It marks fixed ones as resolved and the rest as repeats, under the same id. So F2 is F2 in every round.
+In the second pass, each reviewer sees only what changed since the commit it last reviewed, its own earlier verdict, and the findings still open, with their ids (the Technical writer: only those on docs pages). It marks fixed ones resolved, the rest repeats: F2 stays F2.
 
 Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number. A decision inside a code example moves nothing. A bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 

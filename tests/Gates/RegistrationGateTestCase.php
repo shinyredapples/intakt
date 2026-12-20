@@ -17,6 +17,10 @@ abstract class RegistrationGateTestCase extends SandboxTestCase
     protected const string MARKER = 'markeroftheenvironment';
     protected const string UNOBSERVED = 'Routes of '.self::CONTROLLER.' were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.';
     protected const string REPLACEMENT = 'Route "probe_show_probe" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.';
+    protected const string LOST = 'Route "%s" may replace an attribute route whose final name the gate cannot tell, because a loader kept the route but dropped what the gate follows it by, and its name ends with that route\'s name. Remove the route from config or give it a name that does not end with an attribute route\'s name, and import the class with the "attribute" type.';
+    protected const string LOST_ANYWHERE = 'Route "%s" may replace an attribute route whose final name the gate cannot tell, because a loader moved or copied that route out of the place the gate follows it by, so a config route under any name may stand in for it. Import the class with the "attribute" type and keep its routes where the import puts them, or remove the route from config.';
+    protected const string UNVERIFIED = 'Route "%1$s" of '.self::CONTROLLER.' could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: \'%1$s\')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].';
+    protected const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
     private const string EMPTY_COMMAND_LISTING = '{"definitions":{},"aliases":{}}';
 
     final protected function attributeSandbox(): Sandbox
@@ -47,6 +51,22 @@ abstract class RegistrationGateTestCase extends SandboxTestCase
     final protected function importControllerWith(Sandbox $sandbox, string $import): void
     {
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
+    }
+
+    final protected static function vendorRouteAt(string $name): string
+    {
+        return $name.":\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n";
+    }
+
+    final protected static function replacementOf(string $name): string
+    {
+        return str_replace('"probe_show_probe"', '"'.$name.'"', self::REPLACEMENT);
+    }
+
+    final protected function addOwnLoader(string $kernel, string $body): void
+    {
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
+        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        ".$body."\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
     }
 
     final protected function addService(Sandbox $sandbox, string $definition, string $factoryBody): void

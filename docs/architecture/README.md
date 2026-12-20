@@ -116,6 +116,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Retried network git calls](network-git.md): how a failed network git call is tried again.
 - [Branch push](branch-push.md): signing, pushing and opening the pull request.
 - [Protected paths of a head](protected-paths.md): the paths that need the owner's approval.
+- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, and the landing step (a stub for now).
 - [Watchdog over main](watchdog.md): the rules that check every new commit on main.
 
 ### Checks, CI and releases

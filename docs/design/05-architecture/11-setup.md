@@ -1,8 +1,10 @@
 # Setup
 
 ```
-docker run -d --name intakt -v intakt:/data -v /var/run/docker.sock:/var/run/docker.sock -p 127.0.0.1:7781:7781 ghcr.io/shinyredapples/intakt
+docker run -d --name intakt --security-opt seccomp=./seccomp-probe.json --security-opt systempaths=unconfined -v intakt:/data -v /var/run/docker.sock:/var/run/docker.sock -p 127.0.0.1:7781:7781 ghcr.io/shinyredapples/intakt
 ```
+
+The two security options let the probe sandbox start inside Intakt's own container: `seccomp-probe.json` is `docker/seccomp-probe.json` of the release, saved in the folder the command runs in (see [Requirements](../../architecture/requirements.md)).
 
 This is the planned one-command start, in which the first-run wizard below writes the config and the `/data` layout below holds Intakt's state. Today's image does not start from it yet: it needs `INTAKT_CONFIG` set to a file on its data volume (it makes and keeps its startup secrets next to that file) and the volume mounted at `/app/var/data`, as `compose.yaml` does.
 

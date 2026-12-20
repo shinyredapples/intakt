@@ -54,6 +54,14 @@ It sends the body-only `PATCH` only when the text changes. The section is recogn
 
 Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`; only the review cycle hand-over ([Lanes](lanes.md#the-published-hand-over)), a further caller of `publishVerdict()`, uses it. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
 
+Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison. The hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
+
+Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
+
+An answer whose head is missing or no full commit hash is no sign of a move: it fails the delivery as `ForgeWriteFailed`, with no write, for Messenger to retry.
+
+`PublishedAnswers::arePublished()` (implemented by `GitHubPublishedAnswers`, through the same `PostedComments` and `PublishedStatuses` reads the publication makes) answers whether the comment and the status are shown without writing, so the watcher's catch-up schedules nothing for a head that shows both ([Lanes](lanes.md#catching-up-a-missing-publication)).
+
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
 `PublishedStatuses` decodes keeping objects: a non-JSON answer, a missing `statuses` list, an object in its place, a row that is no object or more than 30 pages throw `ForgeReadFailed` before any write.
@@ -95,7 +103,9 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 `Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
 
-`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it; `stateAt(PullRequestAddress)` reads the same way without the check against the project's repository, for the read before a verdict.
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it.
+
+`pullAt(PullRequestAddress)` reads the same way without the check against the project's repository and returns the decoded pull request, for the read before a verdict, which checks it with `stateIn()` and takes the head from the same answer.
 
 ### The state of a pull request under review
 
@@ -155,7 +165,9 @@ Tests: `tests/Plugin/GitHubForge/GitHubJobLogsTest.php`, over recorded GitHub-sh
 
 `Plugin/Forge/Contract/FailedJobs` (plan task T57, issues #4671 and #5106) answers for one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only the number of failed jobs when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)).
 
-`FailedJobs::resultOf(project, ChangeId, CiState)` returns a `FailedJobsResult`: the number of failed jobs and a `RedactedCiExcerpt` (the failed step's name and its lines, redacted) or null. It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. `GitHubExactHeadFailedJobs` implements the contract from one listing of `GitHubFailedJobs`, hands its first failed job to `GitHubCiExcerpt::excerptOf()` and returns the count alone when that gives null.
+`FailedJobs::resultOf(project, ChangeId, CiState)` returns a `FailedJobsResult`: the number of failed jobs, a `RedactedCiExcerpt` (the failed step's name and its lines, redacted) or null, and `runs`, each run the counted jobs belong to once as a `FailedCiRun` (its id and the attempt its jobs were listed for). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`.
+
+`GitHubExactHeadFailedJobs` implements the contract from one listing of `GitHubFailedJobs`, hands its first failed job to `GitHubCiExcerpt::excerptOf()` and returns the count alone when that gives null; a listed run without an integer `id` or `run_attempt` is `ForgeReadFailed`.
 
 Before the log is requested, `CiExcerptEligibility::allowsALogOfRun()` scans the head, main and their pinned merge from the run base the run's own pull request entry names, so a risky, unreadable or unscanned workflow costs no log request. The run's actual merge is checked after the download, as the log is what names it.
 
@@ -163,7 +175,11 @@ The selected lines go through the `Redactor` joined by newlines as one text. A p
 
 A private key block already open when the selected lines start gives no excerpt, because `CiLogExcerpt` withholds it. Any failure to read gives null, never a partial excerpt.
 
-The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `resultOf()` for each red look (issues #4672 and #4788; [Lanes](lanes.md#sending-red-ci-back)) and records the count and the excerpt, when there is one, in the same row; any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
+The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `resultOf()` for each red look an open blocker does not hold (issues #4672 and #4788; [Lanes](lanes.md#sending-red-ci-back)) and records the count and the excerpt, when there is one, in the same row; any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
+
+**Rerunning failed jobs** (issue #5324). `Plugin/Forge/Contract/FailedJobReruns::rerunFailedJobsOf(project, FailedCiRun)` asks the forge once to run the failed jobs of one run again; it throws `ForgeWriteFailed` and `ForgeRateLimited`. Its only caller is the lane's one rerun of a transient failure ([Lanes](lanes.md#rerunning-a-transient-failure-once)).
+
+`GitHubFailedJobReruns` sends `POST /repos/{owner}/{name}/actions/runs/{id}/rerun-failed-jobs` with no body, for the project's own repository only, through `GitHubCalls` with the installation's token and `max_retries` 0, because GitHub may start the rerun and still answer an error. Only `201` passes. Any other status, no answer, a token it cannot get, or a run id that is not a positive number (refused before any request) is `ForgeWriteFailed`; a `401` carries `ForgeCredentialsRefused`. The installation needs `actions:write`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobRerunsTest.php`, and the run and attempt in `tests/Plugin/GitHubForge/GitHubFailedJobsExcerptTest.php`.
 
 `GitHubFailedJobs` counts through `GitHubCiJobs`, which reads through `PartIssueCalls` and which the gate evidence read and the check durations of main below share, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
 
@@ -197,7 +213,12 @@ Its production caller is the lane's blocker detection (#5108, part 2 of #5094): 
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them, and only of `.github/workflows/ci.yml` (as `gatePassStartedAt` reads them); a pull request of another repository is `ChangeNotFound` with nothing read.
-- **The runs and jobs:** `GitHubCiJobs` picks the runs of both reads (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
+- **`soleFailedGateOf(project, ChangeId, CommitId)`** (#5167, part 1 of #4884): the one gate a red head failed on alone, or null, for the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker). Every workflow run at that commit counts, of every workflow, also an older one that a newer run of its workflow and event followed and one listing only another pull request, as in the head's CI verdict.
+
+  A run still going or concluded `success`, `neutral` or `skipped` adds nothing. Any other conclusion than `failure` (a cancel too, also one a newer run replaced), or a failed run of another workflow than `.github/workflows/ci.yml`, is null. In each failed run, every job of the listed attempt that did not pass must have concluded `failure` with exactly one step that did not pass, a failed `Run the gates` with a vouched summary (as below); otherwise null.
+
+  When the summaries together name exactly one gate, it reads `GET .../commits/<sha>/check-suites` last. A suite that a failed run at that head links by `check_suite_id` must itself have completed with `failure`; every other completed suite must have concluded `success`, `neutral` or `skipped`. Otherwise null; when all hold, the answer is that gate.
+- **The runs and jobs:** for `failedGatesOnBranch` and `failedGatesOfChange` only, `GitHubCiJobs` picks the runs (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
 - **The gate step:** only a failed job whose `steps` list `Run the gates` (the step of `.github/workflows/ci.yml` that runs `bin/check`) with conclusion `failure` is read; any other failed job names no gate and its log is not downloaded. A job listed without its `steps`, or whose failed gate step has no `started_at` or `completed_at`, is `ForgeReadFailed`.
 - **The gates:** `CheckSummary` reads that job's log through `GitHubJobLogs`, each line's GitHub timestamp read by `LogStamps` (shared with `CiLogExcerpt`). Inside the step whose `##[group]Run ` header echoes `bin/check`, it takes a line starting with `{"result":` only when nothing but runner lines (`##[...]`) follow it up to the step's own `##[error]Process completed with exit code 1.`, the exit `bin/check` gives after its summary.
 - **From the step's start:** `GateStepWindow` holds the step's `started_at` and `completed_at`. Up to and including the second of the step's `started_at`, every `##[group]Run ` header is read to its `##[endgroup]`. One whose lines name `bin/check` opens the gate step again, because an earlier step whose command mentions `bin/check` must not hold it open. One that does not, inside the gate step and before its completion second, was printed by the step itself, so the step goes on.
@@ -224,6 +245,12 @@ On a pull request's head it was not: that head's code can print a summary and so
 A pass is the step's own conclusion, not a log line, and only `ci.yml` can give it, because a pull request's head can add a workflow of its own. A head that edits `ci.yml` also controls that step; that trust question belongs to #4880.
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
+
+For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null: the audit beside the tests, another workflow failed or cancelled, a failed push run listing no pull request (also with a newer pass of its workflow, on the same branch or another), an older `ci.yml` run that failed the tests or was cancelled.
+
+  Null too: any other failed run at the head, also one listing only another pull request, another app's failed check suite, a failed suite whose linked run passed or still runs, a failed run whose own suite passed, was cancelled or timed out, a cancelled job, a step after the gate step that failed, was cancelled or completed without its conclusion, a second gate step that did not pass, a job without a vouched summary.
+
+  Every run at the head counts, whichever pull request it lists, because the head's CI verdict counts them all. The answer stays with another workflow that passed or still runs, an older `ci.yml` run that also failed only the audit, a `ci.yml` run of another pull request that failed only the audit, or a failed suite whose linked run failed only the audit. A passing head reads no job; a completed job without its conclusion is `ForgeReadFailed`.
 
 <a id="check-durations-of-main"></a>
 ### Check durations of main
@@ -269,6 +296,22 @@ Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded ans
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
 Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+
+### Open blockers
+
+`BlockerMarks::hasOpenBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884) says whether another open pull request of the project carries the `blocker` label that Intakt's own App applied. Its caller is the lane's [hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker).
+
+- **GitHub:** `Infrastructure/GitHubOpenBlockers` asks `GET /repos/<owner>/<repo>/issues?state=open&labels=blocker&per_page=100` once, through `PartIssueCalls::read()`. It keeps the entries that GitHub lists as pull requests (`pull_request` present), `open` and labeled `blocker`, checked again on the answer.
+- **Besides:** the asked pull request's own number is left out; a change outside the project's repository leaves every listed pull request in. An issue's label alone counts for nothing.
+- **Whose mark:** for each listed pull request, `Infrastructure/GitHubBlockerLabelings` reads `GET .../issues/<n>/events?per_page=100&page=<p>` (no redirect followed) until the `Link` header names no next page, at most 30 pages (3,000 events). The last `labeled` event for `blocker` counts only when `performed_via_github_app.id` is the configured `GITHUB_APP_ID` (the rule of `ThisApp`, shared with the comment and part readers) and no `unlabeled` event for it follows. A person's label, another App's, or one removed since holds nothing.
+- **Failures:** a listing naming a next page or holding a full page of 100 entries, even beside a counted blocker, an answer that is not a JSON list of objects, an entry without its labels or a positive number (every entry is checked, before the filter), a status outside 2xx, an unreachable GitHub or no installation token is `ForgeReadFailed`.
+- **Failures of the history:** an event history that is not a JSON list of objects, an event without its kind, a `labeled` or `unlabeled` event without its label's name, or one longer than 30 pages, is `ForgeReadFailed` too.
+
+Tests: in `BlockerMarksOnSqliteTest.php`: another open marked pull request, the asked pull request's own mark, an issue marked alone, closed or unmarked entries, another repository's change, a full page with and without a next page, a page with a counted blocker and a next page, a page one short of full that is read, an object answer, an entry without its number and a malformed issue beside a counted blocker.
+
+Also there, for the event history: after Intakt's mark, an entry that is a JSON list or an event without its kind fails the read, and an event of another kind leaves the mark in force.
+
+For the mark's owner, the same file tests: a person's mark, another App's, a person's label applied again after Intakt's, Intakt's applied again after a person's, Intakt's removed, a labeling event without its label and an unreadable history.
 
 ### Forge budget
 
@@ -324,6 +367,10 @@ A failed read of the title and description fails the start like any other forge 
 
 A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
 
+An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
+
+When `IdentityField::TaskRevision` is among the changed fields, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
 
 In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles and descriptions from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
@@ -370,7 +417,11 @@ It carries GitHub's `draft` flag as `draft` too (issue #4460), because the in-fl
 
 An answer whose `state` is not `open` (the pull request closed after the listing, keeping its head and its last `mergeable`) fails with `GitHub no longer shows pull request #<n> open, ...`, and one without a `state` with `GitHub listed a pull request without "state".`.
 
-An answer about another `head.sha` than the listed one fails with `GitHub holds pull request #<n> on another head than the branch listing showed, ...`. A `mergeable` that is not a boolean (`null` until GitHub has worked the merge out, which the read starts) fails with `GitHub has not said whether pull request #<n> merges with its base, ...`. All are `ForgeReadFailed`, never a guess.
+An answer about another `head.sha` than the one asked about fails with `GitHub holds pull request #<n> on another head than the one asked about, ...`. A `mergeable` that is not a boolean (`null` until GitHub has worked the merge out, which the read starts) fails with `GitHub has not said yet whether pull request #<n> merges with its base.`. All are `ForgeReadFailed`, never a guess.
+
+`Plugin/Forge/Contract/HeadConflicts::conflictsAtHead(project, ChangeId, CommitId)` (issue #5323, part 1 of #4421) asks the same question for the review lane, about a queued head instead of a listed pull request ([A head that conflicts with main](lanes.md#a-head-that-conflicts-with-main)). `GitHubPullRequestBranches` implements it with the same read and the same failures.
+
+It answers true only when the pull request's `base.ref` is its repository's `default_branch`, because `mergeable` speaks of the pull request's own base; an answer without either fails the read, and so does a `null` `mergeable` whatever the base. A change outside the project's repository is `ChangeNotFound`, with nothing sent.
 
 Like the branch listing it takes no `BudgetReserve` slot, so it never competes with the watcher's listing.
 
