@@ -1010,11 +1010,63 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame(['success'], array_column(array_column($this->github->writes, 1), 'state'));
     }
 
-    public function testAHeadNoReviewerCouldReviewGetsAnErrorStatusAndNoComment(): void
+    public function testAHeadWhoseReviewersAllBlockGetsACommentNamingTheirReasonsThenAnErrorStatus(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [
+                self::HEADING,
+                '',
+                'No reviewer could give a verdict on this head, so Intakt could not review it.',
+                '',
+                '- role-1 reviewer blocked, '.Verdict::cutApproval()->blockedReason(),
+                '- role-2 reviewer blocked, '.Verdict::noTools()->blockedReason(),
+                '',
+                $this->marker($roundId),
+            ])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
+    }
+
+    public function testABlockedExplanationCarriesNoVerdictBlockForTheLoopToRead(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        self::assertStringNotContainsString('```json', $this->github->writes[0][1]['body']);
+    }
+
+    public function testABlockedRoundWithoutARecordedReasonStillSaysNoReviewerCouldGiveAVerdict(): void
     {
         $blocked = new Verdict(Decision::Blocked, [], [], []);
 
-        $this->publishRoundJudgedOn(['Look at part 1.' => $blocked, 'Look at part 2.' => $blocked]);
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $blocked, 'Look at part 2.' => $blocked]);
+
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [self::HEADING, '', 'No reviewer could give a verdict on this head, so Intakt could not review it.', '', $this->marker($roundId)])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
+    }
+
+    public function testABlockedExplanationLeavesTheRoundUnpublishedAndInReview(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        $this->assertStaysInReviewAfterItsErrorStatus($roundId);
+    }
+
+    public function testARetriedBlockedExplanationPostsItsCommentOnce(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId));
+
+        self::assertCount(1, array_filter($this->github->writes, static fn (array $write): bool => self::COMMENT === $write[0]));
+    }
+
+    public function testARoundWithAnApprovalButNoQuorumGetsTheErrorStatusAndNoComment(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::noTools()]);
 
         self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
     }
@@ -1028,7 +1080,7 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
     }
 
-    public function testARoundWhoseReviewerMessagesWereAllParkedGetsAnErrorStatusOnceJudged(): void
+    public function testARoundWhoseReviewerMessagesWereAllParkedNamesTheirFailuresInTheErrorComment(): void
     {
         $roundId = $this->fixture->startFor(self::PULL, $this->fixture->bus, 2);
         foreach ($this->fixture->bus->messages as $message) {
@@ -1043,7 +1095,19 @@ final class PublishVerdictTest extends KernelTestCase
             $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
         }
 
-        self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [
+                self::HEADING,
+                '',
+                'No reviewer could give a verdict on this head, so Intakt could not review it.',
+                '',
+                '- role-1 reviewer blocked, the review message failed for good',
+                '- role-2 reviewer blocked, the review message failed for good',
+                '',
+                $this->marker($roundId),
+            ])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
     }
 
     public function testACommentThatStillHoldsASecretAfterRedactionPublishesOnlyAnErrorStatus(): void
