@@ -10,7 +10,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// A zombie (state Z or X) counts as gone: it holds no memory and runs nothing, only its parent has not reaped it.
+// A zombie (state Z or X) counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -57,8 +57,9 @@ final readonly class DeployGroupCleanup
         }
 
         // No round starts at or after the deadline, and a round that ends after it is not trusted, so a slow scan or a late pause cannot turn into a success past the deadline.
-        while (!$this->hasPassed($deadline)) {
-            if ($this->isGoneAfterADeliveredKill($group, $kill) && !$this->hasPassed($deadline)) {
+        while ($this->clock->now() < $deadline) {
+            $gone = $this->isGoneAfterADeliveredKill($group, $kill);
+            if ($gone && $this->clock->now() < $deadline) {
                 return true;
             }
 
@@ -66,18 +67,6 @@ final readonly class DeployGroupCleanup
         }
 
         return false;
-    }
-
-    private function hasPassed(DateTimeImmutable $deadline): bool
-    {
-        return $this->clock->now() >= $deadline;
-    }
-
-    private function pauseBefore(DateTimeImmutable $deadline): void
-    {
-        $remaining = (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u');
-
-        $this->clock->sleep(max(0.0, min(self::SECONDS_BETWEEN_SCANS, $remaining)));
     }
 
     // A process table that cannot be listed shows no member to be gone, so the group stays present until the deadline.
@@ -99,6 +88,13 @@ final readonly class DeployGroupCleanup
         }
 
         return $this->killTheGroup($group) && !$present && !$this->isStillPresent($group);
+    }
+
+    private function pauseBefore(DateTimeImmutable $deadline): void
+    {
+        $remaining = (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u');
+
+        $this->clock->sleep(max(0.0, min(self::SECONDS_BETWEEN_SCANS, $remaining)));
     }
 
     // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan after a delivered group SIGKILL is trusted, because a killed member forks no more. A group kill that succeeds may still have skipped a member the deploy's user may not signal, so the scan also counts a zombie it may not signal as possibly alive (see mayBeAliveInTheGroup()).

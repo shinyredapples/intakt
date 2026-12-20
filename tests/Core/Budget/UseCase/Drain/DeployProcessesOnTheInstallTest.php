@@ -146,7 +146,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
     }
 
-    // The group's only member is a zombie the user may not signal while the group SIGKILL succeeds for the others, the order of a member the kill skipped that forked after the listing and exited before its read; a cleanup that trusts any zombie ends succeeded while that member's child may run.
+    // The group's only member is a zombie the user may not signal while the group SIGKILL succeeds for the others, because that forces the order of a member the kill skipped that forked after the listing and exited before its read; a cleanup that trusts any zombie ends succeeded while that member's child may run.
     public function testAZombieTheGroupKillCouldNotReachIsNotTrustedAndEndsAsNotCleanedUp(): void
     {
         $deploy = $this->deploy(
