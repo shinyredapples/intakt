@@ -363,7 +363,7 @@ final readonly class ReviewLaneHeads
     public function releaseCiRequest(ReviewLaneHead $held, DateTimeImmutable $freshAfter): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET held_by = ?, fresh_ci_after = '.(null === $held->freshCiAfter ? 'NULL' : '?').' WHERE id = ? AND held_by IS NULL AND fresh_ci_after = ?',
+            'UPDATE review_lane_head SET held_by = ?, fresh_ci_after = '.($held->freshCiAfter instanceof DateTimeImmutable ? '?' : 'NULL').' WHERE id = ? AND held_by IS NULL AND fresh_ci_after = ?',
             [$held->heldBy, ...$this->requestParameters($held), $held->id, $freshAfter],
             [Types::STRING, ...$this->requestTypes($held), UuidType::NAME, self::UTC_INSTANT],
         );
@@ -547,7 +547,7 @@ final readonly class ReviewLaneHeads
 
     private function requestUnchanged(ReviewLaneHead $read): string
     {
-        return null === $read->freshCiAfter ? 'fresh_ci_after IS NULL' : 'fresh_ci_after = ?';
+        return $read->freshCiAfter instanceof DateTimeImmutable ? 'fresh_ci_after = ?' : 'fresh_ci_after IS NULL';
     }
 
     /**
@@ -555,7 +555,7 @@ final readonly class ReviewLaneHeads
      */
     private function requestParameters(ReviewLaneHead $read): array
     {
-        return null === $read->freshCiAfter ? [] : [$read->freshCiAfter];
+        return $read->freshCiAfter instanceof DateTimeImmutable ? [$read->freshCiAfter] : [];
     }
 
     /**
@@ -563,7 +563,7 @@ final readonly class ReviewLaneHeads
      */
     private function requestTypes(ReviewLaneHead $read): array
     {
-        return null === $read->freshCiAfter ? [] : [self::UTC_INSTANT];
+        return $read->freshCiAfter instanceof DateTimeImmutable ? [self::UTC_INSTANT] : [];
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
