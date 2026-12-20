@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
@@ -64,6 +65,34 @@ final class PostedCommentsTest extends TestCase
         $posted = ['body' => self::COMMENT."\n\n".self::MARKER."\n", 'performed_via_github_app' => ['id' => self::APP_ID]];
 
         self::assertSame([], $this->toPost($this->comments($this->listing([1 => [$posted]]))));
+    }
+
+    public function testTheAppsCommentUnderTheMarkerStatingTheSameTextIsNotShownAgain(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
+
+        self::assertSame([], $comments->notYetShown($this->address(), self::MARKER, [self::COMMENT]));
+    }
+
+    public function testTheAppsCommentUnderTheMarkerStatingAnotherTextDoesNotStopTheNewText(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
+
+        self::assertSame(['The newer verdict.'], $comments->notYetShown($this->address(), self::MARKER, ['The newer verdict.']));
+    }
+
+    public function testAnotherAppsCommentStatingTheSameTextDoesNotStopTheComment(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(54321)]]));
+
+        self::assertSame([self::COMMENT], $comments->notYetShown($this->address(), self::MARKER, [self::COMMENT]));
+    }
+
+    public function testBodiesComparedByTextCarryTheMarkerOfTheTextNotYetShown(): void
+    {
+        $comments = $this->comments($this->listing([1 => [$this->postedBy(self::APP_ID)]]));
+
+        self::assertSame([[], ["The newer verdict.\n\n".self::MARKER]], [$comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']]), $comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']], StatusPublication::UnlessPublished)]);
     }
 
     public function testNoCommentToPostReadsNothing(): void

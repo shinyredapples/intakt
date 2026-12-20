@@ -35,6 +35,7 @@ final readonly class LookAtQueuedHead
         private SendBackRedCi $sendBack,
         private ChangeHeads $changes,
         private MarkConfirmedBlocker $blockers,
+        private HoldForOpenBlocker $holds,
         private TakeConflictPath $conflictPath,
     ) {
     }
@@ -161,11 +162,12 @@ final readonly class LookAtQueuedHead
         return true;
     }
 
-    // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap. A head that waits on a rerun of its failed jobs is read again, because the rerun restarted its pending time, and admission by age must count from there.
+    // Marked first, so a send-back that cannot happen now, or a head an open blocker holds, still stays out of the review cap. A held head stays queued and due with no rerun, so the next look decides again once the blocker is no longer open. A head that waits on a rerun of its failed jobs is read again, because the rerun restarted its pending time, and admission by age must count from there.
     private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): LookedHead
     {
         $this->heads->recordFailed($queued, $number);
-        $waiting = ($this->sendBack)($queued, $number, $ci) ? $this->heads->current($queued) : null;
+        $held = ($this->holds)($queued, $ci);
+        $waiting = !$held && ($this->sendBack)($queued, $number, $ci) ? $this->heads->current($queued) : null;
 
         return $waiting instanceof ReviewLaneHead
             ? new LookedHead($waiting, HeadLook::Pending, null, $waiting->blocker)

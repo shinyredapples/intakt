@@ -188,7 +188,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private function publishWhileOpen(ChangeId $change, PublishedVerdict $verdict, array $marked): bool
     {
         $address = PullRequestAddress::of($change);
-        $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
+        $bodies = $this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication);
         // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 

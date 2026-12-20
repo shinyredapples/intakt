@@ -54,9 +54,11 @@ Watching keeps working as your review history grows over months. Each watcher pa
 
 `status:waiting-on-you` and the Waiting on you column mean you have to act on its current version now: a protected change awaits your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version, or a later build clears the question, the label and the card move on at the next watcher pass. A pull request waiting for its builder, CI or the merge stays `status:in-review`.
 
-When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first, as soon as a review place is free; merge it first yourself. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order.
+When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first, as soon as a review place is free; merge it first yourself. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order and holds back no rework.
 
 Intakt sees main failing in main's own CI, or in two other pull requests that leave the dependency files and the checks themselves alone and still fail the audit.
+
+While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure. Once the fix merges or closes, Intakt sends it back as usual. Any other failure beside the audit sends it back at once.
 
 When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
 
@@ -66,7 +68,7 @@ The reviewers of a watched pull request read its title and description first, wh
 
 A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
-A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer. If its CI fails after its review started, the review's approvals are withdrawn.
+A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer. One exception: while a fix for a failing dependency audit on main is open, a head whose only failure is that audit waits instead of going back, as described above. If its CI fails after its review started, the review's approvals are withdrawn.
 
 A failure that is not the code's fault, such as a package registry out of reach or a runner that shut down, first gets its failed job run once more, and the head waits for it. A second failure goes back.
 
