@@ -72,7 +72,7 @@ final readonly class LandingTurns
         $this->commands->dispatch(new Land($project, $oldest->change, $oldest->head, $turn));
     }
 
-    // Throw to roll back a slot change that the ledger failed to record.
+    // Thrown, so a slot change the ledger failed to record rolls back.
     /**
      * @param array<string, string> $fields
      */

@@ -55,6 +55,7 @@ use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
+use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -2073,6 +2074,17 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
             'beta' => $this->entities->getConnection()->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'beta'"),
         ]);
         self::assertTrue(new ReviewCap(1)->admitsABuildBeside($this->reviewLaneHeads()->waits()), 'The closure frees the cap.');
+    }
+
+    public function testAListingReleasesClosedChangesFromLanding(): void
+    {
+        $landing = $this->createMock(LandingQueue::class);
+        $landing->expects(self::once())->method('releaseClosed')->with('alpha', [RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z')]);
+        $this->reviewLane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, $landing);
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
     }
 
     public function testAFailedRemovalOfClosedEntriesBringsTheListingBackAndTheNextTickRemovesThemAgain(): void

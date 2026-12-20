@@ -9,7 +9,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
 use Symfony\Component\Scheduler\ScheduleProviderInterface;
 
-// scheduler_landing recovers stalled slots even when no heads arrive.
+// Every minute, so stalled slots recover even when no heads arrive.
 #[AsSchedule('landing')]
 final readonly class LandingSchedule implements ScheduleProviderInterface
 {

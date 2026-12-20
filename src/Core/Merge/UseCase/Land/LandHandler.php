@@ -13,7 +13,7 @@ use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Symfony\Component\Clock\ClockInterface;
 
-// Parts 2 to 4 of #344 add the re-read, main merge and fast-forward. For now record the hand-off only.
+// Records the hand-off only, because parts 2 to 4 of #344 add the re-read, main merge and fast-forward.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {

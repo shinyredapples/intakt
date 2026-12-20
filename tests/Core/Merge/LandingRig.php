@@ -31,7 +31,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// The test database and ledger are real. Captured jobs and local locks let a test choose the worker order.
+// Real database and ledger, so tests see rows and lines; captured jobs and local locks let a test choose the worker order.
 final class LandingRig implements MessageBusInterface
 {
     /** @var list<Land> */
@@ -122,7 +122,7 @@ final class LandingRig implements MessageBusInterface
         return array_map(static fn (ReadyHead $ready): string => $ready->change, $this->slots()->waiting($project));
     }
 
-    // Append order lets tests verify the full slot history.
+    // In append order, so tests verify the full slot history.
     /**
      * @return list<string>
      */

@@ -22,6 +22,7 @@ Migration `Version20261219200000` maps two tables.
 - `handReadyHead(project, change, head)` preserves a repeated head's place. A replacement gets a new ready time. If the previous head held the slot it releases first.
 - `release(project, change, reason)` removes a waiter or frees a holder and promotes the oldest waiter. It returns false for an absent change.
 - `releaseOnPush(project, change, head)` releases a different commit as `no_longer_ready`. A repeated push of the same commit keeps its place.
+- `releaseClosed(project, open)` releases, waiting heads first, every head the listing does not name open at that commit.
 
 `LandingSlots::inTurnOf` locks the project row before reading so a release sees any preceding arrival. Server databases use `SELECT ... FOR UPDATE`. An empty write takes SQLite's write lock.
 
@@ -30,6 +31,7 @@ The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlo
 ## Who calls it
 
 - `intakt:lanes:land <project> <change> <head>` hands over a manually verified head. It requires a configured project, nonempty change and full lowercase hash. Automatic hand-off awaits the readiness check in part 2.
+- A listing calls `releaseClosed()` through `ReviewLaneQueue` before it queues pushes, so a closed or replaced head never takes the slot. On a failure it queues nothing and the next listing tries again.
 - A push reaches `QueuePushedHead::queue()`. It queues the head before `releaseOnPush()`. It logs and rethrows a failure. The watcher continues with other heads and retries this one next tick.
 - `intakt:merge:release <project> <change> <reason>` requires a configured project, nonempty change and exact `Contract\LandingRelease` value. Until part 3, only this command reports `merged_head_ci_failed`.
 

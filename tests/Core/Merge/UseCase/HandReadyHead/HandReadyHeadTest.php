@@ -20,6 +20,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -143,6 +144,33 @@ final class HandReadyHeadTest extends KernelTestCase
 
         self::assertFalse($this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady));
         self::assertSame('7', $this->rig->holderOf('alpha'));
+    }
+
+    /**
+     * @return iterable<string, array{?string}>
+     */
+    public static function mixedListings(): iterable
+    {
+        yield 'the holder replaced, a waiter closed' => ['7'];
+        yield 'the holder closed, a waiter replaced' => ['8'];
+        yield 'the holder closed, one head waiting' => [null];
+    }
+
+    #[DataProvider('mixedListings')]
+    public function testClosedAndReplacedHeadsGiveUpTheirPlacesToTheListedOne(?string $replaced): void
+    {
+        $listed = [new OpenChange(new ChangeId('9'), new CommitId(self::THIRD), $this->rig->clock->now())];
+        $this->rig->hand('alpha', '7', self::FIRST);
+        if (null !== $replaced) {
+            $this->rig->hand('alpha', '8', self::SECOND);
+            $listed[] = new OpenChange(new ChangeId($replaced), new CommitId(str_repeat('4', 40)), $this->rig->clock->now());
+        }
+        $this->rig->hand('alpha', '9', self::THIRD);
+
+        $this->rig->queue()->releaseClosed('alpha', $listed);
+        $this->rig->runQueuedJobs();
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 9', 'landing_handed_off alpha 9', 'landing_slot_released alpha 9 merged'], $this->rig->lines());
     }
 
     /**

@@ -14,7 +14,7 @@ use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 
-// Two workers can observe a free slot. Only a conditional update can award it once.
+// Two workers can observe a free slot, so only a conditional update can award it once.
 final readonly class LandingSlots
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
@@ -68,7 +68,7 @@ final readonly class LandingSlots
         );
     }
 
-    // A duplicate on first use means a competing worker opened the row.
+    // Ignored, because a duplicate on first use means a competing worker opened the row.
     public function open(string $project): void
     {
         if (false !== $this->connection->fetchOne('SELECT 1 FROM landing_slot WHERE project = ?', [$project])) {
@@ -104,7 +104,7 @@ final readonly class LandingSlots
         );
     }
 
-    // An optional head match protects a newer holder from a repeated release.
+    // The head is matched when named, so a repeated release leaves a newer holder alone.
     public function free(string $project, string $change, ?string $head = null): bool
     {
         return 1 === $this->connection->executeStatement(
@@ -181,7 +181,7 @@ final readonly class LandingSlots
         ];
     }
 
-    // Change ID breaks ties in the stored ready second.
+    // Then by change ID, so heads ready in the same second keep one stable order.
     /**
      * @return list<ReadyHead>
      */
@@ -195,7 +195,7 @@ final readonly class LandingSlots
         return array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row), $rows);
     }
 
-    // Aliases separate the ready row from the holder in the same snapshot.
+    // Aliased, because the ready row and the holder share one snapshot row.
     /**
      * @param array<string, mixed> $row
      */
@@ -221,7 +221,7 @@ final readonly class LandingSlots
         ), $rows);
     }
 
-    // An empty write takes SQLite's write lock before the first read.
+    // An empty write, because SQLite must take its write lock before the first read.
     private function lock(string $project): void
     {
         SqliteWriteLock::takeFirst($this->connection, 'landing_slot', 'project');

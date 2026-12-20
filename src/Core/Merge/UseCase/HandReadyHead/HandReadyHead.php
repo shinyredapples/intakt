@@ -17,11 +17,12 @@ use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Messenger\Exception\ExceptionInterface;
 
-// Other heads can run CI and reviews while one lands.
+// Only landing waits, so other heads run CI and reviews while one lands.
 #[AsAlias(LandingQueue::class)]
 final readonly class HandReadyHead implements LandingQueue
 {
@@ -55,7 +56,22 @@ final readonly class HandReadyHead implements LandingQueue
         });
     }
 
-    // A new commit invalidates the holder's approval. Give older waiters their turn first.
+    // Waiting heads first, so the holder's release cannot hand the slot to a closed or replaced head.
+    public function releaseClosed(string $project, array $open): void
+    {
+        $listed = array_column(array_map(static fn (OpenChange $change): array => [$change->id->value, $change->head->hash], $open), 1, 0);
+        $this->inTurnOf($project, function () use ($project, $listed): void {
+            $queued = array_map(static fn (ReadyHead $ready): array => [$ready->change, $ready->head], $this->slots->waiting($project));
+            $holder = $this->slots->holderOf($project);
+            foreach ([...$queued, [$holder?->change, $holder?->head]] as [$change, $head]) {
+                if (null !== $change && ($listed[$change] ?? null) !== $head) {
+                    $this->turns->release(new ChangeHead($project, $change, $head), LandingRelease::NoLongerReady);
+                }
+            }
+        });
+    }
+
+    // A new commit invalidates the holder's approval, so the slot goes to older waiters first.
     private function releaseAnOlderHeadOfTheChange(string $project, string $change, string $head): void
     {
         $holder = $this->slots->holderOf($project);

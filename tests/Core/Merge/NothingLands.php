@@ -25,4 +25,8 @@ final class NothingLands implements LandingQueue
     {
         return false;
     }
+
+    public function releaseClosed(string $project, array $open): void
+    {
+    }
 }

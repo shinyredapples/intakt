@@ -33,7 +33,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\Uuid;
 
-// Force a competing connection to act just before commit. Retry after commit if its short lock wait expires.
+// A second connection acts just before commit, so a test sees the other worker's order; it retries after commit if its lock wait expires.
 #[Group('persistence')]
 #[CoversClass(LandingSlots::class)]
 #[CoversClass(LandingTurns::class)]
@@ -107,7 +107,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         return new HandReadyHead($this->secondSlots(), $this->secondTurns(), $this->rig->clock);
     }
 
-    // A real driver error, even wrapped in LandingNotChanged, will recur when the competitor retries after commit.
+    // Ignored here, because a real driver error would recur when the competitor retries after commit.
     private function beforeTheFirstWorkerCommits(Closure $firstWorker, Closure $competitor): void
     {
         $waited = false;

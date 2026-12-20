@@ -52,7 +52,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
-    // MySQL reports no changed rows if a dead job restarts within the same second.
+    // Within the same second, because MySQL then reports no changed rows.
     public function testALandingJobHandedOutAgainInTheSecondItStartedStillLands(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);

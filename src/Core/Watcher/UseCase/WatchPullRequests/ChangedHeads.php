@@ -51,7 +51,13 @@ final readonly class ChangedHeads
                 $this->events->dispatch(new ListedHeadsChanged());
             }
 
-            // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
+            // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one. Closed heads go first, because a push's release could otherwise hand the slot to one.
+            try {
+                $this->reviewLane->releaseClosed($project, $this->find->openOf($project));
+            } catch (LandingNotChanged) {
+                // Logged by the lane; the pushes stay unqueued, so the next listing releases first and then queues them.
+                return;
+            }
             $this->queueInTheReviewLane($project);
         });
     }

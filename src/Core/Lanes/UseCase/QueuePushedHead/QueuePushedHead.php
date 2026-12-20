@@ -42,6 +42,17 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         }
     }
 
+    public function releaseClosed(string $project, array $open): void
+    {
+        try {
+            $this->landing->releaseClosed($project, $open);
+        } catch (LandingNotChanged $failure) {
+            $this->logger->error('Could not release closed pull requests from landing.', ['project' => $project, 'exception' => $failure]);
+
+            throw $failure;
+        }
+    }
+
     public function requeueUnlessSuperseded(string $project, ChangeId $change, CommitId $head): void
     {
         try {

@@ -9,7 +9,7 @@ use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// Run a competing step on the first lock acquisition to force a change between the read and the write.
+// Runs a competing step at the first lock, so a test forces a change between the read and the write.
 final class LockStoreWithAnInterlude implements PersistingStoreInterface
 {
     private readonly InMemoryStore $store;

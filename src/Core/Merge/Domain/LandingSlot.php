@@ -7,7 +7,7 @@ namespace Intakt\Core\Merge\Domain;
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
-// One row per project lets the database pick a single winner on every engine (#344, decision 4).
+// One row per project, because a conditional update of one row picks a single winner on every engine (#344, decision 4).
 #[ORM\Entity]
 #[ORM\Table(name: 'landing_slot')]
 final readonly class LandingSlot
@@ -22,10 +22,10 @@ final readonly class LandingSlot
         public ?string $head = null,
         #[ORM\Column(name: 'taken_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $takenAt = null,
-        // A free job lock proves death only after the worker started.
+        // Set once the job holds its lock, so a free lock proves death only after the worker started.
         #[ORM\Column(name: 'job_started_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $jobStartedAt = null,
-        // A new turn distinguishes two takes of the same head.
+        // Raised on every take, so two takes of the same head stay apart.
         #[ORM\Column(options: ['default' => 0])]
         public int $turn = 0,
     ) {

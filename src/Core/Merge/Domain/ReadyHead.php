@@ -7,7 +7,7 @@ namespace Intakt\Core\Merge\Domain;
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
-// Keeping the holder's row lets a replacement update the same change.
+// The holder keeps its row, so a replacement updates the same change.
 #[ORM\Entity]
 #[ORM\Table(name: 'landing_head')]
 #[ORM\Index(name: 'landing_head_ready', columns: ['project', 'ready_at'])]

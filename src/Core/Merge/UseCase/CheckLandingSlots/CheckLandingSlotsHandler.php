@@ -64,7 +64,7 @@ final readonly class CheckLandingSlotsHandler
         $this->slots->inTurnOf($holder->project, fn (): bool => $this->turns->releaseTurn($holder, $why));
     }
 
-    // A queued job has no lock yet. Only a started job with a free lock can be declared dead.
+    // Only a started job with a free lock is dead, because a queued job has no lock yet.
     private function releaseIfItsJobDied(LandingSlot $holder): void
     {
         if (!$holder->jobStartedAt instanceof DateTimeImmutable) {
