@@ -11,8 +11,6 @@ final class AlternatingProcessTable
 
     public mixed $context = null;
 
-    private static int $listings = 0;
-
     /**
      * @var list<string>
      */
@@ -31,7 +29,11 @@ final class AlternatingProcessTable
             return false;
         }
 
-        $this->entries = 0 === self::$listings++ % 2 ? [] : $entries;
+        // The count lives beside the folder, because the stream layer builds a new wrapper for every listing.
+        $counter = self::folder($path).'.listings';
+        $listings = (int) @file_get_contents($counter);
+        file_put_contents($counter, (string) ($listings + 1));
+        $this->entries = 0 === $listings % 2 ? [] : $entries;
 
         return true;
     }

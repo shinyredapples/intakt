@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Closure;
+use DateTimeImmutable;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
@@ -29,11 +30,12 @@ final readonly class DeployGroupCleanup
     private const int ESRCH = 3;
 
     /**
-     * @param Closure(int, int): int $signal sends a signal as kill(2) does and returns 0 or the error number of its failure
+     * @param Closure(int, int): int $signal
      */
     public function __construct(
         private ClockInterface $clock = new MonotonicClock(),
         private string $processTable = '/proc',
+        // Sends a signal as kill(2) does and returns 0 or the error number of its failure, so a test can stand in for a refused kill.
         private Closure $signal = static function (int $target, int $signal): int {
             return posix_kill($target, $signal) ? 0 : posix_get_last_error();
         },
@@ -56,26 +58,15 @@ final readonly class DeployGroupCleanup
         }
 
         // Every round, a confirming one too, checks the deadline and waits its interval, so no sequence of scans outlasts the deadline or signals the group without a pause.
-        while (true) {
-            $now = $this->clock->now();
-            $present = $this->isStillPresent($group);
-
-            if ((!$present || $now >= $kill) && $this->killTheGroup($group) && !$present && !$this->isStillPresent($group)) {
-                return true;
-            }
-
+        while (!$this->isGoneAfterADeliveredKill($group, $kill)) {
             if ($this->clock->now() >= $deadline) {
                 return false;
             }
 
             $this->clock->sleep(self::SECONDS_BETWEEN_SCANS);
         }
-    }
 
-    // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan that starts after a SIGKILL the kernel delivered to the group is trusted, because a group kill reaches a child forked during it too, and a killed member forks no more. A kill that failed for another reason, such as a member the deploy's user may not signal, leaves that member free to fork, so its scan is not trusted.
-    private function killTheGroup(int $group): bool
-    {
-        return in_array(($this->signal)(-$group, self::SIGKILL), [0, self::ESRCH], true);
+        return true;
     }
 
     // A process table that cannot be listed shows no member to be gone, so the group stays present until the deadline.
@@ -84,6 +75,25 @@ final readonly class DeployGroupCleanup
         $entries = @scandir($this->processTable);
 
         return false === $entries || array_any($entries, fn (string $entry): bool => ctype_digit($entry) && $this->mayBeAliveInTheGroup($this->processTable.'/'.$entry, $group));
+    }
+
+    // SIGKILL goes out on every round once the grace has passed, because a member can still start while the earlier one is delivered, and at once when a scan finds no live member, to confirm it.
+    private function isGoneAfterADeliveredKill(int $group, DateTimeImmutable $kill): bool
+    {
+        $now = $this->clock->now();
+        $present = $this->isStillPresent($group);
+
+        if ($present && $now < $kill) {
+            return false;
+        }
+
+        return $this->killTheGroup($group) && !$present && !$this->isStillPresent($group);
+    }
+
+    // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan that starts after a SIGKILL the kernel delivered to the group is trusted, because a group kill reaches a child forked during it too, and a killed member forks no more. A kill that failed for another reason, such as a member the deploy's user may not signal, leaves that member free to fork, so its scan is not trusted.
+    private function killTheGroup(int $group): bool
+    {
+        return in_array(($this->signal)(-$group, self::SIGKILL), [0, self::ESRCH], true);
     }
 
     private function mayBeAliveInTheGroup(string $folder, int $group): bool
