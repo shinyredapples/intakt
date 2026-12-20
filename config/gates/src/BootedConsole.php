@@ -212,7 +212,7 @@ final readonly class BootedConsole
     // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard. Only the message PHP itself recorded counts, and only from its start, since an uncaught exception's message would follow "Uncaught"; the place PHP adds after the name is a machine path, so it is cut.
     private function redeclarationIn(string $fatal): string
     {
-        $found = preg_match('/\A(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', (string) file_get_contents($fatal), $error);
+        $found = preg_match('/\A(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:::[\w\x80-\xff]+)?(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', (string) file_get_contents($fatal), $error);
 
         return 1 === $found ? ': '.$error[1] : '';
     }

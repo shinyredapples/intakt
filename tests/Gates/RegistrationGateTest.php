@@ -177,6 +177,20 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    // Because a class that declares a method twice fails every console that loads it, only the hooked run loads it here, as only that run records PHP's error.
+    public function testAHookedConsoleThatLoadsAClassDeclaringAMethodTwiceFailsTheGateNamingTheMethod(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('twice.php', "<?php\nfinal class ProbeTwice\n{\n    public function path(): void\n    {\n    }\n\n    public function path(): void\n    {\n    }\n}\n");
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "if ('' !== ini_get('auto_prepend_file')) {\n    require dirname(__DIR__).'/twice.php';\n}\n\$input = new ArgvInput();");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString(self::UNREADABLE_IN_CONSOLE.'debug:router exited with 255: Cannot redeclare ProbeTwice::path()', $run->findingsOf('registration'));
+        self::assertStringNotContainsString($sandbox->root, $run->findingsOf('registration'));
+    }
+
     #[DataProvider('outputsThatResembleARedeclaration')]
     public function testAHookedConsoleThatOnlyPrintsARedeclarationFailsTheGateWithoutRepeatingIt(string $failure): void
     {
