@@ -63,7 +63,7 @@ final readonly class DeclaredNames
         return $found;
     }
 
-    // Null on the same unreadable directory or file as above.
+    // Null when a directory or a PHP file cannot be read, because the unread file may hold the declaration.
     /**
      * @param list<string> $candidates
      *

@@ -33,7 +33,7 @@ final readonly class DeclaredTests
             array_push($declarations, ...PhpDeclarations::in($source)->all());
         }
 
-        $named = array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declarations, $declaration, $class, $method)));
+        $named = array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $method) && self::isOfAClass($declarations, $declaration)));
 
         return match (true) {
             [] === $named => DeclarationSearch::NotFound,
@@ -55,32 +55,39 @@ final readonly class DeclaredTests
     }
 
     /**
-     * @param list<array{kind: string, name: string, certain: bool}> $declarations
-     * @param array{kind: string, name: string, certain: bool}       $declaration
+     * @param array{kind: string, name: string, certain: bool} $declaration
      */
-    private static function isTheTarget(array $declarations, array $declaration, ?string $class, string $method): bool
+    private static function isTheTarget(array $declaration, ?string $class, string $method): bool
     {
         $name = $declaration['name'];
 
         return match (true) {
-            str_contains($name, '::') => 'method' === $declaration['kind'] && '' !== $method && self::isTestMember($declarations, $name, $class, $method),
+            str_contains($name, '::') => 'method' === $declaration['kind'] && '' !== $method && self::isTestMember($name, $class, $method),
             default => null !== $class && '' === $method && in_array($declaration['kind'], PhpLooseScan::CLASS_LIKES, true) && self::sameClass($name, $class) && 1 === preg_match(self::TEST_CLASS, $name),
         };
     }
 
-    // The owner must be a class, because an interface or a trait method is never run as it stands.
-    /**
-     * @param list<array{kind: string, name: string, certain: bool}> $declarations
-     */
-    private static function isTestMember(array $declarations, string $name, ?string $class, string $method): bool
+    private static function isTestMember(string $name, ?string $class, string $method): bool
     {
         [$owner, $member] = explode('::', $name, 2);
 
-        return 0 === strcasecmp($member, $method)
-            && 1 === preg_match(self::TEST_METHOD, $member)
-            && 1 === preg_match(self::TEST_CLASS, $owner)
-            && (null === $class || self::sameClass($owner, $class))
-            && array_any($declarations, static fn (array $declaration): bool => self::CLASS_KIND === $declaration['kind'] && 0 === strcasecmp($declaration['name'], $owner));
+        return 0 === strcasecmp($member, $method) && 1 === preg_match(self::TEST_METHOD, $member) && 1 === preg_match(self::TEST_CLASS, $owner) && (null === $class || self::sameClass($owner, $class));
+    }
+
+    // A method's owner must be a class, because an interface or a trait method is never run as it stands.
+    /**
+     * @param list<array{kind: string, name: string, certain: bool}> $declarations
+     * @param array{kind: string, name: string, certain: bool}       $declaration
+     */
+    private static function isOfAClass(array $declarations, array $declaration): bool
+    {
+        if (!str_contains($declaration['name'], '::')) {
+            return true;
+        }
+
+        $owner = explode('::', $declaration['name'], 2)[0];
+
+        return array_any($declarations, static fn (array $other): bool => self::CLASS_KIND === $other['kind'] && 0 === strcasecmp($other['name'], $owner));
     }
 
     // A qualified target must match the whole name; a short one the last part.

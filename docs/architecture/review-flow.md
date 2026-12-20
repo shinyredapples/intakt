@@ -492,7 +492,11 @@ The review page shows a refuted finding's card as "Refuted by the head's code" w
 
 For a `file` or `test` target (#4805), `refutedByTargetOf()` reads the claim with `Domain\MissingFileOrTestClaim::of()`: only the bare statement that the exact target is absent counts, so any added cause, consequence, diagnostic, question or another target gives no claim. 
 
-`DecidedRounds::targetOf()` then asks `CheckedOutFile::existenceOf()` for a file (`Declared` for a regular file at exactly that path, `NotFound` when nothing is there, `Uncertain` for a folder, a link or a path under one, or a path outside the checkout) or `DeclaredTests::find()` for a test (`Declared` for one certain declaration of a class named `…Test`, `…Tests` or `…TestCase`, or of a public, non-abstract `test…` method of such a class; a reference, a comment, a helper, an interface or trait method or a name declared twice is not one). A target starting with `\` names a global class. Any private, protected or abstract method of that name in a file read leaves the test `Uncertain`, because a declaration carries no visibility. 
+`DecidedRounds::targetOf()` then asks `CheckedOutFile::existenceOf()` for a file (`Declared` for a regular file at exactly that path, `NotFound` when nothing is there, `Uncertain` for a folder, a link or a path under one, or a path outside the checkout).
+
+For a test it asks `DeclaredTests::find()` (`Declared` for one certain declaration of a class named `…Test`, `…Tests` or `…TestCase`, or of a public, non-abstract `test…` method of such a class; a reference, a comment, a helper, an interface or trait method or a name declared twice is not one).
+
+A test target starting with `\` names a global class. Any private, protected or abstract method of that name in a file read leaves the test `Uncertain`, because a declaration carries no visibility. 
 
 Only `Declared` refutes, with a reason such as ``the head contains the file `config/services.yaml` that the finding says is missing`` or ``the head declares the test `ThingTest::testGuards` that the finding says is missing``, and the same `declared_name` kind, votes and card as a name. The head's code is only read, never run. A file or test that is genuinely missing reaches the verdict step, and skips the quote check too.
 

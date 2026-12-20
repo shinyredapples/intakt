@@ -2835,7 +2835,9 @@ Only when the head declares it for certain is the finding dropped as refuted, wi
 
 The same check covers a finding whose search target is a file or a test and whose own words only say it is missing (such as "The file `config/services.yaml` does not exist."). A file counts as present only when the reviewed checkout holds a regular file at exactly that path; a folder, a link, a path outside the checkout or a missing file does not refute it.
 
-A test counts as present when the checkout declares a test class (a name ending in `Test`, `Tests` or `TestCase`) or a public `test…` method of such a class by that name, exactly once; a mention, a comment, a helper, a private, protected or abstract method or a name declared twice does not. A wording about a missing test file is not checked this way. The reasons read "the head contains the file `config/services.yaml` that the finding says is missing" or the same for a declared test.
+A test counts as present when the checkout declares a test class (a name ending in `Test`, `Tests` or `TestCase`) or a public `test…` method of such a class by that name, exactly once; a mention, a comment, a helper, a private, protected or abstract method or a name declared twice does not.
+
+A wording about a missing test file is not checked this way. The reasons read "the head contains the file `config/services.yaml` that the finding says is missing" or the same for a declared test.
 
 The head's code is only read, never run, and a file or test that is really missing goes on to the verdict step.
 
