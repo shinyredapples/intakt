@@ -48,7 +48,7 @@ final class ReviewerPromptCutDiffPathsTest extends TestCase
 
         self::assertCount(1, $lists);
         self::assertStringNotContainsString(self::CUT_NOTE, $lists[0]);
-        self::assertStringContainsString('"'.$paths[array_key_last($paths)].'"]', $lists[0]);
+        self::assertStringContainsString('"'.array_last($paths).'"]', $lists[0]);
     }
 
     public function testAListOneByteOverTheCeilingIsSplitSoTheLastRequiredPathReachesTheReviewer(): void
@@ -60,7 +60,7 @@ final class ReviewerPromptCutDiffPathsTest extends TestCase
         self::assertCount(2, $lists);
         self::assertStringNotContainsString(self::CUT_NOTE, implode("\n", $lists));
         self::assertStringStartsWith(ReviewerPrompt::CUT_DIFF_FILES_CONTINUED, $lists[1]);
-        self::assertStringContainsString('["'.$paths[array_key_last($paths)].'"]', $lists[1]);
+        self::assertStringContainsString('["'.array_last($paths).'"]', $lists[1]);
     }
 
     public function testEveryRequiredPathReachesTheReviewerExactlyOnce(): void
