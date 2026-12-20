@@ -60,6 +60,15 @@ final readonly class LandHandler
         $this->slots->inTurnOf($land->project, fn () => $this->recordTheOutcomeAndGiveTheSlotBack($land, $refusal));
     }
 
+    // Before the job counts as started, so the timed check never takes a held job for a dead one.
+    private function waitWhileMergesAreHeld(Land $land): void
+    {
+        $decision = $this->guard->decideMerge();
+        if (!$decision->admits()) {
+            throw LandingHeld::by($decision, $land->project);
+        }
+    }
+
     // A rate limit says nothing about the head, so the head keeps the slot and the job waits for the reset instead of being refused.
     private function readAgain(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
     {
@@ -69,15 +78,6 @@ final readonly class LandHandler
             $this->slots->markJobWaiting($land->project, $land->turn);
 
             throw LandingHeld::untilReset($limit, $land->project, $this->clock->now());
-        }
-    }
-
-    // Before the job counts as started, so the timed check never takes a held job for a dead one.
-    private function waitWhileMergesAreHeld(Land $land): void
-    {
-        $decision = $this->guard->decideMerge();
-        if (!$decision->admits()) {
-            throw LandingHeld::by($decision, $land->project);
         }
     }
 
