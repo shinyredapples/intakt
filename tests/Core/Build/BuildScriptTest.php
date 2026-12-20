@@ -60,9 +60,9 @@ final class BuildScriptTest extends TestCase
     private ?string $systemHead = null;
     private string $systemPath = self::SYSTEM_PATH;
     private ?string $source = null;
-    // The ninth argument, the login file's place; null runs the script without one, as the automated build does.
+    // Null by default, because the automated build passes no login file.
     private ?string $login = null;
-    /** @var array<string, string> variables the job image sets */
+    /** @var array<string, string> */
     private array $image = [];
 
     public function testACliThatCommitsAndWritesThePullRequestTextLeavesABundleOfTheBranchAndTheText(): void
@@ -2526,7 +2526,7 @@ final class BuildScriptTest extends TestCase
     {
         $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"');
         $this->givenTheLogin('PLANT-login');
-        // The bundle step's git, found in the fixture's system folder, records whether it inherited the login.
+        // A git in the fixture's system folder, because the bundle step after the session runs git from there and so shows whether the login was still exported.
         $git = (string) new ExecutableFinder()->find('git');
         file_put_contents($this->bin.'/git', "#!/bin/sh\nprintf '%s\\n' \"\${CLAUDE_CODE_OAUTH_TOKEN-unset}\" >> \"\$RECORD/git-environment\"\nexec ".escapeshellarg($git)." \"\$@\"\n");
         chmod($this->bin.'/git', 0o755);
@@ -2563,6 +2563,7 @@ final class BuildScriptTest extends TestCase
             'missing' => null,
             'empty' => file_put_contents($this->login, ''),
             'folder' => mkdir($this->login),
+            default => self::fail('unknown kind '.$kind),
         };
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
@@ -2600,7 +2601,7 @@ final class BuildScriptTest extends TestCase
         $this->history->remove();
     }
 
-    // Where the job mounts it at RunBuildJob::LOGIN, as the orchestrator writes it.
+    // Mode 0600, because the orchestrator writes a login for its own user alone.
     private function givenTheLogin(string $content): void
     {
         $this->login = $this->history->folder.'/login';
