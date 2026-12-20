@@ -103,6 +103,15 @@ final class TeamPageTest extends TestCase
     }
 
     /** @return array<string, string> */
+    public function testEveryTeamCardStartsItsTextAtTheTopAndNoCardSpansBothColumns(): void
+    {
+        $css = (string) $this->element($this->page('team.html'), 'style')->textContent;
+
+        self::assertMatchesRegularExpression('/\.member \{[^}]*align-content: start;/', $css);
+        self::assertStringNotContainsString('grid-column: 1 / -1', $css);
+        self::assertCount(0, $this->page('team.html')->querySelectorAll('.member.lead'));
+    }
+
     private function planSectionsByHeading(): array
     {
         $sections = [];
