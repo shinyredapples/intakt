@@ -75,6 +75,8 @@ Otherwise another caller refreshed it already, and the kept login is copied as i
 
 The same read rule applies to a `codex` `changes` whose findings are each a P3 or a `name` search target, which `Verdict::mayCountAsApproval()` also accepts, because a refuted name claim can let it count as approval.
 
+**Files read for a cut diff** (#5191). `CompletedCodexTurn` also implements `Contract\ReviewFileReads`: `filesReadThrough(access, tool)` lists, each once, the `path` argument of every call of the named tool that counts as a read by the rule above (a refused, failed, unfinished or other-server call names none). `TierRoutedPlatform::readEveryFileOf()` (the vendor's `Review\Contract\CheckoutReads`) asks it for `read_file` on the call's own `ReviewServerAccess::OPTION` across the call's rounds, and answers true only when every path it was given is among them; no paths, or no access, is false. `AnsweringRawResult` forwards it to the account that answered, so a limited account's reads never count. `ReviewerAgent` uses it to lift the cut-diff refusal ([Reviewer agent](reviewer-agent.md)). Tests: `CodexReviewerTest`, `TierRoutedPlatformTest`, `AccountFailoverPlatformHandOffTest`.
+
 The review-server rule above is the one of a review in Intakt's own process. A `codex` reviewer in a [review job](review-job.md), on an install with a container engine, gets no review server: it is given the diff in its prompt, and its approval counts only when its answer cites a line that diff adds or removes; otherwise it becomes `Verdict::uncitedApproval()` (#3401).
 
 On its first try that refusal is asked once more, told to cite a changed line, and the retry's own citation decides (#4791, [Vendor](vendor.md)).

@@ -172,11 +172,6 @@ final readonly class ReviewerPrompt
         return $this->fence->wrap(UntrustedSource::Diff, $brief->change->diff)->rendered();
     }
 
-    public function cutsInputOf(ReviewBrief $brief): bool
-    {
-        return $this->cutsTheTaskOf($brief) || $this->cutsTheDiffOf($brief);
-    }
-
     public function cutsTheTaskOf(ReviewBrief $brief): bool
     {
         return $this->cut->cuts($brief->change->task);
