@@ -1,0 +1,3 @@
+## Symfony components
+
+| HttpClient | Once the blocker that held a red head merged, the lane reads that pull request's state through `github.client` and closes and reopens the held head's pull request once, as the missed-CI nudge does, so its CI runs again against main with the fix; the lane and the watcher then judge the head only by runs that started after the request, tested through the lane's admission and the watcher's read on the container with GitHub scripted in `MockHttpClient` | in progress | #5168 (part of #4884), `src/Core/Lanes/UseCase/LookAtQueuedHead/RequestCiAfterBlockerMerge.php` |

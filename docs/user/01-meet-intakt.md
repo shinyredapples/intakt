@@ -58,7 +58,7 @@ When main fails the dependency audit and a pull request a build of Intakt opened
 
 Intakt sees main failing in main's own CI, or in two other pull requests that leave the dependency files and the checks themselves alone and still fail the audit.
 
-While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure. Once the fix merges or closes, Intakt sends it back as usual. Any other failure beside the audit sends it back at once.
+While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure. Once the fix merges, Intakt runs the pull request's checks again (it closes and reopens the pull request once), so they test main with the fix, and judges it only by those new checks: green goes on to review, red goes back to its builder. If the fix closes without merging, Intakt sends the waiting pull request back as usual. Any other failure beside the audit sends it back at once.
 
 When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
 

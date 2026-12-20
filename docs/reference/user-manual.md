@@ -1953,7 +1953,7 @@ For the review order Intakt reads its own record of the mark, not the label, so 
 
 While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. A label you add by hand holds nothing.
 
-Once no open pull request carries the label (the fix merged or closed), the next pass sends a held head back as red CI. Planned: running its CI again once the fix merges (#4884).
+Once no open pull request carries the label, the next pass reads the pull request that held the head. If it merged, Intakt closes and reopens the held head's pull request once, so its CI runs again against main with the fix, and from then on judges the head only by runs that started after that request: the old red runs neither send it back nor count while the new CI is pending, green new runs go on to review and a red one goes back as usual. If it closed without merging, or the head now fails more than the audit, the head goes back as red CI. A head whose new CI never starts takes the missed CI start path. If GitHub refuses the request, the head goes back as red CI.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
