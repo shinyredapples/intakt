@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Merge\Domain\LandingSlot;
@@ -24,7 +25,7 @@ final readonly class LandingSlots
     ) {
     }
 
-    // Lock before reading so a release cannot miss a concurrent arrival. Open the row first because a duplicate insert aborts a PostgreSQL transaction.
+    // Lock before reading so a release cannot miss a concurrent arrival.
     /**
      * @template T
      *
@@ -76,7 +77,8 @@ final readonly class LandingSlots
         }
 
         try {
-            $this->connection->insert('landing_slot', ['project' => $project]);
+            // Use a savepoint because a duplicate would abort the listing on PostgreSQL.
+            $this->connection->transactional(fn (): int|string => $this->connection->insert('landing_slot', ['project' => $project]));
         } catch (UniqueConstraintViolationException) {
             return;
         }
@@ -147,7 +149,7 @@ final readonly class LandingSlots
 
     public function holderOf(string $project): ?LandingSlot
     {
-        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL', [$project])));
+        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
     }
 
     /**
@@ -188,7 +190,7 @@ final readonly class LandingSlots
     public function waiting(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT h.project, h.change_id, h.head, h.ready_at FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id',
+            'SELECT h.project, h.change_id, h.head, h.ready_at FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id'.$this->currentRead(),
             [$project],
         );
 
@@ -202,6 +204,12 @@ final readonly class LandingSlots
     private function readyHeadOf(array $row, string $prefix = ''): ReadyHead
     {
         return new ReadyHead($this->text($row['project']), $this->text($row[$prefix.'change_id']), $this->text($row[$prefix.'head']), $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'));
+    }
+
+    // Lock reads because InnoDB's listing snapshot can predate our slot lock.
+    private function currentRead(): string
+    {
+        return $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform ? ' FOR UPDATE' : '';
     }
 
     /**

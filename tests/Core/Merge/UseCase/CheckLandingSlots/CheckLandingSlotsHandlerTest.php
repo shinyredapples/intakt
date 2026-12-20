@@ -48,9 +48,6 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 #[UsesClass(LandingNotRecorded::class)]
 final class CheckLandingSlotsHandlerTest extends KernelTestCase
 {
-    private const string FIRST = '1111111111111111111111111111111111111111';
-    private const string SECOND = '2222222222222222222222222222222222222222';
-
     private LandingRig $rig;
 
     public function testAHolderAtItsWaitCeilingGivesTheSlotToTheNextHead(): void
@@ -77,11 +74,11 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     // A new turn of the same head must survive a check of the dead job.
     public function testACheckThatReadAnEarlierTakeOfTheSameHeadLeavesTheLaterTakeHoldingTheSlot(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->slots()->markJobStarted('alpha', 1, $this->rig->clock->now());
         $takenAgain = new LockStoreWithAnInterlude(function (): void {
             $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady);
-            $this->rig->hand('alpha', '7', self::FIRST);
+            $this->rig->hand('alpha', '7', LandingRig::FIRST);
         });
 
         $this->rig->check(locks: new LockFactory($takenAgain))();
@@ -93,8 +90,8 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     public function testAFailedReleaseInOneProjectIsLoggedAndTheNextProjectStillGetsItsSlotBack(): void
     {
         $this->twoHeadsReady();
-        $this->rig->hand('beta', '3', self::FIRST);
-        $this->rig->hand('beta', '4', self::SECOND);
+        $this->rig->hand('beta', '3', LandingRig::FIRST);
+        $this->rig->hand('beta', '4', LandingRig::SECOND);
         $this->rig->clock->sleep(20 * 60);
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturnCallback(fn (LedgerEvent $event): AppendResult => 'alpha' === $event->subject ? AppendResult::failed('the ledger is full') : $this->rig->ledger->append($event));
@@ -111,8 +108,8 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
 
     public function testALockStoreFailureInOneProjectIsLoggedAndTheNextProjectStillGetsItsSlotBack(): void
     {
-        $this->rig->hand('beta', '3', self::FIRST);
-        $this->rig->hand('beta', '4', self::SECOND);
+        $this->rig->hand('beta', '3', LandingRig::FIRST);
+        $this->rig->hand('beta', '4', LandingRig::SECOND);
         $this->rig->clock->sleep(20 * 60);
         $this->twoHeadsReady();
         $this->rig->slots()->markJobStarted('alpha', 1, $this->rig->clock->now());
@@ -178,7 +175,7 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
 
     private function twoHeadsReady(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
     }
 }

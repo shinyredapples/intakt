@@ -36,19 +36,15 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LandingRelease::class)]
 final class StoredLandingBoardsTest extends KernelTestCase
 {
-    private const string FIRST = '1111111111111111111111111111111111111111';
-    private const string SECOND = '2222222222222222222222222222222222222222';
-    private const string THIRD = '3333333333333333333333333333333333333333';
-
     private LandingRig $rig;
 
     public function testTheBoardShowsTheHolderWithItsReadyTimeAndTheWaitingHeadsOldestFirst(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->clock->sleep(60);
-        $this->rig->hand('alpha', '9', self::THIRD);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
         $this->rig->clock->sleep(60);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         $board = $this->rig->boards()->of('alpha');
 
@@ -65,7 +61,7 @@ final class StoredLandingBoardsTest extends KernelTestCase
 
     public function testAProjectWhoseLastHeadLandedHasAnEmptyBoard(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::Merged);
 
         self::assertEquals(LandingBoard::empty(), $this->rig->boards()->of('alpha'));

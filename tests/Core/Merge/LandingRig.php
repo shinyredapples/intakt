@@ -34,6 +34,10 @@ use Symfony\Component\Messenger\MessageBusInterface;
 // Real database and ledger, so tests see rows and lines; captured jobs and local locks let a test choose the worker order.
 final class LandingRig implements MessageBusInterface
 {
+    public const string FIRST = '1111111111111111111111111111111111111111';
+    public const string SECOND = '2222222222222222222222222222222222222222';
+    public const string THIRD = '3333333333333333333333333333333333333333';
+
     /** @var list<Land> */
     public array $queued = [];
 

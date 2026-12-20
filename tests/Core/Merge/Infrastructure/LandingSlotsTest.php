@@ -29,10 +29,6 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LandingRelease::class)]
 final class LandingSlotsTest extends KernelTestCase
 {
-    private const string FIRST = '1111111111111111111111111111111111111111';
-    private const string SECOND = '2222222222222222222222222222222222222222';
-    private const string THIRD = '3333333333333333333333333333333333333333';
-
     private LandingRig $rig;
 
     // Forced order: both workers read the free slot before either writes, so only the conditional update decides.
@@ -40,8 +36,8 @@ final class LandingSlotsTest extends KernelTestCase
     {
         $slots = $this->rig->slots();
         $slots->open('alpha');
-        $first = new ReadyHead('alpha', '7', self::FIRST, $this->rig->clock->now());
-        $second = new ReadyHead('alpha', '8', self::SECOND, $this->rig->clock->now());
+        $first = new ReadyHead('alpha', '7', LandingRig::FIRST, $this->rig->clock->now());
+        $second = new ReadyHead('alpha', '8', LandingRig::SECOND, $this->rig->clock->now());
         $bothSawItFree = !$slots->holderOf('alpha') instanceof LandingSlot;
 
         $taken = [$slots->take($first, $this->rig->clock->now()), $slots->take($second, $this->rig->clock->now())];
@@ -53,7 +49,7 @@ final class LandingSlotsTest extends KernelTestCase
     {
         $slots = $this->rig->slots();
         $slots->open('alpha');
-        $ready = new ReadyHead('alpha', '7', self::FIRST, $this->rig->clock->now());
+        $ready = new ReadyHead('alpha', '7', LandingRig::FIRST, $this->rig->clock->now());
 
         $turns = [$slots->take($ready, $this->rig->clock->now()), $slots->freeTurn('alpha', 1), $slots->take($ready, $this->rig->clock->now())];
 
@@ -64,7 +60,7 @@ final class LandingSlotsTest extends KernelTestCase
     {
         $slots = $this->rig->slots();
         $slots->open('alpha');
-        $ready = new ReadyHead('alpha', '7', self::FIRST, $this->rig->clock->now());
+        $ready = new ReadyHead('alpha', '7', LandingRig::FIRST, $this->rig->clock->now());
         $slots->take($ready, $this->rig->clock->now());
         $slots->freeTurn('alpha', 1);
         $slots->take($ready, $this->rig->clock->now());
@@ -74,23 +70,23 @@ final class LandingSlotsTest extends KernelTestCase
 
     public function testAReleaseDeliveredAgainAfterTheSlotMovedOnLeavesTheNewHolderInPlace(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
-        $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::JobDied));
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', LandingRig::FIRST), LandingRelease::JobDied));
 
-        $again = $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::JobDied));
+        $again = $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', LandingRig::FIRST), LandingRelease::JobDied));
 
         self::assertSame([false, '8'], [$again, $this->rig->holderOf('alpha')]);
     }
 
     public function testAReleaseNamingAnOlderHeadOfTheHoldingChangeLeavesTheNewerHeadHoldingIt(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '7', self::THIRD);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::THIRD);
 
-        $released = $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', self::FIRST), LandingRelease::WaitCeiling));
+        $released = $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->release(new ChangeHead('alpha', '7', LandingRig::FIRST), LandingRelease::WaitCeiling));
 
-        self::assertSame([false, self::THIRD], [$released, $this->rig->slots()->holderOf('alpha')?->head]);
+        self::assertSame([false, LandingRig::THIRD], [$released, $this->rig->slots()->holderOf('alpha')?->head]);
     }
 
     public function testOpeningASlotTwiceKeepsOneFreeSlot(): void

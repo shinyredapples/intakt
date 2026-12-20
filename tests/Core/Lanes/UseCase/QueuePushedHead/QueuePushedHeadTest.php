@@ -47,7 +47,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAPushedHeadIsQueuedDueAtTheClocksNow(): void
     {
-        new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands())->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         $queued = $this->heads()->queued('alpha', new ChangeId('7'));
 
@@ -56,7 +56,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testALaterPushOfTheSameChangeReplacesTheQueuedHeadAndIsDueAtItsOwnTime(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $this->clock->sleep(90);
 
@@ -92,7 +92,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAStaleRoundsHeadRequeuedIntoAnEmptyQueueIsDueAtTheClocksNow(): void
     {
-        new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands())->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->pushedHeads()->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         $queued = $this->heads()->queued('alpha', new ChangeId('7'));
 
@@ -101,7 +101,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAStaleRoundsHeadRequeuedWhileTheSameCommitIsQueuedKeepsTheEntryAsItIs(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $before = $this->heads()->queued('alpha', new ChangeId('7'));
         $this->heads()->recordPending($before ?? self::fail('queued'), $this->clock->now(), 1);
@@ -115,7 +115,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAHeadRequeuedWhileASendBackParksTheSameCommitIsDueAtTheClocksNow(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $this->clock->sleep(90);
@@ -127,7 +127,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testARedHeadAFailedBootParkedIsDueAtTheClocksNowForTheLanesLook(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $this->clock->sleep(90);
@@ -139,7 +139,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testARedHeadThatIsDueKeepsItsDueTime(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $this->clock->sleep(90);
 
@@ -150,7 +150,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAHeadRequeuedWhileItsEntryIsHandedOverStaysHandedOverAndParked(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $parked = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
@@ -164,7 +164,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAStaleRoundsHeadRequeuedAfterANewerHeadWasQueuedLeavesTheNewerHead(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
         $newer = $this->heads()->queued('alpha', new ChangeId('7'));
         self::assertSame(self::NEXT, ($newer ?? self::fail('the newer head is queued'))->head);
@@ -177,7 +177,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 
     public function testAStaleRoundsHeadRequeuedForTheSameChangeNumberInAnotherProjectInsertsAndLeavesTheFirstProjectsEntry(): void
     {
-        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
+        $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $first = $this->heads()->queued('alpha', new ChangeId('7'));
         $this->clock->sleep(90);
@@ -260,6 +260,11 @@ final class QueuePushedHeadTest extends KernelTestCase
     {
         EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-07 10:00:00 UTC');
+    }
+
+    private function pushedHeads(): QueuePushedHead
+    {
+        return new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), new NothingLands());
     }
 
     private function heads(): ReviewLaneHeads

@@ -43,25 +43,21 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LandingRelease::class)]
 final class HandReadyHeadTest extends KernelTestCase
 {
-    private const string FIRST = '1111111111111111111111111111111111111111';
-    private const string SECOND = '2222222222222222222222222222222222222222';
-    private const string THIRD = '3333333333333333333333333333333333333333';
-
     private LandingRig $rig;
 
     public function testAReadyHeadTakesTheFreeLandingSlotAndQueuesItsLandingJob(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
 
         self::assertSame('7', $this->rig->holderOf('alpha'));
-        self::assertEquals([new Land('alpha', '7', self::FIRST, 1)], $this->rig->queued);
+        self::assertEquals([new Land('alpha', '7', LandingRig::FIRST, 1)], $this->rig->queued);
         self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
     }
 
     public function testASecondReadyHeadWaitsWhileTheSlotIsHeld(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         self::assertSame(['7', ['8']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
         self::assertCount(1, $this->rig->queued);
@@ -69,8 +65,8 @@ final class HandReadyHeadTest extends KernelTestCase
 
     public function testTwoHeadsReadyAtOnceLandOneAfterTheOtherWithOneHandOffEach(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         $this->rig->runQueuedJobs();
 
@@ -98,22 +94,22 @@ final class HandReadyHeadTest extends KernelTestCase
     #[DataProvider('releasePaths')]
     public function testEachReleaseOfTheHolderHandsTheSlotToTheOldestReadyHead(LandingRelease $why): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '9', self::THIRD);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
         $this->rig->clock->sleep(1);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         self::assertTrue($this->rig->queue()->release('alpha', new ChangeId('7'), $why));
 
         self::assertSame(['9', ['8']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
         self::assertSame('landing_slot_released alpha 7 '.$why->value, $this->rig->lines()[1]);
-        self::assertEquals(new Land('alpha', '9', self::THIRD, 2), array_last($this->rig->queued));
+        self::assertEquals(new Land('alpha', '9', LandingRig::THIRD, 2), array_last($this->rig->queued));
     }
 
     public function testAReleaseWhoseLedgerLineIsRefusedFailsAsLandingNotChangedAndLeavesTheHolder(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
         $refusing = self::createStub(Ledger::class);
         $refusing->method('append')->willReturn(AppendResult::failed('the ledger is full'));
 
@@ -129,8 +125,8 @@ final class HandReadyHeadTest extends KernelTestCase
 
     public function testReleasingAWaitingHeadTakesItOutOfTheQueueAndLeavesTheHolder(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         self::assertTrue($this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady));
 
@@ -140,7 +136,7 @@ final class HandReadyHeadTest extends KernelTestCase
 
     public function testReleasingAChangeWithNoHeadWaitingOrLandingChangesNothing(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
 
         self::assertFalse($this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady));
         self::assertSame('7', $this->rig->holderOf('alpha'));
@@ -159,13 +155,13 @@ final class HandReadyHeadTest extends KernelTestCase
     #[DataProvider('mixedListings')]
     public function testClosedAndReplacedHeadsGiveUpTheirPlacesToTheListedOne(?string $replaced): void
     {
-        $listed = [new OpenChange(new ChangeId('9'), new CommitId(self::THIRD), $this->rig->clock->now())];
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $listed = [new OpenChange(new ChangeId('9'), new CommitId(LandingRig::THIRD), $this->rig->clock->now())];
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
         if (null !== $replaced) {
-            $this->rig->hand('alpha', '8', self::SECOND);
+            $this->rig->hand('alpha', '8', LandingRig::SECOND);
             $listed[] = new OpenChange(new ChangeId($replaced), new CommitId(str_repeat('4', 40)), $this->rig->clock->now());
         }
-        $this->rig->hand('alpha', '9', self::THIRD);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
 
         $this->rig->queue()->releaseClosed('alpha', $listed);
         $this->rig->runQueuedJobs();
@@ -178,10 +174,10 @@ final class HandReadyHeadTest extends KernelTestCase
      */
     public static function pushes(): iterable
     {
-        yield 'the holder\'s own commit' => ['7', self::FIRST, [false, '7', ['8']]];
-        yield 'a waiting head\'s own commit' => ['8', self::SECOND, [false, '7', ['8']]];
-        yield 'another commit of the holder' => ['7', self::THIRD, [true, '8', []]];
-        yield 'a change with no head' => ['9', self::THIRD, [false, '7', ['8']]];
+        yield 'the holder\'s own commit' => ['7', LandingRig::FIRST, [false, '7', ['8']]];
+        yield 'a waiting head\'s own commit' => ['8', LandingRig::SECOND, [false, '7', ['8']]];
+        yield 'another commit of the holder' => ['7', LandingRig::THIRD, [true, '8', []]];
+        yield 'a change with no head' => ['9', LandingRig::THIRD, [false, '7', ['8']]];
     }
 
     /**
@@ -190,8 +186,8 @@ final class HandReadyHeadTest extends KernelTestCase
     #[DataProvider('pushes')]
     public function testAPushReleasesOnlyAnotherCommitOfTheChange(string $change, string $pushed, array $after): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         $released = $this->rig->queue()->releaseOnPush('alpha', new ChangeId($change), new CommitId($pushed));
 
@@ -200,11 +196,11 @@ final class HandReadyHeadTest extends KernelTestCase
 
     public function testANewerHeadOfTheHoldingChangeGivesTheSlotBackAsNoLongerReady(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
         $this->rig->clock->sleep(1);
 
-        $this->rig->hand('alpha', '7', self::THIRD);
+        $this->rig->hand('alpha', '7', LandingRig::THIRD);
 
         self::assertSame(['8', ['7']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
         self::assertSame('landing_slot_released alpha 7 no_longer_ready', $this->rig->lines()[1]);
@@ -212,21 +208,21 @@ final class HandReadyHeadTest extends KernelTestCase
 
     public function testTheSameHeadHandedAgainKeepsItsPlaceInTheQueue(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
         $this->rig->clock->sleep(1);
-        $this->rig->hand('alpha', '9', self::THIRD);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
         $this->rig->clock->sleep(1);
 
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         self::assertSame(['8', '9'], $this->rig->waitingIn('alpha'));
     }
 
     public function testTheSlotsOfTwoProjectsDoNotBlockEachOther(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('beta', '7', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('beta', '7', LandingRig::SECOND);
 
         self::assertSame(['7', '7'], [$this->rig->holderOf('alpha'), $this->rig->holderOf('beta')]);
         self::assertCount(2, $this->rig->queued);

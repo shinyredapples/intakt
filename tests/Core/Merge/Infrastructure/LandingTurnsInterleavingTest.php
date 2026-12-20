@@ -48,9 +48,6 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LandingNotChanged::class)]
 final class LandingTurnsInterleavingTest extends KernelTestCase
 {
-    private const string FIRST = '1111111111111111111111111111111111111111';
-    private const string SECOND = '2222222222222222222222222222222222222222';
-
     private LandingRig $rig;
 
     private Connection $first;
@@ -59,10 +56,10 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
 
     public function testAHeadHandedOffWhileTheHolderGivesTheSlotBackTakesTheFreedSlot(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
 
         $this->beforeTheFirstWorkerCommits(
-            fn () => $this->rig->hand('alpha', '8', self::SECOND),
+            fn () => $this->rig->hand('alpha', '8', LandingRig::SECOND),
             fn (): bool => $this->secondWorker()->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady),
         );
 
@@ -71,12 +68,12 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
 
     public function testAWaitingHeadThatStopsBeingReadyWhileTheHolderLandsIsNotPromoted(): void
     {
-        $this->rig->hand('alpha', '7', self::FIRST);
-        $this->rig->hand('alpha', '8', self::SECOND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
         $this->beforeTheFirstWorkerCommits(
             fn (): bool => $this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady),
-            fn () => $this->secondLanding()(new Land('alpha', '7', self::FIRST, 1)),
+            fn () => $this->secondLanding()(new Land('alpha', '7', LandingRig::FIRST, 1)),
         );
 
         self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);

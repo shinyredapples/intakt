@@ -46,18 +46,19 @@ final readonly class ChangedHeads
         $this->find->whileListing($project, function () use ($project): void {
             // Fetched before the transaction, because the forge call is a network round trip and the transaction holds the write lock on SQLite.
             $listing = $this->find->fetchListing($project);
-            // Announced only after the commit, because a listener that reads the listed heads must never show a head the database took back.
-            if ($this->connection->transactional(fn (): bool => $this->recordListing($project, $listing))) {
+            try {
+                $changed = $this->connection->transactional(fn (): bool => $this->recordListing($project, $listing));
+            } catch (LandingNotChanged) {
+                // Retry the listing next tick because a landing release failed.
+                return;
+            }
+
+            // Announce only durable changes so listeners cannot see a rollback.
+            if ($changed) {
                 $this->events->dispatch(new ListedHeadsChanged());
             }
 
-            // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one. Closed heads go first, because a push's release could otherwise hand the slot to one.
-            try {
-                $this->reviewLane->releaseClosed($project, $this->find->openOf($project));
-            } catch (LandingNotChanged) {
-                // Logged by the lane; the pushes stay unqueued, so the next listing releases first and then queues them.
-                return;
-            }
+            // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
             $this->queueInTheReviewLane($project);
         });
     }
@@ -69,6 +70,8 @@ final readonly class ChangedHeads
         $before = $this->find->openOf($project);
         $recorded = $this->find->recordListing($project, $listing);
         $open = $this->find->openOf($project);
+        // Release before commit so a worker cannot hand off a known closure.
+        $this->reviewLane->releaseClosed($project, $open);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
         $this->pending->enqueue($project, $recorded->changed);
