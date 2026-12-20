@@ -280,10 +280,11 @@ final class PullRequestChecksTest extends KernelTestCase
         $ledger = new InMemoryLedger();
         $durations = self::createStub(MainCheckDurations::class);
         $durations->method('completedRunsOfChange')->willReturn([new MainCiRun(52, 1), new MainCiRun(51, 1)]);
-        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run) use ($store, $ledger, $change): MainCheckDuration {
+        // Made outside the read, so the other tick still holds it when the read returns.
+        $other = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
+        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run) use ($store, $ledger, $change, $other): MainCheckDuration {
             $this->reads[] = $run->id;
             $store->expire();
-            $other = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
             self::assertTrue($other->acquire(false));
             new WatcherLedger($ledger)->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $change, $run), null);
 
