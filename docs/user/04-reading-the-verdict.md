@@ -20,7 +20,7 @@ The owl's call is one of three outcomes:
 
 - **Approve:** the panel's rule is met.
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
-- **Blocked:** no approval could be counted, for example because a reviewer failed or the round is a replay.
+- **Blocked:** no approval counted, say a reviewer failed or the round is a replay. If none could judge, the loop's comment lists why.
 
 Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
 
@@ -35,10 +35,6 @@ A pull request merged or closed before its verdict is posted gets no comment or 
 ## When posting fails
 
 Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
-
-## When no reviewer could judge
-
-If every reviewer failed or was blocked, a loop change shows the `intakt/review` error "Intakt could not review this head." and one comment listing each reviewer's reason, for example a cut change or missing tools ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## Out of review cycles
 

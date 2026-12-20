@@ -1033,7 +1033,10 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
 
-        self::assertStringNotContainsString('```json', $this->github->writes[0][1]['body']);
+        $body = $this->github->writes[0][1]['body'] ?? null;
+
+        self::assertIsString($body);
+        self::assertStringNotContainsString('```json', $body);
     }
 
     public function testABlockedRoundWithoutARecordedReasonStillSaysNoReviewerCouldGiveAVerdict(): void
