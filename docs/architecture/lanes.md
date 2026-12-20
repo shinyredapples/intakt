@@ -526,7 +526,7 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands every seen head that differs from its `queued_head` to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
-`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`), then the Merge contract `LandingQueue::release(project, change, no_longer_ready)`, because the pushed head replaced the one that was ready to land: its place in the landing queue, or the landing slot it held, goes to the oldest ready head (#5313, see [Merge](merge.md)).
+`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`), then the Merge contract `LandingQueue::releaseOnPush(project, change, head)`, which releases as `no_longer_ready` only a waiting or landing head whose commit differs from the pushed one, because the pushed head replaced the one that was ready to land: its place in the landing queue, or the landing slot it held, goes to the oldest ready head (#5313, see [Merge](merge.md)).
 
 A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) or a failed landing release (`Merge\Contract\LandingNotChanged`) is logged as an error with the project, change and head, then rethrown; the watcher's `ChangedHeads` leaves that head unqueued for the next tick and goes on with the heads after it.
 

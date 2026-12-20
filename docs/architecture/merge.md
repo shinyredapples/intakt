@@ -25,6 +25,7 @@ Migration `Version20261219200000` adds two tables, mapped by `Domain\LandingSlot
 
 - `handReadyHead(project, change, head)` queues the head at the clock's now and gives a free slot to the oldest ready head. The same head handed again keeps its place; a newer head of a change that is waiting replaces it with its own time, and a newer head of the change that holds the slot first gives the slot back as `no_longer_ready`. No budget is asked, because a budget back-off still merges approved heads.
 - `release(project, change, reason)` takes the change's head out of the queue and, when it held the slot, gives the slot to the oldest ready head. It answers false when the change had no head waiting or landing.
+- `releaseOnPush(project, change, head)` does the same as `no_longer_ready`, but only for a head whose commit differs from the pushed one: the same commit queued again is still what was approved.
 
 Every hand-off and release runs in one transaction with its ledger lines (`LedgerEventKind::LandingSlotTaken`, `LandingHandedOff`, `LandingSlotReleased`, the last with the reason) and the next holder's queued `UseCase\Land\Land` message, which the Doctrine transport writes on the same connection. A ledger line that is not stored throws `LandingNotRecorded` and rolls the slot change back. Callers of `LandingQueue` get every failure (the database, the ledger, the job's queue) as `Contract\LandingNotChanged`.
 
@@ -35,7 +36,7 @@ The reasons are the backed enum `Contract\LandingRelease`: `merged`, `merged_hea
 ## Who calls it
 
 - **The lane.** `intakt:lanes:land <project> <change> <head>` (`Lanes\UseCase\HandToLanding`) hands a head whose checks a person confirmed; the review worker hands approved heads itself once part 2 reads readiness. It refuses a project that is not configured, an empty change and a head that is not a full lowercase hash.
-- **A push.** `Lanes\UseCase\QueuePushedHead::queue()` releases the change as `no_longer_ready` after it queues the pushed head, because the approved head was replaced. A failed release is logged with the head and thrown, and the watcher queues that head again on its next tick while the heads after it are still queued.
+- **A push.** `Lanes\UseCase\QueuePushedHead::queue()` calls `releaseOnPush()` after it queues the pushed head, because a different approved head was replaced. A failed release is logged with the head and thrown, and the watcher queues that head again on its next tick while the heads after it are still queued.
 - **The landing step.** `UseCase\Land\LandHandler` releases as `merged` (below).
 - **The timed check.** `UseCase\CheckLandingSlots` releases as `wait_ceiling` or `job_died` (below).
 - **By hand.** `intakt:merge:release <project> <change> <reason>` releases with any reason; until part 3 reads CI on the merged head, it is the only caller of `merged_head_ci_failed`. It refuses an unknown reason (the values are case-sensitive), a project that is not configured and an empty change.
