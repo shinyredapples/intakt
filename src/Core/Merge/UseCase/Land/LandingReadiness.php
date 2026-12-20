@@ -31,7 +31,7 @@ final readonly class LandingReadiness
     ) {
     }
 
-    // Null when the head may land. Main is read first and again last, so a push to main while the rest is read rejects the head (test_fixpass_git.py). A rate limit is no answer about the head, so it reaches the caller.
+    // Null when the head may land. Main is read first, then CI on the head, then the task and the pull request, and main again last, so a change made while CI was read is still seen and a push to main, so a push to main while the rest is read rejects the head (test_fixpass_git.py). A rate limit is no answer about the head, so it reaches the caller.
     /**
      * @throws ForgeRateLimited
      */
@@ -40,9 +40,9 @@ final readonly class LandingReadiness
         try {
             $main = $this->forge->mainOf($land->project);
 
-            return $this->taskRefusal($land, $readyAt)
+            return $this->ciRefusal($land)
+                ?? $this->taskRefusal($land, $readyAt)
                 ?? $this->pullRequestRefusal($land, $readyAt, $main)
-                ?? $this->ciRefusal($land)
                 ?? $this->mainRefusal($land, $main);
         } catch (ChangeNotFound|ForgeReadFailed) {
             return LandingRefusal::Unreadable;
