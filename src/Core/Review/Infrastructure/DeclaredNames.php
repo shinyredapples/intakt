@@ -40,19 +40,6 @@ final readonly class DeclaredNames
         };
     }
 
-    private static function scopeOf(Checkout $checkout, string $path): PhpNameScope
-    {
-        $source = self::isPhp($path) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $path) : null;
-
-        return null === $source ? PhpNameScope::unknown() : PhpDeclarations::in($source)->scope();
-    }
-
-    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
-    private static function isPhp(string $path): bool
-    {
-        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
-    }
-
     // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
     /**
      * @param list<string> $candidates
@@ -82,6 +69,19 @@ final readonly class DeclaredNames
         }
 
         return $found;
+    }
+
+    private static function scopeOf(Checkout $checkout, string $path): PhpNameScope
+    {
+        $source = self::isPhp($path) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $path) : null;
+
+        return null === $source ? PhpNameScope::unknown() : PhpDeclarations::in($source)->scope();
+    }
+
+    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
+    private static function isPhp(string $path): bool
+    {
+        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
     }
 
     /**

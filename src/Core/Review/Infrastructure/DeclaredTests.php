@@ -18,7 +18,7 @@ final readonly class DeclaredTests
     public static function find(Checkout $checkout, string $target): DeclarationSearch
     {
         [$class, $method] = self::partsOf($target);
-        $wanted = null === $class ? $method : $class;
+        $wanted = $class ?? $method;
         $declarations = DeclaredNames::declarationsMentioning($checkout, [$wanted]);
 
         if (null === $declarations) {
