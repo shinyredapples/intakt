@@ -22,6 +22,7 @@ Worth knowing:
 - Every kept P1 and P2 reaches the act list, whatever the verdict step marked it, a gate gap too.
 - A gate-gap P3 never reaches the act list: marked `act` or `defer` it is a follow-up, marked `reject` it is rejected. An owner's proposal (a P3 the owner fixes, requirement starting with `Proposal:`) is routed the same way ([Technical writer lane](technical-writer.md)).
 - A P1 that recurs on another head gets an escalation review, and its verdict is kept and reused.
+- No round opens on red CI: the review lane sends the head back first, unless its one failed job shows a transient failure, which reruns that job once before the head can go back ([Red CI before a round](#red-ci-before-a-round)).
 
 The rest of this page is the detailed reference.
 
@@ -131,7 +132,9 @@ Only the counted vote changes. The verdicts `ChangeReview` shows, the stored ver
 
 Because a `changes` verdict of only P3 and `name` search target findings can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
 
-A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. The exception is a review job whose cut input is only the diff and whose own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A cut task still gets `cut-approval`.
+A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. There are two exceptions, both only when the cut input is the diff alone.
+
+A review job's own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A `codex` reviewer in Intakt's own process shows, in its CLI's events, a read through the round's review server of every file the diff changes that the head still holds, each small enough for the server to answer whole (`ReviewerAgent::stillCut()`, see [Reviewer agent](reviewer-agent.md)). A cut task still gets `cut-approval`.
 
 Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 
@@ -917,6 +920,16 @@ The refusal itself happens in the watcher, before any round of the head opens: t
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
+## Red CI before a round
+
+A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
+
+For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_back`, `RetryTransientCi` matches the redacted excerpt of a failed (not cancelled) head against the short list in `Lanes/Domain/TransientCiFailure` (issue #5324): a host that does not resolve, a connection that times out or is reset (not one refused), or an HTTP 5xx status, each on a line naming a registry or the forge as a host, and a runner that shut down or lost the server.
+
+A match on a head with exactly one failed job asks the forge once to rerun the failed jobs of that run, and the head waits like pending CI with its pending time started again. A second failure on the same head, a test or gate finding, anything the list does not name, or a head with no excerpt goes back as red CI at once.
+
+A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
+
 ## Retrying a head
 
 `Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` reads `ReviewRounds::ofEverySpelling()` (newest first) and takes the first round whose head is that commit and whose `publishedAt()` is set, so a later round of another head or an unpublished round of the same head hides nothing. With none, the head is unpublished; otherwise its `ReviewRound::publishedStatus()` is the status.
@@ -935,7 +948,7 @@ The watcher's `RoundStarts` calls the same `ClosedPullRequestStop::readOpen()` b
 
 An `Open` read dispatches `StartReviewAtHead::afterAnOpenRead()` (`readOpen` true), and the handler then does not read again; a local branch leaves the read to the handler. A `PullRequestClosed` the handler still throws is caught like `StartRefused`.
 
-**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::pullAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is by `PullRequestAddress::stateIn()`; a hand-over also compares the head in that answer, #5294).
 
 The state is the last read before the first post, so a merge during the read of the comments still stops the verdict; a merge after the state read and before the posts is not caught.
 
@@ -943,7 +956,7 @@ A state other than `Open` logs `The pull request {change} is {state}, so the ver
 
 Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line; a failed read fails before the head is fetched; a start read open by its caller is not read again), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing).
 
-`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
+`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
 `RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
 

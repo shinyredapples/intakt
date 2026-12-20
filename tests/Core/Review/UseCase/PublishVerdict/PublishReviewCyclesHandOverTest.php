@@ -18,18 +18,22 @@ use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishReviewCyclesHandOverHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleAnswer;
+use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleClaim;
 use Intakt\Core\Review\UseCase\PublishVerdict\ReviewCycleHandOvers;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
@@ -39,6 +43,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(PublishReviewCyclesHandOverHandler::class)]
 #[CoversClass(PublishReviewCyclesHandOver::class)]
 #[CoversClass(ReviewCycleHandOvers::class)]
+#[CoversClass(ReviewCycleAnswer::class)]
+#[UsesClass(ReviewCycleClaim::class)]
 #[UsesClass(LoopReviewComment::class)]
 #[UsesClass(ChangePublications::class)]
 #[UsesClass(PublicationBusy::class)]
@@ -47,7 +53,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ConfiguredProjectModes::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(ChangeAddress::class)]
-final class PublishReviewCyclesHandOverTest extends TestCase
+#[UsesClass(ReviewRounds::class)]
+final class PublishReviewCyclesHandOverTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string API = 'https://api.github.com/repos/acme/widgets';
@@ -63,6 +70,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     private InMemoryLedger $claims;
     private Ledger $ledger;
     private BufferingLogger $log;
+    private RoundFixture $rounds;
     /** @var array<string, mixed> */
     private array $verified = [];
 
@@ -406,7 +414,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
 
         $logs = $this->log->cleanLogs();
-        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so this delivery publishes nothing and is not tried again. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is used only by a later delivery for this head; none is sent by itself.']], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event'), array_column($logs, 1)]);
+        self::assertSame([[], ['warning'], [self::LEGACY_CLAIM], ['The limit confirmed for the hand-over {event} of {head} under intakt.review.verified_cycle_limits is not a whole number of at least 1, so nothing is published for it. A corrected limit (the one in force at {handed_over_at}, a number without quotes) is published by the next pass over the open change.']], [$this->github->writes, array_column($logs, 0), array_column(array_column($logs, 2), 'event'), array_column($logs, 1)]);
     }
 
     public function testClaimsAtFiveThenSevenAfterAnOlderClaimWithoutAKnownLimitEachGetACommentStatingTheirLimitBeforeTheirStatus(): void
@@ -520,7 +528,59 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         self::assertSame([true, []], [$refused, $this->github->writes]);
     }
 
-    // A claim at 4 for every test, because each delivery publishes only what the ledger holds for its head.
+    public function testAHeadThatMovedAfterTheHandOverWasFoundGetsNeitherCommentNorStatus(): void
+    {
+        $this->github->pullHead = self::OTHER_HEAD;
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([], $this->github->writes);
+    }
+
+    public function testAChangeClosedAfterTheHandOverWasFoundGetsNeitherCommentNorStatus(): void
+    {
+        $this->github->pullState = 'closed';
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([], $this->github->writes);
+    }
+
+    // Two months on, because the in-memory ledger records every hand-over on 2026-11-28 and the fixture's clock starts a month before.
+    public function testAVerdictPublishedAfterTheHandOverStopsItsPublication(): void
+    {
+        $this->rounds->clock->modify('+60 days');
+        $this->rounds->publishedAtHead(self::PULL, self::HEAD);
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([], $this->github->writes);
+        self::assertContains('A verdict of {head} was published after its hand-over at the review cycle limit, so the hand-over is not published.', array_column($this->log->cleanLogs(), 1));
+    }
+
+    // At the fixture's clock, because it starts a month before the in-memory ledger's hand-over, so this verdict is an earlier one.
+    public function testAVerdictPublishedBeforeTheHandOverLeavesItsPublication(): void
+    {
+        $this->rounds->publishedAtHead(self::PULL, self::HEAD);
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([self::COMMENT, self::STATUS], array_column($this->github->writes, 0));
+    }
+
+    public function testAPullRequestAnswerWithoutACommitHashOfItsHeadFailsTheDeliveryForARetry(): void
+    {
+        $this->github->pullHead = 'not-a-commit';
+
+        $this->expectException(ForgeWriteFailed::class);
+        try {
+            $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+        } finally {
+            self::assertSame([], $this->github->writes);
+        }
+    }
+
+    // A claim at 4 for every test, because each delivery publishes only what the ledger holds for its head; an empty store of rounds, so no verdict stands after the hand-over unless a test publishes one.
     protected function setUp(): void
     {
         $this->github = new ScriptedGitHub();
@@ -528,6 +588,8 @@ final class PublishReviewCyclesHandOverTest extends TestCase
         $this->claims = new InMemoryLedger();
         $this->ledger = $this->claims;
         $this->log = new BufferingLogger();
+        $this->rounds = new RoundFixture(self::getContainer());
+        $this->github->pullHead = self::HEAD;
         $this->claimCycles(self::HEAD, 4);
     }
 
@@ -538,7 +600,7 @@ final class PublishReviewCyclesHandOverTest extends TestCase
     {
         $published = new PublishedReviews(new ConfiguredProjectModes($modes), new HandedOverChanges($this->ledger));
 
-        return new PublishReviewCyclesHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new ReviewCycleHandOvers($this->ledger, $this->log, $this->verified), $this->log);
+        return new PublishReviewCyclesHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new ReviewCycleHandOvers($this->ledger, $this->rounds->transactions(), $this->log, $this->verified), new ReviewCycleAnswer(), $this->log);
     }
 
     private function handOver(): PublishReviewCyclesHandOver

@@ -192,7 +192,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 
-        return $this->whileOpen->postedWhileOpen($change, $verdict->head, function () use ($address, $verdict, $bodies, $statuses): void {
+        return $this->whileOpen->postedWhileOpen($change, $verdict, function () use ($address, $verdict, $bodies, $statuses): void {
             $this->postEach($address->issuePath().'/comments', array_map(static fn (string $body): array => ['body' => $body], $bodies));
             // Before the status, so a head never shows the approval without the findings it leaves open.
             $this->openFindings->write($address, $verdict->head, $verdict->openFindings);

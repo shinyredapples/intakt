@@ -288,6 +288,23 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertSame($container->getParameter(BuildServices::SLOTS), $container->get(LedgerOpenPullRequestCounts::class)->limitOf('gamma')->heads);
     }
 
+    public function testEachProjectsTransientRerunSettingReachesTheLanesAndAProjectWithoutOneReruns(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        rerun_transient_ci: false\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        self::assertSame(['beta' => false, 'gamma' => true], $this->bootedContainer()->getParameter(LanesServices::RERUN_TRANSIENT_CI));
+    }
+
+    public function testATransientRerunSettingThatIsNotTrueOrFalseStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        rerun_transient_ci: 'no'\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/rerun_transient_ci/');
+
+        $this->bootedContainer();
+    }
+
     public function testANegativeHeadsInFlightLimitStopsTheBoot(): void
     {
         file_put_contents($this->file, "projects:\n    beta:\n        heads_in_flight: -1\n        tiers:\n            strong: { provider: openai, model: other }\n");

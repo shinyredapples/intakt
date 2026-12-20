@@ -56,6 +56,12 @@ Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forg
 
 Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison. The hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
 
+Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
+
+An answer whose head is missing or no full commit hash is no sign of a move: it fails the delivery as `ForgeWriteFailed`, with no write, for Messenger to retry.
+
+`PublishedAnswers::arePublished()` (implemented by `GitHubPublishedAnswers`, through the same `PostedComments` and `PublishedStatuses` reads the publication makes) answers whether the comment and the status are shown without writing, so the watcher's catch-up schedules nothing for a head that shows both ([Lanes](lanes.md#catching-up-a-missing-publication)).
+
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
 `PublishedStatuses` decodes keeping objects: a non-JSON answer, a missing `statuses` list, an object in its place, a row that is no object or more than 30 pages throw `ForgeReadFailed` before any write.
@@ -97,7 +103,9 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 `Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
 
-`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it; `stateAt(PullRequestAddress)` reads the same way without the check against the project's repository, for the read before a verdict.
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it.
+
+`pullAt(PullRequestAddress)` reads the same way without the check against the project's repository and returns the decoded pull request, for the read before a verdict, which checks it with `stateIn()` and takes the head from the same answer.
 
 ### The state of a pull request under review
 
@@ -157,7 +165,9 @@ Tests: `tests/Plugin/GitHubForge/GitHubJobLogsTest.php`, over recorded GitHub-sh
 
 `Plugin/Forge/Contract/FailedJobs` (plan task T57, issues #4671 and #5106) answers for one pull request's exact head. It is apart from `HeadChecks`, because red CI goes back with only the number of failed jobs when the workflow scan does not clear the head's runners ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)).
 
-`FailedJobs::resultOf(project, ChangeId, CiState)` returns a `FailedJobsResult`: the number of failed jobs and a `RedactedCiExcerpt` (the failed step's name and its lines, redacted) or null. It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. `GitHubExactHeadFailedJobs` implements the contract from one listing of `GitHubFailedJobs`, hands its first failed job to `GitHubCiExcerpt::excerptOf()` and returns the count alone when that gives null.
+`FailedJobs::resultOf(project, ChangeId, CiState)` returns a `FailedJobsResult`: the number of failed jobs, a `RedactedCiExcerpt` (the failed step's name and its lines, redacted) or null, and `runs`, each run the counted jobs belong to once as a `FailedCiRun` (its id and the attempt its jobs were listed for). It throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`.
+
+`GitHubExactHeadFailedJobs` implements the contract from one listing of `GitHubFailedJobs`, hands its first failed job to `GitHubCiExcerpt::excerptOf()` and returns the count alone when that gives null; a listed run without an integer `id` or `run_attempt` is `ForgeReadFailed`.
 
 Before the log is requested, `CiExcerptEligibility::allowsALogOfRun()` scans the head, main and their pinned merge from the run base the run's own pull request entry names, so a risky, unreadable or unscanned workflow costs no log request. The run's actual merge is checked after the download, as the log is what names it.
 
@@ -165,7 +175,11 @@ The selected lines go through the `Redactor` joined by newlines as one text. A p
 
 A private key block already open when the selected lines start gives no excerpt, because `CiLogExcerpt` withholds it. Any failure to read gives null, never a partial excerpt.
 
-The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `resultOf()` for each red look (issues #4672 and #4788; [Lanes](lanes.md#sending-red-ci-back)) and records the count and the excerpt, when there is one, in the same row; any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
+The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls `resultOf()` for each red look an open blocker does not hold (issues #4672 and #4788; [Lanes](lanes.md#sending-red-ci-back)) and records the count and the excerpt, when there is one, in the same row; any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
+
+**Rerunning failed jobs** (issue #5324). `Plugin/Forge/Contract/FailedJobReruns::rerunFailedJobsOf(project, FailedCiRun)` asks the forge once to run the failed jobs of one run again; it throws `ForgeWriteFailed` and `ForgeRateLimited`. Its only caller is the lane's one rerun of a transient failure ([Lanes](lanes.md#rerunning-a-transient-failure-once)).
+
+`GitHubFailedJobReruns` sends `POST /repos/{owner}/{name}/actions/runs/{id}/rerun-failed-jobs` with no body, for the project's own repository only, through `GitHubCalls` with the installation's token and `max_retries` 0, because GitHub may start the rerun and still answer an error. Only `201` passes. Any other status, no answer, a token it cannot get, or a run id that is not a positive number (refused before any request) is `ForgeWriteFailed`; a `401` carries `ForgeCredentialsRefused`. The installation needs `actions:write`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobRerunsTest.php`, and the run and attempt in `tests/Plugin/GitHubForge/GitHubFailedJobsExcerptTest.php`.
 
 `GitHubFailedJobs` counts through `GitHubCiJobs`, which reads through `PartIssueCalls` and which the gate evidence read and the check durations of main below share, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
 
