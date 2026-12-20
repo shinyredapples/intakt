@@ -10,15 +10,15 @@ One meerkat stands for each reviewer, labelled with its model's AI lab (or the m
 
 Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened a file of the change, even in part, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
 
-A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
+A review from before Intakt recorded the model labels each meerkat with its tier instead, such as "Strong tier".
 
-A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have.
+A line under the faces says whether the reviewers agree, once at least one has given a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have.
 
 ## The verdict step's call
 
 The owl's call is one of three outcomes:
 
-- **Approve:** the panel's rule is met, for example every reviewer approved.
+- **Approve:** the panel's rule is met.
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
 - **Blocked:** no approval could be counted, for example because a reviewer failed or the round is a replay.
 
@@ -31,6 +31,10 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 ## No verdict on a merged pull request
 
 A pull request merged or closed before its verdict is posted gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+
+## When posting fails
+
+Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## Out of review cycles
 
@@ -57,9 +61,9 @@ Start with the P1 cards.
 
 Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
-A dropped finding still shows, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-A finding that only says a PHP name does not exist skips that check: if the head's code surely declares the name, the card reads **Refuted by the head's code** and it no longer counts.
+A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
 
 ## What the owl may drop, and what it may not
 

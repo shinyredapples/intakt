@@ -102,7 +102,7 @@
 
   A P3 finding that is a local edit in a file the change already touches and needs no new design (docs or guide wording, a name, a comment, a missing assertion or test case for behavior the change adds) is act; defer is only for a finding that needs its own design or tests, or files outside the change. The Developer only sees what to act on.
 
-  The round's outcome and its act list agree: once the verdict step is done, a reviewer's `changes` counts for the quorum as changes only when one of its findings is on the act list, as that reviewer's approval with follow-ups when each of its findings is a P3 the verdict step marked defer or reject or a refuted claim that a name is missing, and otherwise as `blocked`.
+  The round's outcome and its act list agree: once the verdict step is done, a reviewer's `changes` counts for the quorum as changes only when one of its findings is on the act list, as that reviewer's approval with follow-ups when each of its findings is a P3 the verdict step marked defer or reject or a refuted claim that a name, file or test is missing, and otherwise as `blocked`.
 
   A `changes` is `blocked`, for example, for a finding the quote check dropped, a P3 left without a mark or a failed review.
 
