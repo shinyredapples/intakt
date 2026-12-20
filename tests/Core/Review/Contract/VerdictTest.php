@@ -82,9 +82,16 @@ final class VerdictTest extends TestCase
         self::assertTrue($this->claimingMissing(SearchTargetKind::Name)->mayCountAsApproval());
     }
 
-    public function testAChangesVerdictWhoseP1ClaimsAFileIsMissingMayNotCountAsApproval(): void
+    public function testAChangesVerdictWhoseP1ClaimsAFileOrATestIsMissingMayCountAsApprovalBecauseTheHeadMayHoldIt(): void
     {
-        self::assertFalse($this->claimingMissing(SearchTargetKind::File)->mayCountAsApproval());
+        self::assertSame([true, true], [$this->claimingMissing(SearchTargetKind::File)->mayCountAsApproval(), $this->claimingMissing(SearchTargetKind::Test)->mayCountAsApproval()]);
+    }
+
+    public function testAnUnreadChangesVerdictClaimingAFileOrATestIsMissingIsRefusedAsAnUnreadApproval(): void
+    {
+        $refusal = Verdict::unreadApproval();
+
+        self::assertSame([$refusal, $refusal], [$this->claimingMissing(SearchTargetKind::File)->countedAsRead(null, $refusal), $this->claimingMissing(SearchTargetKind::Test)->countedAsRead(null, $refusal)]);
     }
 
     public function testAnUnreadChangesVerdictClaimingANameIsMissingIsRefusedAsAnUnreadApproval(): void

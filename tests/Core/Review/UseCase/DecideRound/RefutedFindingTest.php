@@ -20,8 +20,11 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CountedVote;
+use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
 use Intakt\Core\Review\Domain\MissingNameClaim;
 use Intakt\Core\Review\Infrastructure\DeclaredNames;
+use Intakt\Core\Review\Infrastructure\DeclaredTests;
+use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\SoughtName;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
@@ -43,9 +46,12 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(CountedVote::class)]
 #[UsesClass(DroppedFinding::class)]
 #[UsesClass(DecidedFindings::class)]
+#[UsesClass(MissingFileOrTestClaim::class)]
 #[UsesClass(MissingNameClaim::class)]
 #[UsesClass(SoughtName::class)]
 #[UsesClass(DeclaredNames::class)]
+#[UsesClass(DeclaredTests::class)]
+#[UsesClass(CheckedOutFile::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(SearchTarget::class)]
@@ -116,6 +122,60 @@ final class RefutedFindingTest extends KernelTestCase
         self::assertSame([], $this->dropped());
     }
 
+    public function testAFindingClaimingAFileOutsideTheDiffIsMissingIsRecordedAsRefutedWhenTheHeadHoldsIt(): void
+    {
+        $this->checkOut(['config/services.yaml' => "services: ~\n"]);
+
+        $this->decide($this->roundReporting($this->claiming('The file `config/services.yaml` does not exist.', 'config/services.yaml', SearchTargetKind::File)));
+
+        self::assertSame([['F1', DropKind::DeclaredName->value, 'the head contains the file `config/services.yaml` that the finding says is missing']], $this->dropped());
+        self::assertSame([Decision::Approve->value, Decision::Approve->value], $this->votes());
+    }
+
+    public function testAFindingClaimingAGenuinelyMissingFileReachesTheVerdictStepWithoutAQuoteCheck(): void
+    {
+        $this->checkOut([]);
+        $text = 'The file `config/services.yaml` does not exist.';
+
+        self::assertSame([['F1', $text]], $this->askedAbout($this->roundReporting($this->claiming($text, 'config/services.yaml', SearchTargetKind::File))));
+        self::assertSame([], $this->dropped());
+    }
+
+    public function testAFileClaimNamingADirectoryOrAnUnsafePathStaysForTheVerdictStep(): void
+    {
+        $this->checkOut([]);
+        $text = 'The file `src` does not exist.';
+
+        self::assertSame([['F1', $text]], $this->askedAbout($this->roundReporting($this->claiming($text, 'src', SearchTargetKind::File))));
+        self::assertSame([], $this->dropped());
+    }
+
+    public function testAFindingClaimingATestTheHeadDeclaresIsMissingIsRecordedAsRefuted(): void
+    {
+        $this->checkOut(['tests/ThingTest.php' => "<?php\n\nnamespace Shop\\Tests;\n\nfinal class ThingTest\n{\n    public function testGuards(): void\n    {\n    }\n}\n"]);
+
+        $this->decide($this->roundReporting($this->claiming('The test `ThingTest::testGuards` is missing.', 'ThingTest::testGuards', SearchTargetKind::Test)));
+
+        self::assertSame([['F1', DropKind::DeclaredName->value, 'the head declares the test `ThingTest::testGuards` that the finding says is missing']], $this->dropped());
+    }
+
+    public function testAFindingClaimingAGenuinelyMissingTestReachesTheVerdictStep(): void
+    {
+        $this->checkOut([]);
+        $text = 'The test `ThingTest::testGuards` is missing.';
+
+        self::assertSame([['F1', $text]], $this->askedAbout($this->roundReporting($this->claiming($text, 'ThingTest::testGuards', SearchTargetKind::Test))));
+        self::assertSame([], $this->dropped());
+    }
+
+    public function testAFileClaimWithAnotherAllegationStaysForTheVerdictStepThoughTheFileExists(): void
+    {
+        $this->checkOut(['config/services.yaml' => "services: ~\n"]);
+        $text = 'The file `config/services.yaml` does not exist, so the handler is never wired.';
+
+        self::assertSame([['F1', $text]], $this->askedAbout($this->roundReporting($this->claiming($text, 'config/services.yaml', SearchTargetKind::File))));
+    }
+
     protected function setUp(): void
     {
         $this->checkout = new TemporaryRepository();
@@ -140,9 +200,9 @@ final class RefutedFindingTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
     }
 
-    private function claiming(string $text, string $target): Finding
+    private function claiming(string $text, string $target, SearchTargetKind $kind = SearchTargetKind::Name): Finding
     {
-        return new Finding('A', Severity::P1, 'src/Thing.php', 5, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
+        return new Finding('A', Severity::P1, 'src/Thing.php', 5, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget($kind, $target));
     }
 
     // With a second reviewer who approves, because reviewers who disagree send every kept finding to the model.

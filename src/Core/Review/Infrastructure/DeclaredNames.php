@@ -24,7 +24,7 @@ final readonly class DeclaredNames
             return DeclarationSearch::Uncertain;
         }
 
-        $declarations = self::declarationsNamed($checkout, $candidates);
+        $declarations = self::declarationsMentioning($checkout, $candidates);
 
         if (null === $declarations) {
             return DeclarationSearch::Uncertain;
@@ -59,7 +59,7 @@ final readonly class DeclaredNames
      *
      * @return list<array{kind: string, name: string, certain: bool}>|null
      */
-    private static function declarationsNamed(Checkout $checkout, array $candidates): ?array
+    public static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
     {
         $fileNames = CheckoutFileNames::in($checkout->root());
 

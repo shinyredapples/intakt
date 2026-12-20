@@ -16,8 +16,10 @@ use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
+use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
 use Intakt\Core\Review\Domain\ReviewedHeadBudget;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -25,8 +27,10 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\DeclarationSearch;
 use Intakt\Core\Review\Infrastructure\DeclaredNames;
+use Intakt\Core\Review\Infrastructure\DeclaredTests;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
@@ -138,6 +142,18 @@ final readonly class DecidedRounds
         }
 
         return DeclaredNames::find($checkout, $sought, $citedPath ?? '');
+    }
+
+    // Uncertain when the round's checkout is gone, as for a name.
+    public function targetOf(ReviewRound $round, MissingFileOrTestClaim $claim): DeclarationSearch
+    {
+        try {
+            $checkout = new Checkout($round->checkoutRoot());
+        } catch (CheckoutNotADirectory) {
+            return DeclarationSearch::Uncertain;
+        }
+
+        return SearchTargetKind::File === $claim->kind ? CheckedOutFile::existenceOf($checkout, $claim->target) : DeclaredTests::find($checkout, $claim->target);
     }
 
     public function changeOf(ReviewRound $round): string

@@ -15,11 +15,13 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
+use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
+use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
 use Intakt\Core\Review\Domain\MissingNameClaim;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
@@ -67,7 +69,7 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code the change does not hold, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name skips the quote check, because its quote is the name it says is absent.
+    // Before the judge and the act list, so a finding quoting code the change does not hold, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent.
     /**
      * @param list<Finding> $findings
      * @param list<string>  $moved
@@ -93,6 +95,7 @@ final readonly class DecideRoundHandler
             $drop = match (true) {
                 in_array($finding->id, $moved, true) => null,
                 SearchTargetKind::Name === $finding->search_target?->kind => $this->refutedOf($round, $finding),
+                $finding->search_target instanceof SearchTarget => $this->refutedByTargetOf($round, $finding),
                 default => $this->quoteDropOf($finding, $change, $linesAdded),
             };
 
@@ -118,6 +121,18 @@ final readonly class DecideRoundHandler
         $name = $sought->classLike.(null === $sought->member ? '' : '::'.$sought->member).($sought->call ? '()' : '');
 
         return DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the head declares the %s `%s` that the finding says is missing', '' === $sought->kind ? 'name' : $sought->kind, $name)));
+    }
+
+    // Null unless the head holds the file or declares the test for certain, because an unsafe path, a link, an ambiguous declaration or a gone checkout proves nothing; the claim then stays for the verdict step, quote check skipped. Redacted like a name, because the target comes from the reviewer's text.
+    private function refutedByTargetOf(ReviewRound $round, Finding $finding): ?DroppedFinding
+    {
+        $claim = MissingFileOrTestClaim::of($finding);
+
+        if (!$claim instanceof MissingFileOrTestClaim || DeclarationSearch::Declared !== $this->rounds->targetOf($round, $claim)) {
+            return null;
+        }
+
+        return DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the head %s `%s` that the finding says is missing', SearchTargetKind::File === $claim->kind ? 'contains the file' : 'declares the test', $claim->target)));
     }
 
     // Null for any text that is more than the reviewer's own claim that the name is absent: a quoted error or diagnostic, a text that also says the name exists, or a missing call ("`Thing::guard()` is missing, so any user may save"), because a declaration disproves only that the name is undeclared.
