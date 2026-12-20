@@ -1,0 +1,10 @@
+Run composer install --no-interaction --prefer-dist
+Installing dependencies from lock file (including require-dev)
+Verifying lock file contents can be installed on current platform.
+Package operations: 112 installs, 0 updates, 0 removals
+    Failed to download symfony/console from dist: curl error 6 while downloading https://api.github.com/repos/symfony/console/zipball/1f2e3d: Could not resolve host: api.github.com
+    Now trying to download from source
+In CurlDownloader.php line 390:
+  curl error 6 while downloading https://repo.packagist.org/p2/symfony/console.json: Could not resolve host: repo.packagist.org
+install [--prefer-source] [--prefer-dist] [--prefer-install PREFER-INSTALL] [--dry-run] [--download-only]
+##[error]Process completed with exit code 1.

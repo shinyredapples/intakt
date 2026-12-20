@@ -75,6 +75,12 @@ Otherwise another caller refreshed it already, and the kept login is copied as i
 
 The same read rule applies to a `codex` `changes` whose findings are each a P3 or a `name` search target, which `Verdict::mayCountAsApproval()` also accepts, because a refuted name claim can let it count as approval.
 
+**Files read for a cut diff** (#5191). `CompletedCodexTurn` also implements `Contract\ReviewFileReads`: `filesReadThrough(access, tool)` lists, each once, the `path` argument of every call of the named tool that counts as a read by the rule above (a refused, failed, unfinished or other-server call names none).
+
+`TierRoutedPlatform::readEveryFileOf()` (the vendor's `Review\Contract\CheckoutReads`) asks it for `read_file` on the call's own `ReviewServerAccess::OPTION` across the call's rounds, and answers true only when every path it was given is among them; no paths, or no access, is false. `AnsweringRawResult` forwards it to the account that answered, so a limited account's reads never count. `ReviewerAgent` uses it to lift the cut-diff refusal ([Reviewer agent](reviewer-agent.md)). Tests: `CodexReviewerTest`, `TierRoutedPlatformTest`, `AccountFailoverPlatformHandOffTest`.
+
+With the review server, `IsolatedCodexCli` also passes `--config tool_output_token_limit=262144`, as `review.sh` does for a job. The CLI logs a tool result whole up to 1 MiB but cuts it in the model's context to the model's smaller default; at its four bytes a token, this limit lets every result it logs whole reach the model whole, so a counted read is one the model saw. Test: `CodexReviewerTest`.
+
 The review-server rule above is the one of a review in Intakt's own process. A `codex` reviewer in a [review job](review-job.md), on an install with a container engine, gets no review server: it is given the diff in its prompt, and its approval counts only when its answer cites a line that diff adds or removes; otherwise it becomes `Verdict::uncitedApproval()` (#3401).
 
 On its first try that refusal is asked once more, told to cite a changed line, and the retry's own citation decides (#4791, [Vendor](vendor.md)).
@@ -236,7 +242,7 @@ For a streamed answer the converter reads the stream up to its first chunk befor
 
 A stream that ends without any chunk is returned as an empty stream with the same metadata: from the picked account it records no hand-off, and from the next account, after a limit on the picked one, it records one like any answer of that account.
 
-The answer's `Account::METADATA` names the account that answered, its usage is read from that account's answer only, and its raw result is that account's (`Infrastructure\AnsweringRawResult`), so the check that a subscription CLI read the change through the review server (`SymfonyAiVendor::readInThisCall()`) never credits or misses a read because of the limited attempt. Only this provider's accounts are tried, never another vendor's.
+The answer's `Account::METADATA` names the account that answered, its usage is read from that account's answer only, and its raw result is that account's (`Infrastructure\AnsweringRawResult`), so the check that a subscription CLI read the change through the review server (`SymfonyAiVendor::readInThisCall()`), and the files a `codex` CLI read for a cut diff (`filesReadThrough()`), never credit or miss a read because of the limited attempt. Only this provider's accounts are tried, never another vendor's.
 
 With none left, the limit ends the call through `typed()` above, so the existing wait, stand-in and catch-up rules apply unchanged; when the accounts left all refuse as they send, the call ends as any refused failover does (`typed()` above). A stream that already produced a chunk and is then cut off fails while it is read, never in the converter, so it is not continued.
 

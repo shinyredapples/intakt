@@ -614,7 +614,7 @@ Nor is anything marked from runs of another workflow, runs listing no base, a ba
 
 A second green look marks nothing again. An unreadable answer and a label write GitHub refuses leave the look `Finished` and are logged as warnings.
 
-`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then the look [sends the head back](#sending-red-ci-back), unless an open blocker [holds it](#holding-red-heads-for-an-open-blocker).
+`Failed` empties `ci_finished_at` and leaves the times as they are: red CI goes back to the builder, not to a reviewer, so the head is `ForCi` and does not hold the cap. Then, unless an open blocker [holds it](#holding-red-heads-for-an-open-blocker), the look [sends the head back](#sending-red-ci-back), or reruns a transient failure once and turns `Pending` ([Rerunning a transient failure once](#rerunning-a-transient-failure-once)).
 
 That also frees the cap when a head an earlier look found green turns red on the same commit (a rerun, or a workflow that starts late). `Pending`, `NoRuns` and `Unread` keep the mark, because a running rerun or a failed read is no proof of red.
 
@@ -783,7 +783,11 @@ Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, 
 
 It always sends the failed-job count, and the redacted CI excerpt beside it only when the forge's workflow scan cleared the head (issue #4788).
 
-It reads both with one call of the Forge contract `FailedJobs::resultOf()` for the exact project, change and the look's `CiState`: a `FailedJobsResult` with the count and a `RedactedCiExcerpt` or null. The forge gives null whenever the scan refuses a workflow, cannot read one or fails, so those heads go back with the count alone. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
+It reads both with one call of the Forge contract `FailedJobs::resultOf()` for the exact project, change and the look's `CiState`: a `FailedJobsResult` with the count, a `RedactedCiExcerpt` or null, and the failed runs as `FailedCiRun` (run id and the attempt its jobs were listed for).
+
+The forge gives null whenever the scan refuses a workflow, cannot read one or fails, so those heads go back with the count alone. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
+
+For a `CiFailed` cause it first asks `RetryTransientCi` whether the head gets its one rerun instead ([Rerunning a transient failure once](#rerunning-a-transient-failure-once)). Only `RerunDecision::GoesBack` goes on below; `Waits` makes the look `Pending`, and `Undecided` leaves the head queued and due.
 
 Then it tries the change's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock every publication of the change holds) without waiting. While a publication holds it, the step logs that and the head stays queued and due, so the next turn counts that request for changes.
 
@@ -798,6 +802,42 @@ A later look that started during the count read (a rerun found green or running)
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+
+### Rerunning a transient failure once
+
+Built in issue #5324 (part 2 of #4421), after [Merge](../design/05-architecture/08-merge.md): a failure that shows no result from the project's code gets one automatic rerun per head.
+
+`Domain\TransientCiFailure::of()` classifies a `FailedJobsResult` in plain code; no model reads the log. It answers a signature only when exactly one job of exactly one run failed and the forge gave its excerpt, since the excerpt shows the first failed job alone.
+
+An excerpt with a test or gate finding (PHPUnit's `FAILURES!`, `ERRORS!` or numbered failures, `Failed asserting`, `AssertionError`, `Assertion failed`, `[ERROR] Found`, `not ok`, `FAIL`) is never transient, whatever network text it prints. A marker counts at a line's start or after a space or `]`, so a timestamp or `##[error]` before it hides nothing. Otherwise one line must match a signature:
+
+- `NameResolution`: a host that does not resolve; `ConnectionLost`: a connection that times out or is reset (a refused connection is neither); `RegistryServerError`: an HTTP 5xx, only with an HTTP status before the number (`HTTP/2 503`, `status 502`, `returned error: 503`, `503 Service Unavailable`), never a size such as `returned 512 bytes`.
+- Each of those counts only on a line that names a registry or the forge as a host (GitHub and its content hosts, `ghcr.io`, Packagist, `getcomposer.org`, npm, Yarn, PyPI, Docker Hub, RubyGems, crates.io), never in a path after a slash, so a service of the project's own out of reach goes back.
+- `RunnerLost`: a runner that received a shutdown signal or lost communication with the server.
+
+Anything else, a cancelled head, and a head without an excerpt go back as red CI at once.
+
+`LookAtQueuedHead` asks [the blocker hold](#holding-red-heads-for-an-open-blocker) first, right after `recordFailed()`: a held head returns `Failed` at once, with no rerun and no send-back.
+
+**One retry owner per project.** A project's `rerun_transient_ci` (true or false, true when unset) is split off in `config/packages/ai.php` and validated per project by `Infrastructure\TransientCiRerunConfiguration::ownersOf()` under a fixed key, as `heads_in_flight` is; any other value stops the boot.
+
+The parameter `intakt.lanes.rerun_transient_ci` (`Contract\LanesServices::RERUN_TRANSIENT_CI`) maps each project to it. Where another controller already reruns the project's CI it is `false`, and `RetryTransientCi` answers `GoesBack` before it classifies, locks, claims or asks anything, because two one-rerun policies on one pull request ask the forge twice in either order.
+
+The head then goes back as red CI; a rerun the other controller started reads as `Pending` and waits like any pending head. Tests: `TransientCiRerunConfigurationTest`, `ProjectTiersTest`, and the `testWithIntaktsRerunsOff*` cases of `RedCiSendBackTest` (both orders, a non-transient failure, a second failure, no excerpt, a held head).
+
+Before it classifies, `UseCase\LookAtQueuedHead\RetryTransientCi` takes a Symfony lock keyed by a hash of the head's project, change and commit, without waiting: a look that finds it held is `Undecided`, also when its own excerpt could not be read. Under the lock it reads the head's row of `review_lane_ci_rerun` (`Infrastructure\CiReruns`, entity `Domain\CiRerun`, keyed by project, change and commit so it outlives the queue entry):
+
+- No row: a failure `TransientCiFailure::of()` does not name `GoesBack`. For a match, unless `ReviewLaneHeads::isLatestLook()` still holds (a later look may have found the head green or running), it is `Undecided`. Otherwise it inserts the claim (a second insert is refused by the key), then calls the Forge contract `FailedJobReruns::rerunFailedJobsOf()` for the failed run.
+- A refused or unanswered request is logged and `GoesBack`. A confirmed one sets `requested_at` and restarts `pending_since` (`ReviewLaneHeads::restartPending()`) in one transaction (`CiReruns::recordRequested()`), so admission by age counts from the rerun, and `Waits`. A worker that stops between the two writes leaves neither, so the claim stays unconfirmed and the next look sends the head back.
+- A row: `CiRerun::awaits()` is true only when the rerun was confirmed and every failed run is one it asked for, at the same attempt, with or without an excerpt. Then the read is late and the head `Waits`; any other failure is the second one and `GoesBack`.
+
+`LookAtQueuedHead` reads a waiting head back (`ReviewLaneHeads::current()`) and returns it as `Pending`; when that row is gone (a push replaced the entry during the request) the look stays `Failed`. A late read of the attempt already rerun keeps the row's `pending_since` from the rerun, so admission sets its look-again time like any pending head. The watcher's own read meanwhile records red CI on the head as before and keeps it queued, so its next read finds the rerun.
+
+Tests: `tests/Core/Lanes/Domain/TransientCiFailureTest.php` (each recorded log under `tests/Core/Lanes/Domain/recorded-ci/`, and single lines: a refused connection, a registry name in a path, a byte count, an assertion diagnostic, a summary behind `##[error]`). In `RedCiSendBackTest`, among the rerun cases: a look with no excerpt while another look asks for the rerun, a late read without an excerpt, and a restarted wait that could not be written.
+
+`tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (SQLite, `persistence` group) covers the rerun: one rerun per recorded signature and the head waits, a second failure or a re-queued head goes back with no second rerun, a late read waits, findings and cancelled heads go back at once, a refused rerun goes back, a new commit gets its own rerun, and an aged head waits afresh.
+
+It also covers the races and exclusions: a newer look prevents the rerun, a look during the request neither asks again nor sends the head back, a replaced entry is not reported `Pending`, mixed causes go back at once, and a held head gets neither a rerun nor a send-back until the blocker closes.
 
 ### Holding red heads for an open blocker
 
