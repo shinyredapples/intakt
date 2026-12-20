@@ -14,7 +14,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class MissingFileOrTestClaim
 {
     private const string FILE_NOUNS = 'file|path';
-    private const string TEST_NOUNS = 'test|tests|test class|test method|test case|test file';
+    // No `test file`, because a declared test class says nothing about the file the reviewer names.
+    private const string TEST_NOUNS = 'test|tests|test class|test method|test case';
     private const string ABSENT = 'does not exist|doesn\'t exist|is missing|is absent|is not present|cannot be found|is not found|is nowhere to be found';
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?\s*[.!]?\s*$';
 

@@ -65,6 +65,43 @@ final class DeclaredTestsTest extends TestCase
         );
     }
 
+    public function testAGlobalTargetMatchesOnlyAGlobalTestClass(): void
+    {
+        $this->write('tests/CartTest.php', self::CART_TEST);
+
+        self::assertSame(
+            [DeclarationSearch::NotFound, DeclarationSearch::NotFound],
+            [$this->search('\CartTest'), $this->search('\CartTest::testSaves')],
+        );
+
+        $this->write('tests/Global/CartTest.php', str_replace("namespace Shop\\Tests;\n\n", '', self::CART_TEST));
+
+        self::assertSame(
+            [DeclarationSearch::Declared, DeclarationSearch::Declared, DeclarationSearch::Declared],
+            [$this->search('\CartTest'), $this->search('\CartTest::testSaves()'), $this->search('\Shop\Tests\CartTest::testSaves')],
+        );
+    }
+
+    public function testANonPublicOrAbstractTestNamedMethodProvesNoTest(): void
+    {
+        $this->write('tests/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nabstract class CartTest\n{\n    private function testData(): void\n    {\n    }\n\n    protected static function testFixture(): void\n    {\n    }\n\n    abstract public function testShape(): void;\n\n    #[Test]\n    final public static function testSaves(): void\n    {\n    }\n}\n");
+
+        self::assertSame(
+            [DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Uncertain, DeclarationSearch::Declared],
+            [$this->search('CartTest::testData'), $this->search('CartTest::testFixture'), $this->search('CartTest::testShape'), $this->search('CartTest::testSaves')],
+        );
+    }
+
+    public function testATestNamedMethodOfAnInterfaceOrTraitProvesNoTest(): void
+    {
+        $this->write('tests/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\ninterface CartTest\n{\n    public function testSaves(): void;\n}\n\ntrait OrderTest\n{\n    public function testRefunds(): void\n    {\n    }\n}\n");
+
+        self::assertSame(
+            [DeclarationSearch::NotFound, DeclarationSearch::NotFound],
+            [$this->search('CartTest::testSaves'), $this->search('OrderTest::testRefunds')],
+        );
+    }
+
     public function testATestDeclaredTwiceProvesNothing(): void
     {
         $this->write('tests/CartTest.php', self::CART_TEST);

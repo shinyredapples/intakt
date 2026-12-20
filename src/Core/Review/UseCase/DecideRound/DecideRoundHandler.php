@@ -123,6 +123,14 @@ final readonly class DecideRoundHandler
         return DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the head declares the %s `%s` that the finding says is missing', '' === $sought->kind ? 'name' : $sought->kind, $name)));
     }
 
+    // Null for any text that is more than the reviewer's own claim that the name is absent: a quoted error or diagnostic, a text that also says the name exists, or a missing call ("`Thing::guard()` is missing, so any user may save"), because a declaration disproves only that the name is undeclared.
+    private function claimOf(Finding $finding): ?SoughtName
+    {
+        $claim = MissingNameClaim::of($finding);
+
+        return $claim instanceof MissingNameClaim ? SoughtName::of($claim) : null;
+    }
+
     // Null unless the head holds the file or declares the test for certain, because an unsafe path, a link, an ambiguous declaration or a gone checkout proves nothing; the claim then stays for the verdict step, quote check skipped. Redacted like a name, because the target comes from the reviewer's text.
     private function refutedByTargetOf(ReviewRound $round, Finding $finding): ?DroppedFinding
     {
@@ -133,14 +141,6 @@ final readonly class DecideRoundHandler
         }
 
         return DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the head %s `%s` that the finding says is missing', SearchTargetKind::File === $claim->kind ? 'contains the file' : 'declares the test', $claim->target)));
-    }
-
-    // Null for any text that is more than the reviewer's own claim that the name is absent: a quoted error or diagnostic, a text that also says the name exists, or a missing call ("`Thing::guard()` is missing, so any user may save"), because a declaration disproves only that the name is undeclared.
-    private function claimOf(Finding $finding): ?SoughtName
-    {
-        $claim = MissingNameClaim::of($finding);
-
-        return $claim instanceof MissingNameClaim ? SoughtName::of($claim) : null;
     }
 
     /**

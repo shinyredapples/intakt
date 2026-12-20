@@ -55,6 +55,8 @@ final class MissingFileOrTestClaimTest extends TestCase
         yield 'another letter case' => [SearchTargetKind::File, 'The file `src/cart.php` does not exist.', 'src/Cart.php'];
         yield 'a prefix of the target' => [SearchTargetKind::File, 'The file `src/Cart.phpx` does not exist.', 'src/Cart.php'];
         yield 'a question' => [SearchTargetKind::Test, 'Is the test `CartTest` missing?', 'CartTest'];
+        yield 'a missing test file' => [SearchTargetKind::Test, 'The test file CartTest is missing.', 'CartTest'];
+        yield 'a missing file named after the test' => [SearchTargetKind::Test, '`CartTest` test file does not exist.', 'CartTest'];
     }
 
     #[DataProvider('claimsAnExistingTargetCannotRefute')]

@@ -48,6 +48,29 @@ final readonly class DeclaredNames
      */
     public static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
     {
+        $sources = self::sourcesMentioning($checkout, $candidates);
+
+        if (null === $sources) {
+            return null;
+        }
+
+        $found = [];
+
+        foreach ($sources as $source) {
+            array_push($found, ...PhpDeclarations::in($source)->all());
+        }
+
+        return $found;
+    }
+
+    // Null on the same unreadable directory or file as above.
+    /**
+     * @param list<string> $candidates
+     *
+     * @return list<string>|null
+     */
+    public static function sourcesMentioning(Checkout $checkout, array $candidates): ?array
+    {
         $fileNames = CheckoutFileNames::in($checkout->root());
 
         if (!$fileNames instanceof CheckoutFileNames) {
@@ -64,7 +87,7 @@ final readonly class DeclaredNames
             }
 
             if (self::mentionsAny($source, $candidates)) {
-                array_push($found, ...PhpDeclarations::in($source)->all());
+                $found[] = $source;
             }
         }
 
