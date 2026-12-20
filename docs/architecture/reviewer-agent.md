@@ -66,6 +66,8 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   A briefing with both settled findings and notes is two messages, so it gives one such fence per message.
 
+- **Scoped re-review (#5319):** when `ReviewBrief::$since` holds the reviewer's own earlier review (see [A scoped re-review](review-flow.md#a-scoped-re-review)), the diff message is led "The delta since your last review:" (the docs lane: "The docs part of the delta since your last review:"), and a user message right after it gives the fixed `ReviewerPrompt::RE_REVIEW_INTRO` and a block fenced as `UntrustedSource::EarlierVerdict`: the reviewed head, the decision and each finding's list entry. Both lanes get it; a brief shown the whole diff has none. Tests: `ReviewerPromptReReviewTest`.
+
   The optional `escalations` and `check` of a `ReviewBrief` are fenced too: `UntrustedSource::EscalationVerdicts` for the escalation verdicts and `UntrustedSource::CheckResult` for the check result (see Escalation verdicts and Check result above).
 - **Prompt assembly (#2518):** every prompt of the Review module is put together by `Contract/PromptAssembly`, the one class that creates Symfony AI messages: `system(instructions)` and `systemWithRole(instructions, ReviewerConversation)` give the system message, `user(lead, FencedText)` a user message of the lead, a blank line and the rendered fence, and `notice(text)` a user message of Intakt's own text alone (`NAME_FINDINGS_OR_APPROVE`, and `READ_BEFORE_APPROVING` on the retry after an unread `claude_code` approval).
 
