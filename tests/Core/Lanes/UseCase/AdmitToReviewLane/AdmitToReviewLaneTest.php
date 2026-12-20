@@ -65,6 +65,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\ScriptedBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
@@ -1116,7 +1117,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), null === $this->blocker ? NoBlockerDetection::create() : ScriptedBlockerDetection::confirming($this->blocker));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), null === $this->blocker ? NoBlockerDetection::create() : ScriptedBlockerDetection::confirming($this->blocker), NoMainConflicts::create($this->heads()));
     }
 
     private function cycles(): ReviewCycles

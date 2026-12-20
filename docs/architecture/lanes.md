@@ -12,7 +12,7 @@ Every slot write, its task's move and its charge to the `build_start` ledger sha
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
 
-The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
+The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing, and a head that conflicts with main leaves it before any CI read, back to the builder or with one notice. The watcher queues each pushed head.
 
 An admission step chooses heads under one lane lock (a confirmed blocker first, then finished CI, then a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer.
 
@@ -560,7 +560,7 @@ So the listing never locks an open change's entry, which a round start deletes b
 
 A failed delete is logged as an error and rethrown, so the listing's record rolls back and the next tick removes the entries again.
 
-**A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
+**A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` first asks whether the head conflicts with main ([A head that conflicts with main](#a-head-that-conflicts-with-main)). A conflicting head is `Conflicting` and reads no CI. Any other head has its CI read through the Forge contract `HeadChecks::ciStateOf()`, folded with `Domain\HeadLook::of()`.
 
 The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go; a queued or unfinished run is `Pending`; else `Finished`.
 
@@ -620,7 +620,7 @@ Both outcomes pass the look's number, so a red look that started earlier and wri
 
 **Which heads to take.** `Domain\ReviewAdmission::take(heads, now, freeSlots)` gets each queued head with its latest look (`Domain\LookedHead`) and returns at most `freeSlots` heads, writing nothing. It takes the `Finished` heads first, oldest `ci_finished_at` first (one without the mark counts as finished at `now`).
 
-Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns` and `Unread` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
+Free slots left over go to `Pending` heads whose `pending_since` is at least 30 minutes before `now`, oldest first, so a slow pipeline is not starved. `Failed`, `NoRuns`, `Unread` and `Conflicting` heads are never taken, whatever their times: a red head keeps an earlier `pending_since`, and a head with no CI run never ages in: it takes the [missed CI start](#a-missed-ci-start) path instead.
 
 **Blockers first.** Built in issue #4883 (part 2 of #4880). Among the heads it would take, `take()` moves those whose `LookedHead::$blocker` is set to the front with a stable sort, so each group keeps the order above. The mark only orders: a blocker is taken only when finished or aged, within the free slots, and the cycle limit and the guarded choice below apply to it as to any head. The backups are ordered the same way.
 
@@ -794,6 +794,37 @@ A later look that started during the count read (a rerun found green or running)
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+
+### A head that conflicts with main
+
+Built in issue #5323 (part 1 of #4421). A forge runs no pull request workflow on a pull request that conflicts with main, so waiting for that CI would hold the head for nothing. `LookAtQueuedHead` therefore hands each head, after `startLook()` and before any CI read, to `UseCase\LookAtQueuedHead\TakeConflictPath`.
+
+The step asks the Forge contract `HeadConflicts::conflictsAtHead()` about the exact queued head ([Forge contract](forge-contract.md)). A failed read (`ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `ChangeIdEmpty`), GitHub's `mergeable` still `null` included, is logged as a warning and counts as no conflict, so the CI read decides as before.
+
+A pull request into another branch than the project's default branch never counts as conflicting, because GitHub's `mergeable` speaks of the pull request's own base and says nothing about main; its CI decides.
+
+A conflicting head is `Conflicting`, reads no CI and is never admitted, so the turn goes on with the other due heads and admits them as usual. A look without a number writes nothing. Otherwise the Build contract `IssueOfChange::issueOf()` picks the route:
+
+- A pull request a build of this install opened goes back to the builder for a merge of main (route `merge_main`). The work source already ranks its task as a merge of main ([Work intake](work-intake.md)).
+- Any other pull request gets one notice. `ConflictingFiles` reads main's head from `ProjectForgeBranches` and lists, through `ChangedFilesBetween`, the files both sides changed since they parted: the forge names no conflicting file, and a conflict lies only in a file both changed.
+
+The notice goes out through `GitHubForge/Contract/TaskComments::postOnce()` under the key `main-conflict-<head>`, so a retry never posts it twice. It names each file in a code span, with backticks and line breaks replaced.
+
+The notice stays within 60,000 characters, below GitHub's comment limit of 65,536: files beyond that are counted in a last line (`and <n> more, which this comment has no room for`), and the ledger row keeps every file. A file list the forge cannot give whole, or a post that fails, leaves the head queued and due, and the next turn tries again.
+
+Right before the post the step checks again: `ReviewLaneHeads::isLatestLook(entry, look)` must still match the row `sendBack()` would remove, `conflictsAtHead()` must still report a conflict at the same head, and `ConflictingFiles::isMainStillAt()` must find main at the commit the files were compared against (`ComparedFiles::$main`). A push to the pull request or to main during the comparison fails one of them, so the look posts nothing and leaves the queue alone: the entry stays due and a later look compares again.
+
+Then, in one transaction (`atomically()`), `ReviewLaneHeads::sendBack(entry, look)` removes the row (same id, same look count, not handed over) and the step appends `head_conflicts_with_main` (project, change, head, `route`, and `files` for a notice; [Ledger](ledger.md)). A head whose row the ledger already holds for that project, change and head appends nothing again, so a head the watcher queues again records its conflict once. A refused append rolls the removal back.
+
+Nothing reads `head_conflicts_with_main` yet. The registry-file merge, the Maintainer route and the dependency-bot wait of the [design](../design/05-architecture/08-merge.md#waiting-for-ci) are not built.
+
+Tests: `tests/Core/Lanes/UseCase/AdmitToReviewLane/ConflictPathTest.php`, on SQLite, with recorded GitHub runs, scripted forge answers and a controlled clock. A conflicting head due before a head that merges reads no CI and leaves the queue with its `merge_main` row, while the second head is admitted in the same turn.
+
+A notice over the limit lists what fits and counts the rest, and a push during the comparison, in the queue or on the forge, stops the post. `GitHubPullRequestBranchesTest` covers a pull request into another branch.
+
+Also there: a pull request no build opened gets one notice naming only the files both sides changed (a name holding backticks included); the same head queued again posts and records nothing more; a failed conflict read falls through to the CI read; a refused post or a cut-off file list leaves the head queued and due; a refused record leaves it queued, and the next turn records it once.
+
+`tests/Plugin/GitHubForge/GitHubPullRequestBranchesTest.php` covers the GitHub read: `mergeable` false is a conflict of that exact head, true is none, another head or a `null` answer fails the read, and a pull request of another repository is `ChangeNotFound` with nothing sent.
 
 ### A missed CI start
 

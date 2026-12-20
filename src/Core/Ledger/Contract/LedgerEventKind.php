@@ -89,6 +89,7 @@ enum LedgerEventKind: string
     case CiStartHandedOver = 'ci_start_handed_over';
     case ReviewCyclesHandedOver = 'review_cycles_handed_over';
     case RedCiSentBack = 'red_ci_sent_back';
+    case HeadConflictsWithMain = 'head_conflicts_with_main';
     case HeadReopened = 'head_reopened';
     case OwnerFindingsPublished = 'owner_findings_published';
     case OwnerApprovedHead = 'owner_approved_head';
