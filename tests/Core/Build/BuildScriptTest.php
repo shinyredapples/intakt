@@ -114,6 +114,55 @@ final class BuildScriptTest extends TestCase
         self::assertSame('2', $this->history->inMirror('rev-list', '--count', 'fetched', '--not', 'main'));
     }
 
+    public function testTheSessionMeasuresAChangeOf120000CharactersAtTheTargetAndOneOf120001AboveIt(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            awk 'BEGIN { while (n++ < 120000) printf "a"; print "" }' > src.php
+            sh "$PRECHECK" size 120000 > "$RECORD/at"
+            echo "exit $?" >> "$RECORD/at"
+            git add src.php
+            git commit --quiet -m 'feat: build the task'
+            printf 'b' > more.php
+            sh "$PRECHECK" size 120000 > "$RECORD/above"
+            echo "exit $?" >> "$RECORD/above"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("review size: 120000 characters against main (code 120000, prose 0), at or below the target of 120000\nexit 0\n", (string) file_get_contents($this->history->folder.'/at'));
+        self::assertSame("review size: 120001 characters against main (code 120001, prose 0), above the target of 120000\nexit 1\n", (string) file_get_contents($this->history->folder.'/above'));
+    }
+
+    public function testAReworkSessionMeasuresItsEarlierCommitsAgainstTheBuildClonesMainWhateverItsName(): void
+    {
+        $this->history->commitFile('earlier.php', "earlier\n", 'feat: an earlier build');
+        $this->history->startBranch('trunk', 'main');
+        $main = $this->history->commitFile('main.php', str_repeat('m', 500)."\n", 'feat: main moves on');
+        $this->history->checkout('task');
+        new Process(['git', 'branch', '--quiet', '-D', 'main'], $this->history->work, $this->environment())->mustRun();
+        $this->givenTheCli(<<<'SH'
+            printf '%s\n' "$INTAKT_BUILD_MAIN" > "$RECORD/main"
+            sh "$PRECHECK" size 120000 > "$RECORD/size"
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame("{$main}\n", (string) file_get_contents($this->history->folder.'/main'));
+        self::assertSame("review size: 7 characters against main (code 7, prose 0), at or below the target of 120000\n", (string) file_get_contents($this->history->folder.'/size'));
+    }
+
+    public function testASessionWhoseBuildCloneHoldsMoreThanOneOtherBranchGetsNoMainToMeasureAgainst(): void
+    {
+        $this->history->startBranch('other', 'main');
+        $this->history->checkout('task');
+        $this->givenTheCli('sh "$PRECHECK" size 120000 > "$RECORD/size"');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame("review size: main's commit is not set, so nothing was measured\n", (string) file_get_contents($this->history->folder.'/size'));
+    }
+
     public function testTheCliGetsThePromptOnItsInputAndTheModelToRun(): void
     {
         $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"; cat > "$RECORD/input"');

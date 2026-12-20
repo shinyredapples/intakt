@@ -4,7 +4,72 @@
 # Prints one line per refusal and exits with 1, or prints "precheck clean" and exits with 0; exits with 2 when it cannot check.
 # Every line is fixed text, the reason the orchestrator would give (PrecheckScriptTest pins each to its case), and nothing read from the clone, because the output goes back to the model.
 # Advice only: the orchestrator's hand-back check reads the bundle itself and decides, so nothing reads this script's result.
+# With "size <target characters>" it measures the change instead (see review_size below), also before a commit or PR.md exists.
 set -u
+
+# The review size of everything the checkout holds against main, so the builder sees while it works whether its change stays within the size target.
+# From the commit where the branch left main (INTAKT_BUILD_MAIN, main's commit before the session), so a rework counts its earlier builds and never a later main.
+# Staged, unstaged and new files count, read through an index of its own, so the checkout's index and files stay as they are.
+# Prose (.md and .txt files anywhere) counts the characters of its changed words, every other file the characters of its changed lines, as docs/design/05-architecture/07-reviews.md measures a head.
+# Prints one line of fixed text and numbers and exits with 0 at or below the target, with 1 above it, and with 2 when it cannot measure.
+review_size() {
+    target="${1:-}"
+    case "$target" in
+        '' | *[!0-9]* | 0*) echo 'review size: the target is not a positive whole number of characters, so nothing was measured'; exit 2 ;;
+    esac
+    if [ -z "${INTAKT_BUILD_MAIN:-}" ]; then
+        echo 'review size: main'"'"'s commit is not set, so nothing was measured'
+        exit 2
+    fi
+    if ! top="$(git rev-parse --show-toplevel 2> /dev/null)" || ! cd "$top"; then
+        echo 'review size: run it inside the checkout, so nothing was measured'
+        exit 2
+    fi
+    export GIT_NO_REPLACE_OBJECTS=1
+    if ! fork="$(git merge-base "$INTAKT_BUILD_MAIN" HEAD 2> /dev/null)"; then
+        echo 'review size: the checkout shares no commit with main, so nothing was measured'
+        exit 2
+    fi
+    if ! scratch="$(mktemp -d "${TMPDIR:-/tmp}/review-size.XXXXXX")"; then
+        echo 'review size: no scratch folder could be made, so nothing was measured'
+        exit 2
+    fi
+    trap 'rm -rf "$scratch"' EXIT
+    # The word pattern is given, because a diff driver of the checkout's attributes could set another one.
+    if ! GIT_INDEX_FILE="$scratch/index" git read-tree HEAD > /dev/null 2>&1 \
+        || ! GIT_INDEX_FILE="$scratch/index" git add --all -- . > /dev/null 2>&1 \
+        || ! GIT_INDEX_FILE="$scratch/index" git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --no-relative --unified=0 "$fork" -- . ':(exclude)*.md' ':(exclude)*.txt' > "$scratch/code" 2> /dev/null \
+        || ! GIT_INDEX_FILE="$scratch/index" git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --no-relative --unified=0 --word-diff=porcelain --word-diff-regex='[^[:space:]]+' "$fork" -- '*.md' '*.txt' > "$scratch/prose" 2> /dev/null \
+        || ! code="$(changed_characters "$scratch/code")" \
+        || ! prose="$(changed_characters "$scratch/prose")"; then
+        echo 'review size: git could not read the change, so nothing was measured'
+        exit 2
+    fi
+    total=$((code + prose))
+    if [ "$total" -gt "$target" ]; then
+        echo "review size: $total characters against main (code $code, prose $prose), above the target of $target"
+        exit 1
+    fi
+    echo "review size: $total characters against main (code $code, prose $prose), at or below the target of $target"
+    exit 0
+}
+
+# The characters of the changed lines of each hunk (the words, in a word diff), without their +/- marks and line ends; the file headers before a hunk are no change.
+changed_characters() {
+    # Into a file first, so a failed awk fails the measure instead of counting nothing.
+    awk '/^diff --git /{ hunk = 0; next } /^@@/{ hunk = 1; next } hunk && /^[-+]/{ print substr($0, 2) }' "$1" > "$1.changed" || return 1
+    # Counted in a UTF-8 locale, so a character of several bytes counts once.
+    count="$(tr -d '\n' < "$1.changed" | LC_ALL=C.UTF-8 wc -m)" || return 1
+    count="$(printf '%s' "$count" | tr -d ' ')"
+    case "$count" in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    printf '%s\n' "$count"
+}
+
+if [ "${1:-}" = size ]; then
+    review_size "${2:-}"
+fi
 
 branch="${INTAKT_BUILD_BRANCH:-}"
 base="${INTAKT_BUILD_BASE:-}"

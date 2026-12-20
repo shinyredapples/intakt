@@ -35,6 +35,9 @@ final readonly class DeveloperPrompt
 
     private const string SIZE = 'Aim for a change of at most %d characters of diff against the base branch, measured as the review measures its size. The review size limit (%d characters unless the project sets another) stays the hard ceiling; the target is advice below it, and a lower project limit still applies. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues.';
 
+    // The target goes in as the measure's argument, so the number the builder is told and the number it is measured against are one.
+    private const string MEASURE = 'To see where the change stands while you work, run "sh %s size %d" in the checkout, as often as you like: it measures what the checkout holds against main, uncommitted and new files included, as the review measures a head (prose files by their changed words, other files by their changed lines), and says whether that is at or below the target or above it. It changes nothing and is advice.';
+
     private const string FIRST_BUILD = 'When the change is complete, write the pull request text to PR.md in the checkout root: a title in Conventional Commits form on the first line, a blank line, then the body.';
 
     private const string BUG_TEST_FIRST = 'This task is a bug. Its first acceptance criterion is a regression test that fails today: write that test first, run it and watch it fail for the reason the task gives under "Today", commit it on its own, and only then fix the bug, so that the same test passes on your last commit. Keep what the task lists under "Must keep working" unchanged. A head without such a test, or whose test also passes on the base, is refused before the push. A bug that no test can reproduce belongs in a task without the bug label; never decide that on your own.';
@@ -63,6 +66,7 @@ final readonly class DeveloperPrompt
         return $this->assembly->document(
             new PromptPart(self::INSTRUCTIONS),
             new PromptPart(sprintf(self::SIZE, self::TARGET_CHARACTERS, ReviewSizeLimit::DEFAULT_CHARACTERS)),
+            new PromptPart(sprintf(self::MEASURE, self::PRECHECK, self::TARGET_CHARACTERS)),
             new PromptPart('The task:', $this->cut->fenced(UntrustedSource::Task, $brief->task)),
             ...$this->decisionsOf($brief),
             ...$this->testFirstOf($brief->kind),
