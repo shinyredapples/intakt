@@ -774,6 +774,9 @@ services:
             - "127.0.0.1:7781:7781"
         group_add:
             - "999" # the group id of the docker group on the host (getent group docker)
+        security_opt:
+            - seccomp=./seccomp-probe.json
+            - systempaths=unconfined
         environment:
             INTAKT_CONTAINER_ENGINE: docker
             INTAKT_CONFIG: /app/var/data/intakt.yaml
@@ -793,6 +796,8 @@ services:
 volumes:
     intakt-data:
 ```
+
+Save `docker/seccomp-probe.json` from the release tag you run (in the repository at that tag) as `seccomp-probe.json` beside the compose file, and run `docker compose` from that folder. The two `security_opt` lines let the probe sandbox start inside this container; [Probes in Intakt's container](#probes-in-intakts-container) says why and what the host needs.
 
 Set `APP_SECRET` and `MERCURE_JWT_SECRET` (at least 32 bytes each) in the shell that runs `docker compose`: the example passes them by name, without values. If one is left unset, the start makes it once and keeps it beside the project file that `INTAKT_CONFIG` names, on the data volume.
 
@@ -961,6 +966,14 @@ The canary runs after main boots, but not when main's result was kept from an ea
 When the head's canary fails, the ledger records `probes_unavailable` with the reason, and the head is still reviewed. When the probe path itself is broken, the ledger also records the alert `probe_path_broken`: main's own canary failed, or `composer install` failed with main's `composer.json` and `composer.lock` while main's canary result is kept (`main_canary_passed` when it passed). Without one, the head runs main's canary only by taking over a claim older than 20 minutes, else only main's run raises the alert.
 
 A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts.
+
+### Probes in Intakt's container
+
+The canary and a reviewer's probes run in Intakt's own service, so when Intakt runs in Docker, that container must let the sandbox create its namespaces. Docker's defaults refuse it, so the sandbox does not start and the ledger records `probes_unavailable` with the reason.
+
+1. Save `docker/seccomp-probe.json` from the release beside your compose file.
+2. Give the service `security_opt: [seccomp=./seccomp-probe.json, systempaths=unconfined]`, as the [job containers example](#running-intakt-in-docker-with-job-containers) does. Never use `seccomp=unconfined`, `privileged` or `cap_add`.
+3. Make sure the host allows unprivileged user namespaces. On Ubuntu 23.10 and later, AppArmor blocks them until `kernel.apparmor_restrict_unprivileged_userns=0` is set, as for [self-hosted CI](self-hosted-ci.md).
 
 A Claude Code or Codex reviewer in a review job (except the Technical writer's, which gets no probe tool) can run probes of its own the same way, within that budget. It hands each probe to Intakt, which runs it in the same sandbox and gives the output back; the job's network stays limited to its AI company. A finding it proves this way shows the probe and the output Intakt recorded as its evidence.
 
@@ -3039,6 +3052,8 @@ docker compose up -d --wait
 ```
 
 No file needs editing to start: without `.env.local` the dashboard opens, and `docker compose up -d --wait` returns once the container reports healthy, which it does only when the dashboard answers and the sample is seeded. A review needs at least one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `HF_TOKEN` in `.env.local` (copy `.env.dist`; every value in it is optional), or one key or token pasted on the setup wizard's AI account step (below). When `APP_SECRET` or `MERCURE_JWT_SECRET` is empty, the first start makes a random one (64 hex characters) and keeps it in the volume, in `/app/var/data/app-secret` and `/app/var/data/mercure-jwt-secret` (mode 0600, never printed), so a restart keeps it; a value you set in `.env.local` wins and no file is written for it. A start that cannot write the file stops with `intakt: could not make or read APP_SECRET in <file>; ...`. The image is built from the `Dockerfile`, the dashboard answers on `http://localhost:7781` (on this computer only), and the data lives in the volume `intakt-data`.
+
+The demo has no container engine and no Docker socket, so it runs no boot, no probe canary and no probes in review jobs, and `compose.yaml` sets none of the [security options probes need](#probes-in-intakts-container).
 
 The first start seeds the demo, in the volume:
 

@@ -106,6 +106,10 @@ The watcher runs the probe canary through it after a boot ([Boot step](boot-step
 
 The image ships the sandbox's `unshare`, `mount` and `setpriv`, and `composer` and `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`.
 
+When Intakt itself runs in a Docker container, the sandbox starts inside that container, so its service needs two options ([Requirements](requirements.md)). Docker's default seccomp profile refuses `unshare` without `CAP_SYS_ADMIN`, so the service runs with `seccomp=` naming `docker/seccomp-probe.json`, a copy of CI's profile that allows `unshare` only with `CLONE_NEWUSER`, and `mount`. `ProbeSeccompProfileTest` keeps the two files identical.
+
+The kernel refuses the fresh `/proc` of `--mount-proc` while Docker's masked paths cover parts of the old one, so the service also gets `systempaths=unconfined`. That service already holds the Docker socket, so unmasking `/proc` gives nothing an attacker in it lacks. The host must allow unprivileged user namespaces. Without these, the sandbox does not start and the canary ends in `probes_unavailable`; nothing runs a probe without the namespaces. `ProbeServiceSecurityOptionsTest` checks the documented service and keeps the demo's `compose.yaml` free of them.
+
 Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
 
 - output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged, and an export that keeps files the commit marks `export-ignore` or `export-subst`;
