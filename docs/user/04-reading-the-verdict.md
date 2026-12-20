@@ -59,7 +59,7 @@ Reviewers sometimes report a problem in code that does not exist. Before the owl
 
 A dropped finding still shows, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-A finding that only says a PHP name does not exist skips that check: if the head's code surely declares the name, the card reads **Refuted by the head's code** and it no longer counts.
+A finding that only says a PHP name does not exist skips that check: if the head's code surely declares the name, the card reads **Refuted by the head's code** and it no longer counts. The same holds for a finding that only says a file or a test is missing: if the head holds a regular file at that exact path, or declares a test of that name, the card reads **Refuted by the head's code**. A file or test that is really missing, or one the check cannot be sure about (a folder, a link, a name declared twice), still counts.
 
 ## What the owl may drop, and what it may not
 

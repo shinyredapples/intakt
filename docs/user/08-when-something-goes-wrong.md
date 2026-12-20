@@ -81,7 +81,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 ## A finding you expected is not on the list
 
 - **What you see:** a problem a reviewer mentioned is not under To fix.
-- **Why:** it quoted code outside the change, called a declared PHP name missing, or the owl deferred or rejected a P3.
+- **Why:** it quoted code outside the change, called a declared PHP name, an existing file or a declared test missing, or the owl deferred or rejected a P3.
 - **What to do:** look for its card: **Quote not found in the code**, **Refuted by the head's code** or **Dropped**.
 
 ## Your agent cannot start a review
