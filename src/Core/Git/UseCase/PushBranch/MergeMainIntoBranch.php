@@ -103,10 +103,10 @@ final readonly class MergeMainIntoBranch implements MainMerge
     private function fetchTheReadCommits(BranchGit $git, #[SensitiveParameter] string $remote, BranchMerge $merge): void
     {
         $repository = $this->mirrorOf($merge->project);
-        $this->refuseMovedTips($git, $repository, $remote, $merge);
+        $this->refuseMovedTips($git, $remote, $merge);
         $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$merge->branch, self::BRANCHES.$merge->mainBranch]);
         // Again after the fetch, because a branch or main that moved forward during it still brings the read commit along, so the commit being in the mirror does not show that the tip stayed.
-        $this->refuseMovedTips($git, $repository, $remote, $merge);
+        $this->refuseMovedTips($git, $remote, $merge);
 
         foreach ([$merge->head, $merge->main] as $commit) {
             if ($commit !== $git->lines($repository, ['rev-parse', '--verify', '--end-of-options', $commit.'^{commit}'])) {
@@ -116,8 +116,9 @@ final readonly class MergeMainIntoBranch implements MainMerge
     }
 
     // Compared with the forge's answer, because a branch or main that moved since the re-read must not be merged.
-    private function refuseMovedTips(BranchGit $git, string $repository, #[SensitiveParameter] string $remote, BranchMerge $merge): void
+    private function refuseMovedTips(BranchGit $git, #[SensitiveParameter] string $remote, BranchMerge $merge): void
     {
+        $repository = $this->mirrorOf($merge->project);
         if ($git->remoteTip($repository, $remote, $merge->branch) !== $merge->head) {
             throw BranchNotPushed::because(sprintf('the remote branch %s is not at the head the landing read', $merge->branch));
         }

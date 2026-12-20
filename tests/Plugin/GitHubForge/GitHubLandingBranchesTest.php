@@ -139,24 +139,6 @@ final class GitHubLandingBranchesTest extends TestCase
         };
     }
 
-    private function assertHandedTheProjectsAddressAndToken(): void
-    {
-        self::assertCount(1, $this->handed);
-        [$remote, $credential] = $this->handed[0];
-        self::assertSame('https://github.com/acme/widgets.git', $remote);
-        self::assertSame('Authorization: Basic '.base64_encode('x-access-token:'.self::TOKEN), $credential?->authorizationHeader());
-    }
-
-    private function merge(string $project): BranchMerge
-    {
-        return new BranchMerge($project, 'intakt/7-task', self::HEAD, 'main', self::MAIN);
-    }
-
-    private function prepared(string $project): PreparedMerge
-    {
-        return new PreparedMerge($project, 'intakt/7-task', self::HEAD, self::MERGED);
-    }
-
     // No call of the REST API is answered, because the merge reaches GitHub through git alone; only the installation's token is minted and read back.
     private function branches(MainMerge $merges): GitHubLandingBranches
     {
@@ -170,5 +152,23 @@ final class GitHubLandingBranchesTest extends TestCase
         $calls = new GitHubBranchCalls(new GitHubCalls(new MockHttpClient([], 'https://api.github.com'), $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks());
 
         return new GitHubLandingBranches(new WatchedRepositories(['alpha' => ['github' => 'acme/widgets'], 'local' => []]), $calls, $merges);
+    }
+
+    private function merge(string $project): BranchMerge
+    {
+        return new BranchMerge($project, 'intakt/7-task', self::HEAD, 'main', self::MAIN);
+    }
+
+    private function assertHandedTheProjectsAddressAndToken(): void
+    {
+        self::assertCount(1, $this->handed);
+        [$remote, $credential] = $this->handed[0];
+        self::assertSame('https://github.com/acme/widgets.git', $remote);
+        self::assertSame('Authorization: Basic '.base64_encode('x-access-token:'.self::TOKEN), $credential?->authorizationHeader());
+    }
+
+    private function prepared(string $project): PreparedMerge
+    {
+        return new PreparedMerge($project, 'intakt/7-task', self::HEAD, self::MERGED);
     }
 }
