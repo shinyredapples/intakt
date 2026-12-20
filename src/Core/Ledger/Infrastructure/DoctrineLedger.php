@@ -16,6 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Exception\EntityManagerClosed;
 use Doctrine\ORM\Query\ResultSetMappingBuilder;
 use Doctrine\ORM\QueryBuilder;
+use Doctrine\ORM\UnitOfWork;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -33,6 +34,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
+use Throwable;
 
 // The ledger owns the default entity manager: append flushes every pending change in it and a failed append's reset discards them, so a second entity needs its own manager or a flush of only the ledger record.
 #[AsAlias(Ledger::class)]
@@ -111,10 +113,7 @@ final readonly class DoctrineLedger implements Ledger
             $query->andWhere('event.position > (SELECT bound.position FROM '.EventRecord::class.' bound WHERE bound.id = :after)')->setParameter('after', $after, UuidType::NAME);
         }
 
-        /** @var list<EventRecord> $records */
-        $records = $query->getQuery()->getResult();
-
-        return $this->eventsOf($this->released($records));
+        return $this->eventsOf($this->loaded(static fn (): mixed => $query->getQuery()->getResult()));
     }
 
     // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).
@@ -136,11 +135,10 @@ final readonly class DoctrineLedger implements Ledger
             .' AND '.$this->sameBytes('event.kind', ':kind', $platform).' AND '.$this->sameBytes('event.subject', ':subject', $platform)
             .' ORDER BY event.position DESC';
 
-        $record = $manager->createNativeQuery($platform->modifyLimitQuery($sql, 1), $mapping)
-            ->setParameters(['kind' => $kind->value, 'subject' => $subject])
-            ->getOneOrNullResult();
+        $query = $manager->createNativeQuery($platform->modifyLimitQuery($sql, 1), $mapping)
+            ->setParameters(['kind' => $kind->value, 'subject' => $subject]);
 
-        return $record instanceof EventRecord ? $this->eventOf($this->released([$record])[0]) : null;
+        return $this->newestOf($this->loaded(static fn (): mixed => $query->getOneOrNullResult()));
     }
 
     // An equality on the kind, because with an IN list the database sorts every matching row before the limit, while the kind and position index lets the query stop at its first row.
@@ -148,15 +146,14 @@ final readonly class DoctrineLedger implements Ledger
     {
         $manager = $this->registry->getManager();
         assert($manager instanceof EntityManagerInterface);
-        $record = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+        $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
             ->where('event.kind = :kind')
             ->setParameter('kind', $kind->value)
             ->orderBy('event.position', 'DESC')
             ->setMaxResults(1)
-            ->getQuery()
-            ->getOneOrNullResult();
+            ->getQuery();
 
-        return $record instanceof EventRecord ? $this->eventOf($this->released([$record])[0]) : null;
+        return $this->newestOf($this->loaded(static fn (): mixed => $query->getOneOrNullResult()));
     }
 
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
@@ -210,10 +207,7 @@ final readonly class DoctrineLedger implements Ledger
             $query->where($branch('bound', 'event.subject IS NULL').' OR '.$branch('subjectBound', 'event.subject IN (:subjects)'))->setParameter('subjects', $about);
         }
 
-        /** @var list<EventRecord> $found */
-        $found = $query->getQuery()->getResult();
-
-        return $this->released($found);
+        return $this->loaded(static fn (): mixed => $query->getQuery()->getResult());
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.
@@ -224,10 +218,9 @@ final readonly class DoctrineLedger implements Ledger
     {
         $records = [];
         foreach (array_chunk([...$texts], self::TEXTS_PER_QUERY) as $chunk) {
-            /** @var list<EventRecord> $found */
-            $found = $narrowed($this->queryMentioningAnyOf($chunk))->getQuery()->getResult();
+            $query = $narrowed($this->queryMentioningAnyOf($chunk))->getQuery();
 
-            foreach ($this->released($found) as $record) {
+            foreach ($this->loaded(static fn (): mixed => $query->getResult()) as $record) {
                 $records[$record->position] = $record;
             }
         }
@@ -270,7 +263,17 @@ final readonly class DoctrineLedger implements Ledger
      */
     private function recordsOf(array $criteria): array
     {
-        return $this->released($this->registry->getManager()->getRepository(EventRecord::class)->findBy($criteria, ['position' => 'ASC']));
+        $repository = $this->registry->getManager()->getRepository(EventRecord::class);
+
+        return $this->loaded(static fn (): mixed => $repository->findBy($criteria, ['position' => 'ASC']));
+    }
+
+    /**
+     * @param list<EventRecord> $records
+     */
+    private function newestOf(array $records): ?RecordedEvent
+    {
+        return [] === $records ? null : $this->eventOf($records[0]);
     }
 
     /**
@@ -310,6 +313,51 @@ final readonly class DoctrineLedger implements Ledger
         return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now, $event->subject);
     }
 
+    // A read that fails while hydrating may already have put earlier rows in the identity map, so those are released before the failure goes on; records managed before the read stay as they were.
+    /**
+     * @param Closure(): mixed $read returns a list of records, one record or null
+     *
+     * @return list<EventRecord>
+     */
+    private function loaded(Closure $read): array
+    {
+        $unitOfWork = $this->manager()->getUnitOfWork();
+        $before = $this->managedRecords($unitOfWork);
+
+        try {
+            $found = $read();
+        } catch (Throwable $failure) {
+            $this->released(array_diff_key($this->managedRecords($unitOfWork), $before));
+
+            throw $failure;
+        }
+
+        return $this->released(array_filter(is_array($found) ? $found : [$found], static fn (mixed $record): bool => $record instanceof EventRecord));
+    }
+
+    /**
+     * @return array<int, EventRecord>
+     */
+    private function managedRecords(UnitOfWork $unitOfWork): array
+    {
+        $records = [];
+        foreach ($unitOfWork->getIdentityMap()[EventRecord::class] ?? [] as $record) {
+            if ($record instanceof EventRecord) {
+                $records[spl_object_id($record)] = $record;
+            }
+        }
+
+        return $records;
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+
+        return $manager;
+    }
+
     // The position is the record's identity, and a rolled-back transaction or savepoint frees it for SQLite to give the next row, so a record left in the identity map would collide with that row's flush. One with a scheduled update or removal stays, so the next flush still refuses it.
     /**
      * @param array<EventRecord> $records
@@ -318,8 +366,7 @@ final readonly class DoctrineLedger implements Ledger
      */
     private function released(array $records): array
     {
-        $manager = $this->registry->getManager();
-        assert($manager instanceof EntityManagerInterface);
+        $manager = $this->manager();
         $unitOfWork = $manager->getUnitOfWork();
 
         foreach ($records as $record) {

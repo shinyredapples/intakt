@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ledger;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
@@ -12,6 +13,7 @@ use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Types\Exception\InvalidFormat;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -283,6 +285,46 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->connection->commit();
 
         $this->assertOnlyStored($second);
+    }
+
+    public function testAReadByKindThatFailsOnALaterRowLeavesNoStaleRecordForTheNextAppend(): void
+    {
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        $this->storeRowWithAnUnreadableTime();
+        $this->assertReadFailsOnTheTime(fn (): RecordedEvents => $this->ledger->readOfKind(LedgerEventKind::OwnerAsked));
+        $this->connection->rollBack();
+
+        $second = $this->appendPayload(self::SECOND);
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAMentionReadThatFailsOnALaterRowLeavesNoStaleRecordForTheNextAppend(): void
+    {
+        $this->connection->beginTransaction();
+        $this->connection->beginTransaction();
+        $this->appendPayload(self::FIRST);
+        $this->storeRowWithAnUnreadableTime();
+        $this->assertReadFailsOnTheTime(fn (): RecordedEvents => $this->ledger->readMentioning(new Mentions('"n"')));
+        $this->connection->rollBack();
+
+        $second = $this->appendPayload(self::SECOND);
+        $this->connection->commit();
+
+        $this->assertOnlyStored($second);
+    }
+
+    public function testAReadThatFailsKeepsARecordScheduledForUpdateSoTheFlushStillRefusesIt(): void
+    {
+        $record = $this->recordStoredPastTheLedger();
+        $this->manager->getUnitOfWork()->scheduleForUpdate($record);
+        $this->storeRowWithAnUnreadableTime();
+        $this->assertReadFailsOnTheTime(fn (): RecordedEvents => $this->ledger->readInOrder());
+
+        $this->expectException(LedgerEventsAreAppendOnly::class);
+
+        $this->manager->flush();
     }
 
     public function testAReadKeepsARecordScheduledForRemovalSoTheFlushStillRefusesIt(): void
@@ -615,6 +657,28 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->manager->flush();
 
         return $record;
+    }
+
+    // Stored past the ledger, because only a row written outside it can carry a time the column type cannot read.
+    private function storeRowWithAnUnreadableTime(): void
+    {
+        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::OwnerAsked->value, 'payload' => '{"n":"broken"}', 'recorded_at' => 'not a time'], ['id' => UuidType::NAME]);
+    }
+
+    /**
+     * @param Closure(): RecordedEvents $read
+     */
+    private function assertReadFailsOnTheTime(Closure $read): void
+    {
+        $thrown = null;
+
+        try {
+            $read();
+        } catch (InvalidFormat $failure) {
+            $thrown = $failure;
+        }
+
+        self::assertInstanceOf(InvalidFormat::class, $thrown);
     }
 
     private function appendPayload(string $payload): Uuid
