@@ -224,6 +224,10 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'a reference in parentheses in the query of another address' => ['fix: see https://example.com/?token=(private/repo@deadbeef)'];
         yield 'a quote marker inside a comment block' => ["fix: round half up\n\n<!--\n> symfony/ai#12\n-->"];
         yield 'a deeper quote marker inside a quoted comment block' => ["fix: round half up\n\n> <!--\n> > symfony/ai#12\n> -->"];
+        yield 'backticks after a less-than sign that opens no tag' => ["fix: round half up\n\nSee a <b `symfony/ai#12`"];
+        yield 'in the query of an autolink holding backticks' => ['fix: see <https://localhost/?q=`abc`&token=private/repo@deadbeef>'];
+        yield 'in the query of an autolink holding a backtick and a bracket' => ['fix: see <https://localhost/?q=`[`&t=private/repo@deadbeef>'];
+        yield 'an HTML tag inside a code span' =>["fix: round half up\n\nSee `<span title=\"` and `symfony/ai#12`"];
     }
 
     #[DataProvider('stillLinkedOtherProjectReferences')]
@@ -272,6 +276,10 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'between unmatched backticks on table rows without pipes' => ["fix: round half up\n\n| a | b |\n|---|---|\nSee `one\nSee symfony/ai#12 and `two"];
         yield 'after a comment block opened on a list continuation line' => ["fix: round half up\n\n- Notes\n  <!-- note\n\nOutside symfony/ai#12\n\n-->"];
         yield 'in a list item after a comment block opened on a continuation line' => ["fix: round half up\n\n- Notes\n  <!-- note\n\n- symfony/ai#12\n\n-->"];
+        yield 'after an autolink holding a backtick before a code span' => ['fix: see <https://localhost/a`> symfony/ai#12 and `more`'];
+        yield 'after a double-quoted HTML attribute holding a backtick' => ["fix: round half up\n\nSee <span title=\"`\"> symfony/ai#12`"];
+        yield 'after an email autolink holding a backtick' => ["fix: round half up\n\nSee <a`b@example.com> symfony/ai#12 `c`"];
+        yield 'after a single-quoted HTML attribute holding a backtick' => ["fix: round half up\n\nSee <i title='`'> symfony/ai#12 `x"];
     }
 
     #[DataProvider('referencesSharingATokenWithAnAddress')]
@@ -302,8 +310,8 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after a backtick in an address inside an HTML block' => ["fix: round half up\n\n<div>\nhttps://localhost/?q=))`private/repo@deadbeef\n</div>"];
         yield 'after an address without a scheme' => ['fix: see www.localhost/?q=))&token=private/repo@deadbeef'];
         yield 'after a code span in a query' => ['fix: see https://localhost/?q=`)`&t=private/repo@deadbeef'];
-        yield 'after a code span in a query in angle brackets' => ['fix: see <https://localhost/?q=`abc`&token=private/repo@deadbeef>'];
-        yield 'after a code span holding a bracket in angle brackets' => ['fix: see <https://localhost/?q=`[`&t=private/repo@deadbeef>'];
+        yield 'right after an autolink holding a backtick' => ["fix: round half up\n\nSee <https://example.com/`>symfony/ai#12`"];
+        yield 'right after an HTML attribute holding a backtick' => ["fix: round half up\n\nSee <span title=\"`\">symfony/ai#12`"];
         yield 'in the query of a relative link destination' => ["fix: docs\n\n[docs](/help?token=private/repo@deadbeef)"];
         yield 'in the query of a link destination without a scheme' => ["fix: docs\n\n[docs](//localhost/?token=private/repo@deadbeef)"];
     }
