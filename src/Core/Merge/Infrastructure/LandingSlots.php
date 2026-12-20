@@ -123,6 +123,12 @@ final readonly class LandingSlots
         return is_string($head) ? $head : null;
     }
 
+    // Null once the head was replaced or released, because only the head that was handed has this ready time.
+    public function readyAtOf(string $project, string $change, string $head): ?DateTimeImmutable
+    {
+        return $this->instant($this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ? AND head = ?', [$project, $change, $head]));
+    }
+
     public function forget(string $project, string $change, ?string $head = null): bool
     {
         return 0 < $this->connection->executeStatement(

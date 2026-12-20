@@ -97,4 +97,5 @@ enum LedgerEventKind: string
     case LandingHandedOff = 'landing_handed_off';
     case LandingSlotReleased = 'landing_slot_released';
     case MainCheckMeasured = 'main_check_measured';
+    case LandingRefused = 'landing_refused';
 }
