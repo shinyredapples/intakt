@@ -2833,7 +2833,11 @@ A finding whose search target is a name, a file or a test (it says that target i
 
 Only when the head declares it for certain is the finding dropped as refuted, with a reason such as "the head declares the class `VerdictStepDone` that the finding says is missing". When the lookup is not sure, the checkout is gone, or the name is really not declared, the finding goes on to the verdict step.
 
-The same check covers a finding whose search target is a file or a test and whose own words only say it is missing (such as "The file `config/services.yaml` does not exist."). A file counts as present only when the reviewed checkout holds a regular file at exactly that path; a folder, a link, a path outside the checkout or a missing file does not refute it. A test counts as present when the checkout declares a test class (a name ending in `Test`, `Tests` or `TestCase`) or a `test…` method of one by that name, exactly once; a mention, a comment, a helper or a name declared twice does not. The reasons read "the head contains the file `config/services.yaml` that the finding says is missing" and "the head declares the test `ThingTest::testGuards` that the finding says is missing". The head's code is only read, never run, and a file or test that is really missing goes on to the verdict step.
+The same check covers a finding whose search target is a file or a test and whose own words only say it is missing (such as "The file `config/services.yaml` does not exist."). A file counts as present only when the reviewed checkout holds a regular file at exactly that path; a folder, a link, a path outside the checkout or a missing file does not refute it.
+
+A test counts as present when the checkout declares a test class (a name ending in `Test`, `Tests` or `TestCase`) or a `test…` method of one by that name, exactly once; a mention, a comment, a helper or a name declared twice does not. The reasons read "the head contains the file `config/services.yaml` that the finding says is missing" or the same for a declared test.
+
+The head's code is only read, never run, and a file or test that is really missing goes on to the verdict step.
 
 A finding that says more is kept too: one that quotes an error or a diagnostic, one that also says the name exists, one that calls it not implemented, or one that names a missing call ("Authorization bypass: `Thing::guard()` is missing, so any user may save"), because a declaration does not prove the method is called.
 
