@@ -146,6 +146,30 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
     }
 
+    // The group's only member is a zombie the user may not signal while the group SIGKILL succeeds for the others, the order of a member the kill skipped that forked after the listing and exited before its read; a cleanup that trusts any zombie ends succeeded while that member's child may run.
+    public function testAZombieTheGroupKillCouldNotReachIsNotTrustedAndEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'zombie'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-member-refused=4242'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
+    // The live member vanishes only once the clock reaches the deadline, so the first scan that finds the group gone comes after it; a cleanup that starts a round after its last pause without a look at the clock ends succeeded.
+    public function testAGroupFirstGoneAfterTheDeadlineEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'live'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-gone-at-the-deadline'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('10', $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1], 'The last pause should end at the deadline.');
+    }
+
     // Listings alternate between empty and a live member, so the scan before each SIGKILL finds the group gone and the confirming scan after it finds it present; a cleanup that checks its clock only on a present group's wait sends SIGKILL after SIGKILL without a pause and never reaches its deadline.
     public function testScansThatAlternateBetweenGoneAndPresentStillPauseAndEndAtTheDeadline(): void
     {

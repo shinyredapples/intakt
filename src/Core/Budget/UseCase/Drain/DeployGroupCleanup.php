@@ -10,7 +10,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// Signals the tracked group (SIGTERM first, SIGKILL once its grace has passed or once a scan finds no live member), then scans the process table until a scan after a SIGKILL the kernel delivered finds no live member. A zombie (state Z or X) is gone for this purpose: it holds no memory and runs nothing, only its parent has not reaped it. A member whose state cannot be read is not known to be gone, so the scan keeps going and the deadline ends it as not cleaned up.
+// A zombie (state Z or X) counts as gone: it holds no memory and runs nothing, only its parent has not reaped it.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -26,7 +26,6 @@ final readonly class DeployGroupCleanup
 
     private const string STAT = '/^\d+ \(.*\) (\S) -?\d+ (-?\d+) /s';
 
-    // kill(2) fails with ESRCH only when the group has no process at all, not even a zombie, so nothing is left to fork.
     private const int ESRCH = 3;
 
     /**
@@ -57,16 +56,28 @@ final readonly class DeployGroupCleanup
             ($this->signal)(-$group, self::SIGTERM);
         }
 
-        // Every round, a confirming one too, checks the deadline and waits its interval, so no sequence of scans outlasts the deadline or signals the group without a pause.
-        while (!$this->isGoneAfterADeliveredKill($group, $kill)) {
-            if ($this->clock->now() >= $deadline) {
-                return false;
+        // No round starts at or after the deadline, and a round that ends after it is not trusted, so a slow scan or a late pause cannot turn into a success past the deadline.
+        while (!$this->hasPassed($deadline)) {
+            if ($this->isGoneAfterADeliveredKill($group, $kill) && !$this->hasPassed($deadline)) {
+                return true;
             }
 
-            $this->clock->sleep(self::SECONDS_BETWEEN_SCANS);
+            $this->pauseBefore($deadline);
         }
 
-        return true;
+        return false;
+    }
+
+    private function hasPassed(DateTimeImmutable $deadline): bool
+    {
+        return $this->clock->now() >= $deadline;
+    }
+
+    private function pauseBefore(DateTimeImmutable $deadline): void
+    {
+        $remaining = (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u');
+
+        $this->clock->sleep(max(0.0, min(self::SECONDS_BETWEEN_SCANS, $remaining)));
     }
 
     // A process table that cannot be listed shows no member to be gone, so the group stays present until the deadline.
@@ -90,10 +101,10 @@ final readonly class DeployGroupCleanup
         return $this->killTheGroup($group) && !$present && !$this->isStillPresent($group);
     }
 
-    // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan that starts after a SIGKILL the kernel delivered to the group is trusted, because a group kill reaches a child forked during it too, and a killed member forks no more. A kill that failed for another reason, such as a member the deploy's user may not signal, leaves that member free to fork, so its scan is not trusted.
+    // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan after a delivered group SIGKILL is trusted, because a killed member forks no more. A group kill that succeeds may still have skipped a member the deploy's user may not signal, so the scan also counts a zombie it may not signal as possibly alive (see mayBeAliveInTheGroup()).
     private function killTheGroup(int $group): bool
     {
-        return in_array(($this->signal)(-$group, self::SIGKILL), [0, self::ESRCH], true);
+        return $this->mayBeSignaled(($this->signal)(-$group, self::SIGKILL));
     }
 
     private function mayBeAliveInTheGroup(string $folder, int $group): bool
@@ -105,7 +116,18 @@ final readonly class DeployGroupCleanup
             return is_dir($folder);
         }
 
-        return $stat['group'] === $group && !in_array($stat['state'], ['Z', 'X'], true);
+        if ($stat['group'] !== $group) {
+            return false;
+        }
+
+        // A zombie the group kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.
+        return !in_array($stat['state'], ['Z', 'X'], true) || !$this->mayBeSignaled(($this->signal)((int) basename($folder), 0));
+    }
+
+    // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
+    private function mayBeSignaled(int $error): bool
+    {
+        return in_array($error, [0, self::ESRCH], true);
     }
 
     /**
