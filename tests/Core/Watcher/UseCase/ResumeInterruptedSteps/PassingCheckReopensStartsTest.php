@@ -33,6 +33,7 @@ use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\ReviewTerms;
 use Intakt\Core\Review\Contract\VerdictIdentity;
+use Intakt\Core\Review\Contract\ReviewRoundRecovery;
 use Intakt\Core\Review\Contract\VerdictPublicationRecovery;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\InterruptedReviewers;
@@ -217,7 +218,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturn(ReviewStatus::InReview);
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), new OwnerApprovedHeads(new WatchedHeads(new InMemoryLedger()), self::createStub(OwnerApprovals::class), self::createStub(PublicationHolds::class), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), $logger);
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), new OwnerApprovedHeads(new WatchedHeads(new InMemoryLedger()), self::createStub(OwnerApprovals::class), self::createStub(PublicationHolds::class), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
         return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger), self::createStub(ReworkHolds::class));
     }

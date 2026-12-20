@@ -75,6 +75,8 @@ final readonly class ReviewRounds
         $this->refuseAnotherNumber($command, $opened);
         $round = new ReviewRound($this->newId(), $command->target, $opened);
         $this->markAsReplayWhenItsProjectIs($round);
+        // Armed with the round, so a restart that loses its queue entries finds the first deadline stored.
+        $round->armPublicationRetry($this->clock->now());
         $this->addThePanelInIdOrder($round, $command->panel);
 
         $this->entities->persist($round);
@@ -86,6 +88,12 @@ final readonly class ReviewRounds
     public function completeWhenEveryReviewerIsIn(Uuid $roundId): void
     {
         $this->withLockedRound($roundId, $this->completeAndRecordWhoReportedWhat(...));
+    }
+
+    // For a caller that already holds the round's row lock, as withLockedRound() does.
+    public function completeLocked(ReviewRound $round): void
+    {
+        $this->completeAndRecordWhoReportedWhat($round);
     }
 
     public function stored(string $roundId): ReviewRound
