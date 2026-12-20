@@ -50,21 +50,6 @@ final readonly class DeclaredTests
             : DeclarationSearch::Uncertain;
     }
 
-    // Only the declarations and whether a method of the name is not run are kept, so the source text is let go before the next file is read.
-    /**
-     * @return array{all: list<array{kind: string, name: string, certain: bool}>, named: list<array{kind: string, name: string, certain: bool}>, unrun: bool}
-     */
-    private static function readOf(string $source, ?string $class, string $member): array
-    {
-        $declarations = PhpDeclarations::in($source)->all();
-
-        return [
-            'all' => $declarations,
-            'named' => array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration))),
-            'unrun' => '' !== $member && self::declaresUnrunIn($source, $member),
-        ];
-    }
-
     // Null when the target reads as another kind than the finding names, because a class proves nothing about a missing method, nor a method about a missing class.
     /**
      * @return array{?string, string}|null
@@ -100,6 +85,21 @@ final readonly class DeclaredTests
             $asMethod => [null, $plain],
             default => [$plain, ''],
         };
+    }
+
+    // Only the declarations and whether a method of the name is not run are kept, so the source text is let go before the next file is read.
+    /**
+     * @return array{all: list<array{kind: string, name: string, certain: bool}>, named: list<array{kind: string, name: string, certain: bool}>, unrun: bool}
+     */
+    private static function readOf(string $source, ?string $class, string $member): array
+    {
+        $declarations = PhpDeclarations::in($source)->all();
+
+        return [
+            'all' => $declarations,
+            'named' => array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration))),
+            'unrun' => '' !== $member && self::declaresUnrunIn($source, $member),
+        ];
     }
 
     /**
