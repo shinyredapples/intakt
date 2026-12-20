@@ -152,23 +152,17 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
 
-    private function hold(BlockerMarks $marks, CiGateEvidence $evidence, LoggerInterface $logger = new NullLogger()): HoldForOpenBlocker
+    private function red(string $head = self::HEAD): ReviewLaneHead
     {
-        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), new RequestCiAfterBlockerMerge(self::createStub(CiStartNudges::class), $evidence, self::createStub(ChangeHeads::class), $this->heads(), $logger));
+        $this->heads()->queue(new PushedHead('widget', new ChangeId(self::PULL_4872), new CommitId($head)), new DateTimeImmutable('2026-12-11T09:10:00Z'));
+
+        return $this->stored();
     }
 
     private function blockerOpen(): BlockerMarks
     {
         $marks = self::createStub(BlockerMarks::class);
         $marks->method('openBlockerBesides')->willReturn(new ChangeId(self::PULL_4871));
-
-        return $marks;
-    }
-
-    private function noBlockerOpen(): BlockerMarks
-    {
-        $marks = self::createStub(BlockerMarks::class);
-        $marks->method('openBlockerBesides')->willReturn(null);
 
         return $marks;
     }
@@ -181,17 +175,9 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         return $evidence;
     }
 
-    private function red(string $head = self::HEAD): ReviewLaneHead
+    private function hold(BlockerMarks $marks, CiGateEvidence $evidence, LoggerInterface $logger = new NullLogger()): HoldForOpenBlocker
     {
-        $this->heads()->queue(new PushedHead('widget', new ChangeId(self::PULL_4872), new CommitId($head)), new DateTimeImmutable('2026-12-11T09:10:00Z'));
-
-        return $this->stored();
-    }
-
-    // Only for the log's memory, whose heads need no row, because a hold of an entry that is gone writes nothing.
-    private function unstored(string $head): ReviewLaneHead
-    {
-        return new ReviewLaneHead(Uuid::v7(), 'widget', self::PULL_4872, $head, new DateTimeImmutable('2026-12-11T09:10:00Z'), null, null, 1, 1);
+        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), new RequestCiAfterBlockerMerge(self::createStub(CiStartNudges::class), $evidence, self::createStub(ChangeHeads::class), $this->heads(), $logger));
     }
 
     private function lookAt(ReviewLaneHead $red): int
@@ -199,14 +185,28 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         return $this->heads()->startLook($red) ?? throw new LogicException('The red head was not queued.');
     }
 
+    private function ci(CiRunState $state): CiState
+    {
+        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), $state, new DateTimeImmutable('2026-12-11T09:00:00Z'))]);
+    }
+
     private function stored(): ReviewLaneHead
     {
         return $this->heads()->queued('widget', new ChangeId(self::PULL_4872)) ?? throw new LogicException('The red head was not queued.');
     }
 
-    private function ci(CiRunState $state): CiState
+    private function noBlockerOpen(): BlockerMarks
     {
-        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), $state, new DateTimeImmutable('2026-12-11T09:00:00Z'))]);
+        $marks = self::createStub(BlockerMarks::class);
+        $marks->method('openBlockerBesides')->willReturn(null);
+
+        return $marks;
+    }
+
+    // Only for the log's memory, whose heads need no row, because a hold of an entry that is gone writes nothing.
+    private function unstored(string $head): ReviewLaneHead
+    {
+        return new ReviewLaneHead(Uuid::v7(), 'widget', self::PULL_4872, $head, new DateTimeImmutable('2026-12-11T09:10:00Z'), null, null, 1, 1);
     }
 
     private function heads(): ReviewLaneHeads

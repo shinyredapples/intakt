@@ -33,7 +33,7 @@ final readonly class RequestCiAfterBlockerMerge
     ) {
     }
 
-    // True while the head stays queued: CI was requested, another look holds the request, or the head moved on and waits for its replacement. False sends the head back as usual: no blocker held it, the blocker closed unmerged, the head now fails more than the audit, a read failed or the forge refused the request.
+    // True keeps the head queued, because its CI was requested, another look holds the request, or a push replaces it; false sends it back as usual, because nothing else may excuse its red CI (docs/design/05-architecture/08-merge.md#blockers).
     #[NoDiscard]
     public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): bool
     {
@@ -79,7 +79,15 @@ final readonly class RequestCiAfterBlockerMerge
         return MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, new ChangeId($red->change), $red->commitId());
     }
 
-    // A claim another look took, or one a newer look or a push made stale, asks nothing and leaves the entry to the look that holds it.
+    /**
+     * @return array{project: string, change: string, head: string}
+     */
+    private function contextOf(ReviewLaneHead $red): array
+    {
+        return ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
+    }
+
+    // A lost claim asks nothing and keeps the head queued, because the look that won it, a newer look or the push that replaced the entry decides it.
     private function request(ReviewLaneHead $red, int $look, DateTimeImmutable $freshAfter): bool
     {
         if (!$this->heads->claimCiRequest($red, $look, $freshAfter)) {
@@ -98,13 +106,5 @@ final readonly class RequestCiAfterBlockerMerge
         $this->logger->info('The blocker that held a red head merged, so CI was requested again for the head.', [...$this->contextOf($red), 'blocker' => $red->heldBy]);
 
         return true;
-    }
-
-    /**
-     * @return array{project: string, change: string, head: string}
-     */
-    private function contextOf(ReviewLaneHead $red): array
-    {
-        return ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
     }
 }

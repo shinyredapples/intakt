@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\Infrastructure\StartingEntry;
+use Intakt\Core\Lanes\Infrastructure\UnchangedColumn;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RequestCiAfterBlockerMerge;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
@@ -34,6 +35,7 @@ use Psr\Log\LogLevel;
 
 #[CoversClass(RequestCiAfterBlockerMerge::class)]
 #[CoversClass(ReviewLaneHeads::class)]
+#[CoversClass(UnchangedColumn::class)]
 #[UsesClass(StartingEntry::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(ReviewLaneHead::class)]
@@ -48,7 +50,6 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
     private const string NEWER_HEAD = '4872eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
-    private const string LAST_RED_RUN = '2026-12-11T09:00:00Z';
 
     private HoldLog $log;
 
@@ -62,7 +63,7 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
 
         $stored = $this->stored();
         self::assertNull($stored->heldBy);
-        self::assertEquals(new DateTimeImmutable(self::LAST_RED_RUN), $stored->freshCiAfter);
+        self::assertEquals(new DateTimeImmutable('2026-12-11T09:00:00Z'), $stored->freshCiAfter);
         self::assertNull($stored->ciToJudge($this->redCi())->decidingState(), 'The red run the request replaced no longer counts.');
     }
 
@@ -146,7 +147,7 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
         self::assertSame([LogLevel::WARNING], $this->log->levels);
     }
 
-    // Forced order: both looks read the held entry, the older one asks only after the newer one started.
+    // Both looks read the held entry and the older one asks only after the newer one started, forced in this order because a race decided by timing would prove nothing.
     public function testOfTwoLooksThatReadTheSameHoldOnlyTheNewerRequestsCi(): void
     {
         $held = $this->held();
@@ -160,7 +161,7 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
         self::assertFalse($this->heads()->sendBack($held, $newer), 'A look that read the entry before the request sends nothing back after it.');
     }
 
-    // Forced order: a push replaces the entry between the look's read and its claim.
+    // A push replaces the entry between the look's read and its claim, forced in this order because a race decided by timing would prove nothing.
     public function testAReplacementBeforeTheClaimGetsNoRequestAndInheritsNoHold(): void
     {
         $held = $this->held();
@@ -184,14 +185,13 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
         $this->log = new HoldLog();
     }
 
-    private function request(CiStartNudges $forge, ?string $gate = 'audit', bool $stillTheHead = true): RequestCiAfterBlockerMerge
+    private function held(): ReviewLaneHead
     {
-        $evidence = self::createStub(CiGateEvidence::class);
-        $evidence->method('soleFailedGateOf')->willReturn($gate);
-        $changes = self::createStub(ChangeHeads::class);
-        $changes->method('isHeadOf')->willReturn($stillTheHead);
+        $this->heads()->queue($this->pushed(self::HEAD), new DateTimeImmutable('2026-12-11T09:10:00Z'));
+        $queued = $this->stored();
+        $this->heads()->recordHold($queued, $this->lookAt($queued), new ChangeId(self::PULL_4871));
 
-        return new RequestCiAfterBlockerMerge($forge, $evidence, $changes, $this->heads(), $this->log);
+        return $this->stored();
     }
 
     private function blockerIn(BranchChangeState $state): CiStartNudges&MockObject
@@ -202,19 +202,14 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
         return $forge;
     }
 
-    // Held as a look that found the blocker open recorded it.
-    private function held(): ReviewLaneHead
+    private function request(CiStartNudges $forge, ?string $gate = 'audit', bool $stillTheHead = true): RequestCiAfterBlockerMerge
     {
-        $this->heads()->queue($this->pushed(self::HEAD), new DateTimeImmutable('2026-12-11T09:10:00Z'));
-        $queued = $this->stored();
-        $this->heads()->recordHold($queued, $this->lookAt($queued), new ChangeId(self::PULL_4871));
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('soleFailedGateOf')->willReturn($gate);
+        $changes = self::createStub(ChangeHeads::class);
+        $changes->method('isHeadOf')->willReturn($stillTheHead);
 
-        return $this->stored();
-    }
-
-    private function pushed(string $head): PushedHead
-    {
-        return new PushedHead('widget', new ChangeId(self::PULL_4872), new CommitId($head));
+        return new RequestCiAfterBlockerMerge($forge, $evidence, $changes, $this->heads(), $this->log);
     }
 
     private function lookAt(ReviewLaneHead $red): int
@@ -224,7 +219,7 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
 
     private function redCi(): CiState
     {
-        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), CiRunState::Failed, new DateTimeImmutable(self::LAST_RED_RUN))]);
+        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), CiRunState::Failed, new DateTimeImmutable('2026-12-11T09:00:00Z'))]);
     }
 
     private function stored(): ReviewLaneHead
@@ -235,6 +230,11 @@ final class RequestCiAfterBlockerMergeTest extends KernelTestCase
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads($this->manager());
+    }
+
+    private function pushed(string $head): PushedHead
+    {
+        return new PushedHead('widget', new ChangeId(self::PULL_4872), new CommitId($head));
     }
 
     private function manager(): EntityManagerInterface

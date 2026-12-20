@@ -152,7 +152,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     /** @var ?array<int, bool> */
     private ?array $openMarked = [];
 
-    // The blocker #4871 as GitHub answers its read once its label is gone.
+    // Scripted apart from the labels, because the lane reads the blocker #4871 itself only once no open pull request carries the label.
     /** @var array{state: string, merged: bool} */
     private array $blockerState = ['state' => 'closed', 'merged' => true];
 
@@ -668,7 +668,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([self::REQUESTS[0], self::REQUESTS[1], self::REQUESTS[4], self::REQUESTS[5]], $this->requests);
     }
 
-    // Each tick reads every head as the watcher does and then lets the lane look and admit, at a pinned time a minute later than the last.
+    // Scripted ticks instead of a running watcher, so the old red result is read again on every tick while the fresh CI is pending, in an order no timing can change.
     public function testWatcherTicksAfterTheRequestNeitherReworkNorRequestAgainWhileTheFreshCiIsPending(): void
     {
         $this->answers = $this->threeHeadsFailingOnlyTheAudit();
@@ -872,9 +872,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
-            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
-            // The conflict check's reads of the held heads go on to the recorded trust, as before.
-            1 === preg_match('#^/repos/acme/widget/pulls/(\d+)$#', $path, $pull) && ('PATCH' === $method || '4871' === $pull[1]) => $this->pullRequest($method.' '.$path, (int) $pull[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
+            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], $this->bodyOf($options)),
+            null !== $this->scriptedPull($method, $path) => $this->pullRequest($method.' '.$path, $this->scriptedPull($method, $path), $this->bodyOf($options)),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
     }
@@ -929,6 +928,14 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return new MockResponse(json_encode([['event' => 'labeled', 'label' => ['name' => 'blocker'], 'performed_via_github_app' => $app]], JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * @param array<mixed> $options
+     */
+    private function bodyOf(array $options): string
+    {
+        return is_string($options['body'] ?? null) ? $options['body'] : '';
+    }
+
     private function labelsAdded(string $request, int $number, string $body): MockResponse
     {
         $this->writes[] = sprintf('%s %s', $request, $body);
@@ -942,7 +949,17 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
     }
 
-    // The blocker's read answers its scripted state; a close or a reopen of a held head is recorded and answered with the state it asked for.
+    // Only the blocker's read and the close and reopen of a held head, because the conflict check's reads of the held heads go on to the recorded trust, as before.
+    private function scriptedPull(string $method, string $path): ?int
+    {
+        if (1 !== preg_match('#^/repos/acme/widget/pulls/(\d+)$#', $path, $pull)) {
+            return null;
+        }
+
+        return 'PATCH' === $method || '4871' === $pull[1] ? (int) $pull[1] : null;
+    }
+
+    // Each close or reopen of a held head is recorded, so a test can count the CI requests, and answered with the state it asked for.
     private function pullRequest(string $request, int $number, string $body): MockResponse
     {
         if (str_starts_with($request, 'GET ')) {
@@ -1168,19 +1185,14 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $admission;
     }
 
-    // The label leaves the fix when it merges, and GitHub then answers its read as merged.
+    // Both at once, because a merged pull request leaves the open listing the hold reads.
     private function blockerMerged(): void
     {
         $this->openMarked = [4870 => false];
         $this->blockerState = ['state' => 'closed', 'merged' => true];
     }
 
-    private function recordAgain(string $recording): void
-    {
-        new Filesystem()->copy(__DIR__.'/recorded/'.$recording, $this->liveRecording, true);
-    }
-
-    // The watcher's own reading of each head first, as its tick decides heads before the lane admits; returns the changes the lane admitted.
+    // The watcher's own reading of each head first, because its tick decides heads before the lane admits.
     /**
      * @return list<string>
      */
@@ -1198,6 +1210,11 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         );
 
         return array_map(static fn (AdmittedHead $admitted): string => $admitted->head->change, $admission(3));
+    }
+
+    private function recordAgain(string $recording): void
+    {
+        new Filesystem()->copy(__DIR__.'/recorded/'.$recording, $this->liveRecording, true);
     }
 
     /**

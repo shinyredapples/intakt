@@ -203,7 +203,7 @@ final class AdmitHeadsTest extends TestCase
         $this->admit = new AdmitHeads($this->forge, $this->listing, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log, self::createStub(ReviewLaneQueue::class));
     }
 
-    // The lane requested CI again at 09:30 for a head whose only run failed at 09:00, while the blocker that held it was open.
+    // Mocked to be asked once, because the lane's recorded moment, the latest run start before its request, alone tells the old red run from fresh ones.
     private function afterTheRequest(?CiRunState $fresh = null): AdmitHeads
     {
         $lane = $this->createMock(ReviewLaneQueue::class);

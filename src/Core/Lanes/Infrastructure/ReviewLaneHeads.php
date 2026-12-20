@@ -322,20 +322,24 @@ final readonly class ReviewLaneHeads
     // Removes the entry only while no later look started at it, so a look that found a rerun green or still running after this one read red decides; a replaced, handed-over or taken entry matches no row either, and neither does one whose CI another turn requested again since this one read it, because the red runs this look judged no longer count.
     public function sendBack(ReviewLaneHead $red, int $look): bool
     {
+        $request = UnchangedColumn::freshCiAfterOf($red);
+
         return 1 === $this->connection()->executeStatement(
-            'DELETE FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL AND '.$this->requestUnchanged($red),
-            [$red->id, $look, ...$this->requestParameters($red)],
-            [UuidType::NAME, Types::INTEGER, ...$this->requestTypes($red)],
+            'DELETE FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL AND '.$request->sql,
+            [$red->id, $look, ...$request->parameters],
+            [UuidType::NAME, Types::INTEGER, ...$request->types],
         );
     }
 
     // Matches the rows sendBack() removes, so a look that would send nothing back publishes nothing about the head either.
     public function isLatestLook(ReviewLaneHead $queued, int $look): bool
     {
+        $request = UnchangedColumn::freshCiAfterOf($queued);
+
         return false !== $this->connection()->fetchOne(
-            'SELECT 1 FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL AND '.$this->requestUnchanged($queued),
-            [$queued->id, $look, ...$this->requestParameters($queued)],
-            [UuidType::NAME, Types::INTEGER, ...$this->requestTypes($queued)],
+            'SELECT 1 FROM review_lane_head WHERE id = ? AND looks = ? AND handed_over_at IS NULL AND '.$request->sql,
+            [$queued->id, $look, ...$request->parameters],
+            [UuidType::NAME, Types::INTEGER, ...$request->types],
         );
     }
 
@@ -350,6 +354,7 @@ final readonly class ReviewLaneHeads
     }
 
     // Taken before the forge is asked, only by the latest look and only while the entry still names the blocker that merged, so of two looks that read the same hold only one requests CI. The request starts the head's wait for CI again, with a fresh missed-start budget, because its old times belong to runs that no longer count.
+    #[NoDiscard]
     public function claimCiRequest(ReviewLaneHead $held, int $look, DateTimeImmutable $freshAfter): bool
     {
         return 1 === $this->connection()->executeStatement(
@@ -363,9 +368,9 @@ final readonly class ReviewLaneHeads
     public function releaseCiRequest(ReviewLaneHead $held, DateTimeImmutable $freshAfter): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET held_by = ?, fresh_ci_after = '.($held->freshCiAfter instanceof DateTimeImmutable ? '?' : 'NULL').' WHERE id = ? AND held_by IS NULL AND fresh_ci_after = ?',
-            [$held->heldBy, ...$this->requestParameters($held), $held->id, $freshAfter],
-            [Types::STRING, ...$this->requestTypes($held), UuidType::NAME, self::UTC_INSTANT],
+            'UPDATE review_lane_head SET held_by = ?, fresh_ci_after = ? WHERE id = ? AND held_by IS NULL AND fresh_ci_after = ?',
+            [$held->heldBy, $held->freshCiAfter, $held->id, $freshAfter],
+            [Types::STRING, self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT],
         );
     }
 
@@ -384,10 +389,11 @@ final readonly class ReviewLaneHeads
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
     public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
     {
+        $mark = UnchangedColumn::ciMarkLookOf($read);
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND '.$this->markUnchanged($read),
-            [$at, $read->id, $read->lookAgainAt, ...$this->markParameters($read)],
-            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$this->markTypes($read)],
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND '.$mark->sql,
+            [$at, $read->id, $read->lookAgainAt, ...$mark->parameters],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$mark->types],
         );
     }
 
@@ -487,9 +493,10 @@ final readonly class ReviewLaneHeads
      */
     private function eligibility(ReviewLaneHead $head, HeadLook $look, DateTimeImmutable $dueAt): array
     {
+        $mark = UnchangedColumn::ciMarkLookOf($head);
         [$ci, $ciParameters, $ciTypes] = HeadLook::Finished === $look
             ? ['ci_finished_at IS NOT NULL', [], []]
-            : [$this->markUnchanged($head), $this->markParameters($head), $this->markTypes($head)];
+            : [$mark->sql, $mark->parameters, $mark->types];
 
         return [
             'id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.$ci,
@@ -522,48 +529,6 @@ final readonly class ReviewLaneHeads
             [...$dueTimes, $head->project, $head->change->value, $head->head->hash],
             [...array_fill(0, count($dueTimes), self::UTC_INSTANT), Types::STRING, Types::STRING, Types::STRING],
         );
-    }
-
-    private function markUnchanged(ReviewLaneHead $read): string
-    {
-        return null === $read->ciMarkLook ? 'ci_mark_look IS NULL' : 'ci_mark_look = ?';
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function markParameters(ReviewLaneHead $read): array
-    {
-        return null === $read->ciMarkLook ? [] : [$read->ciMarkLook];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function markTypes(ReviewLaneHead $read): array
-    {
-        return null === $read->ciMarkLook ? [] : [Types::INTEGER];
-    }
-
-    private function requestUnchanged(ReviewLaneHead $read): string
-    {
-        return $read->freshCiAfter instanceof DateTimeImmutable ? 'fresh_ci_after = ?' : 'fresh_ci_after IS NULL';
-    }
-
-    /**
-     * @return list<DateTimeImmutable>
-     */
-    private function requestParameters(ReviewLaneHead $read): array
-    {
-        return $read->freshCiAfter instanceof DateTimeImmutable ? [$read->freshCiAfter] : [];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function requestTypes(ReviewLaneHead $read): array
-    {
-        return $read->freshCiAfter instanceof DateTimeImmutable ? [self::UTC_INSTANT] : [];
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
@@ -630,9 +595,9 @@ final readonly class ReviewLaneHeads
         assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && is_numeric($row['looks']) && (null === $row['ci_mark_look'] || is_numeric($row['ci_mark_look'])));
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']) && is_numeric($row['run_seen_look']));
         $blocker = $connection->convertToPHPValue($row['blocker'], Types::BOOLEAN);
-        assert(is_bool($blocker) && (null === $row['held_by'] || is_string($row['held_by'])));
+        assert(is_bool($blocker));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $row['held_by'], $this->instantOrNull($row['fresh_ci_after']));
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $this->textOrNull($row['held_by']), $this->instantOrNull($row['fresh_ci_after']));
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable
@@ -641,5 +606,12 @@ final readonly class ReviewLaneHeads
         assert(null === $instant || $instant instanceof DateTimeImmutable);
 
         return $instant;
+    }
+
+    private function textOrNull(mixed $stored): ?string
+    {
+        assert(null === $stored || is_string($stored));
+
+        return $stored;
     }
 }
