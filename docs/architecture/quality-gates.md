@@ -503,11 +503,11 @@ When the kernel's own `boot()` already loaded a collection, the hook keeps that 
 
 The gate runs this hook twice, in a plain load and a following load (the hook's second name, `plain` or `follow`). The plain load records the routes and checks them by recorded name alone, as the gate did before final names.
 
-In both loads the check by recorded name runs first, as main runs it: the same calls on the collection in the same order, priorities read only under a recorded name, before any alias is read. Collection code may change routes whenever the collection is called, so the final-name checks run only after it and only add findings.
+In both loads the check by recorded name runs first, before any alias is read, priorities read only under a recorded name. In the plain load it makes the same calls on the collection as main, in the same order; the following load makes them on the copies and beside the aliases below. Collection code may change routes whenever the collection is called, so the final-name checks run only after it and only add findings.
 
 Right after that check, as on main, the hook builds the list of routes that name no controller and the served listing. Every finding main reports comes from them, and the listing is encoded as JSON right there, so no later call, nor a PHP reference it holds, can drop or change one.
 
-Until then the hook calls nothing on the collection or a route that main does not call, and keeps no value main does not keep. The final-name checks read the boot's values only after the listing, where a locale the listing wrote into a path can only add a finding.
+In the plain load, until then the hook calls nothing on the collection or a route that main does not call, and keeps no value main does not keep. The final-name checks read the boot's values only after the listing, where a locale the listing wrote into a path can only add a finding.
 
 Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
 
@@ -517,7 +517,7 @@ Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merg
 
 Each load also answers a SHA-256 digest of the reloaded routes: listing, every value of each route (path, host, defaults, requirements, options, schemes, methods, condition, priority), each route's compiled host pattern (`getHostRegex()`) and each alias with its target, the hook's own aliases removed.
 
-The reload's values are read before its own listing compiles it, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path.
+When the boot loaded a collection of its own, the reload's values are read before the reload's own listing compiles it, since compiling compiles the host with a `_locale` requirement, may then remove that requirement and write the locale into the path. When the boot loaded no collection, the served listing is the reload's, so it has already compiled the routes when the digest reads their values.
 
 Each listing compiles its routes one after the other, reading each path just before compiling that route, as `debug:router` does, so a route config added from a localized route's compiled copy is listed with the compiled path.
 
@@ -586,6 +586,10 @@ Refusing every config route whose name ends with an attribute route's name would
 A second boundary of the same kind: config that tells a gate run from the served application can register a replacement only outside the gate. The two loads catch config that tells the following load's `Route` subclass apart when the routes it ends with differ.
 
 When they end the same, for example a clone made only when the route is exactly a `Route` and then replaced by a route config registers in both loads, the plain load leaves no trace of the clone, since PHP tells a copy only to the copy's own class. The gate on main had the same reach: config can read the wrapped loaders from its loader's resolver in every run (decision 13 of issue #5082).
+
+A third boundary of the same kind: config can rename a place's marked alias onto another name that serves the recorded route object, also the same object added once more under that name, and then replace the route at the original name. The gate passes this, because its final routes and aliases equal those of a separate config route beside a prefixed import, which must pass.
+
+When the other name is served by a second import of the same class, the gate fails closed as `lost` instead (above), since that import serves a copy, not the recorded object (decision 2 of 2026-12-20 on issue #5082). The check by recorded name on main passes both.
 
 A route of the collection boot loaded is a replacement too when it stands under an attribute route's final name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
@@ -696,6 +700,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
 - passing: a second import of the same class by file or by class, also after a config route of the same name that it replaces, and a vendor route of a loader outside Symfony under a name of its own;
 - rejected as lost anywhere (failing closed): a vendor route `legacy_probe_show_probe` beside a second bare import of the same class, and a route without a controller at `show` over the copy of `probe_show_probe` a second import of the same class moved there, beside the intact first import; rejected as lost anywhere: a route without a controller at the prefixed name of a route whose marked alias config renamed onto the name a second import of the same class serves (`RegistrationGateTrackedPlacesTest`);
+- passing by design (an accepted boundary): a route without a controller at `vendor_probe` after config renamed that route's marked alias to `x_` and added the same route object at `x_vendor_probe`, under an enclosing `p_` (`RegistrationGateTrackedPlacesTest`);
 - passing: an attribute route that declares `_canonical_route: null`; no replacement finding for a `name_prefix` import beside a bare one;
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;

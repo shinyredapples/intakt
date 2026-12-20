@@ -114,6 +114,7 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
 
     public function testAControllerlessRouteAtAPrefixedNameWhoseMarkedAliasConfigRenamedOntoASecondImportOfTheSameClassFailsTheGate(): void
     {
+        // Because a place counts as tracked only where it serves the very route object it recorded, and the second import serves a copy, this fails closed as lost: stricter than the accepted boundary of the owner's decision 2 of 2026-12-20 asks, a false lost that does not block.
         $sandbox = $this->routeSandbox();
         $sandbox->write('src/VendorProbe.php', <<<'PHP'
             <?php
@@ -148,6 +149,43 @@ final class RegistrationGateTrackedPlacesTest extends RegistrationGateTestCase
             PHP);
 
         self::assertContains(sprintf(self::LOST_ANYWHERE, 'p_vendor_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAControllerlessRouteAtTheOriginalNameOfARouteWhoseMarkedAliasConfigRenamedOntoTheSameObjectUnderASecondNamePasses(): void
+    {
+        // Because the final routes and aliases equal those of an honest route file (an import under addNamePrefix('x_'), a separate config route vendor_probe, and p_ over both), which must pass like legacy_probe_show_probe, and the recorded object is still served at p_x_vendor_probe, this passes by design: an accepted boundary (owner's decision 2 of 2026-12-20).
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('src/VendorProbe.php', <<<'PHP'
+            <?php
+            namespace Vendor;
+            use Symfony\Component\Routing\Attribute\Route;
+            final class VendorProbe
+            {
+                #[Route('/vendor', name: 'vendor_probe')]
+                public function __invoke(): void
+                {
+                }
+            }
+            PHP);
+        $sandbox->write('config/routes/vendor.php', <<<'PHP'
+            <?php
+            $file = __DIR__.'/../../src/VendorProbe.php';
+            require_once $file;
+            $routes = $loader->import($file, 'attribute');
+            foreach ($routes->getAliases() as $name => $alias) {
+                if (str_contains($name, "\0")) {
+                    $routes->remove($name);
+                    $routes->addAlias('x_'.$name, $alias->getId());
+                }
+            }
+            $routes->add('x_vendor_probe', $routes->get('vendor_probe'));
+            $routes->add('vendor_probe', new \Symfony\Component\Routing\Route('/replacement'));
+            $routes->addNamePrefix('p_');
+
+            return $routes;
+            PHP);
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testASecondAttributeRouteAtTheStalePrefixedNameHidesNoReplacementAtTheBareNameALoaderMovedTheRouteBackTo(): void
