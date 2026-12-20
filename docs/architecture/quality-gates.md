@@ -557,7 +557,9 @@ Route "x" replaces an attribute route of the same name: a route registered in co
 
 A loader that copies the routes of a collection into another one leaves the aliases behind, also when it keeps the collection itself beside the copy. A loader may also move a route away from the name its alias ends under, re-key the routes and copy the aliases unchanged, or rename the aliases themselves, since config can read them.
 
-So in the following load a place counts as tracked only when one of its alias names serves the very route object the place recorded, or a replacement the gate already names. A route another class declares under that name does not count, and neither does one a second import of the same class loaded: config can rename a place's marked alias onto the name a second import of the class serves, displace the place's own route and put a route without a controller under the name the route really ends under.
+So in the following load a place counts as tracked only when one of its alias names serves the very route object the place recorded, or a replacement the gate already names. A route another class declares under that name does not count, and neither does one a second import of the same class loaded.
+
+Config can rename a place's marked alias onto the name a second import of the class serves, displace the place's own route and put a route without a controller under the name the route really ends under.
 
 That final state equals a second bare import of a class whose routes take the first import's names, so such an import fails closed too: its first routes are served nowhere, and every configured route of the application is `lost` anywhere (a false `lost`, accepted under the owner's decision 3 of 2026-12-15).
 
