@@ -7,7 +7,7 @@ namespace Intakt\Gates;
 // Because CommonMark reads every line of an HTML block as raw HTML, a fence marker, a quote marker or a backtick inside one opens nothing, and every pass reads that state here.
 final readonly class MarkdownHtmlBlock
 {
-    private const string START = '/^( {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?)';
+    private const string START = '/^( {0,3}((?:[-+*]|\d{1,9}[.)])[ \t]+)?)';
     private const string COMMENT = '<!--/';
     private const string ELEMENT = '<\/?[A-Za-z][A-Za-z0-9-]*(?:[\s\/>]|$)/';
     private const string COMMENT_CLOSING = '-->';
@@ -39,10 +39,19 @@ final readonly class MarkdownHtmlBlock
         return MarkdownHtmlKind::Element === $this->kind;
     }
 
-    // Because a block opened in a list item or indented ends with that item, a line indented less than the block's opening ends it, and that line is read anew.
+    // Because a block opened in a list item ends with that item, a line indented less than the block's opening ends it, and that line is read anew.
     public function holds(string $line): bool
     {
         return $this->isOpen() && ('' === trim($line) || strspn($line, ' ') >= $this->column);
+    }
+
+    // Because up to three spaces before a block outside a list item are no container, such a block also holds the unindented lines after it.
+    /**
+     * @param array<array-key, string> $opening
+     */
+    private static function columnOf(array $opening): int
+    {
+        return '' === ($opening[2] ?? '') ? 0 : strlen($opening[1]);
     }
 
     public function after(string $line): self
@@ -63,10 +72,10 @@ final readonly class MarkdownHtmlBlock
             // Because CommonMark closes "<!-->" and "<!--->" at once, the closing is searched from the opener's own dashes.
             $closes = str_contains(substr($line, strlen($opening[0]) - 2), self::COMMENT_CLOSING);
 
-            return $closes ? self::outside() : new self(MarkdownHtmlKind::Comment, strlen($opening[1]));
+            return $closes ? self::outside() : new self(MarkdownHtmlKind::Comment, self::columnOf($opening));
         }
 
         // Because a pattern that cannot read the line must not hide what follows, only a matched start opens an element block.
-        return 1 === preg_match(self::START.self::ELEMENT, $line, $opening) ? new self(MarkdownHtmlKind::Element, strlen($opening[1])) : self::outside();
+        return 1 === preg_match(self::START.self::ELEMENT, $line, $opening) ? new self(MarkdownHtmlKind::Element, self::columnOf($opening)) : self::outside();
     }
 }

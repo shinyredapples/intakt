@@ -251,13 +251,11 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after a fence holding a quote marker' => ["fix: round half up\n\n~~~\n> example\n~~~\nsymfony/ai#12"];
         yield 'after a closed comment block' => ["fix: round half up\n\n<!--\nnote\n-->\nsymfony/ai#12"];
         yield 'after a comment block holding a fence marker' => ["fix: round half up\n\n<!--\n~~~\n-->\nsymfony/ai#12"];
-        yield 'in a link right after another link' => ["fix: round half up\n\n[local](https://example.com/)[upstream](symfony/ai#12)"];
         yield 'after an inline comment opening a blank line ends' => ["fix: round half up\n\nSee <!--\n\nsymfony/ai#12 -->"];
         yield 'in the next list item after an unmatched backtick' => ["fix: round half up\n\n- see `this\n- symfony/ai#12 and `that"];
         yield 'on the line after a heading with an unmatched backtick' => ["fix: round half up\n\n## see `this\nsymfony/ai#12 and `that"];
         yield 'after a comment block that follows an unmatched backtick' => ["fix: round half up\n\nSee `example\n<!-- note -->\nsymfony/ai#12 and `more"];
         yield 'before a comment block that precedes an unmatched backtick' => ["fix: round half up\n\nSee `example symfony/ai#12\n<!-- note -->\nand `more"];
-        yield 'in a table cell after an address' => ["fix: round half up\n\n|a|b|\n|---|---|\n|https://example.com/|symfony/ai#12|"];
         yield 'after a setext underline that follows an unmatched backtick' => ["fix: round half up\n\nNotes on `foo\n===\nSee symfony/ai#12 and `bar`"];
         yield 'in a table cell between cells with unmatched backticks' => ["fix: round half up\n\n| a | `b |\n|---|---|\n| symfony/ai#12 | `c |"];
         yield 'after an HTML block start that follows an unmatched backtick' => ["fix: round half up\n\nSee `example\n<div>\nsymfony/ai#12 and `more"];
@@ -268,8 +266,61 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'in backticks inside an HTML block' => ["fix: round half up\n\n<div>\n`symfony/ai#12`\n</div>"];
         yield 'after a list item holding an unfinished comment' => ["fix: round half up\n\n- <!-- note\n\nOutside symfony/ai#12\n\n-->"];
         yield 'after an HTML block holding a fence marker' => ["fix: round half up\n\n<div>\n~~~\n</div>\n\nSee symfony/ai#12"];
+        yield 'in backticks inside an indented HTML block' => ["fix: round half up\n\n  <div>\n`symfony/ai#12`\n</div>"];
+        yield 'after an indented HTML block holding a fence marker' => ["fix: round half up\n\n  <div>\n~~~\n</div>\n\nsymfony/ai#12"];
+        yield 'in backticks inside an HTML block indented three spaces' => ["fix: round half up\n\n   <details>\n`symfony/ai#12`\n</details>"];
         yield 'between unmatched backticks on table rows without pipes' => ["fix: round half up\n\n| a | b |\n|---|---|\nSee `one\nSee symfony/ai#12 and `two"];
+    }
+
+    #[DataProvider('referencesSharingATokenWithAnAddress')]
+    public function testAReferenceRightAfterAnAddressFailsWithoutItsText(string $message): void
+    {
+        self::assertSame([OtherProjectReferences::AFTER_AN_ADDRESS], array_column(new OtherProjectReferences()->in($message), 1));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function referencesSharingATokenWithAnAddress(): iterable
+    {
+        yield 'in a link right after another link' => ["fix: round half up\n\n[local](https://example.com/)[upstream](symfony/ai#12)"];
+        yield 'an address in a link right after another link' => ["fix: round half up\n\n[local](https://example.com/)[upstream](https://github.com/symfony/ai/pull/12)"];
+        yield 'in a table cell after an address' => ["fix: round half up\n\n|a|b|\n|---|---|\n|https://example.com/|symfony/ai#12|"];
         yield 'right after the closing parenthesis of a link' => ["fix: round half up\n\n[local](https://example.com/)symfony/ai#12"];
+        yield 'after two closing parentheses in angle brackets' => ['fix: see <https://localhost/?q=))&token=private/repo@deadbeef>'];
+        yield 'after two closing parentheses' => ['fix: see https://localhost/?q=))&token=private/repo@deadbeef'];
+        yield 'after a closed and an opened parenthesis in angle brackets' => ['fix: see <https://localhost/?q=)(x)&token=private/repo@deadbeef>'];
+        yield 'after a closing parenthesis and bracket' => ['fix: see https://localhost/?q=)]&token=private/repo@deadbeef'];
+        yield 'after a closing bracket and an opening parenthesis' => ['fix: see https://localhost/?q=](private/repo@deadbeef'];
+        yield 'after a closing parenthesis and a pipe' => ['fix: see https://localhost/?q=)|token=private/repo@deadbeef'];
+        yield 'after two closing parentheses in a link destination' => ['fix: see [local](https://localhost/?q=))&token=private/repo@deadbeef)'];
+        yield 'after two closing parentheses in angle brackets in the body' => ["fix: x\n\nsee <https://localhost/?q=))&t=private/repo@deadbeef>"];
+        yield 'after a closing parenthesis and bracket in the body' => ["fix: x\n\nsee https://localhost/?q=)]&t=private/repo@deadbeef"];
+        yield 'two cells after an address that a pipe splits' => ['fix: see https://localhost/?q=)|x=1|token=private/repo@deadbeef'];
+        yield 'after a backtick in an address inside an HTML block' => ["fix: round half up\n\n<div>\nhttps://localhost/?q=))`private/repo@deadbeef\n</div>"];
+        yield 'after an address without a scheme' => ['fix: see www.localhost/?q=))&token=private/repo@deadbeef'];
+    }
+
+    public function testTheFirstAddressOfATokenIsNamedAndAQueryValueAfterItIsNot(): void
+    {
+        self::assertSame(
+            [[1, 'github.com/symfony/ai/pull/12'], [1, OtherProjectReferences::AFTER_AN_ADDRESS]],
+            new OtherProjectReferences()->in('fix: see https://github.com/symfony/ai/pull/12?q=))&token=private/repo@deadbeef'),
+        );
+    }
+
+    public function testAReferenceAfterWhiteSpaceThatFollowsAnAddressIsNamed(): void
+    {
+        self::assertSame([[1, 'symfony/ai#12']], new OtherProjectReferences()->in('fix: see https://localhost/?q=)) symfony/ai#12'));
+    }
+
+    public function testAQueryValueAfterTwoClosingParenthesesNeverReachesTheGateOutput(): void
+    {
+        $run = $this->checkCommitsWith(["fix: update notes\n\nSee <https://localhost/?q=))&token=private/repo@deadbeef>"]);
+
+        self::assertTrue($run->failed('commits'), $run->output());
+        self::assertStringContainsString('message line 3: a reference right after an address may link another project; put the address in backticks', $run->findingsOf('commits'));
+        self::assertStringNotContainsString('deadbeef', $run->output());
     }
 
     public function testAnAddressInBackticksInsideAnHtmlBlockFails(): void
@@ -316,9 +367,9 @@ final class CommitSubjectsGateTest extends SandboxTestCase
 
     public function testAGithubPullRequestAddressRightAfterAnotherLinkFails(): void
     {
-        $message = "fix: round half up\n\n[local](https://example.com/)[upstream](https://github.com/symfony/ai/pull/12)";
+        $run = $this->checkCommitsWith(["fix: round half up\n\n[local](https://example.com/)[upstream](https://github.com/symfony/ai/pull/12)"]);
 
-        self::assertSame(['github.com/symfony/ai/pull/12'], array_column(new OtherProjectReferences()->in($message), 1));
+        self::assertTrue($run->failed('commits'), $run->output());
     }
 
     public function testAReferenceToAnotherProjectAlreadyOnTheBaseBranchIsNotChecked(): void

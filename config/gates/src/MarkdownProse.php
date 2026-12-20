@@ -162,7 +162,7 @@ final readonly class MarkdownProse
         return [false, $ownLine, $this->readable($line, $cells, $html->after($line))];
     }
 
-    // Because an element block's backticks are text, they are taken out of its lines before code spans are read.
+    // Because an element block's backticks are text, they are taken out of its lines before code spans are read; a "|" in their place ends an address there without ending the run of characters a query value shares with it.
     /**
      * @param list<string> $cells
      *
@@ -170,7 +170,7 @@ final readonly class MarkdownProse
      */
     private function readable(string $line, array $cells, MarkdownHtmlBlock $block): array
     {
-        return $block->isAnElementBlock() ? [str_replace('`', ' ', $line)] : $cells;
+        return $block->isAnElementBlock() ? [str_replace('`', '|', $line)] : $cells;
     }
 
     // Because an HTML block, a table row and the lines GFM gives a block of their own each end a paragraph, a line is read as one of them first.
