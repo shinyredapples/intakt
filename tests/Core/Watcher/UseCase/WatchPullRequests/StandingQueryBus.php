@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\HeadIdentity;
 use Intakt\Core\Review\Contract\IdentityAtHead;
 use Intakt\Core\Review\Contract\MainCommit;
+use Intakt\Core\Review\Contract\ReviewTerms;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
@@ -42,6 +43,8 @@ final class StandingQueryBus implements MessageBusInterface
     public BootOutcome $headBoot;
     public bool $headFetchable = true;
     public bool $gateDown = false;
+    // The terms Review reads for the head now; the recorded ones unless a test changes the task, as an edit of the pull request text does.
+    public ?ReviewTerms $termsNow = null;
 
     public function __construct(
         private readonly VerdictIdentity $recorded,
@@ -77,7 +80,7 @@ final class StandingQueryBus implements MessageBusInterface
 
         $commits = new CommitRange($this->recorded->commits->base, $query->round->head);
 
-        return new HeadIdentity(new VerdictIdentity($commits, $this->recorded->terms), $this->move);
+        return new HeadIdentity(new VerdictIdentity($commits, $this->termsNow ?? $this->recorded->terms), $this->move);
     }
 
     private function mainCommit(): CommitId

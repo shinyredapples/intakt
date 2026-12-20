@@ -9,4 +9,6 @@ enum WithdrawalCause: string
 {
     case FailedCheck = 'failed_check';
     case CiCancelled = 'ci_cancelled';
+    // The head is unchanged, but an approval counts only for the pull request text it was given on.
+    case TextRewritten = 'text_rewritten';
 }
