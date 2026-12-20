@@ -819,6 +819,8 @@ Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls 
 
 The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published (see [Review flow](review-flow.md)).
 
+It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)).
+
 It asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
 
 That decision reads the newest `review_cycles_handed_over` or `ci_start_handed_over` row of the change's current head. It returns nothing when that row is a missed CI start, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
