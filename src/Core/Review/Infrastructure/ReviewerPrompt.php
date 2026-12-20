@@ -106,7 +106,7 @@ final readonly class ReviewerPrompt
 
     public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
 
-    public const string RE_REVIEW_INTRO = 'This is a re-review. The diff above is not the whole change: it is the delta from the head you last reviewed to the head under review, without what a merge of main brought in. Your own verdict on that head follows, fenced: the head, your decision and your findings. Judge what the delta changes and whether it fixes what you found; the whole change is at the head your tools read. An earlier verdict is no verdict on this head.';
+    public const string RE_REVIEW_INTRO = 'This is a re-review. The diff above is not the whole change: it is the delta from the head you last reviewed to the head under review, without what a merge of main brought in. Your own verdict on that head follows, fenced: the head, your decision and your findings. Judge what the delta changes and whether it fixes what you found; the whole change is at the head your tools read. An earlier verdict is no verdict on this head. After your own approval, judge only the delta: code the delta leaves untouched reopens only for a P1, and Intakt counts a new P2 there as a P3 follow-up.';
 
     private const int GATE_LINE_BYTES = 2_000;
 
