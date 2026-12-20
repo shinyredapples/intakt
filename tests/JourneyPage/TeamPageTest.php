@@ -102,7 +102,6 @@ final class TeamPageTest extends TestCase
         }
     }
 
-    /** @return array<string, string> */
     public function testEveryTeamCardStartsItsTextAtTheTopAndNoCardSpansBothColumns(): void
     {
         $css = (string) $this->element($this->page('team.html'), 'style')->textContent;
@@ -112,6 +111,7 @@ final class TeamPageTest extends TestCase
         self::assertCount(0, $this->page('team.html')->querySelectorAll('.member.lead'));
     }
 
+    /** @return array<string, string> */
     private function planSectionsByHeading(): array
     {
         $sections = [];
