@@ -152,6 +152,22 @@ final class DeclaredTestsTest extends TestCase
         );
     }
 
+    public function testABareMethodOfAClassDeclaredAgainInAFileWithoutTheMethodIsUncertain(): void
+    {
+        $this->write('tests/CartTest.php', self::CART_TEST);
+        $this->write('tests/Again/CartTest.php', "<?php\n\nnamespace Shop\\Tests;\n\nfinal class CartTest\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('testSaves'));
+    }
+
+    public function testABareMethodStaysDeclaredBesideAClassOfTheSameShortNameInAnotherNamespace(): void
+    {
+        $this->write('tests/CartTest.php', self::CART_TEST);
+        $this->write('tests/Other/CartTest.php', "<?php\n\nnamespace Shop\\Other;\n\nfinal class CartTest\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('testSaves'));
+    }
+
     public function testAMethodOfAClassDeclaredAgainAsAnotherKindIsUncertain(): void
     {
         $this->write('tests/CartTest.php', self::CART_TEST);

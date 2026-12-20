@@ -40,13 +40,16 @@ final readonly class DeclaredNames
         };
     }
 
-    // Null when a directory or a PHP file cannot be read, because the unread file may hold the declaration.
+    // Null when a directory or a PHP file cannot be read, because the unread file may hold the declaration. Each source is read into what the caller keeps of it before the next one is read, so a common name never holds the checkout's text in memory.
     /**
-     * @param list<string> $candidates
+     * @template T
      *
-     * @return list<string>|null
+     * @param list<string>        $candidates
+     * @param callable(string): T $read
+     *
+     * @return list<T>|null
      */
-    public static function sourcesMentioning(Checkout $checkout, array $candidates): ?array
+    public static function readSourcesMentioning(Checkout $checkout, array $candidates, callable $read): ?array
     {
         $fileNames = CheckoutFileNames::in($checkout->root());
 
@@ -64,11 +67,24 @@ final readonly class DeclaredNames
             }
 
             if (self::mentionsAny($source, $candidates)) {
-                $found[] = $source;
+                $found[] = $read($source);
             }
         }
 
         return $found;
+    }
+
+    // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
+    /**
+     * @param list<string> $candidates
+     *
+     * @return list<array{kind: string, name: string, certain: bool}>|null
+     */
+    public static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
+    {
+        $perSource = self::readSourcesMentioning($checkout, $candidates, static fn (string $source): array => PhpDeclarations::in($source)->all());
+
+        return null === $perSource ? null : array_merge(...$perSource);
     }
 
     private static function scopeOf(Checkout $checkout, string $path): PhpNameScope
@@ -82,29 +98,6 @@ final readonly class DeclaredNames
     private static function isPhp(string $path): bool
     {
         return str_ends_with(strtolower($path), self::PHP_EXTENSION);
-    }
-
-    // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
-    /**
-     * @param list<string> $candidates
-     *
-     * @return list<array{kind: string, name: string, certain: bool}>|null
-     */
-    private static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
-    {
-        $sources = self::sourcesMentioning($checkout, $candidates);
-
-        if (null === $sources) {
-            return null;
-        }
-
-        $found = [];
-
-        foreach ($sources as $source) {
-            array_push($found, ...PhpDeclarations::in($source)->all());
-        }
-
-        return $found;
     }
 
     /**

@@ -498,7 +498,7 @@ For a test it asks `DeclaredTests::find()` (`Declared` for one certain declarati
 
 A bare target starting with a lowercase `test` is read as a method, any other bare target as a class; a bare target shaped like both, or one with an empty part around `::`, is `Uncertain`. When the finding's words name the kind (`test class` or `test method`, kept as `MissingFileOrTestClaim::$testKind`), a target read as the other kind is `Uncertain`, and wording that names both gives no claim.
 
-A method counts only when a class of its own file declares it, and its class is declared as a class-like only once across the files read: a class of the same name in another file, or a trait of that name, leaves it `NotFound` or `Uncertain`.
+A method counts only when a class of its own file declares it, and its class is declared as a class-like only once across the files that mention the class: a class of the same name in another file, or a trait of that name, leaves it `NotFound` or `Uncertain`. For a bare method target the files are found by the method's name, so the class found is searched again by its own name (`DeclaredNames::declarationsMentioning()`). Each file is read into its declarations before the next one is read (`DeclaredNames::readSourcesMentioning()`), so a common name does not keep the checkout's text in memory.
 
 A test target starting with `\` names a global class. Any private, protected or abstract method of that name in a file read leaves the test `Uncertain`, because a declaration carries no visibility. 
 

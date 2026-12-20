@@ -14,8 +14,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class MissingFileOrTestClaim
 {
     private const string FILE_NOUNS = 'file|path';
-    // No `test file`, because a declared test class says nothing about the file the reviewer names.
-    private const string TEST_NOUNS = 'test|tests|test class|test method|test case';
+    // No `test file`, because a declared test class says nothing about the file the reviewer names. The kind nouns come from ClaimedTestKind, so a wording change there reaches the parser.
+    private const array GENERIC_TEST_NOUNS = ['test', 'tests', 'test case'];
     private const string ABSENT = 'does not exist|doesn\'t exist|is missing|is absent|is not present|cannot be found|is not found|is nowhere to be found';
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?\s*[.!]?\s*$';
 
@@ -35,7 +35,7 @@ final readonly class MissingFileOrTestClaim
             return null;
         }
 
-        $nouns = SearchTargetKind::File === $target->kind ? self::FILE_NOUNS : self::TEST_NOUNS;
+        $nouns = SearchTargetKind::File === $target->kind ? self::FILE_NOUNS : self::testNouns();
         $spelled = '`?(?-i:'.preg_quote($target->value, '/').')`?';
         $absent = '/^\s*(?:the\s+|a\s+|an\s+)?(?:(?<before>'.$nouns.')\s+)?'.$spelled.'(?:\s+(?<after>'.$nouns.'))?\s+(?:'.self::ABSENT.')'.self::END.'/i';
         $none = '/^\s*(?:there\s+is\s+)?no\s+(?<before>'.$nouns.')\s+(?:named\s+|called\s+)?'.$spelled.self::END.'/i';
@@ -51,5 +51,12 @@ final readonly class MissingFileOrTestClaim
 
         // Null for both kinds at once, because no one declaration is both a class and a method.
         return in_array(ClaimedTestKind::TestClass, $named, true) && in_array(ClaimedTestKind::TestMethod, $named, true) ? null : new self($target->kind, $target->value, $named[0] ?? ClaimedTestKind::Either);
+    }
+
+    private static function testNouns(): string
+    {
+        $kinds = array_filter(array_map(static fn (ClaimedTestKind $kind): string => $kind->value, ClaimedTestKind::cases()), static fn (string $noun): bool => '' !== $noun);
+
+        return implode('|', array_map(static fn (string $noun): string => preg_quote($noun, '/'), [...self::GENERIC_TEST_NOUNS, ...$kinds]));
     }
 }

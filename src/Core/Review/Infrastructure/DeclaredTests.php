@@ -29,27 +29,40 @@ final readonly class DeclaredTests
         }
 
         [$class, $member] = $parts;
-        $sources = DeclaredNames::sourcesMentioning($checkout, [$class ?? $member]);
+        // Per source, because a method belongs to the class-like declared in its own file: a class of the same name in another file says nothing about it.
+        $read = DeclaredNames::readSourcesMentioning($checkout, [$class ?? $member], static fn (string $source): array => self::readOf($source, $class, $member));
 
-        if (null === $sources) {
+        if (null === $read) {
             return DeclarationSearch::Uncertain;
         }
 
-        $all = [];
-        $named = [];
+        $all = array_merge(...array_column($read, 'all'));
+        $named = array_merge(...array_column($read, 'named'));
 
-        // Per source, because a method belongs to the class-like declared in its own file: a class of the same name in another file says nothing about it.
-        foreach ($sources as $source) {
-            $declarations = PhpDeclarations::in($source)->all();
-            array_push($all, ...$declarations);
-            array_push($named, ...array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration)));
+        if ([] === $named) {
+            return DeclarationSearch::NotFound;
         }
 
-        return match (true) {
-            [] === $named => DeclarationSearch::NotFound,
-            1 === count($named) && $named[0]['certain'] && self::isDeclaredOnce($all, self::classOf($named[0])) && ('' === $member || self::runsEverywhere($sources, $member)) => DeclarationSearch::Declared,
-            default => DeclarationSearch::Uncertain,
-        };
+        $owners = null === $class ? DeclaredNames::declarationsMentioning($checkout, [self::classOf($named[0])]) : $all;
+
+        return 1 === count($named) && $named[0]['certain'] && null !== $owners && self::isDeclaredOnce($owners, self::classOf($named[0])) && !in_array(true, array_column($read, 'unrun'), true)
+            ? DeclarationSearch::Declared
+            : DeclarationSearch::Uncertain;
+    }
+
+    // Only the declarations and whether a method of the name is not run are kept, so the source text is let go before the next file is read.
+    /**
+     * @return array{all: list<array{kind: string, name: string, certain: bool}>, named: list<array{kind: string, name: string, certain: bool}>, unrun: bool}
+     */
+    private static function readOf(string $source, ?string $class, string $member): array
+    {
+        $declarations = PhpDeclarations::in($source)->all();
+
+        return [
+            'all' => $declarations,
+            'named' => array_values(array_filter($declarations, static fn (array $declaration): bool => self::isTheTarget($declaration, $class, $member) && self::isOfAClass($declarations, $declaration))),
+            'unrun' => '' !== $member && self::declaresUnrunIn($source, $member),
+        ];
     }
 
     // Null when the target reads as another kind than the finding names, because a class proves nothing about a missing method, nor a method about a missing class.
@@ -133,7 +146,7 @@ final readonly class DeclaredTests
         return explode('::', $declaration['name'], 2)[0];
     }
 
-    // Across the sources read, because a class and a trait or a second class of the same name in other files leave open which one runs.
+    // Across every source that mentions the class, because a class and a trait or a second class of the same name in other files leave open which one runs; a bare method target searched the method's name, so its owner is searched again by the owner's name.
     /**
      * @param list<array{kind: string, name: string, certain: bool}> $declarations
      */
@@ -154,23 +167,18 @@ final readonly class DeclaredTests
         return 0 === strcasecmp(false === $cut ? $declared : substr($declared, $cut + 1), $class);
     }
 
-    // The declarations carry no visibility, so the sources are read again: PHPUnit runs only a public, concrete method. Any method of that name that is not, in any source read, leaves the test uncertain, which may keep a true refutation but never drops a finding wrongly.
-    /**
-     * @param list<string> $sources
-     */
-    private static function runsEverywhere(array $sources, string $method): bool
+    // The declarations carry no visibility, so the source's tokens are read too: PHPUnit runs only a public, concrete method. Any method of that name that is not, in any source read, leaves the test uncertain, which may keep a true refutation but never drops a finding wrongly.
+    private static function declaresUnrunIn(string $source, string $method): bool
     {
-        foreach ($sources as $source) {
-            $tokens = PhpTokens::of($source);
+        $tokens = PhpTokens::of($source);
 
-            for ($i = 0, $last = $tokens->last(); $i <= $last; ++$i) {
-                if (self::declaresUnrun($tokens, $i, $method)) {
-                    return false;
-                }
+        for ($i = 0, $last = $tokens->last(); $i <= $last; ++$i) {
+            if (self::declaresUnrun($tokens, $i, $method)) {
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
 
     private static function declaresUnrun(PhpTokens $tokens, int $i, string $method): bool
