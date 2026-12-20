@@ -145,6 +145,8 @@ final readonly class ReviewerPrompt
         private ?string $cutDiffNotice = null,
         // Defaulted, because the paths are read from the diff alone, with no state or settings to wire.
         private DiffPaths $paths = new DiffPaths(),
+        // Defaulted, because the lists are cut from the paths alone, with no state or settings to wire.
+        private ChangedFileLists $lists = new ChangedFileLists(),
     ) {
     }
 
@@ -266,39 +268,14 @@ final readonly class ReviewerPrompt
             return [];
         }
 
-        $messages = [];
+        $notice = $this->cutDiffNotice;
+        $lists = $this->lists->of($this->changedFilesAtHeadOf($brief));
 
-        foreach ($this->pathListsOf($this->changedFilesAtHeadOf($brief)) as $index => $list) {
-            $messages[] = $this->assembly->user(0 === $index ? $this->cutDiffNotice : self::CUT_DIFF_FILES_CONTINUED, $this->cut->fenced(UntrustedSource::ChangedFiles, $list));
-        }
-
-        return $messages;
-    }
-
-    // Lists that each stay within the cut's ceiling, because the check requires every path and a cut list would hide the last ones from the reviewer.
-    /**
-     * @return non-empty-list<string>
-     */
-    private function pathListsOf(Paths $paths): array
-    {
-        $lists = [[]];
-        $bytes = 2;
-
-        foreach ($paths as $path) {
-            $entry = json_encode($path, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
-            $last = array_key_last($lists);
-
-            if ([] !== $lists[$last] && $bytes + 1 + strlen($entry) > PromptCut::CEILING_BYTES) {
-                $lists[] = [];
-                $last = array_key_last($lists);
-                $bytes = 2;
-            }
-
-            $bytes += ([] === $lists[$last] ? 0 : 1) + strlen($entry);
-            $lists[$last][] = $entry;
-        }
-
-        return array_map(static fn (array $entries): string => '['.implode(',', $entries).']', $lists);
+        return array_map(
+            fn (int $index, string $list): UserMessage => $this->assembly->user(0 === $index ? $notice : self::CUT_DIFF_FILES_CONTINUED, $this->cut->fenced(UntrustedSource::ChangedFiles, $list)),
+            array_keys($lists),
+            $lists,
+        );
     }
 
     private function countsTheChangedFilesRead(ReviewBrief $brief): bool

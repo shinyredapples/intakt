@@ -2251,7 +2251,9 @@ The job raises Codex's limit on a tool result in the model's context (`tool_outp
 
 Without that read, or when the task was cut too, it stays `blocked` with `cut-approval`. A Codex approval that passes this check still needs a cited changed line, as above.
 
-A `codex` reviewer in Intakt's own process gets no diff file. When only its diff was cut, its approval counts once its CLI's own events show a successful `read_file` call through the round's review server for every file the diff changes that the head still holds, under the path the diff names. Its prompt lists those files, in several lists when one would pass 100,000 bytes, so none is cut off. Intakt raises that CLI's limit on a tool result in the model's context (`tool_output_token_limit`) too, so a file read whole reached the model whole.
+A `codex` reviewer in Intakt's own process gets no diff file. When only its diff was cut, its approval counts once its CLI's own events show a successful `read_file` call through the round's review server for every file the diff changes that the head still holds, under the path the diff names.
+
+Its prompt lists those files, in several lists when one would pass 100,000 bytes, so none is cut off. Intakt raises that CLI's limit on a tool result in the model's context (`tool_output_token_limit`) too, so a file read whole reached the model whole.
 
 A skipped file, a refused or failed read, a read on another server, a changed text file over 100,000 bytes (the server answers it only in part) or a cut task leaves it `blocked` with `cut-approval`.
 

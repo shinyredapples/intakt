@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\VerdictParser;
+use Intakt\Core\Review\Infrastructure\ChangedFileLists;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -24,6 +25,7 @@ use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\Component\Uid\UuidV7;
 
 #[CoversClass(ReviewerPrompt::class)]
+#[CoversClass(ChangedFileLists::class)]
 #[UsesClass(ReviewBrief::class)]
 #[UsesClass(ChangeUnderReview::class)]
 #[UsesClass(ReviewerConversation::class)]
@@ -72,6 +74,19 @@ final class ReviewerPromptCutDiffPathsTest extends TestCase
         self::assertSame([], array_values(array_filter($paths, static fn (string $path): bool => 1 !== substr_count($shown, '"'.$path.'"'))));
     }
 
+    // Each path is 96 bytes, 99 in the list with its quotes and comma, and the last one fills the rest, because the boundary tests need the list's length to the byte.
+    /**
+     * @return list<string>
+     */
+    private function pathsWhoseListIs(int $bytes): array
+    {
+        $count = intdiv($bytes, 99) - 1;
+        $paths = array_map(static fn (int $index): string => sprintf('src/%092d', $index), range(1, $count));
+        $rest = $bytes - (2 + $count * 99) - 2;
+
+        return [...$paths, 'src/last'.str_repeat('x', $rest - 8)];
+    }
+
     /**
      * @param list<string> $paths
      *
@@ -85,18 +100,5 @@ final class ReviewerPromptCutDiffPathsTest extends TestCase
         $texts = array_map(static fn (object $message): string => $message instanceof UserMessage ? (string) $message->asText() : '', $messages->getMessages());
 
         return array_values(array_filter($texts, static fn (string $text): bool => str_starts_with($text, ReviewerPrompt::CUT_DIFF_APPROVAL_AFTER_EVERY_CHANGED_FILE_READ) || str_starts_with($text, ReviewerPrompt::CUT_DIFF_FILES_CONTINUED)));
-    }
-
-    // Paths of 96 bytes and one last path that makes the JSON list of all of them exactly $bytes long.
-    /**
-     * @return list<string>
-     */
-    private function pathsWhoseListIs(int $bytes): array
-    {
-        $count = intdiv($bytes, 99) - 1;
-        $paths = array_map(static fn (int $index): string => sprintf('src/%092d', $index), range(1, $count));
-        $rest = $bytes - (2 + $count * 99) - 2;
-
-        return [...$paths, 'src/last'.str_repeat('x', $rest - 8)];
     }
 }
