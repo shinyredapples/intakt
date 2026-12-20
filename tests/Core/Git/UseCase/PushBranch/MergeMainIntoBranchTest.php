@@ -110,12 +110,54 @@ final class MergeMainIntoBranchTest extends TestCase
         $first = $this->scenario->branch('task', 'b.txt', "two\n");
         $head = $this->scenario->commitOn('task', 'c.txt', "three\n");
         $read = $this->scenario->tipOf('main');
-        $this->scenario->moveMainTo($first);
+        $this->scenario->move('main', $first);
 
         $refused = $this->refusalOf(fn (): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($this->scenario->request('task', $head, $read), $this->scenario->remote));
 
         self::assertStringContainsString('the remote main main is not at the commit the landing read', $refused->getMessage());
         self::assertSame($head, $this->scenario->tipOf('task'));
+    }
+
+    // The fetch brings the newer main, which still holds the read commit, so only the remote's tip shows the move.
+    public function testMainMovedForwardDuringTheFetchIsNotMerged(): void
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $read = $this->scenario->tipOf('main');
+        $later = $this->scenario->branch('next', 'c.txt', "three\n");
+        $this->scenario->moveDuringTheFetch('main', $later);
+
+        $refused = $this->refusalOf(fn (): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($this->scenario->request('task', $head, $read), $this->scenario->remote));
+
+        self::assertStringContainsString('the remote main main is not at the commit the landing read', $refused->getMessage());
+        self::assertSame($head, $this->scenario->tipOf('task'));
+    }
+
+    public function testABranchMovedForwardDuringTheFetchIsNotMerged(): void
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $later = $this->scenario->commitOn('task', 'd.txt', "four\n");
+        $this->scenario->move('task', $head);
+        $this->scenario->moveDuringTheFetch('task', $later);
+
+        $refused = $this->refusalOf(fn (): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($this->scenario->request('task', $head), $this->scenario->remote));
+
+        self::assertStringContainsString('the remote branch task is not at the head the landing read', $refused->getMessage());
+        self::assertSame($later, $this->scenario->tipOf('task'));
+    }
+
+    public function testAPushWhoseReadBackFailsLeavesTheWriteUncertain(): void
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $prepared = $this->scenario->merges()->prepare($this->scenario->request('task', $head), $this->scenario->remote);
+        self::assertInstanceOf(PreparedMerge::class, $prepared);
+        $this->scenario->failReadsAfterThePush();
+
+        $refused = $this->refusalOf(fn () => $this->scenario->merges()->publish($prepared, $this->scenario->remote));
+
+        self::assertSame(RemoteWrite::Unknown, $refused->write);
+        self::assertSame($prepared->merged, $this->scenario->tipOf('task'));
     }
 
     public function testAPushToTheBranchBetweenTheMergeAndItsPublicationIsNeverOverwritten(): void

@@ -49,11 +49,11 @@ Redelivery after commit finds a different or free turn and records nothing. A cr
 
 ## Merging main into the branch
 
-Part 3 of #344 builds the merge in two steps; the landing step does not call it yet. `Git\Contract\MainMerge::prepare()` checks that the remote branch and main are still at the commits the landing read, fetches both into the project's mirror without writing a ref, and returns a `PreparedMerge`.
+Part 3 of #344 builds the merge in two steps; the landing step does not call it yet. `Git\Contract\MainMerge::prepare()` checks that the remote branch and main are still at the commits the landing read, fetches both into the project's mirror without writing a ref, checks both tips again (a tip that moved forward during the fetch still brings the read commit along), and returns a `PreparedMerge`.
 
 When the head already holds main, its merged commit is the head and nothing is pushed. Otherwise it writes a merge signed with the push key, with the approved head as first parent, or returns `MainConflicts` with the paths and pushes nothing.
 
-`publish()` takes the branch's push lock without waiting and pushes the merged commit leased on the approved head, so a branch that moved since, even forward, is refused. A remote already at the merged commit counts as pushed. The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBranches` with the App's token. `LandingPullRequest::$branch` names the pull request's branch, or is null for a head in another repository.
+`publish()` takes the branch's push lock without waiting and pushes the merged commit leased on the approved head, so a branch that moved since, even forward, is refused. A remote already at the merged commit counts as pushed. A push git accepted whose branch then cannot be read back, or reads back at another commit, fails with `RemoteWrite::Unknown`. The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBranches` with the App's token sent as an `x-access-token` login to the project's push address, and reports a refused merge or a project without a GitHub repository as `ForgeWriteFailed` naming the branch. `LandingPullRequest::$branch` names the pull request's branch, or is null for a head in another repository.
 
 ## The timed check
 

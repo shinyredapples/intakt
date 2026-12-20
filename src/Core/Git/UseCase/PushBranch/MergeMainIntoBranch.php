@@ -99,24 +99,31 @@ final readonly class MergeMainIntoBranch implements MainMerge
         $this->git->lines($repository, ['check-ref-format', self::BRANCHES.$branch]);
     }
 
-    // The remote's tips are compared with the forge's answer, because a branch or main that moved since the re-read must not be merged; the fetch writes no ref, so the mirror's own update is never disturbed.
+    // The fetch writes no ref, so the mirror's own update is never disturbed.
     private function fetchTheReadCommits(BranchGit $git, #[SensitiveParameter] string $remote, BranchMerge $merge): void
     {
         $repository = $this->mirrorOf($merge->project);
+        $this->refuseMovedTips($git, $repository, $remote, $merge);
+        $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$merge->branch, self::BRANCHES.$merge->mainBranch]);
+        // Again after the fetch, because a branch or main that moved forward during it still brings the read commit along, so the commit being in the mirror does not show that the tip stayed.
+        $this->refuseMovedTips($git, $repository, $remote, $merge);
+
+        foreach ([$merge->head, $merge->main] as $commit) {
+            if ($commit !== $git->lines($repository, ['rev-parse', '--verify', '--end-of-options', $commit.'^{commit}'])) {
+                throw BranchNotPushed::because(sprintf('the mirror holds no commit %s after the fetch', $commit));
+            }
+        }
+    }
+
+    // Compared with the forge's answer, because a branch or main that moved since the re-read must not be merged.
+    private function refuseMovedTips(BranchGit $git, string $repository, #[SensitiveParameter] string $remote, BranchMerge $merge): void
+    {
         if ($git->remoteTip($repository, $remote, $merge->branch) !== $merge->head) {
             throw BranchNotPushed::because(sprintf('the remote branch %s is not at the head the landing read', $merge->branch));
         }
 
         if ($git->remoteTip($repository, $remote, $merge->mainBranch) !== $merge->main) {
             throw BranchNotPushed::because(sprintf('the remote main %s is not at the commit the landing read', $merge->mainBranch));
-        }
-
-        $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$merge->branch, self::BRANCHES.$merge->mainBranch]);
-
-        foreach ([$merge->head, $merge->main] as $commit) {
-            if ($commit !== $git->lines($repository, ['rev-parse', '--verify', '--end-of-options', $commit.'^{commit}'])) {
-                throw BranchNotPushed::because(sprintf('the mirror holds no commit %s after the fetch', $commit));
-            }
         }
     }
 
@@ -167,7 +174,14 @@ final readonly class MergeMainIntoBranch implements MainMerge
             throw BranchNotPushed::because(sprintf('the remote refused the merge of main into %s (git push exited with %d)', $merge->branch, $exitCode), write: RemoteWrite::Unknown);
         }
 
-        if ($git->remoteTip($repository, $remote, $merge->branch) !== $merge->merged) {
+        // A read that fails after git push succeeded cannot show the branch untouched, so the write stays uncertain.
+        try {
+            $pushed = $git->remoteTip($repository, $remote, $merge->branch);
+        } catch (BranchNotPushed $failed) {
+            throw $failed->after(RemoteWrite::Unknown);
+        }
+
+        if ($pushed !== $merge->merged) {
             throw BranchNotPushed::because(sprintf('the remote branch %s is not at the merged commit after the push', $merge->branch), write: RemoteWrite::Unknown);
         }
     }

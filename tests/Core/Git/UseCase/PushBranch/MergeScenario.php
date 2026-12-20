@@ -18,6 +18,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 // The forge's repository as a bare remote, the project's mirror cloned from it and a work tree that writes the commits, because a merge at landing is only proven on what git really fetched, merged and pushed.
@@ -31,9 +32,13 @@ final readonly class MergeScenario
     public LockFactory $locks;
     public MockClock $clock;
     private string $folder;
+    private string $path;
+    private string $realGit;
 
     public function __construct()
     {
+        $this->path = (string) getenv('PATH');
+        $this->realGit = new ExecutableFinder()->find('git') ?? throw new RuntimeException('git is not on PATH.');
         $this->folder = sys_get_temp_dir().'/intakt-merge-'.bin2hex(random_bytes(6));
         mkdir($this->folder.'/mirrors', recursive: true);
         $this->remote = $this->folder.'/remote.git';
@@ -79,9 +84,35 @@ final readonly class MergeScenario
     }
 
     // Moved on the remote alone, because main moved forward onto a task branch's own commit is the case a fast-forward check would miss.
-    public function moveMainTo(string $commit): void
+    public function move(string $branch, string $commit): void
     {
-        $this->run(['update-ref', 'refs/heads/main', $commit], $this->remote);
+        $this->run(['update-ref', 'refs/heads/'.$branch, $commit], $this->remote);
+    }
+
+    // Through a git found first on PATH, because only a step inside the merge's own fetch shows a tip that moves between the merge's look at it and its fetch.
+    public function moveDuringTheFetch(string $branch, string $commit): void
+    {
+        $this->interceptGit(sprintf(
+            "if [ \"\$step\" = fetch ]; then %s --git-dir=%s update-ref refs/heads/%s %s || exit 1; fi\nexec %s \"\$@\"\n",
+            escapeshellarg($this->realGit),
+            escapeshellarg($this->remote),
+            escapeshellarg($branch),
+            escapeshellarg($commit),
+            escapeshellarg($this->realGit),
+        ));
+    }
+
+    // Every ls-remote after a git push that succeeded fails, because only that order shows how the merge treats a push it cannot read back.
+    public function failReadsAfterThePush(): void
+    {
+        $marker = escapeshellarg($this->folder.'/pushed');
+        $this->interceptGit(sprintf(
+            "if [ \"\$step\" = ls-remote ] && [ -e %s ]; then exit 128; fi\nif [ \"\$step\" = push ]; then %s \"\$@\" || exit \$?; touch %s; exit 0; fi\nexec %s \"\$@\"\n",
+            $marker,
+            escapeshellarg($this->realGit),
+            $marker,
+            escapeshellarg($this->realGit),
+        ));
     }
 
     public function request(string $branch, string $head, ?string $main = null): BranchMerge
@@ -114,7 +145,27 @@ final readonly class MergeScenario
 
     public function remove(): void
     {
+        $this->usePath($this->path);
         new Filesystem()->remove([$this->folder, $this->work->path]);
+    }
+
+    // The first of git's own steps among the arguments, because the options before it (-c name=value) never equal one.
+    private function interceptGit(string $body): void
+    {
+        $script = "#!/bin/sh\nstep=\nfor argument; do case \"\$argument\" in fetch|push|ls-remote) step=\$argument; break;; esac; done\n".$body;
+        mkdir($this->folder.'/bin');
+        file_put_contents($this->folder.'/bin/git', $script);
+        chmod($this->folder.'/bin/git', 0o755);
+        $this->usePath($this->folder.'/bin:'.$this->path);
+    }
+
+    // In $_ENV too, because Symfony Process takes a variable from there before the process environment.
+    private function usePath(string $path): void
+    {
+        putenv('PATH='.$path);
+        if (array_key_exists('PATH', $_ENV)) {
+            $_ENV['PATH'] = $path;
+        }
     }
 
     /**
