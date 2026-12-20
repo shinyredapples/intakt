@@ -30,7 +30,7 @@ final readonly class CiReruns
         return false === $row ? null : $this->rerunOf($head, $row);
     }
 
-    // False when the head's rerun was claimed already, by this turn's competitor or long ago.
+    // False when the head's rerun was claimed already, by this turn's competitor or long ago, because the primary key refuses a second claim of the same head.
     public function claim(CiRerun $rerun): bool
     {
         try {

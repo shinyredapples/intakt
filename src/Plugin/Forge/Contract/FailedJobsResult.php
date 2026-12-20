@@ -8,11 +8,12 @@ namespace Intakt\Plugin\Forge\Contract;
 final readonly class FailedJobsResult
 {
     /**
-     * @param list<FailedCiRun> $runs the runs the counted jobs belong to, each once, so a rerun asks for exactly those
+     * @param list<FailedCiRun> $runs
      */
     public function __construct(
         public int $count,
         public ?RedactedCiExcerpt $excerpt,
+        // The runs the counted jobs belong to, each once, so a rerun asks for exactly those.
         public array $runs = [],
     ) {
     }

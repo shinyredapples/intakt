@@ -126,7 +126,7 @@ final readonly class LookAtQueuedHead
         match ($look) {
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
-            HeadLook::Finished, HeadLook::Failed, HeadLook::Unread, HeadLook::Conflicting => null,
+            HeadLook::Failed, HeadLook::Unread, HeadLook::Conflicting => null,
         };
 
         return new LookedHead($queued, $look, null, $queued->blocker);
@@ -135,6 +135,11 @@ final readonly class LookAtQueuedHead
     private function firstGreen(ReviewLaneHead $queued, DateTimeImmutable $now, int $number): ?DateTimeImmutable
     {
         return $this->heads->recordFinished($queued, $now, $number) ? $now : null;
+    }
+
+    private function lookOf(?CiState $ci): HeadLook
+    {
+        return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
     // Recorded only after the marks are written, so a head goes first only while people can see why.
@@ -154,11 +159,6 @@ final readonly class LookAtQueuedHead
         }
 
         return true;
-    }
-
-    private function lookOf(?CiState $ci): HeadLook
-    {
-        return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
     // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap. A head that waits on a rerun of its failed jobs is read again, because the rerun restarted its pending time, and admission by age must count from there.

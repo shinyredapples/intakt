@@ -156,13 +156,11 @@ final readonly class ReviewLaneHeads
     // By id, so a head a push replaced since is not taken for the one looked at.
     public function current(ReviewLaneHead $queued): ?ReviewLaneHead
     {
-        $row = $this->connection()->fetchAssociative(
+        return array_first(array_map($this->headOf(...), $this->connection()->fetchAllAssociative(
             'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE id = ? AND handed_over_at IS NULL',
             [$queued->id],
             [UuidType::NAME],
-        );
-
-        return false === $row ? null : $this->headOf($row);
+        )));
     }
 
     // The increment and its read-back share one transaction, so the increment's row lock holds the number until it is read back and two looks never take the same one; null when a replacement or a review took the entry away.

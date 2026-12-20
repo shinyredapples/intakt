@@ -483,6 +483,15 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CHANGE), new CommitId($this->head($digit))), $this->clock->now());
     }
 
+    // Recorded excerpts of a failed step in the shape the forge hands them over, because the lane sees a log only after the workflow scan cleared it.
+    private function failedTransiently(string $log, int $attempt): FailedJobsResult
+    {
+        $text = file_get_contents(dirname(__DIR__, 2).'/Domain/recorded-ci/'.$log);
+        self::assertIsString($text);
+
+        return new FailedJobsResult(1, new RedactedCiExcerpt('Install dependencies', rtrim($text)), [new FailedCiRun('701', $attempt)]);
+    }
+
     /**
      * @return list<AdmittedHead>
      */
@@ -493,35 +502,6 @@ final class RedCiSendBackTest extends KernelTestCase
         $cycles = new ReviewCycles($this->changeRequests(), $this->publications(), $this->heads(), $this->ledger, new QueuedCycleHandOvers(), new NullLogger(), 1);
 
         return new AdmitToReviewLane($look, $this->heads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)($freeSlots);
-    }
-
-    // Built anew for each turn like the rest of the lane, so only the database and the shared lock carry the rerun from one turn to the next.
-    private function retry(): RetryTransientCi
-    {
-        $forge = self::createStub(FailedJobReruns::class);
-        $forge->method('rerunFailedJobsOf')->willReturnCallback(function (string $project, FailedCiRun $run): void {
-            $this->reruns[] = $project.' '.$run->id.'#'.$run->attempt;
-            $during = $this->duringRerun;
-            $this->duringRerun = null;
-            if ($during instanceof Closure) {
-                $during();
-            }
-            if ($this->rerunFailure instanceof Throwable) {
-                throw $this->rerunFailure;
-            }
-        });
-        $entities = self::getContainer()->get(EntityManagerInterface::class);
-
-        return new RetryTransientCi($forge, new CiReruns($entities), $this->heads(), self::getContainer()->get(LockFactory::class), $this->clock, new NullLogger());
-    }
-
-    // Recorded excerpts of a failed step, the shape the forge hands the lane once the workflow scan cleared the log.
-    private function failedTransiently(string $log, int $attempt): FailedJobsResult
-    {
-        $text = file_get_contents(dirname(__DIR__, 2).'/Domain/recorded-ci/'.$log);
-        self::assertIsString($text);
-
-        return new FailedJobsResult(1, new RedactedCiExcerpt('Install dependencies', rtrim($text)), [new FailedCiRun('701', $attempt)]);
     }
 
     private function publications(): ChangePublications
@@ -545,6 +525,26 @@ final class RedCiSendBackTest extends KernelTestCase
         });
 
         return $forge;
+    }
+
+    // Built anew for each turn like the rest of the lane, so only the database and the shared lock carry the rerun from one turn to the next.
+    private function retry(): RetryTransientCi
+    {
+        $forge = self::createStub(FailedJobReruns::class);
+        $forge->method('rerunFailedJobsOf')->willReturnCallback(function (string $project, FailedCiRun $run): void {
+            $this->reruns[] = $project.' '.$run->id.'#'.$run->attempt;
+            $during = $this->duringRerun;
+            $this->duringRerun = null;
+            if ($during instanceof Closure) {
+                $during();
+            }
+            if ($this->rerunFailure instanceof Throwable) {
+                throw $this->rerunFailure;
+            }
+        });
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+
+        return new RetryTransientCi($forge, new CiReruns($entities), $this->heads(), self::getContainer()->get(LockFactory::class), $this->clock, new NullLogger());
     }
 
     private function listing(): ChangeHeads
@@ -587,11 +587,6 @@ final class RedCiSendBackTest extends KernelTestCase
         return $answer;
     }
 
-    private function queued(): ?ReviewLaneHead
-    {
-        return $this->heads()->queued('widgets', new ChangeId(self::CHANGE));
-    }
-
     private function head(string $digit): string
     {
         return str_repeat($digit, 40);
@@ -610,6 +605,11 @@ final class RedCiSendBackTest extends KernelTestCase
         }
 
         return $payloads;
+    }
+
+    private function queued(): ?ReviewLaneHead
+    {
+        return $this->heads()->queued('widgets', new ChangeId(self::CHANGE));
     }
 
     private function heads(): ReviewLaneHeads
