@@ -325,7 +325,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $files->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, $text);
     }
 
-    // The builder's work after main moved: a commit of its own and a merge of the new main, bundled as docker/job/build.sh does.
+    // Bundled as docker/job/build.sh does, because the hand-back checks read that bundle, not a branch.
     private function bundleAMergeOfTheMovedMain(): void
     {
         $this->moveMain();
