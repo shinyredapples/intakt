@@ -630,7 +630,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
     {
         self::assertTrue($this->manager->isOpen());
         self::assertSame(0, $this->connection->getTransactionNestingLevel());
-        self::assertSame([[1, self::SECOND]], array_map(static fn (array $row): array => [(int) $row[0], $row[1]], $this->connection->fetchAllNumeric('SELECT position, payload FROM ledger_event')));
+        self::assertSame([['1', self::SECOND]], $this->connection->fetchAllNumeric('SELECT CAST(position AS TEXT), payload FROM ledger_event'));
         self::assertSame([$second->toRfc4122()], $this->storedIds());
         self::assertSame($this->storedIds(), $this->announcedIds());
         self::assertSame([self::SECOND], $this->payloadsOf($this->ledger->readOfKind(LedgerEventKind::OwnerAsked)));

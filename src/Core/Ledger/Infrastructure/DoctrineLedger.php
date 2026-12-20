@@ -312,11 +312,9 @@ final readonly class DoctrineLedger implements Ledger
 
     // The position is the record's identity, and a rolled-back transaction or savepoint frees it for SQLite to give the next row, so a record left in the identity map would collide with that row's flush. One with a scheduled update or removal stays, so the next flush still refuses it.
     /**
-     * @template T of array<EventRecord>
+     * @param array<EventRecord> $records
      *
-     * @param T $records
-     *
-     * @return T
+     * @return list<EventRecord>
      */
     private function released(array $records): array
     {
@@ -330,6 +328,6 @@ final readonly class DoctrineLedger implements Ledger
             }
         }
 
-        return $records;
+        return array_values($records);
     }
 }
