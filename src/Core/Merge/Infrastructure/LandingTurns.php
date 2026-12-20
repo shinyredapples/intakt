@@ -15,7 +15,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// Every release and every take of the slot goes through here inside the caller's LandingSlots::inTurnOf transaction, so the ledger line, the slot's next holder and its queued landing job commit together or not at all, and what it reads cannot change before the commit.
+// Run inside LandingSlots::inTurnOf so the ledger, new holder and queued job commit together.
 final readonly class LandingTurns
 {
     public function __construct(
@@ -26,7 +26,7 @@ final readonly class LandingTurns
     ) {
     }
 
-    // Takes the change's head out of the queue; when it held the slot, the oldest ready head takes it next. The head is matched only when named, so a release delivered again after the change's newer head took the slot leaves that head alone.
+    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the oldest waiter.
     public function release(ChangeHead $released, LandingRelease $why): bool
     {
         $holder = $this->slots->holderOf($released->project);
@@ -39,7 +39,7 @@ final readonly class LandingTurns
         return true;
     }
 
-    // For a caller that read the holder before it took the project's turn: only the take it read is released, so a later take of the same head, which its reading never saw, keeps the slot.
+    // A stale observation must leave even the same head alone if it has since taken a new turn.
     public function releaseTurn(LandingSlot $read, LandingRelease $why): bool
     {
         if (!$this->slots->freeTurn($read->project, $read->turn)) {
@@ -51,7 +51,7 @@ final readonly class LandingTurns
         return true;
     }
 
-    // Runs inside the caller's transaction that freed the slot, so the release, its ledger line and the next holder's take commit together or not at all.
+    // The release, ledger entry and next take must commit together.
     public function handOnFreed(ChangeHead $freed, LandingRelease $why): void
     {
         $this->slots->forget($freed->project, $freed->change, $freed->head);
@@ -59,7 +59,7 @@ final readonly class LandingTurns
         $this->giveToTheOldest($freed->project);
     }
 
-    // Queued in the transaction that took the slot, because the Doctrine transport writes on the same connection, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
+    // Doctrine queues on this connection, so a crash cannot leave a holder without a job.
     public function giveToTheOldest(string $project): void
     {
         $oldest = array_first($this->slots->waiting($project));
@@ -72,7 +72,7 @@ final readonly class LandingTurns
         $this->commands->dispatch(new Land($project, $oldest->change, $oldest->head, $turn));
     }
 
-    // Thrown rather than returned, because a transaction that committed a slot change without its ledger line would leave the board and the history disagreeing.
+    // Throw to roll back a slot change that the ledger failed to record.
     /**
      * @param array<string, string> $fields
      */

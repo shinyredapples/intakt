@@ -21,7 +21,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Messenger\Exception\ExceptionInterface;
 
-// Only landing waits for the slot: reviews and CI of every other head go on while it is held, because nothing outside this module reads it.
+// Other heads can run CI and reviews while one lands.
 #[AsAlias(LandingQueue::class)]
 final readonly class HandReadyHead implements LandingQueue
 {
@@ -55,7 +55,7 @@ final readonly class HandReadyHead implements LandingQueue
         });
     }
 
-    // A newer head of the change that holds the slot means the holder is no longer what was approved, so it gives the slot back before the newer head queues.
+    // A new commit invalidates the holder's approval. Give older waiters their turn first.
     private function releaseAnOlderHeadOfTheChange(string $project, string $change, string $head): void
     {
         $holder = $this->slots->holderOf($project);

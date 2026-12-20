@@ -9,7 +9,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
 use Symfony\Component\Scheduler\ScheduleProviderInterface;
 
-// Run by `messenger:consume scheduler_landing`, beside the watcher's consumer, so a held slot whose holder stalled or died is freed within a minute even when no head is handed or released meanwhile.
+// scheduler_landing recovers stalled slots even when no heads arrive.
 #[AsSchedule('landing')]
 final readonly class LandingSchedule implements ScheduleProviderInterface
 {

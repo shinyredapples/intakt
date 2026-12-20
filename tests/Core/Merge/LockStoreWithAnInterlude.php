@@ -9,7 +9,7 @@ use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// An in-memory lock store that runs another worker's step once, the first time a lock is taken, so a test forces that step between what the lock taker read and what it writes after taking the lock.
+// Run a competing step on the first lock acquisition to force a change between the read and the write.
 final class LockStoreWithAnInterlude implements PersistingStoreInterface
 {
     private readonly InMemoryStore $store;

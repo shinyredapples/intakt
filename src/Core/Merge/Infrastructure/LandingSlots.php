@@ -14,7 +14,7 @@ use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 
-// Plain conditional statements, because two workers that read the same free slot must not both take it: only the update that still finds the slot free changes its row, on every engine and isolation level.
+// Two workers can observe a free slot. Only a conditional update can award it once.
 final readonly class LandingSlots
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
@@ -24,7 +24,7 @@ final readonly class LandingSlots
     ) {
     }
 
-    // The project's slot row is locked before anything is read, because a hand-off and a release that both read before either wrote can each miss the other's change: the release finds no ready head while the hand-off finds the slot held, and a ready head waits for an arrival that may never come. A competing change of the same project waits for the commit and then reads what this one wrote. The row is opened outside the transaction, because a duplicate insert aborts a PostgreSQL transaction.
+    // Lock before reading so a release cannot miss a concurrent arrival. Open the row first because a duplicate insert aborts a PostgreSQL transaction.
     /**
      * @template T
      *
@@ -43,7 +43,7 @@ final readonly class LandingSlots
         });
     }
 
-    // The same head handed again keeps its place, so a repeated hand-off never sends a head to the back of the queue; a newer head of the change takes the older one's row with its own time.
+    // Redelivery must keep the original position. A replacement gets its own ready time.
     public function queue(ReadyHead $ready): void
     {
         $queued = $this->connection->fetchOne('SELECT head FROM landing_head WHERE project = ? AND change_id = ?', [$ready->project, $ready->change]);
@@ -68,7 +68,7 @@ final readonly class LandingSlots
         );
     }
 
-    // Rows appear on first use, so a new project needs no migration; a duplicate means another worker opened the slot first, which is what was wanted.
+    // A duplicate on first use means a competing worker opened the row.
     public function open(string $project): void
     {
         if (false !== $this->connection->fetchOne('SELECT 1 FROM landing_slot WHERE project = ?', [$project])) {
@@ -82,7 +82,7 @@ final readonly class LandingSlots
         }
     }
 
-    // Null when another head holds the slot, so a take that lost the race changes nothing; otherwise the take's turn, which no earlier take of the project had.
+    // Only the winner receives a turn, so only it can dispatch the job.
     public function take(ReadyHead $ready, DateTimeImmutable $at): ?int
     {
         $taken = $this->connection->executeStatement(
@@ -94,7 +94,7 @@ final readonly class LandingSlots
         return 1 === $taken ? $this->holderOf($ready->project)?->turn : null;
     }
 
-    // Only while the slot still holds this take, so a landing job or a check that read an earlier take of the same head leaves a later one in place.
+    // A stale job or check must leave a later turn of the same head alone.
     public function freeTurn(string $project, int $turn): bool
     {
         return 1 === $this->connection->executeStatement(
@@ -104,7 +104,7 @@ final readonly class LandingSlots
         );
     }
 
-    // Matches the change, and the head when one is named, so a release delivered again after the slot moved on leaves the new holder in place.
+    // An optional head match protects a newer holder from a repeated release.
     public function free(string $project, string $change, ?string $head = null): bool
     {
         return 1 === $this->connection->executeStatement(
@@ -129,7 +129,7 @@ final readonly class LandingSlots
         );
     }
 
-    // Only while the slot still holds this take, so a landing job handed out again after its head gave the slot back, even one whose head took it again since, starts nothing. Read again when the update counts no row, because MySQL counts only changed rows and a job handed out again within the second it started changes none.
+    // A retry must match the original turn. Recheck a zero count because MySQL counts no change for a same-second retry.
     public function markJobStarted(string $project, int $turn, DateTimeImmutable $at): bool
     {
         $marked = $this->connection->executeStatement(
@@ -158,7 +158,7 @@ final readonly class LandingSlots
         return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
     }
 
-    // One statement, because a statement reads one snapshot on every engine and isolation level, so a hand-on that commits meanwhile cannot show one head both landing and waiting, or a holder without its ready time. The ready heads come oldest first and include the holder's, which gives the board the holder's ready time.
+    // One snapshot keeps a promotion from showing the same head both waiting and landing, or losing its ready time.
     /**
      * @return array{?LandingSlot, list<ReadyHead>}
      */
@@ -181,7 +181,7 @@ final readonly class LandingSlots
         ];
     }
 
-    // By the time each head became ready, then by change, so two heads ready in the same second still take the slot in one stable order.
+    // Change ID breaks ties in the stored ready second.
     /**
      * @return list<ReadyHead>
      */
@@ -195,7 +195,7 @@ final readonly class LandingSlots
         return array_map(fn (array $row): ReadyHead => $this->readyHeadOf($row), $rows);
     }
 
-    // Prefixed, because the board's single-statement row holds the slot's own change_id and head under the plain names.
+    // Aliases separate the ready row from the holder in the same snapshot.
     /**
      * @param array<string, mixed> $row
      */
@@ -221,7 +221,7 @@ final readonly class LandingSlots
         ), $rows);
     }
 
-    // SQLite has no FOR UPDATE and needs none, because the empty write takes its database write lock as the transaction's first statement.
+    // An empty write takes SQLite's write lock before the first read.
     private function lock(string $project): void
     {
         SqliteWriteLock::takeFirst($this->connection, 'landing_slot', 'project');

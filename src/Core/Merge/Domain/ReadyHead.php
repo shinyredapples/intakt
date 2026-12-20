@@ -7,7 +7,7 @@ namespace Intakt\Core\Merge\Domain;
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
-// One head ready to land per change, the holder's included, so a newer head of the change replaces the one it supersedes and the oldest ready head is read by its time.
+// Keeping the holder's row lets a replacement update the same change.
 #[ORM\Entity]
 #[ORM\Table(name: 'landing_head')]
 #[ORM\Index(name: 'landing_head_ready', columns: ['project', 'ready_at'])]

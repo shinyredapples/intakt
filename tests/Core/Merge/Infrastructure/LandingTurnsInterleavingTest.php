@@ -33,7 +33,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\Uuid;
 
-// Two connections to the test database, so a competing worker sees only what the first one committed, as it would on PostgreSQL, MySQL and MariaDB. The competitor runs in a forced order, right before the first worker commits; when it has to wait for a lock, it gives up after a short wait and runs again once the first worker committed, as it would after waiting.
+// Force a competing connection to act just before commit. Retry after commit if its short lock wait expires.
 #[Group('persistence')]
 #[CoversClass(LandingSlots::class)]
 #[CoversClass(LandingTurns::class)]
@@ -107,7 +107,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         return new HandReadyHead($this->secondSlots(), $this->secondTurns(), $this->rig->clock);
     }
 
-    // A driver error, or the landing queue's LandingNotChanged that wraps it, is the competitor's lock wait running out, because the forced order leaves it no other reason to fail; a real failure fails again in the run after the commit.
+    // A real driver error, even wrapped in LandingNotChanged, will recur when the competitor retries after commit.
     private function beforeTheFirstWorkerCommits(Closure $firstWorker, Closure $competitor): void
     {
         $waited = false;
@@ -136,7 +136,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         return new LandingSlots($this->second);
     }
 
-    // A stub ledger, because the real one writes on the first connection, which would put the second worker's lines into the first worker's transaction; these cases read only the slot.
+    // Use a stub to keep the second worker's ledger writes out of the first transaction. Only the slot matters here.
     private function secondTurns(): LandingTurns
     {
         $ledger = self::createStub(Ledger::class);

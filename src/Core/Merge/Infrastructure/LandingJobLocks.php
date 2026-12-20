@@ -7,7 +7,7 @@ namespace Intakt\Core\Merge\Infrastructure;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 
-// A landing job holds its project's lock while it runs, and the lock store frees it when the job's process ends, so a free lock beside a started job proves the job died.
+// A worker's death frees the lock, so the scheduler can detect a started job that died.
 final readonly class LandingJobLocks
 {
     private const string PREFIX = 'merge-landing-job-';

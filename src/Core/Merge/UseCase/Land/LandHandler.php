@@ -13,7 +13,7 @@ use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Symfony\Component\Clock\ClockInterface;
 
-// A stub that records the hand-off and gives the slot back as merged, because the re-read, the merge of main and the fast-forward arrive with the later parts of #344.
+// Parts 2 to 4 of #344 add the re-read, main merge and fast-forward. For now record the hand-off only.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {
@@ -40,7 +40,7 @@ final readonly class LandHandler
         }
     }
 
-    // One transaction for the record and the release, because a job killed in between and handed out again must record the hand-off once: either both are stored and the slot no longer names this head, or neither is.
+    // Commit the record and release together so a retry after a crash cannot record the hand-off twice.
     private function recordTheHandOffAndGiveTheSlotBack(Land $land): void
     {
         if (!$this->slots->freeTurn($land->project, $land->turn)) {

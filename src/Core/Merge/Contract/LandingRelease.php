@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Merge\Contract;
 
-// Every way a head gives the landing slot back (maintainer decision 4 of #344), so the ledger and the board name why the next head took it.
+// Shared reasons keep the board and ledger consistent with #344 decision 4.
 enum LandingRelease: string
 {
     case Merged = 'merged';

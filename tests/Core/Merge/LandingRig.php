@@ -31,7 +31,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// The landing module on the test database with the mapped schema and the real ledger, a bus that keeps the landing jobs it is given, and an in-memory lock store a test can hold a project's lock in as another worker would.
+// The test database and ledger are real. Captured jobs and local locks let a test choose the worker order.
 final class LandingRig implements MessageBusInterface
 {
     /** @var list<Land> */
@@ -100,7 +100,7 @@ final class LandingRig implements MessageBusInterface
         $this->queue()->handReadyHead($project, new ChangeId($change), new CommitId($head));
     }
 
-    // Also consumes the jobs dispatched during a hand-off, because a landing queues the next holder's job, and a test that ran only the first job would never see the slot pass on.
+    // A hand-off dispatches another job. Drain those jobs too so the test observes the whole queue.
     public function runQueuedJobs(): void
     {
         while ([] !== $this->queued) {
@@ -122,7 +122,7 @@ final class LandingRig implements MessageBusInterface
         return array_map(static fn (ReadyHead $ready): string => $ready->change, $this->slots()->waiting($project));
     }
 
-    // Each landing line as its kind and payload fields, in append order, so a test reads the whole history of the slot at once.
+    // Append order lets tests verify the full slot history.
     /**
      * @return list<string>
      */

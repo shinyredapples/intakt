@@ -74,7 +74,7 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
         self::assertSame('7', $this->rig->holderOf('alpha'));
     }
 
-    // The check read the holder whose job died; before it releases, the holder gives the slot back and its head takes it again with a new landing job that has not started: the check must leave that take alone.
+    // A new turn of the same head must survive a check of the dead job.
     public function testACheckThatReadAnEarlierTakeOfTheSameHeadLeavesTheLaterTakeHoldingTheSlot(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);

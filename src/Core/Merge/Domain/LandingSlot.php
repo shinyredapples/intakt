@@ -7,7 +7,7 @@ namespace Intakt\Core\Merge\Domain;
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
-// One row per project, opened on first use, because the owner's rule gives each project one landing slot (maintainer decision 4 of #344) and a conditional update of one row lets exactly one of two takes win on every engine.
+// One row per project lets the database pick a single winner on every engine (#344, decision 4).
 #[ORM\Entity]
 #[ORM\Table(name: 'landing_slot')]
 final readonly class LandingSlot
@@ -22,10 +22,10 @@ final readonly class LandingSlot
         public ?string $head = null,
         #[ORM\Column(name: 'taken_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $takenAt = null,
-        // Set by the landing job once it holds the project's landing lock, so a free lock with this set proves the job died.
+        // A free job lock proves death only after the worker started.
         #[ORM\Column(name: 'job_started_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $jobStartedAt = null,
-        // Counts every take of the slot and never goes back, so a landing job or a check that read an earlier take of the same head cannot act on a later one.
+        // A new turn distinguishes two takes of the same head.
         #[ORM\Column(options: ['default' => 0])]
         public int $turn = 0,
     ) {

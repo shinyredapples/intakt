@@ -6,7 +6,7 @@ namespace Intakt\Core\Merge\UseCase\Land;
 
 use Intakt\Core\Platform\Contract\CommandMessage;
 
-// Names the take of the slot it was queued for, because a landing job handed out again after its head gave the slot back and took it again must not land, or give back, that later take.
+// Redelivery must never act on a later turn of the same head.
 final readonly class Land implements CommandMessage
 {
     public function __construct(

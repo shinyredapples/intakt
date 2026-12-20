@@ -6,7 +6,7 @@ namespace Intakt\Core\Merge\Domain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The head may stay unnamed, because a release that comes from the change alone (a push, a person) means whichever head of the change waits or lands, while one that read the holder must leave a newer head of the change alone.
+// A person can release a change by number. A caller acting on an earlier read must protect a newer head.
 #[Exclude]
 final readonly class ChangeHead
 {

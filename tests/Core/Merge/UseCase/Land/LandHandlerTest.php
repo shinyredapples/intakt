@@ -40,7 +40,7 @@ final class LandHandlerTest extends KernelTestCase
 
     private LandingRig $rig;
 
-    // The reference case of test_lanes.py: a job that published and was then handed out again (its worker killed before the acknowledgement) must not publish twice.
+    // Redelivery after a crash between publication and acknowledgement must record once (test_lanes.py).
     public function testALandingJobHandedOutAgainAfterItLandedRecordsTheHandOffOnce(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);
@@ -52,7 +52,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
-    // A worker killed after it noted the start and before it landed, its job handed out again within the same second: MySQL counts only changed rows, so the second note changes none.
+    // MySQL reports no changed rows if a dead job restarts within the same second.
     public function testALandingJobHandedOutAgainInTheSecondItStartedStillLands(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);
@@ -86,7 +86,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 7'], $this->rig->lines());
     }
 
-    // An order a busy queue can deliver in: the take's turn, not its head, must decide, because the same head took the slot again after its wait ceiling while its first job still waited.
+    // An old delivery must leave the later turn alone, even for the same head.
     public function testALandingJobOfAnEarlierTakeOfTheSameHeadLeavesTheLaterTakeHoldingTheSlot(): void
     {
         $this->rig->hand('alpha', '7', self::FIRST);

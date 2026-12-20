@@ -18,7 +18,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
 use Symfony\Component\Messenger\Exception\ExceptionInterface;
 
-// Every waiting phase has a ceiling (docs/design/02-principles.md, a wait has a ceiling), so a holder that never lands cannot keep every other head of its project from landing.
+// A stalled holder must give way (docs/design/02-principles.md, wait ceiling).
 #[AsCommandHandler(handles: CheckLandingSlots::class)]
 final readonly class CheckLandingSlotsHandler
 {
@@ -42,7 +42,7 @@ final readonly class CheckLandingSlotsHandler
         }
     }
 
-    // One project at a time, because a release or a landing lock that keeps failing in one project must not keep the projects after it from recovering their slots; the next check tries it again.
+    // One project's failure must not prevent the rest from recovering. Retry it next minute.
     private function check(LandingSlot $holder, DateTimeImmutable $ceiling): void
     {
         try {
@@ -58,13 +58,13 @@ final readonly class CheckLandingSlotsHandler
         }
     }
 
-    // By the take that was read, so a holder that gave the slot back and took it again since this check read it keeps its new take.
+    // A new turn of the same head must survive a stale check.
     private function release(LandingSlot $holder, LandingRelease $why): void
     {
         $this->slots->inTurnOf($holder->project, fn (): bool => $this->turns->releaseTurn($holder, $why));
     }
 
-    // Only a job that started counts, because a landing job still queued behind other work holds no lock yet and has not died; a lock another worker holds is a job still running.
+    // A queued job has no lock yet. Only a started job with a free lock can be declared dead.
     private function releaseIfItsJobDied(LandingSlot $holder): void
     {
         if (!$holder->jobStartedAt instanceof DateTimeImmutable) {
