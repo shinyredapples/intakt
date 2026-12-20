@@ -60,7 +60,7 @@ final readonly class PostedComments
         $bodies = [];
         foreach ($byMarker as $marker => $comments) {
             foreach (StatusPublication::UnlessPublished === $publication ? $this->notYetShown($address, $marker, $comments) : $this->notYetPosted($address, $marker, $comments) as $comment) {
-                $bodies[] = $comment."\n\n".$marker;
+                $bodies[] = VerdictComments::markedBody($comment, $marker);
             }
         }
 
