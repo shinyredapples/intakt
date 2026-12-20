@@ -90,6 +90,47 @@ final class DeployGroupCleanupTest extends TestCase
         self::assertContains([4245, 9], $this->signals);
     }
 
+    // The group's SIGTERM finds it gone, so the session's number may be free; right then an unrelated process leads a new session under that number from a group of its own, and the marked process keeps the cleanup going past the grace, when every outsider gets SIGKILL.
+    public function testAProcessInASessionThatTookTheNumberAfterTheGroupWasFoundGoneIsNotSignaled(): void
+    {
+        $clean = $this->clean(function (int $target, int $signal): void {
+            if (-self::GROUP === $target && 15 === $signal) {
+                $this->process(4301, $this->stat(950, 4301, self::GROUP), '');
+            }
+        });
+
+        self::assertFalse($clean);
+        self::assertSame([], $this->signalsTo(4301));
+    }
+
+    // The member of the session with a cleared environment is found before the group's SIGTERM finds the group gone, so it is the deploy's and still gets SIGKILL after the grace.
+    public function testASessionMemberFoundBeforeTheGroupWasFoundGoneStillGetsSigkill(): void
+    {
+        $this->process(4302, $this->stat(600, 4302, self::GROUP), '');
+
+        $clean = $this->clean(static function (int $target, int $signal): void {
+        });
+
+        self::assertFalse($clean);
+        self::assertSame([4302, 15], $this->signalsTo(4302)[0]);
+        self::assertContains([4302, 9], $this->signalsTo(4302));
+    }
+
+    // The marked process's main thread ended with pthread_exit while a second thread runs, so its status line shows Z with two threads until its SIGKILL ends them.
+    public function testAMultithreadedOutsiderWhoseMainThreadExitedIsSignaledBeforeTheSuccess(): void
+    {
+        file_put_contents($this->directory.'/4245/stat', $this->stat(500, state: 'Z', threads: 2));
+
+        $clean = $this->clean(function (int $target, int $signal): void {
+            if (4245 === $target && 9 === $signal) {
+                new Filesystem()->remove($this->directory.'/4245');
+            }
+        });
+
+        self::assertTrue($clean);
+        self::assertSame([[4245, 15], [4245, 9]], $this->signalsTo(4245));
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/deploy-group-cleanup-'.bin2hex(random_bytes(6));
@@ -109,17 +150,23 @@ final class DeployGroupCleanupTest extends TestCase
     // The outsider leads its own session and group, so only its marker makes it the deploy's.
     private function outsider(int $startedAt, string $environment): void
     {
-        if (!is_dir($this->directory.'/4245')) {
-            mkdir($this->directory.'/4245');
-        }
-
-        file_put_contents($this->directory.'/4245/stat', $this->stat($startedAt));
-        file_put_contents($this->directory.'/4245/environ', $environment);
+        $this->process(4245, $this->stat($startedAt), $environment);
     }
 
-    private function stat(int $startedAt): string
+    private function process(int $pid, string $stat, string $environment): void
     {
-        return sprintf("4245 (a b) S 1 4245 4245%s %d 0\n", str_repeat(' 0', 15), $startedAt);
+        if (!is_dir($this->directory.'/'.$pid)) {
+            mkdir($this->directory.'/'.$pid);
+        }
+
+        file_put_contents($this->directory.'/'.$pid.'/stat', $stat);
+        file_put_contents($this->directory.'/'.$pid.'/environ', $environment);
+    }
+
+    // Each process leads its own group; field 20 is the thread count.
+    private function stat(int $startedAt, int $pid = 4245, int $session = 4245, string $state = 'S', int $threads = 1): string
+    {
+        return sprintf("%d (a b) %s 1 %d %d%s %d 0 %d 0\n", $pid, $state, $pid, $session, str_repeat(' 0', 13), $threads, $startedAt);
     }
 
     /**

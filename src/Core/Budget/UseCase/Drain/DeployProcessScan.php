@@ -87,7 +87,8 @@ final readonly class DeployProcessScan
             !$status instanceof DeployProcessStatus => $this->findingOfAnUnreadStatus($pid),
             $status->group === $launch->group => $status->isZombie() ? $this->findingOfAZombieMember($pid) : DeployProcessFinding::Member,
             // setsid gave the session the group's id, so a member that moved to another group within it is still found, also with a cleared environment.
-            $status->session === $launch->group => $status->isZombie() ? DeployProcessFinding::Ended : DeployProcessFinding::Outsider,
+            $launch->holdsTheSessionOf($status) => $status->isZombie() ? DeployProcessFinding::Ended : DeployProcessFinding::Outsider,
+            $status->session === $launch->group => $status->isZombie() ? DeployProcessFinding::Ended : $this->findingOfANewcomerToTheSession($status, $launch),
             // Checked before the zombie state, so a zombie that cannot be the deploy's forces no further listing.
             $launch->startedBefore($status) => DeployProcessFinding::Unrelated,
             $status->isZombie() => DeployProcessFinding::Ended,
@@ -105,6 +106,14 @@ final readonly class DeployProcessScan
     private function findingOfAZombieMember(int $pid): DeployProcessFinding
     {
         return $this->signal($pid, 0) ? DeployProcessFinding::Ended : DeployProcessFinding::Undetermined;
+    }
+
+    // A process in a session that may no longer be the deploy's is never signaled for its session alone; without the marker it may still be a child of an outsider found before, so it is undetermined rather than unrelated.
+    private function findingOfANewcomerToTheSession(DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding
+    {
+        $finding = $this->findingByTheMarker($status, $launch);
+
+        return DeployProcessFinding::Unrelated === $finding ? DeployProcessFinding::Undetermined : $finding;
     }
 
     private function findingByTheMarker(DeployProcessStatus $status, DeployLaunch $launch): DeployProcessFinding
@@ -166,7 +175,7 @@ final readonly class DeployProcessScan
         return array_any($read, static fn (array $process, int $pid): bool => self::replaces($process, $previous[$pid] ?? null));
     }
 
-    // A process an earlier listing of this scan showed alive keeps that finding when a later one lacks it or shows a new process under its pid, so only a later scan can show it gone.
+    // A process an earlier listing of this scan showed alive keeps that finding when a later one lacks it, shows a new process under its pid, or shows it without what made it the deploy's (it may have forked a marked child and then cleared its environment with exec), so only a later scan can show it gone.
     /**
      * @param array<int, array{DeployProcessFinding, int|null}> $seen
      * @param array<int, array{DeployProcessFinding, int|null}> $read
@@ -176,7 +185,9 @@ final readonly class DeployProcessScan
     private static function keepingTheLive(array $seen, array $read): array
     {
         foreach ($read as $pid => $process) {
-            if (!self::replaces($process, $seen[$pid] ?? null)) {
+            $earlier = $seen[$pid] ?? null;
+
+            if (null === $earlier || !$earlier[0]->mayBeTheDeploysAndAlive() || ($process[0]->mayBeTheDeploysAndAlive() && !self::replaces($process, $earlier))) {
                 $seen[$pid] = $process;
             }
         }
@@ -191,6 +202,6 @@ final readonly class DeployProcessScan
     private static function replaces(array $process, ?array $earlier): bool
     {
         return null !== $earlier && null !== $earlier[1] && null !== $process[1] && $earlier[1] !== $process[1]
-            && in_array($earlier[0], [DeployProcessFinding::Member, DeployProcessFinding::Outsider, DeployProcessFinding::Undetermined], true);
+            && $earlier[0]->mayBeTheDeploysAndAlive();
     }
 }

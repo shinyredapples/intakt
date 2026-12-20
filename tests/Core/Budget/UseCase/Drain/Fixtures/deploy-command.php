@@ -173,7 +173,7 @@ if ('fake-members' === $mode) {
     }
 
     $startedAt = 'newer-listed' === $members ? 600 : 500;
-    $stat = static fn (int $pid, string $state, int $group): string => sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $group, $group, str_repeat(' 0', 15), $startedAt);
+    $stat = static fn (int $pid, string $state, int $group): string => sprintf("%d (a b) %s 1 %d %d%s 1 0 %d 0\n", $pid, $state, $group, $group, str_repeat(' 0', 13), $startedAt);
     $uids = static fn (int $uid): string => sprintf("Name:\ta b\nUid:\t%d\t%d\t%d\t%d\n", $uid, $uid, $uid, $uid);
     $group = (int) getmypid();
 

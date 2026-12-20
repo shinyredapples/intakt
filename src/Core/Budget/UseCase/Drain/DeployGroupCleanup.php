@@ -10,7 +10,7 @@ use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 
-// Stops what a deploy left: its group, the members of its session that moved to another group, and the processes outside both that carry its marker. A zombie counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
+// A zombie left with one thread counts as gone: it runs nothing, and only its parent has not reaped it.
 final readonly class DeployGroupCleanup
 {
     private const int SIGTERM = 15;
@@ -63,7 +63,7 @@ final readonly class DeployGroupCleanup
         $started = $this->clock->now();
         $kill = $started->modify('+'.self::SECONDS_BEFORE_SIGKILL.' seconds');
         $deadline = $started->modify('+'.self::SECONDS_UNTIL_THE_DEADLINE.' seconds');
-        $group = $this->askToStop($launch, $group);
+        $launch = $this->askToStop($launch, $group);
 
         // No round starts at or after the deadline, and a round that ends after it is not trusted, so a slow scan or a late pause cannot turn into a success past the deadline.
         while ($this->clock->now() < $deadline) {
@@ -78,44 +78,52 @@ final readonly class DeployGroupCleanup
         return false;
     }
 
-    // SIGTERM goes once, to the group and to each process outside it the first scan finds, so a process found later gets SIGKILL once the grace has passed. Returns the group, or null once the signal found it gone.
-    private function askToStop(DeployLaunch $launch, int $group): ?int
+    // SIGTERM goes once, to the group and to each process outside it the first scan finds, so a process found later gets SIGKILL once the grace has passed.
+    private function askToStop(DeployLaunch $launch, int $group): DeployLaunch
     {
-        $scan = $this->processes->scan($launch);
+        $scan = $this->scan($launch);
         if ($scan->gone) {
-            return $group;
+            return $launch;
         }
 
-        $group = $this->unlessGone($group, $this->processes->errorOf(-$group, self::SIGTERM));
+        $launch = $this->unlessGone($launch, $this->processes->errorOf(-$group, self::SIGTERM));
         foreach ($scan->outsiders as $pid => $startedAt) {
             $this->processes->signalTheSame($pid, $startedAt, self::SIGTERM);
         }
 
-        return $group;
+        return $launch;
     }
 
     // SIGKILL goes out on every round once the grace has passed, because a member can still start while the earlier one is delivered, and at once when a scan finds nothing left, to confirm it.
-    private function isGoneAfterADeliveredKill(DeployLaunch $launch, ?int &$group, DateTimeImmutable $kill): bool
+    private function isGoneAfterADeliveredKill(DeployLaunch &$launch, int $group, DateTimeImmutable $kill): bool
     {
         $now = $this->clock->now();
-        $scan = $this->processes->scan($launch);
+        $scan = $this->scan($launch);
 
         if (!$scan->gone && $now < $kill) {
             return false;
         }
 
         $this->killTheOutsiders($scan);
-        if (!$this->killTheGroup($group) || !$scan->gone) {
+        if (!$this->killTheGroup($launch, $group) || !$scan->gone) {
             return false;
         }
 
         // The confirming scan can hold an outsider the first one missed, as a listing taken before a detached leader forked; once the grace has passed it gets SIGKILL now, because the next round's first scan may miss it again.
-        $confirming = $this->processes->scan($launch);
+        $confirming = $this->scan($launch);
         if ($now >= $kill) {
             $this->killTheOutsiders($confirming);
         }
 
         return $confirming->gone;
+    }
+
+    private function scan(DeployLaunch &$launch): DeployScan
+    {
+        $scan = $this->processes->scan($launch);
+        $launch = $launch->knowing($scan);
+
+        return $scan;
     }
 
     private function killTheOutsiders(DeployScan $scan): void
@@ -133,21 +141,21 @@ final readonly class DeployGroupCleanup
     }
 
     // A member can fork after the listing and exit before its read, so its child may be in no scan. Only a scan after a delivered group SIGKILL is trusted, because a killed member forks no more. A group kill that succeeds may still have skipped a member the deploy's user may not signal, so the scan also counts a zombie of the group it may not signal as possibly alive.
-    private function killTheGroup(?int &$group): bool
+    private function killTheGroup(DeployLaunch &$launch, int $group): bool
     {
-        if (null === $group) {
+        if ($launch->groupIsGone) {
             return true;
         }
 
         $error = $this->processes->errorOf(-$group, self::SIGKILL);
-        $group = $this->unlessGone($group, $error);
+        $launch = $this->unlessGone($launch, $error);
 
         return in_array($error, [0, DeployProcessScan::ESRCH], true);
     }
 
-    // Null once kill(2) found no such group (ESRCH): an empty group can gain no member, and its number is free for an unrelated group once no session holds it, so the cleanup sends it no further signal.
-    private function unlessGone(int $group, int $error): ?int
+    // Once kill(2) found no such group (ESRCH), an empty group can gain no member, and its number is free for an unrelated group or session once no session holds it, so the cleanup sends it no further signal and trusts the session only for the outsiders it found before.
+    private function unlessGone(DeployLaunch $launch, int $error): DeployLaunch
     {
-        return DeployProcessScan::ESRCH === $error ? null : $group;
+        return DeployProcessScan::ESRCH === $error ? $launch->withTheGroupGone() : $launch;
     }
 }

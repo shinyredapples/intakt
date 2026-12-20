@@ -19,4 +19,9 @@ enum DeployProcessFinding
 
     // It may be alive and the deploy's, but the read cannot tell.
     case Undetermined;
+
+    public function mayBeTheDeploysAndAlive(): bool
+    {
+        return in_array($this, [self::Member, self::Outsider, self::Undetermined], true);
+    }
 }

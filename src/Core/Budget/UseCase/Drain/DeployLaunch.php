@@ -6,7 +6,7 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// What the cleanup needs to know of one launch: its group (whose id is also its session's), its marker and the start times listed just before it. Built per run, so the container has no reason to hold it.
+// What the cleanup needs to know of one launch: its group (whose id is also its session's), its marker, the start times listed just before it, and what the cleanup has learned since. Built per run, so the container has no reason to hold it.
 #[Exclude]
 final readonly class DeployLaunch
 {
@@ -14,13 +14,34 @@ final readonly class DeployLaunch
 
     /**
      * @param array<int, int> $startTimesBefore
+     * @param array<int, int> $outsidersFound
      */
     public function __construct(
         public ?int $group,
         private string $marker,
         private array $startTimesBefore,
+        public bool $groupIsGone = false,
+        private array $outsidersFound = [],
     ) {
         $this->newestStartBefore = [] === $startTimesBefore ? null : max($startTimesBefore);
+    }
+
+    // Each outsider a scan found, by its pid and start time, so a later scan still knows it as the deploy's once the session's number may be free.
+    public function knowing(DeployScan $scan): self
+    {
+        return new self($this->group, $this->marker, $this->startTimesBefore, $this->groupIsGone, array_replace($this->outsidersFound, $scan->outsiders));
+    }
+
+    public function withTheGroupGone(): self
+    {
+        return new self($this->group, $this->marker, $this->startTimesBefore, true, $this->outsidersFound);
+    }
+
+    // The session's id is the group's, and its number is taken by no new process while any process holds it as its group or session. Once a signal found the group gone, the session may have ended too and an unrelated process that took the number may lead a new session under it, so only an outsider found before, with the same start time, still counts as in the deploy's session.
+    public function holdsTheSessionOf(DeployProcessStatus $status): bool
+    {
+        return $status->session === $this->group
+            && (!$this->groupIsGone || ($this->outsidersFound[$status->pid] ?? null) === $status->startedAt);
     }
 
     // Each entry ends with a NUL, so only a whole entry with exactly this name and marker counts, never one that merely contains it.

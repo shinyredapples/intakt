@@ -25,9 +25,7 @@ final readonly class DeployScan
      */
     public static function settled(array $seen): self
     {
-        $alive = [DeployProcessFinding::Member, DeployProcessFinding::Outsider, DeployProcessFinding::Undetermined];
-
-        return new self(self::outsidersIn($seen), !array_any($seen, static fn (array $process): bool => in_array($process[0], $alive, true)));
+        return new self(self::outsidersIn($seen), !array_any($seen, static fn (array $process): bool => $process[0]->mayBeTheDeploysAndAlive()));
     }
 
     // A scan whose listing failed, or whose last listing still showed a process that newly ended, cannot show that nothing is left.

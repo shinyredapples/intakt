@@ -87,6 +87,27 @@ final class DeployProcessScanTest extends TestCase
         self::assertSame(3, $this->listings);
     }
 
+    // A zombie forces a second listing; after it the marked process forks a marked child and clears its own environment with exec before its environment read, so a listing that replaces the earlier finding settles as gone without seeing the child.
+    public function testAProcessThatLosesItsMarkerWithinTheScanKeepsItsEarlierLiveFinding(): void
+    {
+        $this->process(4245, 'S', 500);
+        $this->mark(4245);
+        $this->process(4300, 'Z', 510);
+        $this->script(function (string $access): void {
+            if (2 === $this->listings && str_ends_with($access, '/4245/environ') && !is_dir($this->directory.'/4246')) {
+                file_put_contents($this->directory.'/4245/environ', '');
+                $this->process(4246, 'S', 520);
+                $this->mark(4246);
+            }
+        });
+
+        $scan = $this->scan();
+
+        self::assertSame([4245 => 500], $scan->outsiders);
+        self::assertFalse($scan->gone);
+        self::assertSame(2, $this->listings);
+    }
+
     // The kernel shows a process that forked and exited between its status and environment reads as a zombie with an empty environment, so only the second status read shows it ended.
     public function testAProcessThatEndsBetweenItsStatusAndEnvironmentReadsListsAgainForItsChild(): void
     {
@@ -183,7 +204,7 @@ final class DeployProcessScanTest extends TestCase
             mkdir($this->directory.'/'.$pid);
         }
 
-        file_put_contents($this->directory.'/'.$pid.'/stat', sprintf("%d (a b) %s 1 %d %d%s %d 0\n", $pid, $state, $pid, $pid, str_repeat(' 0', 15), $startedAt));
+        file_put_contents($this->directory.'/'.$pid.'/stat', sprintf("%d (a b) %s 1 %d %d%s 1 0 %d 0\n", $pid, $state, $pid, $pid, str_repeat(' 0', 13), $startedAt));
         file_put_contents($this->directory.'/'.$pid.'/environ', '');
     }
 

@@ -10,14 +10,15 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class DeployProcessStatus
 {
-    // Fields 3 to 22 of proc_pid_stat(5), whose positions the kernel keeps stable.
-    private const string FIELDS = '/^(\S) -?\d+ (-?\d+) (-?\d+)(?: -?\d+){15} (\d+)\b/';
+    // Fields 3 to 22 of proc_pid_stat(5), whose positions the kernel keeps stable: state, group, session, the thread count (20) and the start time (22).
+    private const string FIELDS = '/^(\S) -?\d+ (-?\d+) (-?\d+)(?: -?\d+){13} (\d+) -?\d+ (\d+)\b/';
 
     private function __construct(
         public int $pid,
         public string $state,
         public int $group,
         public int $session,
+        private int $threads,
         public int $startedAt,
     ) {
     }
@@ -31,12 +32,12 @@ final readonly class DeployProcessStatus
             return null;
         }
 
-        return new self($pid, $fields[1], (int) $fields[2], (int) $fields[3], (int) $fields[4]);
+        return new self($pid, $fields[1], (int) $fields[2], (int) $fields[3], (int) $fields[4], (int) $fields[5]);
     }
 
-    // A zombie (state Z or X) counts as ended because it holds no memory and runs nothing; only its parent has not reaped it.
+    // A process whose main thread ended with pthread_exit shows state Z while its other threads still run, so only a Z or X process left with one thread runs nothing and waits for its parent to reap it.
     public function isZombie(): bool
     {
-        return in_array($this->state, ['Z', 'X'], true);
+        return in_array($this->state, ['Z', 'X'], true) && 1 === $this->threads;
     }
 }
