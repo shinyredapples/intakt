@@ -24,7 +24,7 @@ final class LockStoreWithAnInterlude implements PersistingStoreInterface
     {
         $interlude = $this->interlude;
         $this->interlude = null;
-        if (null !== $interlude) {
+        if ($interlude instanceof Closure) {
             $interlude();
         }
 

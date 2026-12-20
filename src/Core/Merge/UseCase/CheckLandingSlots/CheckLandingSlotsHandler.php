@@ -45,7 +45,7 @@ final readonly class CheckLandingSlotsHandler
     private function check(LandingSlot $holder, DateTimeImmutable $ceiling): void
     {
         try {
-            if (null !== $holder->takenAt && $holder->takenAt <= $ceiling) {
+            if ($holder->takenAt instanceof DateTimeImmutable && $holder->takenAt <= $ceiling) {
                 $this->release($holder, LandingRelease::WaitCeiling);
 
                 return;
