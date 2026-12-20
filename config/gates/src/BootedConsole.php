@@ -143,6 +143,7 @@ final readonly class BootedConsole
             // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
             $fatal = $scratch->path.'/fatal.txt';
+            file_put_contents($fatal, '');
             $recorderFile = $scratch->path.'/recorder.php';
             file_put_contents($recorderFile, sprintf(self::RECORD_FATAL_ERROR, var_export($fatal, true), var_export($hookFile, true)));
             $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$recorderFile, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
@@ -211,8 +212,7 @@ final readonly class BootedConsole
     // Because a PHP route file the kernel's boot already loaded is loaded again by the hook, a function or class it declares unguarded ends the run; that error names what to guard. Only the message PHP itself recorded counts, and only from its start, since an uncaught exception's message would follow "Uncaught"; the place PHP adds after the name is a machine path, so it is cut.
     private function redeclarationIn(string $fatal): string
     {
-        $message = is_file($fatal) ? (string) file_get_contents($fatal) : '';
-        $found = preg_match('/\A(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', $message, $error);
+        $found = preg_match('/\A(Cannot redeclare (?:(?:function|class|interface|trait|enum) )?[\w\\\\\x80-\xff]+(?:\(\))?|Cannot declare (?:class|interface|trait|enum) [\w\\\\\x80-\xff]+, because the name is already in use)/', (string) file_get_contents($fatal), $error);
 
         return 1 === $found ? ': '.$error[1] : '';
     }
