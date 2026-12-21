@@ -113,7 +113,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 **Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order.
 
-`QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
+`QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for or a [handed-on held head](#holding-red-heads-for-an-open-blocker), [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
 
 ## Pause and drain in the fill
 
@@ -933,9 +933,9 @@ The memory holds 1,000 heads; past that it forgets only the head looked at longe
 
 A read failure is logged as a warning and answers false, so the head goes back as usual.
 
-**The merge of main.** `KindsOfReworks` lists a pull request with an unspent `MergeMain` hand-over for its current head as `OpenPullRequestWork::MergeOfMain`, without a conflict read. Under the decision lock, `DecideRework` reads it first (`BlockerMergeRequests::unspentOf()`) and accepts `ReworkDecision::mergeAfterBlocker()`: no findings, no send-back, no rework run counted; the accepted row names the hand-over in `release`, which spends it, so two requests start one merge. The push carries the blocker's merge commit as `BranchPushRequest::mustContain`, and `PushBranch` refuses a head without it before any write.
+**The merge of main.** `KindsOfReworks` lists a pull request with an unspent `MergeMain` hand-over for its current head as `OpenPullRequestWork::MergeOfMain`, before it asks about red runs or conflicts. Under the decision lock, `DecideRework` reads it first (`BlockerMergeRequests::unspentOf()`) and accepts `ReworkDecision::mergeAfterBlocker()`: no findings, no send-back, no rework run counted; the accepted row names the hand-over in `release`, which spends it, so two requests start one merge. The push carries the blocker's merge commit as `BranchPushRequest::mustContain`, and `PushBranch` refuses a head without it before any write.
 
-A merge that fails, parks, holds or pushes no head hands the task to the Maintainer once with cause `blocker_merge`, never retried. A pushed head follows the ordinary path, and every run on it tests the fix.
+A merge that pushes no head (its input not assembled, a failed step, a question or a hold) hands the task to the Maintainer once with cause `blocker_merge`, never retried. A pushed head follows the ordinary path, and every run on it tests the fix. An operator starts it with `intakt:build:rework`; the build lane runs no rework yet.
 
 Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
