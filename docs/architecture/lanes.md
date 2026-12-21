@@ -242,7 +242,7 @@ A descendant that leaves the group with `setpgid()` but stays in the session is 
 
 `DeployProcessScan` reads each entry's group, session (field 6) and start time (field 22); the group's id is also the session's id.
 
-**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since that `SIGTERM`. The clock is read at that process, not at the round's start, so a slow scan or signal earlier in the round does not shorten its grace. A pid found with another start time is a new process with a grace of its own.
+**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since that `SIGTERM`. The grace starts only with a `SIGTERM` that `kill(2)` delivered (a refused one is tried again next round), and the clock is read right after it, not at the round's start, so a slow scan, status read or signal before it does not shorten its grace. A pid found with another start time is a new process with a grace of its own.
 
 The grace starts only when that `SIGTERM` went out. If the status read right before it fails, the next scan that finds the process tries `SIGTERM` again, so `SIGKILL` is never its first signal.
 
@@ -296,7 +296,7 @@ A fake member in state `Z` or `X` with two threads that the user may signal ends
 
 Synthetic outsiders (`--cleanup-synthetic`) are never signaled for real; each signal is recorded, and `SIGKILL` removes the entry. A live outsider, and one in state `Z` or `X` with two threads, gets `SIGTERM` at once and `SIGKILL` after 1 second (`succeeded`); the group's first `SIGKILL` finds no process and is its last. A one-thread zombie outsider gets no signal (`succeeded`), unless the user may not signal it (`not_cleaned_up`); one without a start time gets none and ends `not_cleaned_up`.
 
-A pid that a process of another session takes right before its `SIGTERM` or `SIGKILL`, with another start time or the same one, gets neither signal. An outsider the confirming scan finds after a group `SIGKILL` that moves the mock clock one second gets `SIGKILL` a full second after its `SIGTERM`.
+A pid that a process of another session takes right before its `SIGTERM` or `SIGKILL`, with another start time or the same one, gets neither signal. An outsider the confirming scan finds after a group `SIGKILL` that moves the mock clock one second gets `SIGKILL` a full second after its `SIGTERM`, and so does one whose `SIGTERM` moves the clock one second before it goes out. An outsider whose first `SIGTERM` is refused gets it again in the next round and `SIGKILL` a second after that one.
 
 The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4241 hands pid 4242 to a process of another session after the scan found it, and 4242 gets no `SIGTERM`, or no `SIGKILL`. An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
 

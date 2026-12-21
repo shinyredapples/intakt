@@ -229,6 +229,26 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('2050', $this->clockMoved($deploy), 'SIGTERM should go out at 1000 ms, after the slow kill, and SIGKILL a full second later.');
     }
 
+    // The SIGTERM to the process moves the clock one second before it goes out, so a cleanup that reads the clock before the signal sends SIGKILL in the next round, at 1050 ms, right after SIGTERM.
+    public function testAProcessWhoseSigtermIsSlowGetsAFullGraceAfterItBeforeSigkill(): void
+    {
+        $deploy = $this->fakeTable('outsider', '--cleanup-synthetic=4242', '--cleanup-slow-sigterm');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('2050', $this->clockMoved($deploy), 'SIGTERM should go out at 1000 ms, after its slow send, and SIGKILL a full second later.');
+    }
+
+    // The first SIGTERM to the process is refused, so a cleanup that counts a refused SIGTERM as sent starts the grace there and sends SIGKILL first.
+    public function testAProcessWhoseFirstSigtermWasRefusedGetsSigtermAgainBeforeSigkill(): void
+    {
+        $deploy = $this->fakeTable('outsider', '--cleanup-synthetic=4242', '--cleanup-first-sigterm-refused');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('1100', $this->clockMoved($deploy), 'SIGTERM should go out again in the next round, at 50 ms, and SIGKILL a second after it.');
+    }
+
     // The deploy's group is empty, so its first SIGKILL finds no process (ESRCH), while the process outside it keeps the cleanup going for a second of rounds.
     public function testAGroupWhoseSigkillFoundNoProcessGetsNoFurtherSignal(): void
     {

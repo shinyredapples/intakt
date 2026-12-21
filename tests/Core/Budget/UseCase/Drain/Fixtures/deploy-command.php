@@ -142,9 +142,11 @@ if ('fake-members' === $mode) {
     }
 
     // Through the start time (field 22 of proc_pid_stat(5)), because the cleanup tells a process outside the group apart by it.
-    $format = static fn (int $pid, string $state, int $threads = 1): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 100\n", $pid, $state, getmypid(), getmypid(), $threads);
+    // One status line for every synthetic process: state (3), group (5), session (6), threads (20) and start time (22).
+    $stat = static fn (int $pid, string $state, int $group, int $session, int $threads = 1, int $start = 100): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 %d\n", $pid, $state, $group, $session, $threads, $start);
+    $format = static fn (int $pid, string $state, int $threads = 1): string => $stat($pid, $state, (int) getmypid(), (int) getmypid(), $threads);
     // In a group of its own and the leader's session, because that is what a process that left the group with setpgid() shows.
-    $outsider = static fn (int $pid, string $state = 'S', int $threads = 1): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 100\n", $pid, $state, $pid, getmypid(), $threads);
+    $outsider = static fn (int $pid, string $state = 'S', int $threads = 1): string => $stat($pid, $state, $pid, (int) getmypid(), $threads);
     $write = static function (string $folder, string $line): void {
         mkdir($folder, 0777, true);
         file_put_contents($folder.'/stat', $line);
@@ -169,7 +171,7 @@ if ('fake-members' === $mode) {
         }
 
         // A process of another session takes pid 4242, because a pid freed after the scan can go to any process: with another start time, or with the same one, because a start time counts clock ticks and a process can also leave the session with setsid() and keep it.
-        $ofAnotherSession = static fn (int $start): string => sprintf("4242 (a b) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d\n", $start);
+        $ofAnotherSession = static fn (int $start): string => $stat(4242, 'S', 4242, 4242, 1, $start);
         // Or the status line of 4242 cannot be read at the SIGTERM to 4241, right before its own SIGTERM, and can again from the SIGKILL to 4241 on.
         $changes = match ($arguments[3]) {
             'outsiders-replaced-at-the-sigterm' => ['/.on-4241-15/4242' => $ofAnotherSession(200)],

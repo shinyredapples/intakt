@@ -20,7 +20,7 @@ final class DeploySessionStop
     // A process that handles SIGTERM needs time to act on it before SIGKILL, which cannot be handled, ends it.
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
-    // Status and the clock's time of its SIGTERM by pid, because the grace of each process outside the group runs from when it was first found and signaled.
+    // Status and the clock's time right after its delivered SIGTERM by pid, because the grace of each process outside the group runs from that SIGTERM.
     /**
      * @var array<int, array{DeployProcessStatus, DateTimeImmutable}>
      */
@@ -71,7 +71,7 @@ final class DeploySessionStop
         return $confirming->showsNothing();
     }
 
-    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The grace starts only with a SIGTERM that went out, because a process whose status read failed right before it would otherwise get SIGKILL first, and the clock is read at each process, because a slow scan or signal earlier in the round would otherwise shorten its grace.
+    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The grace starts only with a SIGTERM kill(2) delivered, because a process whose status read failed or whose SIGTERM was refused would otherwise get SIGKILL first, and the clock is read right after that SIGTERM, because a slow scan, status read or signal before it would otherwise shorten its grace.
     private function stopTheOutsiders(DeploySessionScan $scan): void
     {
         foreach ($scan->outsiders as $pid => $found) {
@@ -91,10 +91,9 @@ final class DeploySessionStop
     private function terminate(int $pid, DeployProcessStatus $found): void
     {
         unset($this->outsiders[$pid]);
-        $now = $this->clock->now();
 
         if ($this->scan->signalTheSame($pid, $found, self::SIGTERM)) {
-            $this->outsiders[$pid] = [$found, $now];
+            $this->outsiders[$pid] = [$found, $this->clock->now()];
         }
     }
 

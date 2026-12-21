@@ -39,7 +39,7 @@ final readonly class DeployProcessScan
         return $scan;
     }
 
-    // The status is read again right before the signal, so a pid another process took since the scan gets none; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
+    // The status is read again right before the signal, so a pid another process took since the scan gets none, and only a signal kill(2) delivered counts as sent; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
     public function signalTheSame(int $pid, DeployProcessStatus $found, int $signal): bool
     {
         $status = $this->statusOf($pid);
@@ -48,9 +48,7 @@ final readonly class DeployProcessScan
             return false;
         }
 
-        ($this->signal)($pid, $signal);
-
-        return true;
+        return 0 === ($this->signal)($pid, $signal);
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
