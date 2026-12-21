@@ -86,7 +86,7 @@ final readonly class DecideRework
         return ReworkDecision::refused($refusal);
     }
 
-    // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main; first, because the head's red runs, which a send-back would answer, tested a main without the blocker's fix.
+    // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main.
     /**
      * @throws ReworkNotDecided
      */
@@ -105,7 +105,7 @@ final readonly class DecideRework
         return $accepted;
     }
 
-    // A head handed on after its blocker merged is never reworked for its red runs, because they tested a main without the fix; only a review that asks for changes sends it back (docs/design/05-architecture/08-merge.md#blockers).
+    // A handed-on head's red runs start no rework, because they tested a main without the fix.
     /**
      * @param list<FailedCheck> $failedChecks
      */

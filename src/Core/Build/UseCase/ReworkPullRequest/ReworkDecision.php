@@ -41,7 +41,7 @@ final readonly class ReworkDecision
         return new self($this->refusal, $this->run, $this->change, $this->failedChecks, $release);
     }
 
-    // Spends the hand-over and counts no rework run, because the head was never sent back: its red CI tested a main without the blocker's fix (docs/design/05-architecture/08-merge.md#blockers).
+    // Counts no rework run, because the head was never sent back (docs/design/05-architecture/08-merge.md#blockers).
     public static function mergeAfterBlocker(OpenChange $change, string $handOver, CommitId $mergeCommit): self
     {
         return new self(null, 0, $change, [], $handOver, $mergeCommit);
@@ -69,7 +69,7 @@ final readonly class ReworkDecision
         return new self(ReworkRefusal::ReviewBudgetReached, 0, $change);
     }
 
-    // The cause of a refusal, or of a merge of main after a blocker that pushed no head, that hands the task over, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
+    // The cause of a refusal that hands the task over, or of a failed merge of main after a blocker, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
     public function handOverCause(): ?OutcomeCause
     {
         return match ($this->refusal) {
