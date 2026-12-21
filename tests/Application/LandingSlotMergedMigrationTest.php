@@ -55,7 +55,14 @@ final class LandingSlotMergedMigrationTest extends TestCase
         self::assertIsInt($turn);
         self::assertIsString($merged);
         self::assertIsInt($mergedTurn);
-        $slot = new LandingSlot('alpha', '7', 'abc123', turn: $turn, merged: $merged, mergedTurn: $mergedTurn);
+        $slot = new LandingSlot(
+            'alpha',
+            '7',
+            'abc123',
+            turn: $turn,
+            merged: $merged,
+            mergedTurn: $mergedTurn,
+        );
 
         self::assertSame([4, 'fed987', null, false], [$slot->turn, $slot->merged, $slot->mergeOfThisTurn(), $slot->isPreparedMerge('7', 'fed987')]);
     }

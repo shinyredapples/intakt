@@ -47,6 +47,13 @@ final class LandingSlotTest extends TestCase
     // Turn 2 holds the slot, so a merge of turn 1 is one an older release left behind.
     private function slotWithMergeOfTurn(int $mergedTurn): LandingSlot
     {
-        return new LandingSlot('alpha', '7', self::HEAD, turn: 2, merged: self::MERGED, mergedTurn: $mergedTurn);
+        return new LandingSlot(
+            'alpha',
+            '7',
+            self::HEAD,
+            turn: 2,
+            merged: self::MERGED,
+            mergedTurn: $mergedTurn,
+        );
     }
 }
