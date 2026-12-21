@@ -33,7 +33,7 @@
 4. Shared memory.
 5. Adoption in stages on a live project that a loop already builds: first reviewer for the loop, then Intakt's verdicts count on the pull requests handed to it, then it builds a labeled share of tasks, then full takeover once parity is checked item by item.
 
-   As reviewer for the loop, Intakt is the loop's whole review panel and its reviews count from the first day, without a shadow period or a measured exit. The loop's own reviewers are the fallback after a 60-minute wait, and the cause of every fallback is filed as an issue. The loop keeps building and merging; Intakt never merges, pushes, labels or approves protected heads.
+   As reviewer for the loop, Intakt is the loop's whole review panel and its reviews count from the first day, without a shadow period or a measured exit. If Intakt's verdict is missing, the loop records the delay and keeps waiting: elapsed time alone never transfers a review. The loop reviews a green head only when Intakt explicitly hands it back after exhausting its review cycles. The loop keeps building and merging; Intakt never merges, pushes, labels or approves protected heads.
 
    Intakt publishes its verdict on each exact head under its App identity as a commit status `intakt/review`: `success` for approve, `failure` for changes and `error` when it could not review.
 
