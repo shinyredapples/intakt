@@ -9,7 +9,6 @@ use Intakt\Gates\PhpStanWorkers;
 use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\ScopeFailure;
 use Override;
-use PHPStan\Parallel\Scheduler;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -21,10 +20,7 @@ final class PhpStanWorkersTest extends SandboxTestCase
 {
     private const string INCLUDE = __DIR__.'/../../config/gates/phpstan-workers.php';
 
-    // Because these are PHPStan's own defaults for parallel.jobSize and parallel.minimumNumberOfJobsPerProcess, which this repository leaves as they are.
-    private const int FILES_PER_JOB = 20;
-
-    private const int JOBS_PER_WORKER = 2;
+    private const string PLAN = __DIR__.'/Fixtures/phpstan-scheduler/plan.php';
 
     private string|false $before = false;
 
@@ -84,8 +80,7 @@ final class PhpStanWorkersTest extends SandboxTestCase
         $command = ['taskset', '--cpu-list', $processors, PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/phpstan', 'analyse', '-vvv', '--no-progress', '--no-interaction', '--memory-limit=1G', '--configuration=phpstan.neon'];
         $result = new ProcessRunner()->run($command, $tree->root, [PhpStanWorkers::VARIABLE => '2']);
 
-        self::assertSame(1, preg_match('/# of spawned processes:\s+(\d+)/', $result->errors, $matches), $result->errors);
-        self::assertSame('2', $matches[1]);
+        self::assertMatchesRegularExpression('/# of spawned processes:\s+2\n/', $result->errors);
     }
 
     #[DataProvider('invalidValues')]
@@ -158,17 +153,14 @@ final class PhpStanWorkersTest extends SandboxTestCase
     // Because PHPStan's own scheduler decides the worker count from the include's setting, it plans here with a given processor count, so the host's processors do not matter.
     private function workersPlannedFor(int $files, int $processors, ?string $cap): int
     {
-        if (null !== $cap) {
-            putenv(PhpStanWorkers::VARIABLE.'='.$cap);
+        $command = [PHP_BINARY, self::PLAN, (string) $files, (string) $processors];
+        $result = new ProcessRunner()->run($command, dirname(__DIR__, 2), null === $cap ? [] : [PhpStanWorkers::VARIABLE => $cap]);
+
+        if (0 !== $result->exitCode || 1 !== preg_match('/\A\d+\z/', $result->output)) {
+            self::fail($result->output.$result->errors);
         }
 
-        $configuration = require self::INCLUDE;
-        $maximum = $configuration['parameters']['parallel']['maximumNumberOfProcesses'] ?? Scheduler::AUTO;
-        $paths = array_map(static fn (int $number): string => 'src/File'.$number.'.php', range(1, $files));
-
-        return new Scheduler(self::FILES_PER_JOB, $maximum, self::JOBS_PER_WORKER)
-            ->scheduleWork($processors, $paths, static fn (): int => 1)
-            ->getNumberOfProcesses();
+        return (int) $result->output;
     }
 
     // Because a valid processor set may leave out processor 0 or offer fewer than two, the real check takes two of the processors this process may use, or is skipped.
