@@ -234,18 +234,25 @@ Part 2 of #5184 adds the scan for marked processes beyond the group.
 
 **Group tracking.** The launcher waits for one line on its input before it becomes `setsid`, so `run()` reads its process id while it surely still runs, then sends the line. `setsid` makes that id the id of the new session and process group, so a leader that exits at once still leaves its group, with every child it started, tracked.
 
-**The known limit.** A descendant that leaves the process group (by starting a session of its own, or by `setpgid()` while staying in the same session) and also clears its environment leaves the group and drops the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
+**The known limit.** A descendant that starts a session of its own and also clears its environment leaves the group and the session and drops the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A descendant that leaves the group with `setpgid()` but stays in the session is stopped by the cleanup below. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
 
-**Group cleanup** (issue #5335, part B of #5232). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms for members of the group, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded. The result is conservative:
+**Group cleanup** (issue #5335, part B of #5232; the session in issue #5385, part 2 of #5336). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms, for at most 10 seconds on a monotonic clock. `DeployProcessScan` reads each entry's group, session (field 6) and start time (field 22); the group's id is also the session's id. The deploy command itself still has no time limit; only the cleanup is bounded.
 
-- A group with no member, or with only zombies that the deploy's user may signal, counts as gone. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
-- A zombie is a process in state `Z` or `X` with `num_threads` (field 20 of `/proc/<pid>/stat`) of 1: it runs nothing and only its parent has not reaped it. A main thread that exited with `pthread_exit` also shows `Z` while its other threads run, so a `Z` or `X` member with more threads keeps the scan going.
+**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since then. A pid found with another start time is a new process with a grace of its own. `DeploySessionStop` sends these signals and remembers, for that cleanup only, each outsider and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
+
+Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::signalTheSame()` reads its status again and signals it only if it is live with the start time the scan recorded, so a pid another process took since the scan gets no signal. An accepted limit remains: the window between that read and `kill(2)`, because PHP has no pidfd to signal a process by identity.
+
+The result is conservative:
+
+- A session with no member of the group and no outsider, or with only zombies that the deploy's user may signal, counts as gone. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
+- A zombie is a process in state `Z` or `X` with `num_threads` (field 20 of `/proc/<pid>/stat`) of 1: only then does it hold no memory, run no thread, and wait only for its parent to reap it. A main thread that exited with `pthread_exit` also shows `Z` while its other threads still run, so a `Z` or `X` process with more threads is live: in the group it keeps the scan going, and outside it is signaled like any outsider.
+- An outsider whose start time cannot be read cannot be told apart from a later process with its pid, so it gets no signal and keeps the scan going.
 - A member that is alive keeps the scan going. So does a member whose status line cannot be read or parsed while its `/proc` entry still exists, because its liveness is unknown. A listed entry with no folder left is gone only if a signal-zero `kill()` to its pid finds no such process (`ESRCH`), since a folder whose metadata cannot be read looks the same.
 - A process table that cannot be listed shows nothing to be gone, so the scan keeps going too.
 - If the scan has not shown the group to be gone at the deadline, the end is `not_cleaned_up`, whatever the leader's end was.
 - A null group, or one of 1 or less, is never signaled.
 
-The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Gone is therefore trusted only from a scan that starts after a `SIGKILL` to the whole group, sent at once when an earlier scan finds no live member. Linux delivers a group signal also to a child forked while it is sent, and a killed member forks no more.
+The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Gone is therefore trusted only from a scan that starts after a `SIGKILL` to the whole group, sent at once when an earlier scan finds no live member. Linux delivers a group signal also to a child forked while it is sent, and a killed member forks no more. An outsider that this confirming scan finds gets `SIGTERM`, then `SIGKILL` after its grace, and the cleanup goes on.
 
 The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted.
 
@@ -253,13 +260,13 @@ The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with 
 
 No round starts at or after the deadline, and a round that ends after it is not trusted. Each pause is 50 ms, or the time left if that is shorter.
 
-A limit: a member of another user that forks, exits and is reaped by its parent within a single scan leaves no entry to check, so its child escapes.
+A limit: a member of another user that forks, exits and is reaped by its parent within a single scan leaves no entry to check, so its child escapes. The group `SIGKILL` does not reach an outsider, so an outsider that forks and exits within each of the two scans of a round also leaves its child unseen.
 
-The documented limit: the scan covers only the tracked group, and a marked descendant outside it is part 2 of #5184. The scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
+The documented limit: the scan covers the tracked group and the processes of its session; a marked descendant in another session is part 3 of #5336. The scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
 
 `DeployProcessesOnTheInstallTest` runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`.
 
-It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the cleanup stops the child, also after a failed or signaled leader) and a group whose only member is a zombie held unreaped by a parent outside the group (`succeeded`), and a child that records `SIGTERM`, keeps running and is killed before the result.
+It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the cleanup stops the child, also after a failed or signaled leader) and a group whose only member is a zombie held unreaped by a parent in a session of its own (`succeeded`), and a child that records `SIGTERM`, keeps running and is killed before the result, also one that left the group with `setpgid()` and reported its new group and unchanged session before the leader exited.
 
 It also covers a live, an unreadable and a zombie-plus-live member in a fake process table, and a table that cannot be listed (`not_cleaned_up` once a mock clock passes the deadline), a program named `--version`, a command that cannot be started and one that exits with 3.
 
@@ -269,7 +276,11 @@ An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings 
 
 A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
 
-A fake member in state `Z` or `X` with two threads that the user may signal ends `not_cleaned_up` at the deadline, while the same member with one thread ends `succeeded`. `DeployProcessStatusTest` covers the parsing of the stat line.
+A fake member in state `Z` or `X` with two threads that the user may signal ends `not_cleaned_up` at the deadline, while the same member with one thread ends `succeeded`. `DeployProcessStatusTest` covers the parsing of the stat line, also a line without a readable start time.
+
+Synthetic outsiders (`--cleanup-synthetic`) are never signaled for real; each signal is recorded, and `SIGKILL` removes the entry. A live outsider, and one in state `Z` or `X` with two threads, gets `SIGTERM` at once and `SIGKILL` after 1 second (`succeeded`); the group's first `SIGKILL` finds no process and is its last. A one-thread zombie outsider gets no signal (`succeeded`); one without a start time gets none and ends `not_cleaned_up`.
+
+The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4241 hands pid 4242 to a process of another session after the scan found it, and 4242 gets no `SIGTERM`, or no `SIGKILL`. An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
 
 ### A long drain is an owner notice
 
