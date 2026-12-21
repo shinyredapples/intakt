@@ -2841,10 +2841,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAFreshGreenHeadWaitingTenTicksForASlotIsBootedOnceAtItsAdmissionAndQueuedOnce(): void
     {
         $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
-        for ($tick = 0; $tick < 10; ++$tick) {
-            $this->clock->modify('+61 seconds');
-            $this->tick();
-        }
+        $this->tickEvery('+61 seconds', 10);
         self::assertCount(1, $this->queries->bootedHeads, 'Only the slot holder was booted while the head waited.');
         $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
         $this->clock->modify('+61 seconds');

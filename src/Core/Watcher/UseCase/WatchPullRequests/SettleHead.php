@@ -55,8 +55,7 @@ final readonly class SettleHead
         $this->stale->noteMovedHead($project, $head, $project->taskAt($head));
     }
 
-    // Booted also when the head already has a round, because a head that stopped booting must lose the approvals that round gave it.
-    // Not booted while a green head with no stored round waits for a slot, because nothing it could lose is held yet and the admission boots it before its round starts.
+    // Booted also when the head already has a round, because a head that stopped booting must lose its approvals; a fresh head waiting for a slot holds none, so the admission boots it.
     private function bootedIfGreen(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): HeadDecision
     {
         if (!$decision->startsRound() || $this->waitsFreshForAdmission($project, $decision, $admitted)) {
