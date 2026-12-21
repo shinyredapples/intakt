@@ -151,7 +151,9 @@ A hand-back the lane refuses leaves the head pending until the next tick hands i
 
 `WatchTickWithFailedBootTest` forces the order of issue #5418 on the installed SQLite watcher: a round opened on head A, A queued again and relisted, its boot failing with a log. The round is marked stale (`failed_check`) and `intakt:lanes:handed-over` lists A once with its reason.
 
-A later passing `instance/boot` CI run and the old round's completion leave that one receipt and the stale mark. For the completion, the test judges the round with every reviewer approving and has the container's `PublishVerdictHandler` services publish it, given the reviewer-for-loop mode and a recording forge: the forge receives only the withdrawal's `failure`. The same publication on a head that boots gives `success`, so the fixture does publish a decided approval. Red CI and a rewritten text withdraw without a receipt. With `WATCH_TASK_EVIDENCE` set, it writes `reviewed-hand-back.txt` and `reviewed-hand-back-after-success.txt`.
+A later passing `instance/boot` CI run and the old round's completion leave that one receipt and the stale mark.
+
+For the completion, the test judges the round with every reviewer approving and has the container's `PublishVerdictHandler` services publish it, given the reviewer-for-loop mode and a recording forge: the forge receives only the withdrawal's `failure`. The same publication on a head that boots gives `success`, so the fixture does publish a decided approval. Red CI and a rewritten text withdraw without a receipt. With `WATCH_TASK_EVIDENCE` set, it writes `reviewed-hand-back.txt` and `reviewed-hand-back-after-success.txt`.
 
 ## How a commit boots
 

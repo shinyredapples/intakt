@@ -959,7 +959,9 @@ A head from a fork is never booted, also when a trusted author opened it and als
 
 For a trusted author's head, a head goes back, like red CI, only when it fails while main boots: no review starts, the ledger records `head_red` with the cause `boot_failed` and the reason, and a review already made on that same head is withdrawn (its status on the forge becomes `failure`, see below), so an approved head that does not boot keeps no approval.
 
-A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time; a withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, says that Intakt withdraws any approval of the head and retries until the forge takes it back, and says to push a fix.
+A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+
+A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
 
 The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
 
