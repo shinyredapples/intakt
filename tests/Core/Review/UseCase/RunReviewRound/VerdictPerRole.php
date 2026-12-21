@@ -35,7 +35,7 @@ final class VerdictPerRole implements Vendor
     public array $jobs = [];
 
     /**
-     * @param array<string, Verdict>    $verdicts
+     * @param array<string, Verdict>   $verdicts
      * @param array<string, Throwable> $failures by role prompt, so one reviewer of a round can fail beside another that answers
      */
     public function __construct(

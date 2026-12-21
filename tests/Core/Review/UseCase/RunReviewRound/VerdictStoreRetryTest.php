@@ -8,12 +8,12 @@ use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
-use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\RetryVerdictStore;
@@ -31,7 +31,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
-use Throwable;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Messenger\Envelope;
@@ -47,6 +46,7 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Worker;
+use Throwable;
 
 // A real worker over a serializing in-memory queue on the fixture's clock, so the retry stamps, the delays and the failure listeners run as messenger:consume runs them.
 #[Group('persistence')]
