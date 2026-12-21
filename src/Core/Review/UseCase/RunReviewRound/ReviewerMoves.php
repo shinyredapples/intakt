@@ -55,7 +55,7 @@ final readonly class ReviewerMoves
         return $stopped;
     }
 
-    // The end a stored or redelivered result names; only a verdict can answer a stop request.
+    // One entry for both stores, because a redelivered message carries a verdict, a failure or a block alike; false for an end, since only a verdict answers a stop request.
     public function finish(RoundReviewer $reviewer, VendorReview|PendingReviewerEnd $outcome): bool
     {
         if ($outcome instanceof VendorReview) {
