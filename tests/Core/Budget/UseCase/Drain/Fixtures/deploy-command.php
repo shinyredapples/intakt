@@ -157,7 +157,7 @@ if ('fake-members' === $mode) {
         'outsider-zombie' => [4242 => $outsider(4242, 'Z')],
         'outsider-zombie-with-two-threads' => [4242 => $outsider(4242, 'Z', 2)],
         'outsider-dead-with-two-threads' => [4242 => $outsider(4242, 'X', 2)],
-        'outsiders-replaced-at-the-sigterm', 'outsiders-replaced-at-the-sigkill', 'outsiders-replaced-with-the-same-start-at-the-sigterm', 'outsiders-replaced-with-the-same-start-at-the-sigkill' => [4241 => $outsider(4241), 4242 => $outsider(4242)],
+        'outsiders-replaced-at-the-sigterm', 'outsiders-replaced-at-the-sigkill', 'outsiders-replaced-with-the-same-start-at-the-sigterm', 'outsiders-replaced-with-the-same-start-at-the-sigkill', 'outsiders-unreadable-at-the-sigterm' => [4241 => $outsider(4241), 4242 => $outsider(4242)],
         default => null,
     };
 
@@ -169,15 +169,18 @@ if ('fake-members' === $mode) {
         }
 
         // A process of another session takes pid 4242, because a pid freed after the scan can go to any process: with another start time, or with the same one, because a start time counts clock ticks and a process can also leave the session with setsid() and keep it.
-        $replaced = match ($arguments[3]) {
-            'outsiders-replaced-at-the-sigterm' => ['/.on-4241-15/4242', 200],
-            'outsiders-replaced-at-the-sigkill' => ['/.on-4241-9/4242', 200],
-            'outsiders-replaced-with-the-same-start-at-the-sigterm' => ['/.on-4241-15/4242', 100],
-            'outsiders-replaced-with-the-same-start-at-the-sigkill' => ['/.on-4241-9/4242', 100],
-            default => null,
+        $ofAnotherSession = static fn (int $start): string => sprintf("4242 (a b) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d\n", $start);
+        // Or the status line of 4242 cannot be read at the SIGTERM to 4241, right before its own SIGTERM, and can again from the SIGKILL to 4241 on.
+        $changes = match ($arguments[3]) {
+            'outsiders-replaced-at-the-sigterm' => ['/.on-4241-15/4242' => $ofAnotherSession(200)],
+            'outsiders-replaced-at-the-sigkill' => ['/.on-4241-9/4242' => $ofAnotherSession(200)],
+            'outsiders-replaced-with-the-same-start-at-the-sigterm' => ['/.on-4241-15/4242' => $ofAnotherSession(100)],
+            'outsiders-replaced-with-the-same-start-at-the-sigkill' => ['/.on-4241-9/4242' => $ofAnotherSession(100)],
+            'outsiders-unreadable-at-the-sigterm' => ['/.on-4241-15/4242' => "4242 (a b\n", '/.on-4241-9/4242' => $outsider(4242)],
+            default => [],
         };
-        if (null !== $replaced) {
-            $write($arguments[2].$replaced[0], sprintf("4242 (a b) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d\n", $replaced[1]));
+        foreach ($changes as $path => $line) {
+            $write($arguments[2].$path, $line);
         }
 
         exit(0);

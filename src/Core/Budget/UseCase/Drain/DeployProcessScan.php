@@ -40,19 +40,28 @@ final readonly class DeployProcessScan
     }
 
     // The status is read again right before the signal, so a pid another process took since the scan gets none; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
-    public function signalTheSame(int $pid, DeployProcessStatus $found, int $signal): void
+    public function signalTheSame(int $pid, DeployProcessStatus $found, int $signal): bool
     {
         $status = $this->statusOf($pid);
 
-        if ($status instanceof DeployProcessStatus && $status->isTheSameProcessAs($found) && !$status->isZombie()) {
-            ($this->signal)($pid, $signal);
+        if (!$status instanceof DeployProcessStatus || !$status->isTheSameProcessAs($found) || $status->isZombie()) {
+            return false;
         }
+
+        ($this->signal)($pid, $signal);
+
+        return true;
     }
 
     // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
     public function mayBeSignaled(int $error): bool
     {
-        return in_array($error, [0, self::ESRCH], true);
+        return 0 === $error || $this->foundNoProcess($error);
+    }
+
+    public function foundNoProcess(int $error): bool
+    {
+        return self::ESRCH === $error;
     }
 
     private function withTheFindingOf(int $pid, int $session, DeploySessionScan $scan): DeploySessionScan
@@ -83,7 +92,7 @@ final readonly class DeployProcessScan
     {
         // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed process to be gone.
         if (!$status instanceof DeployProcessStatus) {
-            return is_dir($this->processTable.'/'.$pid) || self::ESRCH !== ($this->signal)($pid, 0);
+            return is_dir($this->processTable.'/'.$pid) || !$this->foundNoProcess(($this->signal)($pid, 0));
         }
 
         // A zombie a kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.

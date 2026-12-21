@@ -17,8 +17,6 @@ final class DeploySessionStop
 
     private const int SIGKILL = 9;
 
-    private const int ESRCH = 3;
-
     // A process that handles SIGTERM needs time to act on it before SIGKILL, which cannot be handled, ends it.
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
@@ -73,14 +71,17 @@ final class DeploySessionStop
         return $confirming->showsNothing();
     }
 
-    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The clock is read at each process, because a slow scan or signal earlier in the round would otherwise shorten its grace.
+    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The grace starts only with a SIGTERM that went out, because a process whose status read failed right before it would otherwise get SIGKILL first, and the clock is read at each process, because a slow scan or signal earlier in the round would otherwise shorten its grace.
     private function stopTheOutsiders(DeploySessionScan $scan): void
     {
         foreach ($scan->outsiders as $pid => $found) {
             $known = $this->outsiders[$pid][0] ?? null;
             if (null === $known || !$known->isTheSameProcessAs($found)) {
-                $this->outsiders[$pid] = [$found, $this->clock->now()];
-                $this->scan->signalTheSame($pid, $found, self::SIGTERM);
+                unset($this->outsiders[$pid]);
+                $now = $this->clock->now();
+                if ($this->scan->signalTheSame($pid, $found, self::SIGTERM)) {
+                    $this->outsiders[$pid] = [$found, $now];
+                }
 
                 continue;
             }
@@ -104,7 +105,7 @@ final class DeploySessionStop
         }
 
         $error = ($this->signal)(-$this->group, self::SIGKILL);
-        $this->groupIsEmpty = self::ESRCH === $error;
+        $this->groupIsEmpty = $this->scan->foundNoProcess($error);
 
         return $this->scan->mayBeSignaled($error);
     }

@@ -181,6 +181,15 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('4241:15 4242:15 4241:9', $this->signalsTo($deploy));
     }
 
+    // The status line of 4242 cannot be read right before its first SIGTERM and can again only after 4241's grace, so a cleanup that starts the grace at a SIGTERM that did not go out sends 4242 SIGKILL first.
+    public function testAProcessWhoseStatusReadFailedBeforeItsSigtermGetsSigtermFirst(): void
+    {
+        $deploy = $this->fakeTable('outsiders-unreadable-at-the-sigterm', '--cleanup-synthetic=4241,4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4241:15 4241:9 4242:15 4242:9', $this->signalsTo($deploy));
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */
