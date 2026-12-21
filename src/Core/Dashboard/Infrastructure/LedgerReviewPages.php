@@ -25,7 +25,7 @@ use Symfony\Component\Clock\ClockInterface;
 
 final readonly class LedgerReviewPages
 {
-    // The kinds the board's status line reads its check durations from, one list for the page's read and the push's.
+    // The kinds the board's check times come from, kept in one list so the page's read, the push's read and the watcher's push trigger never miss one another's kind.
     public const array CHECK_DURATIONS = [...LedgerMainChecks::KINDS, ...LedgerPullRequestChecks::KINDS];
 
     public function __construct(
@@ -162,11 +162,6 @@ final readonly class LedgerReviewPages
         return new BoardCardRead($rounds, $rows, $this->clock->now(), $rounds->cards(), $tasks, $this->checkDurationsIn($events));
     }
 
-    private function checkDurationsIn(RecordedEvents $events): CheckDurations
-    {
-        return new CheckDurations($this->mainChecks->in($events), $this->pullRequestChecks->in($events));
-    }
-
     private function latestStartIn(RecordedEvents $starts, string $round, string $reviewer): ?ReviewerOutcome
     {
         $started = null;
@@ -204,6 +199,11 @@ final readonly class LedgerReviewPages
     private function newRounds(): LedgerRounds
     {
         return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $this->statuses);
+    }
+
+    private function checkDurationsIn(RecordedEvents $events): CheckDurations
+    {
+        return new CheckDurations($this->mainChecks->in($events), $this->pullRequestChecks->in($events));
     }
 
     // A row both reads find is added once, because a call's tokens and a reviewer's moves count each time they are added; a start found again changes nothing, because the first one counts.

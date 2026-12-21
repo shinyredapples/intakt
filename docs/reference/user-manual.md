@@ -193,7 +193,9 @@ Escape folds a column you opened from its strip and puts the focus back on the s
 
 Above the columns, the board shows one quiet status line: "Running smoothly · N reviewers working" ("1 reviewer" for one). While builds of `intakt:build:task` are in flight, ", N builds running" ("1 build") is added, and with no reviewer running the line reads "Running smoothly · 1 build running". While neither runs, it reads "Quiet · nobody working".
 
-Once the watcher has measured CI's `check` job, the line also lists **Check times**: for each project in name order, main's last ten durations, then each open pull request's last five (by its number, such as `#7`), the one whose check ended last first. Each list is newest first, written as minutes and seconds (`19m 47s`, or `45s` under a minute). A closed pull request leaves the line, and comes back when reopened. A line with no measurement shows no check times.
+Once the watcher has measured CI's `check` job, the line also lists **Check times**: for each project in name order, main's last ten durations, then each open pull request's last five (by its number, such as `#7`), the one whose check ended last first.
+
+Each list is newest first, written as minutes and seconds (`19m 47s`, or `45s` under a minute). A closed pull request leaves the line, and comes back when reopened. A line with no measurement shows no check times.
 
 The line links to the **Status** page (`/lanes`), which repeats the line and lists the lanes, newest review first; Now stays marked in the menu. A lane is a reviewer still running in the latest round of a review. That round is one the Code reviewers' verdict step has not decided and that has not ended as **Blocked** (see the review page below).
 

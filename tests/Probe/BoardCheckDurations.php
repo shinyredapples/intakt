@@ -23,7 +23,11 @@ $migrated->mustRun();
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $ledger = $kernel->getContainer()->get('test.service_container')->get(Ledger::class);
-assert($ledger instanceof Ledger);
+$port = $_SERVER['DASHBOARD_PORT'] ?? null;
+
+if (!is_string($port)) {
+    throw new RuntimeException('DASHBOARD_PORT is not set.');
+}
 
 $measured = [
     [LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 11, 'completed_at' => '2026-12-21T08:00:00+00:00', 'seconds' => 1104]],
@@ -39,7 +43,7 @@ foreach ($measured as [$kind, $payload]) {
     echo 'recorded '.$kind->value.' '.json_encode($payload).PHP_EOL;
 }
 
-$response = HttpClient::create()->request('GET', getenv('INTAKT_INSTANCE_URL').'/', ['headers' => ['Host' => 'localhost:'.$_SERVER['DASHBOARD_PORT']]]);
+$response = HttpClient::create()->request('GET', getenv('INTAKT_INSTANCE_URL').'/', ['headers' => ['Host' => 'localhost:'.$port]]);
 $line = new Crawler($response->getContent(false))->filter('#status-line');
 
 echo 'GET / '.$response->getStatusCode().PHP_EOL;

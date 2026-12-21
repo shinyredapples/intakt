@@ -9,9 +9,10 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 // The recent `check` durations of main and of each open pull request, as the status reads them, so the board's status line shows a check that creeps toward CI's limit before CI cancels it (#5282).
 final readonly class CheckDurations
 {
+    // Keyed by any array key, because PHP turns a project named by digits into an integer key.
     /**
-     * @param array<string, list<array{run: int, attempt: int, completed_at: string, seconds: int}>>                                      $main
-     * @param array<string, list<array{change: string, checks: list<array{run: int, attempt: int, completed_at: string, seconds: int}>}>> $pullRequests
+     * @param array<array-key, list<array{run: int, attempt: int, completed_at: string, seconds: int}>>                                      $main
+     * @param array<array-key, list<array{change: string, checks: list<array{run: int, attempt: int, completed_at: string, seconds: int}>}>> $pullRequests
      */
     public function __construct(
         private array $main = [],
@@ -58,7 +59,7 @@ final readonly class CheckDurations
         ], $this->pullRequests[$project] ?? []);
     }
 
-    // The number alone for a GitHub pull request, the address as recorded for any other.
+    // The number alone for a GitHub pull request, because the project already names its repository and the line has little room; any other address as recorded, because it has no shorter name.
     private function scopeOf(string $change): string
     {
         $number = ChangeAddress::pullRequestNumber($change);

@@ -366,7 +366,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Check times (#5282, part 2 of #5249): `LedgerReviewPages::cardReadWith()` runs `LedgerMainChecks` and `LedgerPullRequestChecks` (see [Status read model](status.md)) over the same rows it places the cards from, and `BoardCardRead` hands the result to both of its boards as `Domain/CheckDurations`. `BoardLedgerRead` and `cardRead()` add `LedgerReviewPages::CHECK_DURATIONS` (the readers' `KINDS`) to their read by kind, so neither the page nor the push reads the ledger again.
 
-  `CheckDurations::groups()` orders the projects by name, main before the project's open pull requests (in the reader's order), and writes each duration as `Nm SSs`, or `Ns` under a minute; a GitHub pull request is named `#<number>`, any other change by its address. `_status_line.html.twig` takes it as `checks` and, when a group exists, adds `span.check-times` (a "Check times" label and one `span.check-time` per group, with `data-project` and `data-scope`) inside the link; without one the line is unchanged. `components.css` lets the line wrap so the times are never cut by the summary's ellipsis.
+  `CheckDurations::groups()` orders the projects by name, main before the project's open pull requests (in the reader's order), and writes each duration as `Nm SSs`, or `Ns` under a minute; a GitHub pull request is named `#<number>`, any other change by its address.
+
+  `_status_line.html.twig` takes it as `checks` and, when a group exists, adds `span.check-times` (a "Check times" label and one `span.check-time` per group, with `data-project` and `data-scope`) inside the link; without one the line is unchanged. `components.css` lets the line wrap so the times are never cut by the summary's ellipsis.
 
   Tests: `CheckDurationsTest`, and in `ShowBoardControllerTest` main's times by end, a pull request under its project, a closed and a reopened pull request, and a board without times.
 
