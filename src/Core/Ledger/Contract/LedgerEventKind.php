@@ -101,6 +101,7 @@ enum LedgerEventKind: string
     case MainCheckMeasured = 'main_check_measured';
     case PullRequestCheckMeasured = 'pull_request_check_measured';
     case LandingRefused = 'landing_refused';
+    case LandingMergePrepared = 'landing_merge_prepared';
     case SlowMainCheckReported = 'slow_main_check_reported';
     case SlowMainCheckMeasured = 'slow_main_check_measured';
 }

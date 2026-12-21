@@ -370,19 +370,13 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
-    public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
-    {
-        $this->clearMark($sentBack, 'look_again_at = ?', [[$lookAgainAt, self::UTC_INSTANT]]);
-    }
-
-    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count; that send-back replaces a failed boot's hand-back, so the reason goes with the parking.
+    // Clears the finished mark of exactly this commit, but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count; that send-back replaces a failed boot's hand-back, so the reason goes with the parking.
     public function clearFinishedMarkDueBy(PushedHead $red, DateTimeImmutable $by): void
     {
         $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END, boot_failure = NULL', [[$by, self::UTC_INSTANT], [$by, self::UTC_INSTANT]]);
     }
 
-    // Parks the head like clearFinishedMark() and keeps the reason in the same statement, so the Maintainer never finds a parked head without its reason; only the entry of exactly this commit, so a head pushed since keeps its own due time and gets no old reason.
+    // Clears the finished mark, parks the head and keeps the reason in the same statement, so the Maintainer never finds a parked head without its reason. Only the entry of exactly this commit, so a head pushed since keeps its own mark, due time and no old reason; parked, the next look moves out of reach until a push replaces the entry, and ci_mark_look takes the latest look's number, so a look that started before this hand-back cannot write its older result back.
     public function handBackFailedBoot(PushedHead $failed, DateTimeImmutable $lookAgainAt, string $reason): void
     {
         $this->clearMark($failed, 'look_again_at = ?, boot_failure = ?', [[$lookAgainAt, self::UTC_INSTANT], [$reason, Types::TEXT]]);
@@ -594,7 +588,8 @@ final readonly class ReviewLaneHeads
     private function insert(PushedHead $pushed, DateTimeImmutable $at): void
     {
         $entry = new StartingEntry($pushed, $at);
-        $this->connection()->insert('review_lane_head', $entry->values, $entry->types());
+        // A savepoint, because landing queues a push inside its slot lock's transaction and a duplicate would abort it, and the retry with it, on PostgreSQL.
+        $this->connection()->transactional(fn (): int|string => $this->connection()->insert('review_lane_head', $entry->values, $entry->types()));
     }
 
     private function connection(): Connection
