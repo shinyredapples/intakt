@@ -96,7 +96,7 @@ final readonly class HandedOverHeadsCommand
             return;
         }
 
-        $io->text('Handed back after a failed boot, before any review: push a fix to the change; the new head replaces this one.');
+        $io->text('Handed back after a failed boot (any approval of the head is withdrawn): push a fix to the change; the new head replaces this one.');
         $io->table(['Project', 'Change', 'Head', 'Reason'], array_map(
             static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, OutputFormatter::escape((string) $head->bootFailure)],
             $failedBoots,

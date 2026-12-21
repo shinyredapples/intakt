@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Job\Contract\JobResult;
@@ -127,6 +133,76 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertGreaterThan($this->now()->modify('+364 days')->format('Y-m-d H:i:s'), $lane['look_again_at'] ?? '');
         self::assertCount(2, $this->jobs->specs);
         self::assertSame([], $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // The order of issue #5418: a round open on head A, A queued again and relisted, its boot failing with a log; through the installed Maintainer's command, so what counts is what the owner receives.
+    public function testAReviewedHeadThatFailsToBootIsWithdrawnAtOnceAndReachesTheMaintainerOnceWithItsHeadAndReason(): void
+    {
+        $this->relistAReviewedHeadThatFailsToBoot();
+
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('reviewed-hand-back.txt', $received);
+        self::assertSame(1, substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s', $this->head, self::HEAD_FAILURE)));
+        self::assertStringContainsString('push a fix to the change', $received);
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::VerdictsStale));
+        self::assertSame([self::HEAD_FAILURE, null], [$this->laneRow()['boot_failure'], $this->laneRow()['ci_finished_at']]);
+        self::assertGreaterThan($this->now()->modify('+364 days')->format('Y-m-d H:i:s'), $this->laneRow()['look_again_at'] ?? '');
+    }
+
+    // A passing boot status from CI and the old round published again as its completion does, so neither restores the approval nor takes the owner's receipt.
+    public function testTheHandBackOfAReviewedHeadSurvivesALaterPassingBootStatusAndTheOldRoundsCompletion(): void
+    {
+        $this->relistAReviewedHeadThatFailsToBoot();
+        $this->tick();
+
+        $this->editRecording(static function (array $recorded): array {
+            $recorded['workflow_runs'][] = ['name' => 'instance/boot', 'event' => 'pull_request', 'head_sha' => $recorded['pulls'][0]['head']['sha'], 'created_at' => '2026-11-03T00:00:00+00:00', 'status' => 'completed', 'conclusion' => 'success'];
+
+            return $recorded;
+        });
+        $this->tick();
+        $this->completeTheOldRound();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('reviewed-hand-back-after-success.txt', $received);
+        self::assertSame(1, substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s', $this->head, self::HEAD_FAILURE)));
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertSame(3, count($this->jobs->specs), 'Main booted once and the head twice: once for its round, once when it was relisted.');
+    }
+
+    public function testOrdinaryRedCiOfAReviewedHeadWithdrawsItsRoundWithoutAHandBack(): void
+    {
+        $this->relistAReviewedHeadThatFailsToBoot();
+        $this->editRecording(static function (array $recorded): array {
+            $recorded['workflow_runs'][0]['conclusion'] = 'failure';
+
+            return $recorded;
+        });
+
+        $this->tick();
+
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+        self::assertNull($this->laneRow()['boot_failure']);
+    }
+
+    public function testARewrittenPullRequestTextWithdrawsTheReviewedRoundWithoutAHandBack(): void
+    {
+        $this->relistAReviewedHeadThatFailsToBoot();
+        $this->headBoots = true;
+        $this->editRecording(static function (array $recorded): array {
+            $recorded['pulls'][0]['body'] = 'The body, rewritten by the rework.';
+
+            return $recorded;
+        });
+
+        $this->tick();
+
+        self::assertSame(['text_rewritten'], array_column($this->storedRounds(), 'stale_cause'));
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
     }
 
     public function testAFailedBootInTheTickQueuesNoRound(): void
@@ -351,6 +427,81 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
         new Filesystem()->dumpFile($folder.'/hand-back.txt', sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the tick:\n%s\nboot jobs run: %d\nround_queued lines: %d\nhead_red lines: %d\n", $received, $parked, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
+    }
+
+    // A round opened on the booting head, its lane row queued again as a listing does, and the head relisted with a boot that now fails.
+    private function relistAReviewedHeadThatFailsToBoot(): void
+    {
+        $this->headBoots = true;
+        $this->tick();
+        self::assertCount(1, $this->storedTasks());
+        $lane = self::getContainer()->get(ReviewLaneQueue::class);
+        self::assertInstanceOf(ReviewLaneQueue::class, $lane);
+        $lane->queue(self::PROJECT, new ChangeId('12'), new CommitId($this->head));
+        $this->headBoots = false;
+        $this->editRecording(static function (array $recorded): array {
+            $recorded['pulls'][0]['updated_at'] = '2026-11-02T00:00:00+00:00';
+
+            return $recorded;
+        });
+    }
+
+    /**
+     * @param Closure(array<mixed>): array<mixed> $edit
+     */
+    private function editRecording(Closure $edit): void
+    {
+        $recorded = json_decode(new Filesystem()->readFile($this->recording), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($recorded);
+        new Filesystem()->dumpFile($this->recording, json_encode($edit($recorded), JSON_THROW_ON_ERROR));
+    }
+
+    // Published again as a decided round's completion publishes it, because the round's reviewers are not run here.
+    private function completeTheOldRound(): void
+    {
+        $bus = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $bus);
+
+        foreach ($this->roundIds() as $round) {
+            $bus->dispatch(new PublishVerdict($round));
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function roundIds(): array
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return array_map(strval(...), $entities->getConnection()->fetchFirstColumn('SELECT id FROM review_round'));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function storedRounds(): array
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return array_map(static fn (array $row): array => ['verdicts_stale' => (int) $row['verdicts_stale'], 'stale_cause' => $row['stale_cause']], $entities->getConnection()->fetchAllAssociative('SELECT verdicts_stale, stale_cause FROM review_round ORDER BY id'));
+    }
+
+    // Opt-in like exportEvidence(), so the pull request's evidence shows the order of issue #5418 as the installed tick ran it.
+    private function exportReviewedHandBack(string $file, string $received): void
+    {
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (!is_string($folder) || '' === $folder) {
+            return;
+        }
+
+        $lane = $this->laneRow();
+        $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
+        $rounds = implode("\n", array_map(static fn (array $round): string => json_encode($round, JSON_THROW_ON_ERROR), $this->storedRounds()));
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the ticks:\n%s\nreview_round (verdicts_stale, stale_cause):\n%s\nboot jobs run: %d\nround_queued lines: %d\nverdicts_stale lines: %d\nhead_red lines: %d\nlabels on 12: %s\n", $received, $parked, $rounds, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::VerdictsStale)), count($this->payloadsOf(LedgerEventKind::HeadRed)), json_encode($this->labels->on('12'), JSON_THROW_ON_ERROR)));
     }
 
     private function now(): DateTimeImmutable
