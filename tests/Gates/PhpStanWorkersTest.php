@@ -133,7 +133,9 @@ final class PhpStanWorkersTest extends SandboxTestCase
         $command = ['taskset', '--cpu-list', $processors, PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/phpstan', 'analyse', '-vvv', '--no-progress', '--no-interaction', '--memory-limit=1G', '--configuration=phpstan.neon'];
         $result = new ProcessRunner()->run($command, $tree->root, null === $cap ? [] : [PhpStanWorkers::VARIABLE => $cap]);
 
-        self::assertSame(1, preg_match('/# of spawned processes:\s+(\d+)/', $result->errors, $matches), $result->errors);
+        if (1 !== preg_match('/# of spawned processes:\s+(\d+)/', $result->errors, $matches)) {
+            self::fail($result->errors);
+        }
 
         return (int) $matches[1];
     }
