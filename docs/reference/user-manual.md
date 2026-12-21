@@ -2674,7 +2674,9 @@ Both builds are told, before the task, to aim for a change of at most 120000 cha
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
-Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename). Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename).
+
+Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
 
 It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
