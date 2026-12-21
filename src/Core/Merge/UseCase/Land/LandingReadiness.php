@@ -6,6 +6,7 @@ namespace Intakt\Core\Merge\UseCase\Land;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
@@ -35,15 +36,14 @@ final readonly class LandingReadiness
     /**
      * @throws ForgeRateLimited
      */
-    public function refusalOf(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
+    public function mergeOf(Land $land, DateTimeImmutable $readyAt): BranchMerge|LandingRefusal
     {
         try {
             $main = $this->forge->mainOf($land->project);
 
             return $this->ciRefusal($land)
                 ?? $this->taskRefusal($land, $readyAt)
-                ?? $this->pullRequestRefusal($land, $readyAt, $main)
-                ?? $this->mainRefusal($land, $main);
+                ?? $this->pullRequestMerge($land, $readyAt, $main);
         } catch (ChangeNotFound|ForgeReadFailed) {
             return LandingRefusal::Unreadable;
         }
@@ -75,9 +75,11 @@ final readonly class LandingReadiness
         };
     }
 
-    private function pullRequestRefusal(Land $land, DateTimeImmutable $readyAt, BranchTip $main): ?LandingRefusal
+    // The merge names the branch and both commits exactly as read, because the merge of main refuses a remote that holds anything else.
+    private function pullRequestMerge(Land $land, DateTimeImmutable $readyAt, BranchTip $main): BranchMerge|LandingRefusal
     {
         $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
+        $branch = $pull->branch;
 
         return match (true) {
             BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
@@ -85,7 +87,8 @@ final readonly class LandingReadiness
             $pull->head->hash !== $land->head => LandingRefusal::HeadMoved,
             $pull->base !== $main->name => LandingRefusal::BaseNotMain,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
-            default => null,
+            null === $branch => LandingRefusal::BranchUnavailable,
+            default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
         };
     }
 
