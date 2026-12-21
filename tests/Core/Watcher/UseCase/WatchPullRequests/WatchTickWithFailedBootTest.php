@@ -29,7 +29,17 @@ use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Core\Watcher\Domain\FailedBoot;
@@ -43,6 +53,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
@@ -62,7 +74,9 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
-use Symfony\Component\Messenger\MessageBusInterface;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Uid\Uuid;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
 #[CoversClass(BootGate::class)]
@@ -101,6 +115,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private RecordingBootJobs $jobs;
 
     private RecordedStatusLabels $labels;
+
+    private RecordingForgeWrites $forge;
 
     /** @var list<bool> */
     private array $carriedBreakage = [];
@@ -172,7 +188,19 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->exportReviewedHandBack('reviewed-hand-back-after-success.txt', $received);
         self::assertSame(1, substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s', $this->head, self::HEAD_FAILURE)));
         self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertSame([[$this->head, HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).']], $this->publishedOnTheForge());
         self::assertSame(3, count($this->jobs->specs), 'Main booted once and the head twice: once for its round, once when it was relisted.');
+    }
+
+    // The other side of the test above, so its fixture is shown to publish a decided round's approval when no failed boot withdrew it.
+    public function testTheOldRoundsCompletionPublishesItsApprovalWhenTheHeadKeepsBooting(): void
+    {
+        $this->headBoots = true;
+        $this->tick();
+
+        $this->completeTheOldRound();
+
+        self::assertSame([[$this->head, HeadStatus::Success, 'Intakt approves this head.']], $this->publishedOnTheForge());
     }
 
     public function testOrdinaryRedCiOfAReviewedHeadWithdrawsItsRoundWithoutAHandBack(): void
@@ -307,6 +335,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
             : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
         });
         $this->labels = new RecordedStatusLabels();
+        $this->forge = new RecordingForgeWrites();
         $_SERVER[self::RECORDING_VARIABLE] = $_ENV[self::RECORDING_VARIABLE] = $this->recording;
         $this->scriptTheEngine();
         EmptyDatabase::rowsIn(self::getContainer());
@@ -463,7 +492,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $lane = $this->laneRow();
         $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
         $rounds = implode("\n", array_map(static fn (array $round): string => json_encode($round, JSON_THROW_ON_ERROR), $this->storedRounds()));
-        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the ticks:\n%s\nreview_round (verdicts_stale, stale_cause):\n%s\nboot jobs run: %d\nround_queued lines: %d\nverdicts_stale lines: %d\nhead_red lines: %d\n", $received, $parked, $rounds, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::VerdictsStale)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
+        $forge = implode("\n", array_map(static fn (array $published): string => sprintf('%s %s %s', $published[0], $published[1]->value, $published[2]), $this->publishedOnTheForge()));
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the ticks:\n%s\nreview_round (verdicts_stale, stale_cause):\n%s\nforge statuses of the old round's publication:\n%s\nboot jobs run: %d\nround_queued lines: %d\nverdicts_stale lines: %d\nhead_red lines: %d\n", $received, $parked, $rounds, $forge, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::VerdictsStale)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
     }
 
     /**
@@ -487,15 +517,53 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         };
     }
 
-    // Published again as a decided round's completion publishes it, because the round's reviewers are not run here.
+    // Judged with every reviewer approving, because the round's reviewers are not run here, and published by the installed handler as a decided round's completion publishes it. The installed project is not reviewer-for-loop, which would skip the publication, so the handler gets that mode and a recording forge; an approval that slipped past the withdrawal reaches that forge as a success.
     private function completeTheOldRound(): void
     {
-        $bus = self::getContainer()->get('command.bus');
-        self::assertInstanceOf(MessageBusInterface::class, $bus);
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $entities->getConnection()->executeStatement('UPDATE round_reviewer SET state = ?, verdict = ?', ['verdict', ScriptedReviewRun::APPROVE]);
+        $entities->getConnection()->executeStatement('UPDATE review_round SET state = ?', ['judged']);
+        $entities->clear();
+        $publish = new PublishVerdictHandler(
+            $this->service(ReviewRounds::class),
+            new PublishedReviews(new ConfiguredProjectModes([self::PROJECT => ProjectMode::ReviewerForLoop->value]), $this->service(HandedOverChanges::class)),
+            $this->service(VerdictForTheLoop::class),
+            $this->service(OwnerAsks::class),
+            $this->forge,
+            $this->service(ChangePublications::class),
+            $this->service(RoundStatusMirror::class),
+            $this->service(LoggerInterface::class),
+            $this->service(EventDispatcherInterface::class),
+            $this->service(ListedHeads::class),
+        );
 
         foreach ($this->roundIds() as $round) {
-            $bus->dispatch(new PublishVerdict($round));
+            $publish(new PublishVerdict($round));
         }
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $id
+     *
+     * @return T
+     */
+    private function service(string $id): object
+    {
+        $service = self::getContainer()->get($id);
+        self::assertInstanceOf($id, $service);
+
+        return $service;
+    }
+
+    /**
+     * @return list<array{string, HeadStatus, string}>
+     */
+    private function publishedOnTheForge(): array
+    {
+        return array_map(static fn (array $published): array => [$published['verdict']->head->hash, $published['verdict']->status, $published['verdict']->description], $this->forge->published);
     }
 
     /**
@@ -506,7 +574,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
 
-        return array_map(static fn (mixed $id): string => is_string($id) ? $id : self::fail('A round id is not a string.'), $entities->getConnection()->fetchFirstColumn('SELECT id FROM review_round'));
+        // Read back through Uuid, because SQLite returns the column as its 16 bytes and PostgreSQL as text.
+        return array_map(static fn (mixed $id): string => is_string($id) ? Uuid::fromString($id)->toRfc4122() : self::fail('A round id is not a string.'), $entities->getConnection()->fetchFirstColumn('SELECT id FROM review_round'));
     }
 
     private function now(): DateTimeImmutable
