@@ -2664,26 +2664,26 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt, 'A lane turn marked a head the watcher sent back before any look.');
     }
 
-    public function testAClearAfterALookStartedKeepsThatLookFromMarkingTheHeadFinished(): void
+    public function testAHandBackAfterALookStartedKeepsThatLookFromMarkingTheHeadFinished(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();
         $queued = $this->queuedInTheReviewLane('7');
         $look = $this->reviewLaneHeads()->startLook($queued);
         self::assertIsInt($look);
 
-        $this->pushedHeads()->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->pushedHeads()->handBackFailedBoot('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), 'The server did not start.');
         $this->reviewLaneHeads()->recordFinished($queued, $this->clock->now(), $look);
 
         self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
     }
 
-    public function testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone(): void
+    public function testAHandBackOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();
         $this->markFinishedWhileTheLaneLockIsHeld();
         $queued = $this->queuedInTheReviewLane('7');
 
-        $this->pushedHeads()->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::RED, 40)));
+        $this->pushedHeads()->handBackFailedBoot('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'), 'The server did not start.');
 
         self::assertEquals($queued->ciFinishedAt, $this->queuedInTheReviewLane('7')->ciFinishedAt);
     }

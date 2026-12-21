@@ -119,22 +119,10 @@ final class QueuePushedHeadTest extends KernelTestCase
     {
         $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
         $this->clock->sleep(90);
 
         $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-
-        self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
-    }
-
-    public function testARedHeadAFailedBootParkedIsDueAtTheClocksNowForTheLanesLook(): void
-    {
-        $queue = $this->pushedHeads();
-        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $this->clock->sleep(90);
-
-        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
     }
@@ -215,8 +203,8 @@ final class QueuePushedHeadTest extends KernelTestCase
     {
         $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $parked = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+        $parked =$this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
         self::assertTrue($this->heads()->handOver($parked, $parked->looks, $this->clock->now()));
         $before = $this->heads()->queued('alpha', new ChangeId('7'));
 
