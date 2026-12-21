@@ -202,7 +202,7 @@ final class LandHandlerTest extends KernelTestCase
     }
 
     // The merge-only reference case (test_merge_only.py): main first and last, so a push to main while the rest is read is seen.
-    public function testTheLandingReadsMainThenTheTaskThePullRequestAndCiThenMainAgain(): void
+    public function testTheLandingReadsMainThenCiThenTheTaskAndThePullRequestThenMainAgain(): void
     {
         $main = new TemporaryRepository();
 
@@ -216,7 +216,7 @@ final class LandHandlerTest extends KernelTestCase
             $main->remove();
         }
 
-        self::assertSame(['main', 'task 12', 'pull request', 'ci', 'main'], $this->rig->world->reads);
+        self::assertSame(['main', 'ci', 'task 12', 'pull request', 'main'], $this->rig->world->reads);
         self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
@@ -302,7 +302,7 @@ final class LandHandlerTest extends KernelTestCase
 
         $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
 
-        self::assertSame([['main', 'pull request', 'ci', 'main'], 'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
+        self::assertSame([['main', 'ci', 'pull request', 'main'], 'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
     }
 
     // Forced between the CI answer and the last read of main, because only that order shows main moving after the checks.
@@ -322,6 +322,39 @@ final class LandHandlerTest extends KernelTestCase
         }
 
         self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 main_moved', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
+    }
+
+    // Forced while CI is read, because the task and the pull request are read after it and must show what changed meanwhile.
+    public function testAPullRequestRetargetedWhileCiIsReadLosesTheSlot(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->duringCiRead = function (): void { $this->rig->world->base = 'release'; };
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 base_not_main', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testAPushWhileCiIsReadStopsThePreviouslyGreenHeadFromLanding(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->duringCiRead = function (): void { $this->rig->world->pullHeads['7'] = LandingRig::THIRD; };
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 head_moved', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
+    }
+
+    public function testATaskMarkedHandsOffWhileCiIsReadStopsTheHandOffAndPromotesTheNextHead(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->duringCiRead = function (): void { $this->rig->world->taskLabels = new Labels('ready', 'hands-off'); };
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 task_hands_off', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
     // A forge read is slow, so the turn can end while it runs; the job then records nothing.

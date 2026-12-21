@@ -61,9 +61,9 @@ Start with the P1 cards.
 
 Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
-A dropped finding still shows, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-A finding that only says a PHP name does not exist skips that check: if the head's code surely declares the name, the card reads **Refuted by the head's code** and it no longer counts.
+A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
 
 ## What the owl may drop, and what it may not
 

@@ -10,6 +10,7 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Throwable;
 
 // After the retry listener, because willRetry() is only decided there; before the message is parked, so the reviewer is blocked in the same step that parks it.
@@ -39,7 +40,7 @@ final readonly class BlockReviewerOfFailedMessage
         }
 
         try {
-            $roundId = $this->leases->recordBlocked($message->reviewerId);
+            $roundId = $this->leases->recordBlocked($message->reviewerId, $this->reasonOf($event->getThrowable()), $event->getEnvelope()->last(PendingVerdict::class));
             // Boundary: logs every failure instead of throwing because the worker does not catch what a failure listener throws, so it would stop before parking the message.
         } catch (Throwable $failure) {
             $this->logger->error('The reviewer of a failed message was not blocked; its message stays in the failure transport.', ['reviewer' => $message->reviewerId, 'exception' => $failure]);
@@ -48,5 +49,13 @@ final readonly class BlockReviewerOfFailedMessage
         }
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
+    }
+
+    // A verdict that stayed locked names its own reason, because the reviewer answered and only the store failed; any other failure keeps the general one.
+    private function reasonOf(Throwable $failure): string
+    {
+        $locked = $failure instanceof HandlerFailedException ? $failure->getWrappedExceptions(VerdictStoreStayedLocked::class) : [$failure];
+
+        return array_any($locked, static fn (Throwable $wrapped): bool => $wrapped instanceof VerdictStoreStayedLocked) ? VerdictStoreStayedLocked::REASON : ReviewerLeases::MESSAGE_FAILED;
     }
 }

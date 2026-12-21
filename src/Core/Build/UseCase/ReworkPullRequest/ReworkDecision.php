@@ -19,6 +19,7 @@ final readonly class ReworkDecision
         public int $run,
         public ?OpenChange $change = null,
         public array $failedChecks = [],
+        public ?string $release = null,
     ) {
     }
 
@@ -29,6 +30,17 @@ final readonly class ReworkDecision
     public static function accepted(int $run, OpenChange $change, array $failedChecks): self
     {
         return new self(null, $run, $change, $failedChecks);
+    }
+
+    // The id of the hold release this run spends, so only this run merges main and no later run of the unchanged head reuses it.
+    public function spending(?string $release): self
+    {
+        return new self($this->refusal, $this->run, $this->change, $this->failedChecks, $release);
+    }
+
+    public function mergesMain(): bool
+    {
+        return null !== $this->release;
     }
 
     public static function refused(ReworkRefusal $refusal): self

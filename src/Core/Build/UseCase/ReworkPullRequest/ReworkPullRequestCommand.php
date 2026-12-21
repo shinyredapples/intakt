@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
+use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -30,7 +31,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision, assemble the Developer\'s input, then build on the pull request\'s branch and push the new head signed to the same pull request, recording each step in the ledger, and hand the task over at the run limit, first finishing a hand-over of the pull request that stopped half-way')]
+#[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision, assemble the Developer\'s input, then build on the pull request\'s branch and push the new head signed to the same pull request, recording each step in the ledger, hold a head the build left unchanged for a change outside it until main moves, and hand the task over at the run limit, first finishing a hand-over of the pull request that stopped half-way')]
 final readonly class ReworkPullRequestCommand
 {
     public function __construct(
@@ -43,6 +44,7 @@ final readonly class ReworkPullRequestCommand
         private HandOverTask $handOver,
         private UnfinishedHandOvers $unfinished,
         private NewestBuildStep $buildSteps,
+        private HeldHeads $holds,
     ) {
     }
 
@@ -174,7 +176,7 @@ final readonly class ReworkPullRequestCommand
         }
 
         try {
-            $assembled = $this->input->assemble(new ReworkRequest($input->project, $input->number), $decision->change, $decision->failedChecks);
+            $assembled = $this->input->assemble(new ReworkRequest($input->project, $input->number), $decision->change, $decision);
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ReworkInputNotAssembled $failure) {
             $io->writeln('rework input not assembled: '.$failure->getMessage());
 
@@ -216,6 +218,7 @@ final readonly class ReworkPullRequestCommand
             (string) $input->directory,
             (string) $input->image,
             $assembled->sentBack,
+            mergeMain: $assembled->rework->mergeMain,
         );
 
         try {
@@ -227,7 +230,24 @@ final readonly class ReworkPullRequestCommand
         }
 
         // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
-        return $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
+        $reported = $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
+
+        if (!$outcome->hold instanceof HoldReason) {
+            return $reported;
+        }
+
+        // After the failed step's line, because that line stays true: the build job made no commit.
+        try {
+            $this->holds->hold(new ReworkRequest($input->project, $input->number), $assembled->sentBack, $outcome->hold);
+        } catch (HoldNotRecorded $failure) {
+            $io->writeln('rework not held: '.OutputFormatter::escape($failure->getMessage()));
+
+            return Command::FAILURE;
+        }
+
+        $io->writeln(sprintf('rework held (%s): the head of pull request %d waits for a change outside it until main moves, which releases it into a rework that merges main first', $outcome->hold->value, $input->number));
+
+        return Command::SUCCESS;
     }
 
     // Fixed words for a question, never the question, because the builder wrote it.

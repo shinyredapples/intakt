@@ -22,6 +22,13 @@ use Intakt\Core\Budget\Domain\ItemFailureRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Contract\ReworkHolds;
+use Intakt\Core\Build\Domain\HoldReason;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
@@ -49,6 +56,7 @@ use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
@@ -146,6 +154,8 @@ use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadMove;
@@ -155,6 +165,7 @@ use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
@@ -183,6 +194,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\MockObject\Stub;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -273,6 +285,11 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(LookedHead::class)]
 #[UsesClass(HeadLook::class)]
 #[UsesClass(ReviewSlots::class)]
+#[UsesClass(HeldHeads::class)]
+#[UsesClass(MainHead::class)]
+#[UsesClass(ReworkRequest::class)]
+#[UsesClass(PullRequestHead::class)]
+#[UsesClass(ReworkRuns::class)]
 final class WatchPullRequestsHandlerTest extends KernelTestCase
 {
     private const string PENDING = 'a';
@@ -282,6 +299,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Not the shipped default, so a test passes only when the configured number is the one applied.
     private const int CYCLE_LIMIT = 3;
     private const string BASE = 'f';
+    private const string MAIN = '1';
+    private const string MOVED_MAIN = '2';
     // No recording, so reading its CI fails on every try.
     private const string UNREADABLE = 'd';
 
@@ -339,6 +358,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private MainCheckDurations $mainCheckDurations;
 
     private ?LockFactory $mainCheckLocks = null;
+
+    private ?ReworkHolds $reworkHolds = null;
+
+    // The commit main's branch reads at, so a test moves main between ticks.
+    private string $mainCommit = self::MAIN;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -524,6 +548,62 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('1')));
+    }
+
+    public function testEveryTickReleasesTheReworkHoldsOfItsProjectAlsoWhenTheListingIsUnchanged(): void
+    {
+        $holds = $this->createMock(ReworkHolds::class);
+        $holds->expects($this->exactly(2))->method('releaseWhereMainMoved')->with('alpha');
+        $this->reworkHolds = $holds;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
+    }
+
+    public function testAReviewedHeadHeldForAnOutsideChangeStartsNoFurtherReviewWhileMainStaysPut(): void
+    {
+        $holds = $this->reviewedGreenHeadHeldForAnOutsideChange();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertTrue($holds->isHeld('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z')));
+        self::assertSame([], [...$this->sqliteLedger()->readOfKind(LedgerEventKind::ReworkHoldReleased)]);
+    }
+
+    // Forced order: the hold stands through one tick, then main moves, then two ticks run, so the second tick finds the release already written.
+    public function testAMoveOfMainReleasesTheHoldOnceWithoutAnotherReviewOfTheUnchangedHead(): void
+    {
+        $holds = $this->reviewedGreenHeadHeldForAnOutsideChange();
+        $this->tick();
+        $this->mainCommit = self::MOVED_MAIN;
+
+        $this->tick();
+        $this->tick();
+
+        $releases = [...$this->sqliteLedger()->readOfKind(LedgerEventKind::ReworkHoldReleased)];
+        $held = [...$this->sqliteLedger()->readOfKind(LedgerEventKind::ReworkHeld)];
+        self::assertCount(1, $releases);
+        $release = PayloadFields::of($releases[0]);
+        self::assertSame([$held[0]->id->toRfc4122(), str_repeat(self::GREEN, 40), str_repeat(self::MOVED_MAIN, 40), HeldHeads::MERGE_MAIN], [$release->text('hold'), $release->text('head'), $release->text('main'), $release->text('route')]);
+        self::assertFalse($holds->isHeld('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z')));
+        self::assertSame([str_repeat(self::GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started), 'The release reviews nothing; only a rework that changes the head starts a review.');
+    }
+
+    public function testANewHeadOfAHeldPullRequestStartsItsOwnReviewWhileTheOldHeadStaysHeld(): void
+    {
+        $holds = $this->reviewedGreenHeadHeldForAnOutsideChange();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::GREEN, 40), str_repeat(self::NEXT_GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started));
+        self::assertTrue($holds->isHeld('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z')));
+        self::assertFalse($holds->isHeld('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z')));
     }
 
     public function testATickThatQueuesNoPushedHeadLeavesTheReviewLaneQueueEmpty(): void
@@ -3504,6 +3584,38 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return 0 < $this->entities->getRepository(StartedRound::class)->count(['project' => 'alpha', 'change' => $change]);
     }
 
+    // The hold must follow a real review round, because a hold of a head no round reviewed would hide the case the tests prove.
+    private function reviewedGreenHeadHeldForAnOutsideChange(): HeldHeads
+    {
+        $holds = $this->heldHeadsOnSqlite();
+        $this->startRoundOnGreenHead();
+        $holds->hold(new ReworkRequest('alpha', 7), new PullRequestHead(new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40))), HoldReason::OutsideChange);
+
+        return $holds;
+    }
+
+    // The production holds on the SQLite ledger, wired into the tick, because the release reads the holds of a project by kind, which the in-memory ledger does not answer.
+    private function heldHeadsOnSqlite(): HeldHeads
+    {
+        $branches = self::createStub(ForgeBranches::class);
+        $branches->method('branches')->willReturnCallback(fn (): array => [new ForgeBranch('main', new CommitId(str_repeat($this->mainCommit, 40)), true, true, false)]);
+        $forge = self::createStub(ProjectForgeBranches::class);
+        $forge->method('of')->willReturn($branches);
+        $holds = new HeldHeads($this->sqliteLedger(), new MainHead([$forge]), new LockFactory(new InMemoryStore()), new NullLogger());
+        $this->reworkHolds = $holds;
+        $this->handler = $this->handler();
+
+        return $holds;
+    }
+
+    private function sqliteLedger(): Ledger
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+
+        return $ledger;
+    }
+
     private function startRoundOnGreenHead(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
@@ -3846,7 +3958,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

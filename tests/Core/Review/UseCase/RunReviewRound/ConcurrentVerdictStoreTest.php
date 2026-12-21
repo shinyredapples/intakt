@@ -11,6 +11,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreLocked;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -26,6 +27,7 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
     private VerdictPerRole $second;
     private SecondWorker $other;
     private BeforeFirstAppendOf $ledger;
+    private ?VerdictStoreLocked $locked = null;
 
     public function testTwoVerdictsStoredAtOnceAreBothStoredWithOneCallToEachReviewer(): void
     {
@@ -38,7 +40,7 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
         self::assertSame(RoundState::Complete, $this->fixture->round($round)->state());
     }
 
-    public function testOnSqliteTheFirstStoreMeetsALockTimeoutAndTheNextTransactionStoresTheVerdict(): void
+    public function testOnSqliteTheFirstStoreMeetsALockTimeoutAndItsRedeliveryStoresTheVerdict(): void
     {
         if (!$this->fixture->entities->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
             self::markTestSkipped('Only SQLite refuses a write after a snapshot another connection made stale.');
@@ -47,6 +49,7 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
         $this->storeBothVerdictsAtOnce();
 
         self::assertSame(['the event was not stored: '.LockWaitTimeoutException::class], $this->ledger->failures);
+        self::assertSame(1, $this->locked?->pending->stores);
         self::assertSame(1, $this->first->calls);
     }
 
@@ -65,7 +68,13 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
         $this->other = $this->fixture->secondWorker($this->second);
         $this->ledger = new BeforeFirstAppendOf($this->fixture->ledger(), LedgerEventKind::VerdictReceived, fn () => ($this->other->handler)($theirs));
 
-        $this->fixture->worker($this->fixture->entities, $this->first, $this->ledger)($mine);
+        try {
+            $this->fixture->worker($this->fixture->entities, $this->first, $this->ledger)($mine);
+        } catch (VerdictStoreLocked $locked) {
+            // As RetryVerdictStore sends the message back: with the answer, so the redelivery stores it without calling the reviewer.
+            $this->locked = $locked;
+            $this->fixture->worker($this->fixture->entities, $this->first, $this->fixture->ledger())($mine, null, $locked->pending);
+        }
 
         return $round;
     }

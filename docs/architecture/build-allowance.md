@@ -41,7 +41,7 @@ The ceiling and the per-task total rest on the orchestrator's clock and the time
 
 `EarlierBuildJobs::of(BuildRun)` (in `src/Core/Build/UseCase/BuildTask/`) gives the `TaskSoFar` of a task: it reads the task's `build_step_ended` rows of the same project from the ledger and groups them by run, leaving out the running one. A run's seconds are those between the times the orchestrator recorded its `clone` row and its `build_job` row, never a figure from the job's output; its tokens are the counts in the `usage` of its `build_job` row when that usage was read, otherwise none.
 
-Fail closed: a run whose `clone` row passed and that has no `build_job` row (the orchestrator died during the job, or recording the row failed), a `build_job` row with no passed `clone` row, and a `build_job` row recorded before its `clone` row each count as one full session (`BuildLimits::SESSION_SECONDS`). A run whose `clone` row failed, or that has none, started no job and counts 0.
+Fail closed: a run whose `clone` row passed and that has no `build_job` row (the orchestrator died during the job, or recording the row failed), a `build_job` row with no passed `clone` row, and a `build_job` row recorded before its `clone` row (compared by the millisecond stamp of the rows' UUIDv7 ids, because `recorded_at` keeps whole seconds) each count as one full session (`BuildLimits::SESSION_SECONDS`). A run whose `clone` row failed, or that has none, started no job and counts 0.
 
 Rows written before a step's payload named its `run` cannot be paired by name: each `build_job` among them counts as one full session and ends at most one passed `clone` recorded before it, each passed `clone` left over counts as one more full session, and the tokens of those `build_job` rows count too.
 

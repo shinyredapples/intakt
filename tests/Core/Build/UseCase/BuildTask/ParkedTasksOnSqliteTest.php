@@ -388,7 +388,7 @@ final class ParkedTasksOnSqliteTest extends KernelTestCase
             [['kind' => 'build_step_ended', 'payload' => '{"project":"sample","task":"42","step":"build_job","outcome":"failed","failure":"later"}']],
             $this->ledgerRows(),
         );
-        self::assertCount(1, $this->manager()->getUnitOfWork()->getIdentityMap()[EventRecord::class] ?? []);
+        self::assertSame([], $this->manager()->getUnitOfWork()->getIdentityMap()[EventRecord::class] ?? []);
     }
 
     public function testAParkingWhoseCommitAReaderRefusedIsRefusedAlsoWhenAnEarlierTestLeftTheDatabaseInWalMode(): void

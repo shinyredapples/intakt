@@ -39,7 +39,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-gone-at-the-deadline'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -154,7 +154,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
+                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -186,9 +186,14 @@ if (array_key_exists('deploy', $options)) {
                 $kills = [];
                 $refused = array_key_exists('cleanup-kill-refused', $options);
                 $refusedMember = is_string($options['cleanup-member-refused'] ?? null) ? (int) $options['cleanup-member-refused'] : null;
-                $signal = static function (int $target, int $signal) use ($clock, &$kills, $refused, $refusedMember): int {
+                $signalableMember = is_string($options['cleanup-member-signalable'] ?? null) ? (int) $options['cleanup-member-signalable'] : null;
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, $refused, $refusedMember, $signalableMember): int {
                     if ($target === $refusedMember) {
                         return 1;
+                    }
+
+                    if ($target === $signalableMember) {
+                        return 0;
                     }
 
                     if (9 === $signal && null !== $refusedMember) {

@@ -89,15 +89,31 @@ The command prints `<step> passed` for each step that passed, then:
 - `rework pushed: the new head is on <branch>, the branch of pull request <n>`, exit 0;
 - `<step> failed: <message>`, exit 1, the message escaped for the console formatter;
 - `build_job asked: the task is parked until its question is answered`, exit 0, never the question; the stored question names the decided pull request and head ([The parked-task record](build-task.md#the-parked-task-record));
-- `rework not built: <message>`, exit 1, for a step the ledger did not record (`BuildStepNotRecorded`), after the accepted decision was counted; the same line for a remote outside the configured repository is printed before the decision, which records nothing then.
+- `rework not built: <message>`, exit 1, for a step the ledger did not record (`BuildStepNotRecorded`), after the accepted decision was counted; the same line for a remote outside the configured repository is printed before the decision, which records nothing then;
+- after `build_job failed: the build made no commit on the task's branch`, `rework held (<reason>): the head of pull request <n> waits for a change outside it until main moves, which releases it into a rework that merges main first`, exit 0, for a held head ([Holds](#holds)); `rework not held: <message>`, exit 1, when the hold was not recorded (`HoldNotRecorded`: main cannot be read, or the ledger refused the row).
 
 The decision and the input stay recorded whatever the run does, and a run that failed counts as a run.
+
+## Holds
+
+A rework that changes nothing while a finding needs something outside the pull request holds its head instead of sending it to another review (issue #5320, [design](../design/05-architecture/09-maintainer-agent.md)).
+
+- **When:** `BuildRun::holdAfter()` asks `BuildJobOutcome::holdIn()` for a rework run whose build job ended on its own (`BuildVerdict::NoCommits`, no stop cause) and handed back a `PR.md` with a line that starts with `Needs outside change:` and has words after it (`Domain/HoldReason::ofUnchangedRework()`). A stopped, killed or refused job, a first build, or a mention of the words inside a sentence holds nothing.
+- **Trust:** `DeveloperPrompt` tells the Developer to write that line and make no commit. The line decides two things: without it a rework that makes no commit fails and holds nothing, and with it the head waits for main, whose next move releases it into the one run that may merge main.
+- **Hold lock:** a steered Developer can only make its own head wait. A hold is written under the decision lock, so no concurrent rework counts a run on it.
+- **Reason:** `red_ci` when the `Rework` carries failed checks, otherwise `outside_change`. `BuildTaskOutcome::$hold` carries it; the build job's row stays `failed`.
+- **Record:** `HeldHeads::hold()` reads main's commit through `MainHead` (the default branch of `ProjectForgeBranches`) and appends `rework_held` with the pull request's rework subject. It pushes nothing, so the unchanged head gets no new review.
+- **Refusal:** under the decision lock, after the round budget's check and before `nothing_to_rework` and the run count, `HeldHeads::isHeld()` refuses a head with a `rework_held` row of exactly that head and no `rework_hold_released` row naming it: `rework refused (held)`, no run used. A new head of the pull request, a real code change, is not held.
+- **Release:** every watcher tick calls `Build\Contract\ReworkHolds::releaseWhereMainMoved(<project>)` (`WatchPullRequestsHandler`), also when the listing did not change. With no standing hold of the project in the ledger it reads nothing from the forge.
+- **Release under the lock:** otherwise it reads main once, and for each hold whose `main` differs it takes the decision lock without waiting, checks again that no release names the hold, and appends `rework_hold_released` with `route` `merge_main`. An unreadable main, a lock that fails with an error or a refused append logs a warning and leaves the hold to the next tick; a lock that is only busy, or a project without a default branch, leaves it silently.
+- **After the release:** under the decision lock, the next accepted rework of that head spends the release: `HeldHeads::unspentReleaseOf()` names the release of the newest hold of the head that no `rework_accepted` row names yet, and `ReworkRuns::recordAccepted()` writes its id as `release`. Only that run gets `Rework::$mergeMain` (through `ReworkDecision::$release`); a later run of the unchanged head is an ordinary rework.
+- **The merge-main run:** `DeveloperPrompt::MERGE_MAIN` asks it to merge main first, and `BuildTaskRequest::$mergeMain` lets both hand-back checks (`HandBackFile`) accept that one merge of main. No other build may merge main.
 
 ## Counting
 
 `DecideRework::MAX_RUNS` is 3. Under the Symfony Lock named by `ReworkRuns::subjectOf(<pull request>)`, taken without waiting, `DecideRework` first lists the open pull requests again: when the pull request is gone or its head is not the checked head, a push or a close came during the checks, and the decision ends as not decided.
 
-Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Only then does a head without red CI or a request for changes get `nothing_to_rework`.
+Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Then a held head is refused with `held` ([Holds](#holds)). Only then does a head without red CI or a request for changes get `nothing_to_rework`.
 
 Then `ReworkRuns::countOf()` counts the `rework_accepted` rows of this pull request. Below 3 it records the next run; at 3 `ReworkRuns::recordLimitReached()` records the refusal. A held lock answers `rework not decided` and records nothing.
 
@@ -109,10 +125,12 @@ A `not_open` row carries `ReworkRequest::key()` instead, `rework-` and the SHA-2
 
 Each decision is one row, and an assembled input adds one more, so a ledger that refuses it leaves no part of it. Each payload holds `project`, `number` (as text), `change` and `head` (both null for `not_open`), plus:
 
-- `rework_accepted`: `run`, the run number.
+- `rework_accepted`: `run`, the run number, and `release`, the id of the `rework_hold_released` row the run spends, only on the run a release lets through.
 - `rework_refused`: `reason`, the `ReworkRefusal` value.
 - `rework_input_assembled`: the counts `act_list`, `other_reviews` and `failed_checks`, never the texts, which are outside text. Appended with the pull request's rework subject after the accepted decision, so a failed append makes the command fail with `ReworkInputNotAssembled`.
 - `task_needs_person`: `reason` (`run_limit_reached`), `cause` (`review_cycles`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
+- `rework_held` (a row of the rework run, not of a decision): `project`, `number`, `change`, `head`, `main` (main's commit when it was held) and `reason` (`outside_change` or `red_ci`), never the Developer's text.
+- `rework_hold_released`: `project`, `change`, `head`, `hold` (the id of the `rework_held` row), `main` (the moved commit) and `route` (`merge_main`).
 
 The rework run then appends the rows of a build run: one `build_step_ended` per step with a run id of its own, the push's `push_intended` and `branch_pushed` (or `push_refused`), and no `change_intended` or `change_opened`. Its passed `push` row holds `branch` and `head` and no `next` ([The ledger](build-task.md#the-ledger)).
 
@@ -141,6 +159,10 @@ Tests, the first two in the `persistence` group:
 - `tests/Core/Build/UseCase/HandOverTask/UnfinishedHandOversTest.php`: the ledger read and the rows it skips (a row without `build_step` included).
 - `tests/Core/Build/UseCase/HandOverTask/NewestBuildStepTest.php`: the newest build step row of the project's task, none for a task without one.
 - `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`; a rework that asks storing its question with the decided pull request and head, and a later rework whose build job built clearing it.
+- The same file, holds: an unchanged rework that names an outside change held without a push, a held head refused without using a run, a move of main releasing the hold once into a rework whose prompt asks to merge main, a failed run after the release leaving the next run an ordinary rework, and an unchanged rework without the line, or whose main cannot be read, not held.
+- `tests/Core/Build/UseCase/ReworkPullRequest/HeldHeadsTest.php` (`persistence`): one release per move of main, none while main stays, a new head not held, a release offered to one run and spent by its `rework_accepted` row, none offered once the head is held again, a busy lock leaving the hold, an unreadable main, another project, and a hold whose main or ledger write fails.
+- `WatchPullRequestsHandlerTest::testEveryTickReleasesTheReworkHoldsOfItsProjectAlsoWhenTheListingIsUnchanged`: the tick's release call.
+- The same file, with `HeldHeads` on the SQLite ledger wired into the tick: a reviewed head held for an outside change starting no further review while main stays, a move of main released once over two ticks with `route` `merge_main` and no review of the unchanged head, and a new head of the held pull request starting its own review while the old head stays held.
 - `tests/Core/Build/UseCase/BuildTask/BuildTaskTest.php`: the rework run on a local git remote ([Build task](build-task.md#a-rework-run)).
 - `tests/Core/Review/Infrastructure/StoredHeadActListTest.php` (`persistence`): the act list of exactly the head's latest decided round, without the owner's entries and P1 first. `tests/Core/Review/Domain/BuilderFeedbackTest.php`: the order and both sides of the owner-only rule. `tests/Core/Build/Domain/DeveloperPromptTest.php`: the new fences.
 - `tests/Plugin/GitHubForge/GitHubChangeReadsTest.php`: reviews of other heads, empty ones, deleted accounts, accounts without write access and Intakt's own marked ones left out (with Intakt's line comments on them), a writer's line comment on such a review kept under the writer, a writer or another App quoting a marker kept.

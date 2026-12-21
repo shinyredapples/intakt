@@ -31,6 +31,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 // Real database and ledger, so tests see rows and lines; captured jobs and local locks let a test choose the worker order.
@@ -42,6 +43,9 @@ final class LandingRig implements MessageBusInterface
 
     /** @var list<Land> */
     public array $queued = [];
+
+    // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
+    public ?string $refusingJobsOf = null;
 
     public readonly MockClock $clock;
 
@@ -67,6 +71,10 @@ final class LandingRig implements MessageBusInterface
 
     public function dispatch(object $message, array $stamps = []): Envelope
     {
+        if ($message instanceof Land && $message->project === $this->refusingJobsOf) {
+            throw new TransportException('the queue refused the job');
+        }
+
         if ($message instanceof Land) {
             $this->queued[] = $message;
         }
