@@ -1924,6 +1924,8 @@ Since #4609, the open P2 section, when there is one, is scanned with the comment
 
 A round can be marked stale after it started, when its head is refused later because it no longer boots or its CI turns red. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that pushed the head to the repository itself, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
 
+A new green head that waits for a free review slot is not booted while it waits: its boot result arrives when the review lane admits it, and a head that already had a round is still booted on every tick, so an approved head that stops booting loses its approval at once.
+
 It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
 Another author's head, a head from a fork (also a deleted fork, whoever opened it), or one whose trust check fails, is never booted, so its round is never marked stale this way: it is reviewed unbooted, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author`.

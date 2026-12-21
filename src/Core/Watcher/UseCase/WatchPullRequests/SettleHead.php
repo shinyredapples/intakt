@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
@@ -23,7 +24,7 @@ final readonly class SettleHead
     {
         // First, because a fresh round replaces the stale row of a head that boots again, so the withdrawal it still owes must be taken before.
         $this->stale->withdrawOwed($project, $decision->change);
-        $decision = $this->bootedIfGreen($project, $decision);
+        $decision = $this->bootedIfGreen($project, $decision, $admitted);
         // One task for the whole settling, so the stale check and the round start see the same title read.
         $task = $project->taskAt($decision->change);
 
@@ -54,9 +55,21 @@ final readonly class SettleHead
         $this->stale->noteMovedHead($project, $head, $project->taskAt($head));
     }
 
-    // Booted also when the head already has a round, because a head that stopped booting must lose the approvals that round gave it.
-    private function bootedIfGreen(WatchedProject $project, HeadDecision $decision): HeadDecision
+    // Booted also when the head already has a round, because a head that stopped booting must lose its approvals; a fresh head waiting for a slot holds none, so the admission boots it.
+    private function bootedIfGreen(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): HeadDecision
     {
-        return $decision->startsRound() ? $this->gate->admit($project, $decision) : $decision;
+        if (!$decision->startsRound() || $this->waitsFreshForAdmission($project, $decision, $admitted)) {
+            return $decision;
+        }
+
+        return $this->gate->admit($project, $decision);
+    }
+
+    private function waitsFreshForAdmission(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): bool
+    {
+        return !$admitted instanceof AdmittedReviewHead
+            && !$decision->admittedByAge
+            && HeadAdmission::Green === $decision->admission
+            && $this->starts->isFreshHead($project, $decision->change);
     }
 }
