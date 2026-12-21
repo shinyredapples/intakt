@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
+use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -19,10 +20,11 @@ final readonly class KindsOfReworks
     public function __construct(
         private SentBackHeads $sentBack,
         private BaseConflicts $conflicts,
+        private BlockerMerges $blockerMerges,
     ) {
     }
 
-    // A sent-back head is not asked whether it conflicts, because its rework goes first either way.
+    // A sent-back head is not asked whether it conflicts, because its rework goes first either way; a held head whose blocker merged owes a merge of main without any conflict, read from Intakt's own record before the forge is asked.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *
@@ -35,6 +37,7 @@ final readonly class KindsOfReworks
     {
         return array_map(fn (BranchPullRequest $pull): OpenPullRequestWork => match (true) {
             $this->sentBack->isSentBack($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::SentBackRework,
+            $this->blockerMerges->isOutstanding($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)),
             $this->conflicts->conflictsWithBase($project, $pull) => OpenPullRequestWork::MergeOfMain,
             default => OpenPullRequestWork::Other,
         }, $reworks);

@@ -12,15 +12,13 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\Infrastructure\StartingEntry;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
-use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RequestCiAfterBlockerMerge;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MergeMainAfterBlocker;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
-use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
-use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -35,7 +33,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(HoldForOpenBlocker::class)]
-#[UsesClass(RequestCiAfterBlockerMerge::class)]
+#[UsesClass(MergeMainAfterBlocker::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(StartingEntry::class)]
 #[UsesClass(PushedHead::class)]
@@ -177,7 +175,7 @@ final class HoldForOpenBlockerTest extends KernelTestCase
 
     private function hold(BlockerMarks $marks, CiGateEvidence $evidence, LoggerInterface $logger = new NullLogger()): HoldForOpenBlocker
     {
-        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), new RequestCiAfterBlockerMerge(self::createStub(CiStartNudges::class), $evidence, self::createStub(ChangeHeads::class), $this->heads(), $logger));
+        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks, $evidence));
     }
 
     private function lookAt(ReviewLaneHead $red): int

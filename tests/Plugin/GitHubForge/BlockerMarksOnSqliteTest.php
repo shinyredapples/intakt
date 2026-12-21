@@ -54,6 +54,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     private const int APP = 12345;
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
+    private const string MERGE_COMMIT = '4871999999999999999999999999999999999999';
 
     /** @var array<int, list<string>> */
     private array $labels = [];
@@ -71,6 +72,9 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     private array $events = [];
 
     private bool $nextPage = false;
+
+    /** @var array<string, mixed> */
+    private array $blocker = [];
 
     /** @var list<string> */
     private array $reads = [];
@@ -369,8 +373,53 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         (void) $this->marks()->openBlockerBesides('widget', new ChangeId(self::PULL_4872));
     }
 
+    public function testAMergedBlockerGivesTheCommitItsMergePutOnMain(): void
+    {
+        $this->blocker = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
+
+        self::assertSame(self::MERGE_COMMIT, $this->marks()->mergeCommitOf('widget', new ChangeId(self::PULL_4871))?->hash);
+    }
+
+    public function testABlockerClosedWithoutMergingGivesNoCommit(): void
+    {
+        $this->blocker = ['state' => 'closed', 'merged' => false, 'merge_commit_sha' => self::MERGE_COMMIT];
+
+        self::assertNull($this->marks()->mergeCommitOf('widget', new ChangeId(self::PULL_4871)));
+    }
+
+    public function testAnOpenBlockerGivesNoCommit(): void
+    {
+        $this->blocker = ['state' => 'open', 'merged' => false, 'merge_commit_sha' => self::MERGE_COMMIT];
+
+        self::assertNull($this->marks()->mergeCommitOf('widget', new ChangeId(self::PULL_4871)));
+    }
+
+    public function testAMergedBlockerWithoutAValidMergeCommitFailsTheRead(): void
+    {
+        $this->blocker = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => 'not-a-commit'];
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessage('GitHub answered the read of merged pull request #4871 without a merge commit.');
+
+        (void) $this->marks()->mergeCommitOf('widget', new ChangeId(self::PULL_4871));
+    }
+
+    public function testABlockerOfAnotherRepositoryIsNotFoundAndNotRead(): void
+    {
+        $this->blocker = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
+        $marks = $this->marks();
+
+        try {
+            (void) $marks->mergeCommitOf('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'));
+            self::fail('A pull request of another repository must not be read.');
+        } catch (ChangeNotFound) {
+            self::assertNotContains('pull 4871', $this->reads);
+        }
+    }
+
     protected function setUp(): void
     {
+        $this->blocker = [];
         $this->listed = [];
         $this->events = [];
         $this->nextPage = false;
@@ -406,7 +455,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $trust = new RecordedTrust($clock);
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $this->openListing($method, $url) ?? $this->eventListing($url) ?? $trust->answer($url, $options), 'https://api.github.com');
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $this->openListing($method, $url) ?? $this->eventListing($url) ?? $this->blockerPull($method, $url) ?? $trust->answer($url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gizmo' => []]));
@@ -414,6 +463,17 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(BlockerMarks::class, $marks);
 
         return $marks;
+    }
+
+    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted.
+    private function blockerPull(string $method, string $url): ?MockResponse
+    {
+        if ('GET' !== $method || '/repos/acme/widget/pulls/4871' !== new Uri($url)->getPath()) {
+            return null;
+        }
+        $this->reads[] = 'pull 4871';
+
+        return new MockResponse(json_encode(['number' => 4871, ...$this->blocker], JSON_THROW_ON_ERROR));
     }
 
     // Adding a label to an issue needs issues:write, which the shared installation fixture does not grant, and the read-back compares the granted set exactly.

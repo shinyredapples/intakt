@@ -35,11 +35,11 @@ final class HoldForOpenBlocker
         private readonly CiGateEvidence $evidence,
         private readonly LoggerInterface $logger,
         private readonly ReviewLaneHeads $heads,
-        private readonly RequestCiAfterBlockerMerge $release,
+        private readonly MergeMainAfterBlocker $afterMerge,
     ) {
     }
 
-    // Asked after the red write, so a held head is out of the review cap like any red one. A cancel is never held, because no gate named it. True while the head stays queued: held by an open blocker, or CI requested again after the blocker that held it merged.
+    // Asked after the red write, so a held head is out of the review cap like any red one. A cancel is never held, because no gate named it. True while the head stays queued: held by an open blocker, or handed on once after the blocker that held it merged.
     #[NoDiscard]
     public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): bool
     {
@@ -57,7 +57,7 @@ final class HoldForOpenBlocker
         }
 
         if (!$blocker instanceof ChangeId) {
-            return ($this->release)($red, $look, $ci);
+            return ($this->afterMerge)($red, $look);
         }
 
         $this->heads->recordHold($red, $look, $blocker);

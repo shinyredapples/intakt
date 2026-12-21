@@ -26,7 +26,6 @@ use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
-use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RequestCiAfterBlockerMerge;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RetryTransientCi;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -36,7 +35,6 @@ use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
-use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
@@ -776,11 +774,8 @@ final class RedCiSendBackTest extends KernelTestCase
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('soleFailedGateOf')->willReturn(MarkConfirmedBlocker::ADVISORY_GATE);
 
-        // A blocker that is no longer open closed without merging here, so a held head takes the ordinary path and CI is never requested again.
-        $blocker = self::createStub(CiStartNudges::class);
-        $blocker->method('stateOf')->willReturn(BranchChangeState::ClosedUnmerged);
-
-        return new HoldForOpenBlocker($marks, $evidence, new NullLogger(), $this->heads(), new RequestCiAfterBlockerMerge($blocker, $evidence, self::createStub(ChangeHeads::class), $this->heads(), new NullLogger()));
+        // A blocker that is no longer open closed without merging here (the stub names no merge commit), so a held head takes the ordinary path.
+        return new HoldForOpenBlocker($marks, $evidence, new NullLogger(), $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks, $evidence));
     }
 
     /**

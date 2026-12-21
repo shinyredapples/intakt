@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\HoldReason;
@@ -21,6 +22,7 @@ use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -86,7 +88,9 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
-        $io->writeln(sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
+        $io->writeln($decision->blockerMerge instanceof CommitId
+            ? sprintf('rework accepted: a merge of main that must bring in the blocker\'s merge commit %s, counted as no run', $decision->blockerMerge->hash)
+            : sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
         return $this->assembled($io, $input, $decision);
     }
@@ -219,6 +223,7 @@ final readonly class ReworkPullRequestCommand
             (string) $input->image,
             $assembled->sentBack,
             mergeMain: $assembled->rework->mergeMain,
+            mustContain: $assembled->blockerMerge?->hash,
         );
 
         try {
@@ -231,6 +236,10 @@ final readonly class ReworkPullRequestCommand
 
         // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
         $reported = $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
+
+        if ($assembled->blockerMerge instanceof CommitId) {
+            return $this->afterBlockerMerge($io, $request, $outcome) ?? $reported;
+        }
 
         if (!$outcome->hold instanceof HoldReason) {
             return $reported;
@@ -248,6 +257,27 @@ final readonly class ReworkPullRequestCommand
         $io->writeln(sprintf('rework held (%s): the head of pull request %d waits for a change outside it until main moves, which releases it into a rework that merges main first', $outcome->hold->value, $input->number));
 
         return Command::SUCCESS;
+    }
+
+    // Null after a push, whose head carries the blocker's fix and is judged by its CI as usual. Anything else goes to the Maintainer once, because this run spent the hand-over and no later run merges main for it again (docs/design/05-architecture/08-merge.md#blockers).
+    private function afterBlockerMerge(SymfonyStyle $io, BuildTaskRequest $request, BuildTaskOutcome $outcome): ?int
+    {
+        if (!$outcome->failed() && !$outcome->parked() && !$outcome->hold instanceof HoldReason) {
+            return null;
+        }
+
+        $buildStep = $this->buildSteps->of($request->project, $request->issue);
+
+        if (!$request->pullRequest instanceof PullRequestHead || null === $buildStep) {
+            $io->writeln(sprintf('not handed over: no build step of issue %d is recorded', $request->issue));
+
+            return Command::FAILURE;
+        }
+
+        $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
+        $this->reportedHandOver($io, new HandedOverTask($request->project, $request->issue, OutcomeCause::BlockerMerge, $request->pullRequest->change->value, $request->pullRequest->head->hash, $buildStep));
+
+        return Command::FAILURE;
     }
 
     // Fixed words for a question, never the question, because the builder wrote it.

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\QueuePushedHead;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -73,12 +72,5 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
     public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void
     {
         $this->heads->clearFinishedMarkDueBy(new PushedHead($project, $change, $head), $this->clock->now());
-    }
-
-    public function freshCiAfter(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
-    {
-        $queued = $this->heads->queued($project, $change);
-
-        return $queued?->head === $head->hash ? $queued->freshCiAfter : null;
     }
 }

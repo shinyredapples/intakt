@@ -45,30 +45,6 @@ final class CiStateTest extends TestCase
         self::assertFalse($this->stateOf($this->ciRun(CiRunState::Failed, 60), $this->ciRun(CiRunState::Unfinished, 55))->hasSettled());
     }
 
-    public function testOnlyRunsStartedAfterTheRequestDecideSoAnOldFailureNoLongerOverridesAFreshPass(): void
-    {
-        $ci = $this->stateOf($this->ciRun(CiRunState::Failed, 0), $this->ciRun(CiRunState::Succeeded, 31));
-
-        self::assertSame([CiRunState::Failed, CiRunState::Succeeded], [$ci->decidingState(), $ci->startedAfter(new DateTimeImmutable('2026-11-02T09:00:00Z'))->decidingState()]);
-    }
-
-    public function testARunStartedInTheSameSecondAsTheRequestBoundaryDoesNotCountAsFresh(): void
-    {
-        self::assertSame([], $this->stateOf($this->ciRun(CiRunState::Failed, 0))->startedAfter(new DateTimeImmutable('2026-11-02T09:00:00Z'))->runs);
-    }
-
-    public function testAFreshFailureStillDecidesAfterTheRequest(): void
-    {
-        $ci = $this->stateOf($this->ciRun(CiRunState::Failed, 0), $this->ciRun(CiRunState::Succeeded, 31), $this->ciRun(CiRunState::Failed, 32));
-
-        self::assertSame(CiRunState::Failed, $ci->startedAfter(new DateTimeImmutable('2026-11-02T09:00:00Z'))->decidingState());
-    }
-
-    public function testTheLatestStartIsTheNewestRunsAndNoneWithoutRuns(): void
-    {
-        self::assertEquals([new DateTimeImmutable('2026-11-02T09:31:00Z'), null], [$this->stateOf($this->ciRun(CiRunState::Failed, 31), $this->ciRun(CiRunState::Failed, 5))->latestStart(), $this->stateOf()->latestStart()]);
-    }
-
     private function stateOf(CiRun ...$runs): CiState
     {
         return new CiState(new CommitId(str_repeat('a', 40)), array_values($runs));

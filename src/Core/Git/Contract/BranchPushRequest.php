@@ -17,6 +17,8 @@ final readonly class BranchPushRequest
         public string $branch,
         public AcceptedHandBack $accepted,
         public ChangeText $text,
+        // A commit the signed head must descend from, or null; set only for the merge of main after a blocker merged, because that head must carry the blocker's fix.
+        public ?string $mustContain = null,
     ) {
     }
 }

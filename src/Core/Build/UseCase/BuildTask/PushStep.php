@@ -40,7 +40,7 @@ final readonly class PushStep
     // The mirror, because the hand-back check left the accepted head's objects there and the signing writes its commits there.
     private function pushOf(BuildTaskRequest $request, AcceptedChange $change): BranchPushRequest
     {
-        return new BranchPushRequest($request->project, $this->checkout->mirrorOf($request->project), $request->remote, $request->branch, $change->accepted, $change->text);
+        return new BranchPushRequest($request->project, $this->checkout->mirrorOf($request->project), $request->remote, $request->branch, $change->accepted, $change->text, $request->mustContain);
     }
 
     // Only the count of conflicting paths, because the paths are names the builder chose.

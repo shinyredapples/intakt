@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubWorkSource\Infrastructure;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -40,6 +41,32 @@ final class KindsOfReworksTest extends TestCase
         self::assertSame([3 => OpenPullRequestWork::Other], $kinds);
     }
 
+    public function testAHeldHeadWhoseBlockerMergedIsAMergeOfMainWithoutAnyConflict(): void
+    {
+        $conflicts = $this->createMock(BaseConflicts::class);
+        $conflicts->expects(self::never())->method('conflictsWithBase');
+
+        $kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts, $this->handedOver(true))->of('app', [3 => $this->pull(7)]);
+
+        self::assertSame([3 => OpenPullRequestWork::MergeOfMain], $kinds);
+    }
+
+    public function testTheHandOverIsAskedAboutTheHeadTheBranchListingShowed(): void
+    {
+        $asked = null;
+        $merges = self::createStub(BlockerMerges::class);
+        $merges->method('isOutstanding')->willReturnCallback(static function (string $project, OpenChange $change) use (&$asked): bool {
+            $asked = $change;
+
+            return false;
+        });
+
+        new KindsOfReworks(self::createStub(SentBackHeads::class), self::createStub(BaseConflicts::class), $merges)->of('app', [3 => $this->pull(7)]);
+
+        self::assertInstanceOf(OpenChange::class, $asked);
+        self::assertSame(['https://github.com/acme/app/pull/7', str_repeat('b', 40)], [$asked->id->value, $asked->head->hash]);
+    }
+
     public function testEachTaskGetsTheKindOfItsOwnPullRequest(): void
     {
         $heads = self::createStub(SentBackHeads::class);
@@ -47,7 +74,7 @@ final class KindsOfReworksTest extends TestCase
         $conflicts = self::createStub(BaseConflicts::class);
         $conflicts->method('conflictsWithBase')->willReturnCallback(static fn (string $project, BranchPullRequest $pull): bool => 102 === $pull->number);
 
-        $kinds = new KindsOfReworks($heads, $conflicts)->of('app', [1 => $this->pull(101), 2 => $this->pull(102), 3 => $this->pull(103)]);
+        $kinds = new KindsOfReworks($heads, $conflicts, $this->handedOver(false))->of('app', [1 => $this->pull(101), 2 => $this->pull(102), 3 => $this->pull(103)]);
 
         self::assertSame([1 => OpenPullRequestWork::Other, 2 => OpenPullRequestWork::MergeOfMain, 3 => OpenPullRequestWork::SentBackRework], $kinds);
     }
@@ -62,7 +89,7 @@ final class KindsOfReworksTest extends TestCase
             return false;
         });
 
-        new KindsOfReworks($heads, self::createStub(BaseConflicts::class))->of('app', [3 => $this->pull(7)]);
+        new KindsOfReworks($heads, self::createStub(BaseConflicts::class), $this->handedOver(false))->of('app', [3 => $this->pull(7)]);
 
         self::assertInstanceOf(OpenChange::class, $asked);
         self::assertSame(['https://github.com/acme/app/pull/7', str_repeat('b', 40)], [$asked->id->value, $asked->head->hash]);
@@ -75,7 +102,7 @@ final class KindsOfReworksTest extends TestCase
         $heads = self::createStub(SentBackHeads::class);
         $heads->method('isSentBack')->willReturn(true);
 
-        new KindsOfReworks($heads, $conflicts)->of('app', [3 => $this->pull(7)]);
+        new KindsOfReworks($heads, $conflicts, $this->handedOver(false))->of('app', [3 => $this->pull(7)]);
     }
 
     public function testAConflictReadThatFailsFailsTheRankingInsteadOfCountingAsOtherWork(): void
@@ -85,7 +112,7 @@ final class KindsOfReworksTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts)->of('app', [3 => $this->pull(7)]);
+        new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts, $this->handedOver(false))->of('app', [3 => $this->pull(7)]);
     }
 
     private function kinds(bool $sentBack, bool $conflicts): KindsOfReworks
@@ -95,7 +122,15 @@ final class KindsOfReworksTest extends TestCase
         $base = self::createStub(BaseConflicts::class);
         $base->method('conflictsWithBase')->willReturn($conflicts);
 
-        return new KindsOfReworks($heads, $base);
+        return new KindsOfReworks($heads, $base, $this->handedOver(false));
+    }
+
+    private function handedOver(bool $outstanding): BlockerMerges
+    {
+        $merges = self::createStub(BlockerMerges::class);
+        $merges->method('isOutstanding')->willReturn($outstanding);
+
+        return $merges;
     }
 
     private function pull(int $number): BranchPullRequest

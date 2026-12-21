@@ -5,13 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\AdmitHeads;
 
 use DateTimeImmutable;
-use Doctrine\DBAL\Exception;
-use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
-use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
@@ -29,14 +26,12 @@ final readonly class AdmitHeads
         private AdmissionDecision $decision,
         private ClockInterface $clock,
         private LoggerInterface $logger,
-        private ReviewLaneQueue $lane,
     ) {
     }
 
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
-     * @throws Exception
      */
     public function __invoke(string $project, OpenChange $change): HeadDecision
     {
@@ -46,7 +41,7 @@ final readonly class AdmitHeads
             throw new ForgeReadFailed('The forge answered the CI state of another head.');
         }
 
-        $admission = $this->decision->admissionOf($this->judged($project, $change, $ci));
+        $admission = $this->decision->admissionOf($ci);
 
         // Confirmed, because a push after the listing cancels this run and replaces it on the new head.
         if (HeadAdmission::CiCancelled === $admission && !$this->isStillTheHeadOf($project, $change)) {
@@ -62,17 +57,6 @@ final readonly class AdmitHeads
     public function readAgainAt(): DateTimeImmutable
     {
         return $this->clock->now()->modify('+'.self::READ_AGAIN_AFTER_SECONDS.' seconds');
-    }
-
-    // As the lane judges it, because a head whose CI the lane requested again after its blocker merged would otherwise read red, or green on the old runs, until its fresh CI finished; the read-again schedule of a pending head keeps it read meanwhile.
-    /**
-     * @throws Exception
-     */
-    private function judged(string $project, OpenChange $change, CiState $ci): CiState
-    {
-        $freshAfter = $this->lane->freshCiAfter($project, $change->id, $change->head);
-
-        return $freshAfter instanceof DateTimeImmutable ? $ci->startedAfter($freshAfter) : $ci;
     }
 
     /**

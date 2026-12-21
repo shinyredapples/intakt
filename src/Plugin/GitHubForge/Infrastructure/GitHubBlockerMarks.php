@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Override;
@@ -21,6 +24,7 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         private WatchedRepositories $repositories,
         private GitHubOpenBlockers $open,
         private GitHubBlockerLabelings $labelings,
+        private GitHubCiStartNudges $pulls,
     ) {
     }
 
@@ -44,6 +48,26 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         $blocker = array_find($this->open->pullRequestsIn($repository), fn (int $number): bool => $number !== $own && $this->labelings->lastAppliedByIntakt($repository, $number));
 
         return null === $blocker ? null : $repository->pullRequest($blocker);
+    }
+
+    // Only a pull request of the project's own repository, read without following a redirect, and its merge commit checked, because the answer is untrusted and a wrong commit would let a head through that lacks the fix.
+    #[Override]
+    public function mergeCommitOf(string $project, ChangeId $blocker): ?CommitId
+    {
+        $pullRequest = $this->pullRequestIn($this->repositories->addressOf($project), $blocker);
+        $pull = $this->pulls->pullAt($pullRequest);
+
+        if (BranchChangeState::Merged !== $pullRequest->stateIn($pull)) {
+            return null;
+        }
+
+        $sha = $pull['merge_commit_sha'] ?? null;
+
+        try {
+            return new CommitId(is_string($sha) ? $sha : '');
+        } catch (CommitIdMalformed $malformed) {
+            throw new ForgeReadFailed(sprintf('GitHub answered the read of merged pull request #%d without a merge commit.', $pullRequest->number), previous: $malformed);
+        }
     }
 
     /**

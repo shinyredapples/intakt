@@ -6,7 +6,6 @@ namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
-use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Uid\Uuid;
 
@@ -58,22 +57,14 @@ final readonly class ReviewLaneHead
         // Set when the look that recorded this head's first green confirmed it a blocker and marked it, and kept only for this head, so a push that replaces it must be confirmed again before it goes first: see docs/design/05-architecture/08-merge.md#blockers.
         #[ORM\Column(options: ['default' => false])]
         public bool $blocker = false,
-        // The open blocker's pull request that last held this red head, so a later look can tell a blocker that merged (CI is requested again) from one that closed (the head goes back): see docs/design/05-architecture/08-merge.md#blockers.
+        // The open blocker's pull request that held this red head until a look handed it on, so a later look can tell a blocker that merged (the head takes one merge of main) from one that closed (the head goes back): see docs/design/05-architecture/08-merge.md#blockers.
         #[ORM\Column(name: 'held_by', length: 255, nullable: true)]
         public ?string $heldBy = null,
-        // Set when CI was requested again after the blocker merged: the forge's latest run start before the request, so the lane and the watcher judge the head only by runs that started later.
-        #[ORM\Column(name: 'fresh_ci_after', type: 'utc_datetime_immutable', nullable: true)]
-        public ?DateTimeImmutable $freshCiAfter = null,
     ) {
     }
 
     public function commitId(): CommitId
     {
         return new CommitId($this->head);
-    }
-
-    public function ciToJudge(CiState $ci): CiState
-    {
-        return $this->freshCiAfter instanceof DateTimeImmutable ? $ci->startedAfter($this->freshCiAfter) : $ci;
     }
 }

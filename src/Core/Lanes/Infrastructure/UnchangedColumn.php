@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 
@@ -12,8 +11,8 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 final readonly class UnchangedColumn
 {
     /**
-     * @param list<DateTimeImmutable|int> $parameters
-     * @param list<string>                $types
+     * @param list<int>    $parameters
+     * @param list<string> $types
      */
     private function __construct(
         public string $sql,
@@ -24,21 +23,10 @@ final readonly class UnchangedColumn
 
     public static function ciMarkLookOf(ReviewLaneHead $read): self
     {
-        return self::of('ci_mark_look', $read->ciMarkLook, Types::INTEGER);
-    }
-
-    // A request since the read means the red runs this look judged no longer count (docs/design/05-architecture/08-merge.md#blockers).
-    public static function freshCiAfterOf(ReviewLaneHead $read): self
-    {
-        return self::of('fresh_ci_after', $read->freshCiAfter, ReviewLaneHeads::UTC_INSTANT);
-    }
-
-    private static function of(string $column, DateTimeImmutable|int|null $value, string $type): self
-    {
-        if (null === $value) {
-            return new self($column.' IS NULL', [], []);
+        if (null === $read->ciMarkLook) {
+            return new self('ci_mark_look IS NULL', [], []);
         }
 
-        return new self($column.' = ?', [$value], [$type]);
+        return new self('ci_mark_look = ?', [$read->ciMarkLook], [Types::INTEGER]);
     }
 }

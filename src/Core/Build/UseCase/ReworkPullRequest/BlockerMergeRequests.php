@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
+
+use Intakt\Core\Build\Contract\BlockerMerge;
+use Intakt\Core\Build\Contract\BlockerMergeRoute;
+use Intakt\Core\Build\Contract\BlockerMerges;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Override;
+
+// A hand-over is one blocker_merge_handed_over row of exactly one head under the pull request's rework subject, and an accepted rework that names its id in `release` spends it, as a released hold is spent (docs/design/05-architecture/08-merge.md#blockers).
+final readonly class BlockerMergeRequests implements BlockerMerges
+{
+    public function __construct(
+        private Ledger $ledger,
+    ) {
+    }
+
+    #[Override]
+    public function record(BlockerMerge $merge, BlockerMergeRoute $route): bool
+    {
+        if ($this->isRecordedFor($merge->project, $merge->change, $merge->head)) {
+            return true;
+        }
+
+        $payload = json_encode([
+            'project' => $merge->project,
+            'change' => $merge->change->value,
+            'head' => $merge->head->hash,
+            'blocker' => $merge->blocker->value,
+            'merge_commit' => $merge->mergeCommit->hash,
+            'route' => $route->value,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return $this->ledger->append(new LedgerEvent(LedgerEventKind::BlockerMergeHandedOver, $payload, ReworkRuns::subjectOfAddress($merge->change->value)))->succeeded();
+    }
+
+    #[Override]
+    public function isRecordedFor(string $project, ChangeId $change, CommitId $head): bool
+    {
+        return [] !== $this->recordsOf($project, $change, $head);
+    }
+
+    #[Override]
+    public function isOutstanding(string $project, OpenChange $change): bool
+    {
+        return $this->unspentOf($project, $change) instanceof RecordedEvent;
+    }
+
+    // The newest merge of main for this head that no accepted rework spent yet, read under the decision lock, so only the one run it lets through merges main.
+    public function unspentOf(string $project, OpenChange $change): ?RecordedEvent
+    {
+        $merge = array_last(array_values(array_filter(
+            $this->recordsOf($project, $change->id, $change->head),
+            static fn (RecordedEvent $recorded): bool => BlockerMergeRoute::MergeMain->value === PayloadFields::of($recorded)->text('route'),
+        )));
+
+        if (!$merge instanceof RecordedEvent) {
+            return null;
+        }
+
+        $spent = array_any(
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, ReworkRuns::subjectOf($change))],
+            static fn (RecordedEvent $accepted): bool => $merge->id->toRfc4122() === PayloadFields::of($accepted)->text('release'),
+        );
+
+        return $spent ? null : $merge;
+    }
+
+    // The blocker's merge commit a recorded hand-over names, checked again because the row is read back from storage.
+    public static function mergeCommitOf(RecordedEvent $merge): ?CommitId
+    {
+        try {
+            return new CommitId((string) PayloadFields::of($merge)->text('merge_commit'));
+        } catch (CommitIdMalformed) {
+            return null;
+        }
+    }
+
+    /**
+     * @return list<RecordedEvent>
+     */
+    private function recordsOf(string $project, ChangeId $change, CommitId $head): array
+    {
+        return array_values(array_filter(
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::BlockerMergeHandedOver, ReworkRuns::subjectOfAddress($change->value))],
+            static function (RecordedEvent $recorded) use ($project, $change, $head): bool {
+                $fields = PayloadFields::of($recorded);
+
+                return $project === $fields->text('project') && ChangeAddress::sameChange((string) $fields->text('change'), $change->value) && $head->hash === $fields->text('head');
+            },
+        ));
+    }
+}

@@ -5,25 +5,30 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BlockerMerge;
+use Intakt\Core\Build\Contract\BlockerMergeRoute;
+use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
-use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RequestCiAfterBlockerMerge;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MergeMainAfterBlocker;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
-use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangedFilesBetween;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
-use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
+use Intakt\Plugin\GitHubForge\Contract\TaskComments;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use LogicException;
 use Psr\Log\NullLogger;
 
@@ -38,20 +43,41 @@ final class NoBlockerDetection
     // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence, blocker state or head is read.
     public static function holding(ReviewLaneHeads $heads): HoldForOpenBlocker
     {
-        return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, new RequestCiAfterBlockerMerge(self::noRequests(), self::noEvidence(), self::noHeads(), $heads, new NullLogger()));
+        return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, self::afterMerge($heads, self::noMarks(), self::noEvidence()));
     }
 
-    private static function noRequests(): CiStartNudges
+    // With the caller's marks and evidence, for a test whose blocker is never handed on: no head was handed over before, none is read, and a hand-over or notice fails the test.
+    public static function afterMerge(ReviewLaneHeads $heads, BlockerMarks $marks, CiGateEvidence $evidence): MergeMainAfterBlocker
     {
-        return new class implements CiStartNudges {
-            public function stateOf(string $project, ChangeId $change): BranchChangeState
+        return new MergeMainAfterBlocker($marks, $evidence, self::noHeads(), self::noIssues(), self::noHandOvers(), self::noComments(), $heads, new NullLogger(), new InMemoryLedger());
+    }
+
+    private static function noHandOvers(): BlockerMerges
+    {
+        return new class implements BlockerMerges {
+            public function record(BlockerMerge $merge, BlockerMergeRoute $route): bool
             {
-                throw new LogicException('No blocker state is read while no blocker held the head.');
+                throw new LogicException('No head is handed on while no blocker that held it merged.');
             }
 
-            public function nudge(string $project, ChangeId $change): void
+            public function isRecordedFor(string $project, ChangeId $change, CommitId $head): bool
             {
-                throw new LogicException('No CI is requested while no blocker held the head.');
+                return false;
+            }
+
+            public function isOutstanding(string $project, OpenChange $change): bool
+            {
+                throw new LogicException('The lane never asks whether a merge of main is outstanding.');
+            }
+        };
+    }
+
+    private static function noComments(): TaskComments
+    {
+        return new class implements TaskComments {
+            public function postOnce(string $project, int $number, KeyedComment $comment): void
+            {
+                throw new LogicException('No notice is posted while no blocker that held the head merged.');
             }
         };
     }
@@ -132,6 +158,11 @@ final class NoBlockerDetection
             public function openBlockerBesides(string $project, ChangeId $change): ?ChangeId
             {
                 return null;
+            }
+
+            public function mergeCommitOf(string $project, ChangeId $blocker): ?CommitId
+            {
+                throw new LogicException('No blocker merge is read while no blocker held the head.');
             }
         };
     }

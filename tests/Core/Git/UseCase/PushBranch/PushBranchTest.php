@@ -150,6 +150,31 @@ final class PushBranchTest extends TestCase
         self::assertInstanceOf(PushedBranch::class, $this->scenario->push()->push($this->scenario->request()));
     }
 
+    public function testAHeadThatLacksTheCommitItMustCarryIsRefusedBeforeAnythingIsRecordedOrPushed(): void
+    {
+        $fix = $this->scenario->repository->commitFile('d.txt', "main's own d\n");
+        $request = $this->scenario->request();
+        $request = new BranchPushRequest($request->project, $request->repository, $request->remote, $request->branch, $request->accepted, $request->text, $fix);
+
+        $outcome = $this->scenario->push()->push($request);
+
+        self::assertInstanceOf(RefusedPush::class, $outcome);
+        self::assertSame('the new head of '.$request->branch.' does not contain commit '.$fix.', which this push must carry', $outcome->reason);
+        self::assertNull($this->scenario->remoteTip());
+        self::assertSame([], $this->scenario->ledger->kinds());
+    }
+
+    public function testAHeadThatCarriesTheCommitItMustCarryIsPushed(): void
+    {
+        $request = $this->scenario->request();
+        $request = new BranchPushRequest($request->project, $request->repository, $request->remote, $request->branch, $request->accepted, $request->text, $this->scenario->repository->objectAt('main'));
+
+        $pushed = $this->scenario->push()->push($request);
+
+        self::assertInstanceOf(PushedBranch::class, $pushed);
+        self::assertSame($pushed->head, $this->scenario->remoteTip());
+    }
+
     public function testThePushNeverForcesOverABranchThatMovedSinceTheCheckedBase(): void
     {
         $theirs = $this->scenario->pushOtherCommit();

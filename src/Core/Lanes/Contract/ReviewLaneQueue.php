@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Contract;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -45,10 +44,4 @@ interface ReviewLaneQueue
      * @throws Exception
      */
     public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void;
-
-    // Null unless the lane requested CI again for exactly this queued head after the blocker that held it merged; then only runs that started after it count, so the watcher reads neither the red runs the request replaced as red nor the head as green before its fresh CI passed.
-    /**
-     * @throws Exception
-     */
-    public function freshCiAfter(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable;
 }

@@ -10,6 +10,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Build\Contract\BlockerMerge;
+use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\Decisions;
@@ -47,6 +49,7 @@ use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BranchOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
@@ -184,6 +187,7 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[CoversClass(BranchOfChange::class)]
 #[CoversClass(ReworkInput::class)]
 #[CoversClass(ReworkPullRequestInput::class)]
+#[CoversClass(BlockerMergeRequests::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(HeldHeads::class)]
 #[UsesClass(MainHead::class)]
@@ -234,6 +238,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    // The commit the blocker's merge put on main, which a merge of main after it must bring into the head.
+    private const string BLOCKER_MERGE = '4871999999999999999999999999999999999999';
     private const string OTHER_HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
     private const array HAND_OVER_ROWS = [LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted];
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -290,6 +296,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     /** @var list<string> */
     private array $pushedBranches = [];
+
+    /** @var list<?string> */
+    private array $pushedMustContain = [];
 
     private ?string $pushRefusal = null;
 
@@ -617,6 +626,61 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringEndsWith("pre_push_check passed\npush failed: the remote refused the push\n", $tester->getDisplay());
+    }
+
+    public function testAHeadHandedOnAfterItsBlockerMergedTakesOneMergeOfMainThatMustCarryTheBlockersMergeCommitAndCountsNoRun(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame("rework accepted: a merge of main that must bring in the blocker's merge commit ".self::BLOCKER_MERGE.", counted as no run\n", $this->decisionOf($tester));
+        self::assertSame([['feat/7'], [self::BLOCKER_MERGE]], [$this->pushedBranches, $this->pushedMustContain]);
+        self::assertSame([self::BLOCKER_MERGE], $this->fieldsOf(LedgerEventKind::ReworkAccepted, 'blocker_merge'));
+        self::assertSame(0, new ReworkRuns($this->runsLedger)->countOf($this->change(self::PULL, self::HEAD)));
+    }
+
+    public function testTheOldRedRunsOfAHeadWhoseMergeOfMainWasSpentStartNoRework(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->rework();
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $tester->getDisplay());
+        self::assertSame(['feat/7'], $this->pushedBranches, 'One merge of main per hand-over.');
+    }
+
+    public function testAHeadHandedOnWhoseReviewAsksForChangesIsStillReworkedOnceItsMergeOfMainIsSpent(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->rework();
+        $this->changesAsked = true;
+
+        $tester = $this->rework();
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($tester));
+    }
+
+    public function testAMergeOfMainAfterTheBlockerWhosePushIsRefusedGoesToTheMaintainerOnce(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->pushRefusal = 'the new head of feat/7 does not contain commit '.self::BLOCKER_MERGE.', which this push must carry';
+
+        $tester = $this->rework();
+        $again = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString("the merge of main after the blocker pushed no head that carries its fix\n", $tester->getDisplay());
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $again->getDisplay());
+        self::assertCount(1, $this->pushedBranches, 'No second merge of main is tried.');
     }
 
     public function testARefusedReworkStartsNoBuild(): void
@@ -1417,6 +1481,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created);
     }
 
+    // As the review lane records it once the blocker that held the red head merged.
+    private function handedOnAfterTheBlockerMerged(): void
+    {
+        $merge = new BlockerMerge('acme', new ChangeId(self::PULL), new CommitId(self::HEAD), new ChangeId('https://github.com/acme/widgets/pull/4871'), new CommitId(self::BLOCKER_MERGE));
+
+        self::assertTrue(new BlockerMergeRequests($this->runsLedger)->record($merge, BlockerMergeRoute::MergeMain));
+    }
+
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
     private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed): void
     {
@@ -1481,7 +1553,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds);
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, new BlockerMergeRequests($this->runsLedger));
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));
@@ -1617,6 +1689,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $branches = self::createStub(BranchPush::class);
         $branches->method('push')->willReturnCallback(function (BranchPushRequest $request): PushedBranch|RefusedPush {
             $this->pushedBranches[] = $request->branch;
+            $this->pushedMustContain[] = $request->mustContain;
 
             return null === $this->pushRefusal ? new PushedBranch(str_repeat('e', 40), 'refs/heads/main', changeRecords: 0) : new RefusedPush($this->pushRefusal);
         });

@@ -7,9 +7,11 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Closure;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationStillPending;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -30,6 +32,7 @@ final readonly class DecideRework
         private LockFactory $locks,
         private ChangeEscalations $escalations,
         private HeldHeads $holds,
+        private BlockerMergeRequests $blockerMerges,
     ) {
     }
 
@@ -51,13 +54,27 @@ final readonly class DecideRework
         }
 
         $failedChecks = $this->sentBack->failedChecksOf($request->project, $change);
-        $sentBack = [] !== $failedChecks || $this->sentBack->isAskedToChange($request->project, $change);
+        $askedToChange = $this->sentBack->isAskedToChange($request->project, $change);
 
         return $this->underDecisionLock(
             $request,
             $change,
-            fn (): ReworkDecision => $sentBack ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework),
+            fn (): ReworkDecision => $this->mergeAfterBlocker($request, $change)
+                ?? ($this->isSentBack($request, $change, $failedChecks, $askedToChange) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
         );
+    }
+
+    // A head handed on after its blocker merged is never reworked for its red runs, because they tested a main without the fix; only a review that asks for changes sends it back (docs/design/05-architecture/08-merge.md#blockers).
+    /**
+     * @param list<FailedCheck> $failedChecks
+     */
+    private function isSentBack(ReworkRequest $request, OpenChange $change, array $failedChecks, bool $askedToChange): bool
+    {
+        if ($askedToChange) {
+            return true;
+        }
+
+        return [] !== $failedChecks && !$this->blockerMerges->isRecordedFor($request->project, $change->id, $change->head);
     }
 
     /**
@@ -98,6 +115,25 @@ final readonly class DecideRework
         }
 
         $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
+        $this->runs->recordAccepted($request, $change, $accepted);
+
+        return $accepted;
+    }
+
+    // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main; first, because the head's red runs, which a send-back would answer, tested a main without the blocker's fix.
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function mergeAfterBlocker(ReworkRequest $request, OpenChange $change): ?ReworkDecision
+    {
+        $handOver = $this->blockerMerges->unspentOf($request->project, $change);
+        $mergeCommit = $handOver instanceof RecordedEvent ? BlockerMergeRequests::mergeCommitOf($handOver) : null;
+
+        if (!$handOver instanceof RecordedEvent || !$mergeCommit instanceof CommitId) {
+            return null;
+        }
+
+        $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit);
         $this->runs->recordAccepted($request, $change, $accepted);
 
         return $accepted;

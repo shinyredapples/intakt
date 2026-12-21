@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
 final readonly class ReworkDecision
@@ -20,6 +21,8 @@ final readonly class ReworkDecision
         public ?OpenChange $change = null,
         public array $failedChecks = [],
         public ?string $release = null,
+        // Only for the merge of main a held head takes once its blocker merged: the blocker's merge commit, which the pushed head must contain.
+        public ?CommitId $blockerMerge = null,
     ) {
     }
 
@@ -36,6 +39,12 @@ final readonly class ReworkDecision
     public function spending(?string $release): self
     {
         return new self($this->refusal, $this->run, $this->change, $this->failedChecks, $release);
+    }
+
+    // Spends the hand-over and counts no rework run, because the head was never sent back: its red CI tested a main without the blocker's fix (docs/design/05-architecture/08-merge.md#blockers).
+    public static function mergeAfterBlocker(OpenChange $change, string $handOver, CommitId $mergeCommit): self
+    {
+        return new self(null, 0, $change, [], $handOver, $mergeCommit);
     }
 
     public function mergesMain(): bool

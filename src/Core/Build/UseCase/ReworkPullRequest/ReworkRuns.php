@@ -35,7 +35,8 @@ final readonly class ReworkRuns
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, self::subjectOf($change)) as $recorded) {
             $counted = PayloadFields::of($recorded)->text('change');
 
-            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value)) {
+            // A merge of main after a blocker is no rework run, because nothing sent the head back.
+            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value) && null === PayloadFields::of($recorded)->text('blocker_merge')) {
                 ++$runs;
             }
         }
@@ -49,7 +50,7 @@ final readonly class ReworkRuns
     // With the release the run spends, so that release lets no later run merge main.
     public function recordAccepted(ReworkRequest $request, OpenChange $change, ReworkDecision $accepted): void
     {
-        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $accepted->run, ...(null === $accepted->release ? [] : ['release' => $accepted->release])]);
+        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $accepted->run, ...(null === $accepted->release ? [] : ['release' => $accepted->release]), ...(null === $accepted->blockerMerge ? [] : ['blocker_merge' => $accepted->blockerMerge->hash])]);
     }
 
     /**

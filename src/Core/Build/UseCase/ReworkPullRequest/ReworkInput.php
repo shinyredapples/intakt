@@ -10,6 +10,7 @@ use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 
 // The task, branch, fixes and decided pull request head, because the rework run builds exactly that.
@@ -20,6 +21,8 @@ final readonly class ReworkInput
         public string $branch,
         public Rework $rework,
         public PullRequestHead $sentBack,
+        // Only for the merge of main after a blocker merged: the commit the pushed head must contain.
+        public ?CommitId $blockerMerge = null,
     ) {
     }
 

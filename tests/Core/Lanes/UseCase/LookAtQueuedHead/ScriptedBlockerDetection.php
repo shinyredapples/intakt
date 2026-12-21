@@ -149,6 +149,11 @@ final class ScriptedBlockerDetection
             {
                 throw new LogicException('Detection reads no open blocker.');
             }
+
+            public function mergeCommitOf(string $project, ChangeId $blocker): ?CommitId
+            {
+                throw new LogicException('Detection reads no blocker merge.');
+            }
         };
     }
 }
