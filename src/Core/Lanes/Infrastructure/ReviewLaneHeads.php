@@ -376,8 +376,7 @@ final readonly class ReviewLaneHeads
         $this->clearMark($sentBack, 'look_again_at = ?', [$lookAgainAt]);
     }
 
-    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count.
-    // A red head's own send-back replaces a failed boot's hand-back of this commit, so the reason goes with the parking.
+    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count; that send-back replaces a failed boot's hand-back, so the reason goes with the parking.
     public function clearFinishedMarkDueBy(PushedHead $red, DateTimeImmutable $by): void
     {
         $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END, boot_failure = NULL', [$by, $by]);
@@ -621,9 +620,11 @@ final readonly class ReviewLaneHeads
         assert((null === $ciFinishedAt || $ciFinishedAt instanceof DateTimeImmutable) && is_numeric($row['looks']) && (null === $row['ci_mark_look'] || is_numeric($row['ci_mark_look'])));
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']) && is_numeric($row['run_seen_look']));
         $blocker = $connection->convertToPHPValue($row['blocker'], Types::BOOLEAN);
-        assert(is_bool($blocker) && (null === $row['boot_failure'] || is_string($row['boot_failure'])));
+        assert(is_bool($blocker));
+        /** @var ?string $bootFailure */
+        $bootFailure = $row['boot_failure'];
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $row['boot_failure']);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable

@@ -119,9 +119,9 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** no review starts; `php bin/console intakt:lanes:handed-over` lists the head under "Handed back after a failed boot", with its project, change, full commit and the boot's reason.
-- **Why:** that commit failed to start while main started, so it goes back to you instead of to a reviewer. It is not booted again, and Intakt does not look at it again on its own.
-- **What to do:** fix what the reason says and push. The new head replaces the old one and its review starts as usual ([details](../reference/user-manual.md#checking-that-an-install-boots)).
+- **What you see:** no review; `intakt:lanes:handed-over` lists the head and the reason.
+- **Why:** it failed to start while main started. It is not tried again.
+- **What to do:** fix that and push.
 
 ## Main does not boot: "Operation not permitted"
 
@@ -164,7 +164,7 @@ With another published port, say 8080, use it in all three places: `http://local
 After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
 - **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. The model call reason means a review in your ledger (another project's, or of another recording you played) already uses a model call id of this recording, so the review list has no run of it.
+- **Why:** the reason says it; for a used model call, see below.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** once it ends, reload and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.

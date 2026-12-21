@@ -337,14 +337,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return false === $row ? self::fail('The head has no lane entry.') : $row;
     }
 
-    private function now(): DateTimeImmutable
-    {
-        $clock = self::getContainer()->get(ClockInterface::class);
-        self::assertInstanceOf(ClockInterface::class, $clock);
-
-        return $clock->now();
-    }
-
     // Opt-in like exportEvidence(), so the pull request's evidence shows what the Maintainer received and how the lane parked the head.
     /**
      * @param array<string, mixed> $lane
@@ -359,6 +351,14 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
         new Filesystem()->dumpFile($folder.'/hand-back.txt', sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the tick:\n%s\nboot jobs run: %d\nround_queued lines: %d\nhead_red lines: %d\n", $received, $parked, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
+    }
+
+    private function now(): DateTimeImmutable
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+
+        return $clock->now();
     }
 
     private function tick(): void
