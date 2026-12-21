@@ -30,7 +30,14 @@ final class LandingSlotTest extends TestCase
     #[DataProvider('candidates')]
     public function testOnlyTheExactMergeTheHoldersCurrentTurnRecordedIsItsPreparedMerge(string $change, ?string $commit, int $mergedTurn, bool $prepared): void
     {
-        $slot = new LandingSlot('alpha', '7', self::HEAD, turn: 2, merged: self::MERGED, mergedTurn: $mergedTurn);
+        $slot = new LandingSlot(
+            'alpha',
+            '7',
+            self::HEAD,
+            turn: 2,
+            merged: self::MERGED,
+            mergedTurn: $mergedTurn,
+        );
 
         self::assertSame($prepared, $slot->isPreparedMerge($change, $commit));
     }
@@ -38,8 +45,22 @@ final class LandingSlotTest extends TestCase
     public function testAMergeOfAnEarlierTurnIsNoMergeOfThisTurn(): void
     {
         self::assertSame([null, self::MERGED], [
-            new LandingSlot('alpha', '7', self::HEAD, turn: 2, merged: self::MERGED, mergedTurn: 1)->mergeOfThisTurn(),
-            new LandingSlot('alpha', '7', self::HEAD, turn: 2, merged: self::MERGED, mergedTurn: 2)->mergeOfThisTurn(),
+            new LandingSlot(
+                'alpha',
+                '7',
+                self::HEAD,
+                turn: 2,
+                merged: self::MERGED,
+                mergedTurn: 1,
+            )->mergeOfThisTurn(),
+            new LandingSlot(
+                'alpha',
+                '7',
+                self::HEAD,
+                turn: 2,
+                merged: self::MERGED,
+                mergedTurn: 2,
+            )->mergeOfThisTurn(),
         ]);
     }
 }
