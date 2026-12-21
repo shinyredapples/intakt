@@ -125,7 +125,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
 
     private function secondLanding(): LandHandler
     {
-        return new LandHandler($this->secondSlots(), $this->secondTurns(), new LandingJobLocks($this->rig->lockFactory), $this->rig->clock, $this->rig->world, $this->rig->readiness());
+        return new LandHandler($this->secondSlots(), $this->secondTurns(), new LandingJobLocks($this->rig->lockFactory), $this->rig->clock, $this->rig->world, $this->rig->readiness(), $this->rig->world);
     }
 
     private function secondSlots(): LandingSlots
