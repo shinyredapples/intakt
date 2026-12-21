@@ -474,7 +474,17 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
 
-        return array_map(static fn (array $row): array => ['verdicts_stale' => is_numeric($row['verdicts_stale']) ? (int) $row['verdicts_stale'] : -1, 'stale_cause' => $row['stale_cause']], $entities->getConnection()->fetchAllAssociative('SELECT verdicts_stale, stale_cause FROM review_round ORDER BY id'));
+        return array_map(static fn (array $row): array => ['verdicts_stale' => self::staleFlag($row['verdicts_stale']), 'stale_cause' => $row['stale_cause']], $entities->getConnection()->fetchAllAssociative('SELECT verdicts_stale, stale_cause FROM review_round ORDER BY id'));
+    }
+
+    // SQLite returns the boolean column as 0 or 1, PostgreSQL as a native bool; anything else is reported as -1 so the assertions fail.
+    private static function staleFlag(mixed $raw): int
+    {
+        return match ($raw) {
+            true, 1, '1' => 1,
+            false, 0, '0' => 0,
+            default => -1,
+        };
     }
 
     // Published again as a decided round's completion publishes it, because the round's reviewers are not run here.
