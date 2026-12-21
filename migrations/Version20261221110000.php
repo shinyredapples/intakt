@@ -10,7 +10,7 @@ use Doctrine\DBAL\Schema\TableDiff;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20261221100000 extends AbstractMigration
+final class Version20261221110000 extends AbstractMigration
 {
     private const string SLOT = 'landing_slot';
     private const string MERGED = 'merged';
