@@ -2565,19 +2565,76 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
-    public function testAHeadWithARoundThatFailsToBootIsParkedWithoutTheHandBackOfAnUnreviewedHead(): void
+    public function testAReviewedHeadThatFailsToBootIsWithdrawnAndHandedBackWithItsReasonAndParked(): void
     {
-        $this->startRoundOnGreenHead();
-        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
-        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
-        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+        $this->relistAReviewedHeadThatFailsToBoot();
 
         $this->tick();
 
         $queued = $this->queuedInTheReviewLane('7');
-        self::assertNull($queued->bootFailure);
-        self::assertGreaterThan($this->clock->now()->modify('+364 days'), $queued->lookAgainAt);
         self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([str_repeat(self::GREEN, 40), 'The server did not start.'], [$queued->head, $queued->bootFailure]);
+        self::assertGreaterThan($this->clock->now()->modify('+364 days'), $queued->lookAgainAt);
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    public function testAReviewedHeadWhoseWithdrawalReviewRefusesIsStillHandedBackAndItsWithdrawalStaysOwed(): void
+    {
+        $this->relistAReviewedHeadThatFailsToBoot();
+        $this->commands->markFailure = new RuntimeException('the review database is down');
+
+        $this->tick();
+
+        self::assertSame('The server did not start.', $this->queuedInTheReviewLane('7')->bootFailure);
+        self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count([]));
+        $this->commands->markFailure = null;
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        self::assertSame(['round-1', 'round-1'], $this->commands->markedStale);
+        self::assertSame([[str_repeat(self::GREEN, 40), 'The server did not start.']], $this->handedBackAfterFailedBoot());
+    }
+
+    public function testAHandBackTheLaneRefusesLeavesTheReviewedHeadPendingWithItsWithdrawalTaken(): void
+    {
+        $this->relistAReviewedHeadThatFailsToBoot();
+        $this->rejectReviewLaneWrites();
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([1, null], [$this->entities->getRepository(PendingHead::class)->count([]), $this->queuedInTheReviewLane('7')->bootFailure]);
+        $this->entities->getConnection()->executeStatement('DROP TRIGGER reject_queue');
+        $this->clock->modify('+1 hour');
+        $this->tick();
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame('The server did not start.', $this->queuedInTheReviewLane('7')->bootFailure);
+    }
+
+    public function testAReviewedHeadWhoseCiTurnsRedIsWithdrawnWithoutABootHandBack(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-red');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([WithdrawalCause::FailedCheck], $this->commands->staleCauses);
+        self::assertNull($this->queuedInTheReviewLane('7')->bootFailure);
+        self::assertSame([], $this->handedBackAfterFailedBoot());
+    }
+
+    public function testAReviewedHeadWhoseTextWasRewrittenIsWithdrawnWithoutABootHandBack(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->rewriteTheText();
+
+        $this->tick();
+
+        self::assertSame([WithdrawalCause::TextRewritten], $this->commands->staleCauses);
+        self::assertSame([], $this->handedBackAfterFailedBoot());
     }
 
     public function testAHandBackTheLaneRefusesLeavesTheHeadPendingAndTheNextTickHandsItBack(): void
@@ -3776,6 +3833,23 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->tick();
+    }
+
+    // The round's head queued again, so its lane row is still there when the relisted head fails to boot.
+    private function relistAReviewedHeadThatFailsToBoot(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+    }
+
+    /**
+     * @return list<array{string, ?string}>
+     */
+    private function handedBackAfterFailedBoot(): array
+    {
+        return array_map(static fn (ReviewLaneHead $head): array => [$head->head, $head->bootFailure], $this->reviewLaneHeads()->handedBackAfterFailedBoot());
     }
 
     // The same head listed again under a task whose revision Review reads as changed, because a rework that changes only PR.md leaves the head where it was.
