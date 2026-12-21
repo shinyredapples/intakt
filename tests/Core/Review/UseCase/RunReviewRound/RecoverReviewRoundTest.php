@@ -322,7 +322,7 @@ final class RecoverReviewRoundTest extends KernelTestCase
             $this->fixture->transactions(),
             new FailedVerdictSteps($this->parked, $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
             new QueueVerdictStepOfCompletedRound($commands),
-            new ReviewerMessagesInQueue($doctrine,'in-memory://', new PhpSerializer(), $this->waiting),
+            new ReviewerMessagesInQueue($doctrine, 'in-memory://', new PhpSerializer(), $this->waiting),
             $this->clock,
             $commands,
         );

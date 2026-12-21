@@ -44,7 +44,7 @@ final readonly class ReviewerMessagesInQueue
 
     // Only the rows whose body holds the reviewer's id, so a pass decodes no unrelated message; the id is a UUID, which holds no LIKE wildcard.
     /**
-     * @return list<array{body: mixed, headers: mixed}>
+     * @return list<array<string, mixed>>
      */
     private function rowsMentioning(string $reviewerId): array
     {
@@ -52,7 +52,6 @@ final readonly class ReviewerMessagesInQueue
         $connection = $this->doctrine->getConnection(is_string($name) ? $name : null);
         assert($connection instanceof Connection && is_string($table) && is_string($queueName));
 
-        /** @var list<array{body: mixed, headers: mixed}> */
         return $connection->fetchAllAssociative(
             sprintf('SELECT body, headers FROM %s WHERE queue_name = ? AND body LIKE ?', $connection->quoteSingleIdentifier($table)),
             [$queueName, '%'.$reviewerId.'%'],
@@ -61,18 +60,19 @@ final readonly class ReviewerMessagesInQueue
 
     // A row that mentions the reviewer but does not decode counts as its message, because a doubt must wait rather than queue a second copy; the worker parks such a row, and then it is gone.
     /**
-     * @param array{body: mixed, headers: mixed} $row
+     * @param array<string, mixed> $row
      */
     private function rowNames(array $row, string $reviewerId): bool
     {
-        $headers = is_string($row['headers']) ? json_decode($row['headers'], true) : null;
+        $body = $row['body'] ?? null;
+        $headers = is_string($row['headers'] ?? null) ? json_decode($row['headers'], true) : null;
 
-        if (!is_string($row['body']) || !is_array($headers)) {
+        if (!is_string($body) || !is_array($headers)) {
             return true;
         }
 
         try {
-            $message = $this->serializer->decode(['body' => $row['body'], 'headers' => $headers])->getMessage();
+            $message = $this->serializer->decode(['body' => $body, 'headers' => $headers])->getMessage();
         } catch (MessageDecodingFailedException) {
             return true;
         }
