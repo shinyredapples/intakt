@@ -518,7 +518,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         yield 'owner floor finding under a request for changes' => [HeadStatus::Failure, BoardColumn::InReview];
     }
 
-    // Evidence E1 of #5195 over recorded GitHub answers and the SQLite ledger: the pull request listing answers 304, the pending head's scheduled row is gone, and its finished CI is read again.
+    // Evidence E1 of #5195 over recorded GitHub answers and the SQLite ledger, because a build has no forge access: the listing answers 304, the pending head's scheduled row is gone, and its finished CI is read again.
     #[DataProvider('finishedCiOfAPendingHead')]
     public function testAPendingHeadWhoseCiFinishesIsReadAgainOnAnUnchangedListingAndRecordsItsOutcome(string $runs, string $line, int $rounds): void
     {

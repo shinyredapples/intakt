@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -314,6 +315,18 @@ final readonly class WatcherLedger
         return array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadRed !== $kind && $this->recordedSince($red, $kind, $subject));
     }
 
+    // A line without a readable time counts as due, because a wait that names no time must not be stuck for good.
+    private function isDue(?string $readAgainAt, DateTimeImmutable $now): bool
+    {
+        if (null === $readAgainAt) {
+            return true;
+        }
+
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $readAgainAt, new DateTimeZone('UTC'));
+
+        return false === $moment || $moment <= $now;
+    }
+
     private function recordedSince(RecordedEvent $red, LedgerEventKind $kind, string $subject): bool
     {
         $newest = $this->ledger->newestOfKindAbout($kind, $subject);
@@ -378,18 +391,6 @@ final readonly class WatcherLedger
         $change = $attempt->change->id->value;
 
         return 'pull-request-check:'.strlen($attempt->project).':'.$attempt->project.':'.strlen($change).':'.$change.':'.$attempt->run->id.':'.$attempt->run->attempt;
-    }
-
-    // A line without a readable time counts as due, because a wait that names no time must not be stuck for good.
-    private function isDue(?string $readAgainAt, DateTimeImmutable $now): bool
-    {
-        if (null === $readAgainAt) {
-            return true;
-        }
-
-        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $readAgainAt);
-
-        return false === $moment || $moment <= $now;
     }
 
     private function closeNamedBy(?RecordedEvent $reopened): ?string
