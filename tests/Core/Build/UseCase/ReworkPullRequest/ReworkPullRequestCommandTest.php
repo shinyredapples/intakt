@@ -1481,7 +1481,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created);
     }
 
-    // As the review lane records it once the blocker that held the red head merged.
+    // As the review lane records it once the blocker that held the red head merged, so the rework reads a real hand-over.
     private function handedOnAfterTheBlockerMerged(): void
     {
         $merge = new BlockerMerge('acme', new ChangeId(self::PULL), new CommitId(self::HEAD), new ChangeId('https://github.com/acme/widgets/pull/4871'), new CommitId(self::BLOCKER_MERGE));

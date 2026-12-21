@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use Closure;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\BlockerMerges;
@@ -71,26 +72,7 @@ final readonly class MergeMainAfterBlocker
             return false;
         }
 
-        return $this->isPushedHere($red, $merge) ? $this->claimed($red, $look, $merge, BlockerMergeRoute::MergeMain) : $this->noticed($red, $look, $merge);
-    }
-
-    // The pull request opened by a build of this install and this very head pushed by one, because a commit someone else pushed onto Intakt's branch is no head Intakt's builder may take over.
-    private function isPushedHere(ReviewLaneHead $red, BlockerMerge $merge): bool
-    {
-        if (null === $this->issues->issueOf($red->project, $merge->change)) {
-            return false;
-        }
-
-        $mentions = new Mentions('"head":'.json_encode($red->head, JSON_THROW_ON_ERROR));
-
-        return array_any(
-            [...$this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::BranchPushed)],
-            static function (RecordedEvent $pushed) use ($red): bool {
-                $fields = PayloadFields::of($pushed);
-
-                return $red->project === $fields->text('project') && $red->head === $fields->text('head');
-            },
-        );
+        return $this->isPushedHere($red, $merge) ? $this->claimed($red, $look, fn (): bool => $this->merges->record($merge, BlockerMergeRoute::MergeMain)) : $this->noticed($red, $look, $merge);
     }
 
     // The blocker first, because it costs one read and the logs are read only once it merged; a head that now fails more than the audit takes its ordinary path.
@@ -126,6 +108,38 @@ final readonly class MergeMainAfterBlocker
         return ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
     }
 
+    // The pull request opened by a build of this install and this very head pushed by one, because a commit someone else pushed onto Intakt's branch is no head Intakt's builder may take over.
+    private function isPushedHere(ReviewLaneHead $red, BlockerMerge $merge): bool
+    {
+        if (null === $this->issues->issueOf($red->project, $merge->change)) {
+            return false;
+        }
+
+        $mentions = new Mentions('"head":'.json_encode($red->head, JSON_THROW_ON_ERROR));
+
+        return array_any(
+            [...$this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::BranchPushed)],
+            static function (RecordedEvent $pushed) use ($red): bool {
+                $fields = PayloadFields::of($pushed);
+
+                return $red->project === $fields->text('project') && $red->head === $fields->text('head');
+            },
+        );
+    }
+
+    // The claim and its record in one transaction, so of two looks only one hands the head on and a record that fails leaves the hold for the next look.
+    /**
+     * @param Closure(): bool $record
+     */
+    private function claimed(ReviewLaneHead $red, int $look, Closure $record): bool
+    {
+        if ($this->heads->atomically(fn (): bool => $this->heads->claimBlockerMerge($red, $look) && $record())) {
+            $this->logger->info('The blocker that held a red head merged, so the head was handed on.', [...$this->contextOf($red), 'blocker' => $red->heldBy]);
+        }
+
+        return true;
+    }
+
     // Keyed by the head and posted before the claim, so a look that fails after the post posts nothing again and a notice that cannot be posted leaves the head held for the next look.
     private function noticed(ReviewLaneHead $red, int $look, BlockerMerge $merge): bool
     {
@@ -141,17 +155,7 @@ final readonly class MergeMainAfterBlocker
             return true;
         }
 
-        return $this->claimed($red, $look, $merge, BlockerMergeRoute::Notice);
-    }
-
-    // The claim and its record in one transaction, so of two looks only one hands the head on and a record that fails leaves the hold for the next look.
-    private function claimed(ReviewLaneHead $red, int $look, BlockerMerge $merge, BlockerMergeRoute $route): bool
-    {
-        if ($this->heads->atomically(fn (): bool => $this->heads->claimBlockerMerge($red, $look) && $this->merges->record($merge, $route))) {
-            $this->logger->info('The blocker that held a red head merged, so the head was handed on: {route}.', [...$this->contextOf($red), 'blocker' => $red->heldBy, 'route' => $route->value]);
-        }
-
-        return true;
+        return $this->claimed($red, $look, fn (): bool => $this->merges->record($merge, BlockerMergeRoute::Notice));
     }
 
     // The blocker by its number only, because its address comes from Intakt's own record and the rest of the text is fixed.

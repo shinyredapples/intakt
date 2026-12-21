@@ -46,7 +46,7 @@ final class NoBlockerDetection
         return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, self::afterMerge($heads, self::noMarks(), self::noEvidence()));
     }
 
-    // With the caller's marks and evidence, for a test whose blocker is never handed on: no head was handed over before, none is read, and a hand-over or notice fails the test.
+    // With the caller's marks and evidence, for a test whose blocker is never handed on: no head was handed over before, none is read, and a hand-over or notice fails the test, because a test without a blocker must never reach one.
     public static function afterMerge(ReviewLaneHeads $heads, BlockerMarks $marks, CiGateEvidence $evidence): MergeMainAfterBlocker
     {
         return new MergeMainAfterBlocker($marks, $evidence, self::noHeads(), self::noIssues(), self::noHandOvers(), self::noComments(), $heads, new NullLogger(), new InMemoryLedger());

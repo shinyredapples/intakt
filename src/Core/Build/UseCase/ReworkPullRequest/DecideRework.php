@@ -60,21 +60,8 @@ final readonly class DecideRework
             $request,
             $change,
             fn (): ReworkDecision => $this->mergeAfterBlocker($request, $change)
-                ?? ($this->isSentBack($request, $change, $failedChecks, $askedToChange) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
+                ?? ($askedToChange || $this->failsUnexcused($request, $change, $failedChecks) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
         );
-    }
-
-    // A head handed on after its blocker merged is never reworked for its red runs, because they tested a main without the fix; only a review that asks for changes sends it back (docs/design/05-architecture/08-merge.md#blockers).
-    /**
-     * @param list<FailedCheck> $failedChecks
-     */
-    private function isSentBack(ReworkRequest $request, OpenChange $change, array $failedChecks, bool $askedToChange): bool
-    {
-        if ($askedToChange) {
-            return true;
-        }
-
-        return [] !== $failedChecks && !$this->blockerMerges->isRecordedFor($request->project, $change->id, $change->head);
     }
 
     /**
@@ -99,6 +86,34 @@ final readonly class DecideRework
         return ReworkDecision::refused($refusal);
     }
 
+    // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main; first, because the head's red runs, which a send-back would answer, tested a main without the blocker's fix.
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function mergeAfterBlocker(ReworkRequest $request, OpenChange $change): ?ReworkDecision
+    {
+        $handOver = $this->blockerMerges->unspentOf($request->project, $change);
+        $mergeCommit = $handOver instanceof RecordedEvent ? BlockerMergeRequests::mergeCommitOf($handOver) : null;
+
+        if (!$handOver instanceof RecordedEvent || !$mergeCommit instanceof CommitId) {
+            return null;
+        }
+
+        $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit);
+        $this->runs->recordAccepted($request, $change, $accepted);
+
+        return $accepted;
+    }
+
+    // A head handed on after its blocker merged is never reworked for its red runs, because they tested a main without the fix; only a review that asks for changes sends it back (docs/design/05-architecture/08-merge.md#blockers).
+    /**
+     * @param list<FailedCheck> $failedChecks
+     */
+    private function failsUnexcused(ReworkRequest $request, OpenChange $change, array $failedChecks): bool
+    {
+        return [] !== $failedChecks && !$this->blockerMerges->isRecordedFor($request->project, $change->id, $change->head);
+    }
+
     /**
      * @param list<FailedCheck> $failedChecks
      *
@@ -115,25 +130,6 @@ final readonly class DecideRework
         }
 
         $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
-        $this->runs->recordAccepted($request, $change, $accepted);
-
-        return $accepted;
-    }
-
-    // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main; first, because the head's red runs, which a send-back would answer, tested a main without the blocker's fix.
-    /**
-     * @throws ReworkNotDecided
-     */
-    private function mergeAfterBlocker(ReworkRequest $request, OpenChange $change): ?ReworkDecision
-    {
-        $handOver = $this->blockerMerges->unspentOf($request->project, $change);
-        $mergeCommit = $handOver instanceof RecordedEvent ? BlockerMergeRequests::mergeCommitOf($handOver) : null;
-
-        if (!$handOver instanceof RecordedEvent || !$mergeCommit instanceof CommitId) {
-            return null;
-        }
-
-        $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit);
         $this->runs->recordAccepted($request, $change, $accepted);
 
         return $accepted;

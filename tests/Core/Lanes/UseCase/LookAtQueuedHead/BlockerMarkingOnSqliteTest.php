@@ -114,7 +114,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string UNREADABLE_MAIN = 'GitHub answered without a list of "workflow_runs".';
     private const string REJECTED_WRITE = 'GitHub answered 403 to a write.';
     private const array WRITES = ['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}', 'POST /repos/acme/widget/issues/4871/labels {"labels":["blocker"]}'];
-    // The commit the blocker's merge put on main, as GitHub names it on the merged pull request.
+    // The commit the blocker's merge put on main, as GitHub names it on the merged pull request, because the merge of main must bring exactly this commit.
     private const string MERGE_COMMIT = '4871999999999999999999999999999999999999';
     private const string MERGED_BOARD_HEAD = '4872111111111111111111111111111111111111';
     private const string MERGED_GUIDE_HEAD = '4873111111111111111111111111111111111111';
@@ -954,19 +954,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return is_string($options['body'] ?? null) ? $options['body'] : '';
     }
 
-    private function labelsAdded(string $request, int $number, string $body): MockResponse
-    {
-        $this->writes[] = sprintf('%s %s', $request, $body);
-        if ($number === $this->rejected) {
-            return new MockResponse('{"message":"Resource not accessible by integration"}', ['http_code' => 403]);
-        }
-        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
-        $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
-
-        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
-    }
-
     // Stored as GitHub keeps a comment this App posted and listed back, so a keyed notice that is already there is found and not posted again.
     private function commentsOf(string $request, int $number, string $body): MockResponse
     {
@@ -980,6 +967,19 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->posted[] = sprintf('%s %s', $request, is_string($stored['body']) ? $stored['body'] : '');
 
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    private function labelsAdded(string $request, int $number, string $body): MockResponse
+    {
+        $this->writes[] = sprintf('%s %s', $request, $body);
+        if ($number === $this->rejected) {
+            return new MockResponse('{"message":"Resource not accessible by integration"}', ['http_code' => 403]);
+        }
+        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
+        $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
+
+        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
     }
 
     // Only the blocker's read, because the conflict check's reads of the held heads go on to the recorded trust, as before.
@@ -1218,7 +1218,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->blockerState = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
     }
 
-    // Each hand-over as Intakt recorded it: the change, the route and the blocker's merge commit, in the order of the three heads.
+    // Each hand-over as Intakt recorded it: the change, the route and the blocker's merge commit, in the order of the three heads, so a second hand-over of one head shows.
     /**
      * @return list<string>
      */
@@ -1238,7 +1238,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $handOvers;
     }
 
-    // As the work source asks before it ranks a pull request's merge of main.
+    // As the work source asks before it ranks a pull request's merge of main, so the test reads what the builder would pick.
     /**
      * @return list<bool>
      */
@@ -1254,7 +1254,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         );
     }
 
-    // #4872 and #4873 as a build of this install opened them and pushed their heads; #4874 was pushed by someone else.
+    // #4872 and #4873 as a build of this install opened them and pushed their heads; #4874 was pushed by someone else, so it takes the notice route.
     private function builtHere(): void
     {
         $ledger = self::getContainer()->get(Ledger::class);

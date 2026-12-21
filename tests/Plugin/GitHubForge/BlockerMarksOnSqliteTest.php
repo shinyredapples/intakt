@@ -465,7 +465,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         return $marks;
     }
 
-    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted.
+    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted, so no other read can answer for it.
     private function blockerPull(string $method, string $url): ?MockResponse
     {
         if ('GET' !== $method || '/repos/acme/widget/pulls/4871' !== new Uri($url)->getPath()) {

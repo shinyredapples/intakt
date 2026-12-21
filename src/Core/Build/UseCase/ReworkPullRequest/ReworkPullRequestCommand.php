@@ -259,6 +259,23 @@ final readonly class ReworkPullRequestCommand
         return Command::SUCCESS;
     }
 
+    // Fixed words for a question, never the question, because the builder wrote it.
+    private function reported(SymfonyStyle $io, BuildTaskOutcome $outcome, string $pushed): int
+    {
+        foreach ($outcome->passedSteps() as $step) {
+            $io->writeln($step->value.' passed');
+        }
+
+        $io->writeln(match (true) {
+            // Escaped, because a failure can quote a git or forge message that holds "<", which the formatter would read as a tag.
+            $outcome->failed() => sprintf('%s failed: %s', $outcome->last->value, OutputFormatter::escape((string) $outcome->failure)),
+            $outcome->parked() => sprintf('%s asked: the task is parked until its question is answered', $outcome->last->value),
+            default => $pushed,
+        });
+
+        return $outcome->failed() ? Command::FAILURE : Command::SUCCESS;
+    }
+
     // Null after a push, whose head carries the blocker's fix and is judged by its CI as usual. Anything else goes to the Maintainer once, because this run spent the hand-over and no later run merges main for it again (docs/design/05-architecture/08-merge.md#blockers).
     private function afterBlockerMerge(SymfonyStyle $io, BuildTaskRequest $request, BuildTaskOutcome $outcome): ?int
     {
@@ -278,22 +295,5 @@ final readonly class ReworkPullRequestCommand
         $this->reportedHandOver($io, new HandedOverTask($request->project, $request->issue, OutcomeCause::BlockerMerge, $request->pullRequest->change->value, $request->pullRequest->head->hash, $buildStep));
 
         return Command::FAILURE;
-    }
-
-    // Fixed words for a question, never the question, because the builder wrote it.
-    private function reported(SymfonyStyle $io, BuildTaskOutcome $outcome, string $pushed): int
-    {
-        foreach ($outcome->passedSteps() as $step) {
-            $io->writeln($step->value.' passed');
-        }
-
-        $io->writeln(match (true) {
-            // Escaped, because a failure can quote a git or forge message that holds "<", which the formatter would read as a tag.
-            $outcome->failed() => sprintf('%s failed: %s', $outcome->last->value, OutputFormatter::escape((string) $outcome->failure)),
-            $outcome->parked() => sprintf('%s asked: the task is parked until its question is answered', $outcome->last->value),
-            default => $pushed,
-        });
-
-        return $outcome->failed() ? Command::FAILURE : Command::SUCCESS;
     }
 }
