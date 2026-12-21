@@ -23,7 +23,6 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\Forge;
-use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -83,23 +82,13 @@ final readonly class SizePushedHead implements PushedHeadSizing
     {
         try {
             $change = $this->forge->change($pushed->change);
-        } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
+        } catch (ChangeNotFound|ForgeReadFailed $failure) {
             $this->logger->warning('Could not read the whole change of a pushed head, so it is not measured and stays unstarted until a later tick reads it.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $failure->getMessage()]);
 
             return null;
         }
 
         return $change->commits->head->equals($pushed->head) ? $change : null;
-    }
-
-    private function recordedWithin(PushedHead $pushed, PushedHeadSize $size, int $limit): PushedHeadScreening
-    {
-        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadSized, $this->payload($pushed, $size, $limit), $pushed->project));
-        if (!$recorded->succeeded()) {
-            $this->logger->warning('The size of a pushed head within the limit was not recorded, so the next tick measures it again.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $recorded->failure]);
-        }
-
-        return PushedHeadScreening::Within;
     }
 
     // The hand-over of exactly this commit and its record in one transaction, so a head never leaves the lane without the size a reader looks for, and a head a push replaced is never touched.
@@ -135,6 +124,16 @@ final readonly class SizePushedHead implements PushedHeadSizing
         }
 
         return $recorded->succeeded();
+    }
+
+    private function recordedWithin(PushedHead $pushed, PushedHeadSize $size, int $limit): PushedHeadScreening
+    {
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadSized, $this->payload($pushed, $size, $limit), $pushed->project));
+        if (!$recorded->succeeded()) {
+            $this->logger->warning('The size of a pushed head within the limit was not recorded, so the next tick measures it again.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $recorded->failure]);
+        }
+
+        return PushedHeadScreening::Within;
     }
 
     private function payload(PushedHead $pushed, PushedHeadSize $size, int $limit): string

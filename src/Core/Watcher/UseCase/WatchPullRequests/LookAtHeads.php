@@ -40,12 +40,6 @@ final readonly class LookAtHeads
         });
     }
 
-    // Before any CI read, send-back or admission, so a head past the split tier is neither reviewed nor sent back, and one the forge could not measure starts nothing until a later tick measures it.
-    private function withinSizeLimit(WatchedProject $project, OpenChange $head): bool
-    {
-        return $this->sizing->screen($project->name, $head->id, $head->head)->mayProceed();
-    }
-
     // A handed-over head is left pending without a CI read, because the lane admits no handed-over head; a push replaces the entry, a close forgets the head and the Maintainer's return makes the next tick read it again.
 
     private function handedOver(WatchedProject $project, OpenChange $head): bool
@@ -58,6 +52,12 @@ final readonly class LookAtHeads
 
             return true;
         }
+    }
+
+    // Before any CI read, send-back or admission, so a head past the split tier is neither reviewed nor sent back, and one the forge could not measure starts nothing until a later tick measures it.
+    private function withinSizeLimit(WatchedProject $project, OpenChange $head): bool
+    {
+        return $this->sizing->screen($project->name, $head->id, $head->head)->mayProceed();
     }
 
     // Only the changes this tick holds, because an admission chooses its heads again, which would make stale the admission another tick's start of a head it holds is still taking. With the review slots free now, install-wide; the round start counts them again, because another project's tick may fill one first.

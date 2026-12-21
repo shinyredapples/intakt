@@ -27,12 +27,6 @@ final class MovedLines
         )) : $file, $files);
     }
 
-    // A link rewritten to point at the text's new page still matches, because its target is the one thing a move changes.
-    private static function keyOf(string $line): string
-    {
-        return preg_replace('/\]\([^)]*\)/', '](#)', $line) ?? $line;
-    }
-
     /**
      * @param list<PatchedFile>                   $files
      * @param callable(ChangeBlock): list<string> $lines
@@ -42,22 +36,22 @@ final class MovedLines
     private static function countsOf(array $files, callable $lines): array
     {
         $counts = [];
-        foreach ($files as $file) {
-            if (!$file->canHoldMovedText()) {
-                continue;
-            }
-
+        foreach (array_filter($files, static fn (PatchedFile $file): bool => $file->canHoldMovedText()) as $file) {
             foreach ($file->blocks as $block) {
-                foreach ($lines($block) as $line) {
-                    if ('' !== trim($line)) {
-                        $key = self::keyOf($line);
-                        $counts[$key] = ($counts[$key] ?? 0) + 1;
-                    }
+                foreach (array_filter($lines($block), static fn (string $line): bool => '' !== trim($line)) as $line) {
+                    $key = self::keyOf($line);
+                    $counts[$key] = ($counts[$key] ?? 0) + 1;
                 }
             }
         }
 
         return $counts;
+    }
+
+    // A link rewritten to point at the text's new page still matches, because its target is the one thing a move changes.
+    private static function keyOf(string $line): string
+    {
+        return preg_replace('/\]\([^)]*\)/', '](#)', $line) ?? $line;
     }
 
     /**

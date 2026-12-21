@@ -32,7 +32,9 @@ final readonly class WordDiffSize
      */
     private static function wordsOf(array $lines): array
     {
-        return preg_split('/\s+/', implode(' ', $lines), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $words = preg_split('/\s+/', implode(' ', $lines), -1, PREG_SPLIT_NO_EMPTY);
+
+        return false === $words ? [] : $words;
     }
 
     /**
@@ -58,6 +60,14 @@ final readonly class WordDiffSize
     }
 
     /**
+     * @param list<string> $words
+     */
+    private static function lengthOf(array $words): int
+    {
+        return array_sum(array_map(mb_strlen(...), $words));
+    }
+
+    /**
      * @param list<string> $old
      * @param list<string> $new
      */
@@ -73,13 +83,5 @@ final readonly class WordDiffSize
         }
 
         return $previous[count($new)];
-    }
-
-    /**
-     * @param list<string> $words
-     */
-    private static function lengthOf(array $words): int
-    {
-        return array_sum(array_map(mb_strlen(...), $words));
     }
 }
