@@ -38,8 +38,9 @@ review_size() {
         exit 2
     fi
     export GIT_INDEX_FILE="$scratch/index"
-    # --text, because an attribute that marks a path binary would hide its lines; --abbrev, the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
-    flags='--cached --text --no-color --no-ext-diff --no-textconv --no-renames --no-relative --abbrev=7 --src-prefix=a/ --dst-prefix=b/'
+    # --text, because an attribute that marks a path binary would hide its lines; -M, because the review renders a moved file as a rename; the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
+    # The object IDs keep the clone's default abbreviation, because the review reads them at the width of its own repository, so the count can differ by a few characters between clones.
+    flags='--cached --text --no-color --no-ext-diff --no-textconv -M --no-relative --src-prefix=a/ --dst-prefix=b/'
     if ! { if [ -f "$real" ]; then cp "$real" "$scratch/index"; else git read-tree HEAD > /dev/null 2>&1; fi; } \
         || ! git add --all -- . > /dev/null 2>&1 \
         || ! git diff $flags "$fork" -- . ':(exclude)*.md' > "$scratch/code" 2> /dev/null \
@@ -59,12 +60,15 @@ review_size() {
     exit 0
 }
 
-# An unchanged line of a word diff longer than 403 characters counts as 403, the way the review trims it; headers and changed lines stay whole.
+# An unchanged line of a word diff longer than 400 characters counts as 403, the way the review trims it; headers, hunk headers and lines holding a word diff mark stay whole.
+# Characters are counted as bytes that do not continue a UTF-8 sequence, because awks differ in whether length() counts characters or bytes.
 trimmed_prose() {
-    LC_ALL=C.UTF-8 awk '
-        /^diff --git / { hunk = 0 }
-        { if (hunk && index($0, "[-") == 0 && index($0, "{+") == 0 && length($0) > 403) { line = sprintf("%403s", ""); gsub(/ /, "x", line); print line } else { print } }
-        /^@@/ { hunk = 1 }
+    LC_ALL=C awk '
+        BEGIN { short = sprintf("%403s", ""); gsub(/ /, "x", short) }
+        /^diff --git / { hunk = 0; print; next }
+        /^@@/ { hunk = 1; print; next }
+        !hunk || index($0, "[-") || index($0, "-]") || index($0, "{+") || index($0, "+}") { print; next }
+        { rest = $0; continued = gsub(/[\200-\277]/, "", rest); if (length($0) - continued > 400) { print short } else { print } }
     ' "$1"
 }
 
