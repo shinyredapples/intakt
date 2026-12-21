@@ -18,6 +18,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\PendingReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\RetryVerdictStore;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -57,6 +58,7 @@ use Throwable;
 #[CoversClass(VerdictStoreRetried::class)]
 #[CoversClass(VerdictStoreStayedLocked::class)]
 #[CoversClass(ReviewerLeases::class)]
+#[CoversClass(ReviewerMoves::class)]
 #[CoversClass(ReviewerVerdicts::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(BlockReviewerOfFailedMessage::class)]

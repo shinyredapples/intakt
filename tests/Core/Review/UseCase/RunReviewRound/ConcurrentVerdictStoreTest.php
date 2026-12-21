@@ -60,12 +60,13 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
     }
 
     #[DataProvider('endsOfTheFirstReviewer')]
-    public function testOnSqliteAFailureOrBlockWhoseStoreMeetsALockTimeoutIsRecordedOnceOnItsRedeliveryWithOneCall(Throwable $ended, LedgerEventKind $kind, PendingReviewerEnd $end, ReviewerState $state): void
+    public function testOnSqliteAFailureOrBlockWhoseStoreMeetsALockTimeoutIsRecordedOnceOnItsRedeliveryWithOneCall(Throwable $ended, PendingReviewerEnd $end): void
     {
         if (!$this->fixture->entities->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
             self::markTestSkipped('Only SQLite refuses a write after a snapshot another connection made stale.');
         }
 
+        [$kind, $state] = $end->isBlocked() ? [LedgerEventKind::ReviewerBlocked, ReviewerState::Blocked] : [LedgerEventKind::ReviewerFailed, ReviewerState::Failed];
         $this->first = new VerdictPerRole(failure: $ended);
         $round = $this->storeBothResultsAtOnce($kind);
 
@@ -78,12 +79,12 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{Throwable, LedgerEventKind, PendingReviewerEnd, ReviewerState}>
+     * @return iterable<string, array{Throwable, PendingReviewerEnd}>
      */
     public static function endsOfTheFirstReviewer(): iterable
     {
-        yield 'a failure' => [VerdictUnreadable::becauseKeySafe('the answer named no decision.'), LedgerEventKind::ReviewerFailed, PendingReviewerEnd::failed(VerdictUnreadable::IN_WORDS.': the answer named no decision.'), ReviewerState::Failed];
-        yield 'a block' => [new NoProviderLeft('Every provider of the tier is out: anthropic for 300 s.', new RuntimeException('every provider answered 529')), LedgerEventKind::ReviewerBlocked, PendingReviewerEnd::blocked('Every provider of the tier is out: anthropic for 300 s.'), ReviewerState::Blocked];
+        yield 'a failure' => [VerdictUnreadable::becauseKeySafe('the answer named no decision.'), PendingReviewerEnd::failed(VerdictUnreadable::IN_WORDS.': the answer named no decision.')];
+        yield 'a block' => [new NoProviderLeft('Every provider of the tier is out: anthropic for 300 s.', new RuntimeException('every provider answered 529')), PendingReviewerEnd::blocked('Every provider of the tier is out: anthropic for 300 s.')];
     }
 
     protected function setUp(): void

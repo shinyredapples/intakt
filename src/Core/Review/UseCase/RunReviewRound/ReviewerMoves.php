@@ -55,6 +55,18 @@ final readonly class ReviewerMoves
         return $stopped;
     }
 
+    // The end a stored or redelivered result names; only a verdict can answer a stop request.
+    public function finish(RoundReviewer $reviewer, VendorReview|PendingReviewerEnd $outcome): bool
+    {
+        if ($outcome instanceof VendorReview) {
+            return $this->receive($reviewer, $outcome);
+        }
+
+        $outcome->isBlocked() ? $this->block($reviewer, $outcome->reason) : $this->fail($reviewer, $outcome->reason);
+
+        return false;
+    }
+
     public function fail(RoundReviewer $reviewer, string $failure): void
     {
         $reviewer->recordFailure($failure);

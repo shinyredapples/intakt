@@ -17,7 +17,7 @@ use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 use Throwable;
 
-// Stands in for a vendor because a test must never reach a provider. It answers by the reviewer's role prompt, so a verdict belongs to one reviewer whatever order the messages arrive in; the briefs and the call log show what each reviewer was told and which reviewers ran.
+// Stands in for a vendor because a test must never reach a provider. It answers by the reviewer's role prompt, so a verdict belongs to one reviewer whatever order the messages arrive in; the briefs and the call log show what each reviewer was told and which reviewers ran. A failure can be named per role prompt too, so one reviewer of a round can fail beside another that answers.
 final class VerdictPerRole implements Vendor
 {
     public int $calls = 0;
@@ -36,7 +36,7 @@ final class VerdictPerRole implements Vendor
 
     /**
      * @param array<string, Verdict>   $verdicts
-     * @param array<string, Throwable> $failures by role prompt, so one reviewer of a round can fail beside another that answers
+     * @param array<string, Throwable> $failures
      */
     public function __construct(
         private readonly array $verdicts = [],

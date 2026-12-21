@@ -53,7 +53,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A finished reviewer reads Running
 
-- **Why:** the database was busy; Intakt stores the answer again soon, without a new model call. This also holds for a reviewer that failed or was blocked: it then reads **Failed** or **Blocked** with its own reason.
+- **Why:** the database was busy; Intakt stores its result (verdict, failure or block) again, without a new model call.
 - **What to do:** nothing; if it stays busy, the reviewer reads **Blocked** and the head `error`.
 
 A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` ([details](../reference/user-manual.md#retrying-a-review)).

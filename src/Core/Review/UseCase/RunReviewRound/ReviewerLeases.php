@@ -13,7 +13,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
-use Intakt\Plugin\Vendor\Contract\VendorReview;
 use NoDiscard;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -210,25 +209,9 @@ final readonly class ReviewerLeases
      */
     private function recordPending(RoundReviewer $reviewer, PendingVerdict $pending): bool
     {
-        $move = $this->moveOf($pending->review);
+        $move = fn (RoundReviewer $stored): bool => $this->moves->finish($stored, $pending->review);
 
         return true === $this->retried(fn (): mixed => VerdictStoreLocked::raisedBy($pending, fn (): mixed => $this->recordOnce($reviewer, $move, $this->failAtTheCeiling(...))));
-    }
-
-    /**
-     * @return Closure(RoundReviewer): bool
-     */
-    private function moveOf(VendorReview|PendingReviewerEnd $outcome): Closure
-    {
-        if ($outcome instanceof VendorReview) {
-            return fn (RoundReviewer $stored): bool => $this->moves->receive($stored, $outcome);
-        }
-
-        return function (RoundReviewer $stored) use ($outcome): bool {
-            $outcome->isBlocked() ? $this->moves->block($stored, $outcome->reason) : $this->moves->fail($stored, $outcome->reason);
-
-            return false;
-        };
     }
 
     // Failed rather than recorded, because a result after the ceiling lands on a reviewer a redelivery may already treat as stopped; an outage passes its own move instead, since it stays a wait.
