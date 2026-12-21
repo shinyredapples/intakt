@@ -2014,9 +2014,9 @@ While another open pull request of the project carries the `blocker` label, a he
 
 Once no open pull request carries the label, the next pass reads the pull request that held the head.
 
-If it merged, Intakt closes and reopens the held head's pull request once, so its CI runs again against main with the fix, and from then on judges the head only by runs that started after that request: the old red runs neither send it back nor count while the new CI is pending, green new runs go on to review and a red one goes back as usual.
+If it merged, a held head that Intakt's builder pushed gets one merge of main instead of being sent back, so its new head contains the fix and its next CI tests it; from then on its own CI and reviews decide it as usual. The old red runs never send it back. A head someone else pushed gets one comment asking its author to merge main.
 
-If it closed without merging, or the head now fails more than the audit, the head goes back as red CI. A head whose new CI never starts takes the missed CI start path. If GitHub refuses the request, the head goes back as red CI.
+If it closed without merging, or the head now fails more than the audit, the head goes back as red CI. If the merge of main fails or pushes no head with the fix, the task goes to the Maintainer once.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 

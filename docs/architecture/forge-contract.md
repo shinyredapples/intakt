@@ -479,7 +479,7 @@ There is no grace period; [Merge](../design/05-architecture/08-merge.md#waiting-
 
 `order()` puts heads with finished CI (green or red) before pending ones with a stable sort, so a running head keeps its place among the running ones.
 
-`UseCase/AdmitHeads/AdmitHeads` takes a project and one changed `OpenChange`, reads the state of its head, refuses an answer for another head (`ForgeReadFailed`), judges only the runs that started after `ReviewLaneQueue::freshCiAfter()` when the lane requested CI again for exactly that head ([Lanes](lanes.md#holding-red-heads-for-an-open-blocker); a failed database read throws), logs one info line (`project`, `change`, `head`, `admission`; this is where red CI is recorded) and returns its `HeadDecision` (the caller orders the decisions of a tick with `order()`).
+`UseCase/AdmitHeads/AdmitHeads` takes a project and one changed `OpenChange`, reads the state of its head, refuses an answer for another head (`ForgeReadFailed`), logs one info line (`project`, `change`, `head`, `admission`; this is where red CI is recorded) and returns its `HeadDecision` (the caller orders the decisions of a tick with `order()`).
 
 It turns a `CiCancelled` admission into `Pending` when `ChangeHeads::isHeadOf()`, read after the CI, no longer names that head ([Merge](../design/05-architecture/08-merge.md#waiting-for-ci)).
 
