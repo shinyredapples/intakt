@@ -1568,6 +1568,12 @@ An escaped backtick (`` \` ``) or a backtick without its closing run does not co
 
 Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
+### References to other projects in pull request text
+
+The workflow `.github/workflows/pull-request-text.yml` applies the same rule to a pull request's title and description, and runs again when you edit either. Each finding names `title` or `description`, the line and the repository and number or hash.
+
+Fix it as for a commit: put the reference in backticks, or add `<!-- upstream-link: <reason> -->` on its line where a real link absolutely makes sense. An entry GitHub already put on the other project's timeline stays. Pull requests from forks and from Dependabot are not checked.
+
 ## Running a probe against an install
 
 `php bin/probe tests/Probe/NAME.php` boots the same scratch instance and runs one small PHPUnit test (a name ending in `Test.php`) or PHP script against it, with the network cut, so anything that reaches for the network fails. The script or test finds the instance's address in the environment variable `INTAKT_INSTANCE_URL`. Its output is printed, followed by a line `exit code: N`, and the command exits with that code. A probe still running after 60 seconds is stopped with exit code 124. The instance, its files and anything the probe started are removed afterwards. It needs Linux with `unshare` and `ip`, which cut the network for the run.

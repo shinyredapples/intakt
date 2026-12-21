@@ -1,0 +1,28 @@
+name: pull-request-text
+# A pull request's title and description must not link another project: the same rule as the commit messages. It runs
+# again when either is edited. Never pull_request_target: the job runs the pull request's code with a read-only token.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+permissions:
+  contents: read
+jobs:
+  text:
+    # Not Dependabot's pull requests: it writes their text, release notes that link the updated project, and rewrites it.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    # GitHub's image pulls from Docker Hub unthrottled; a CI_RUNS_ON runner needs a Docker Hub login this job lacks.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build or restore the CI image
+        uses: $/.github/actions/ci-image
+      # The text comes from the event file, never through an expression, so no shell reads it.
+      - name: Check the title and description
+        run: |
+          docker run --rm --user 1000:1000 --network none \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --volume "$GITHUB_EVENT_PATH:/event.json:ro" \
+            "$CI_IMAGE" php /workspace/.github/ci/pull-request-text.php /event.json
