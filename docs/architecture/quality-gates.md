@@ -12,8 +12,7 @@ Worth knowing:
 - With `--reuse`, a run that stands on an earlier pass prints only the `audit` line, when that gate is selected, and the result line.
 - With `INTAKT_CHECK_FAILURES_ONLY=1`, which a build job sets for its builder, `bin/check` prints only the lines and stderr of the gates that fail, then the result line. A passing gate, a passing `audit` of a `--reuse` run included, still runs and is in the report, but prints no line.
 - The `journeys` gate is not part of a normal run; it runs only with `bin/check --journeys`.
-
-The gates that run the change's code (`tests`, `container`, `routes`, `registration` and `phpstan`, and `journeys` in its own run) start only once every static gate has ended.
+- The gates that run the change's code (`tests`, `container`, `routes`, `registration` and `phpstan`, and `journeys` in its own run) start only once every static gate has ended.
 - No gate can be weakened inline: the `comments` gate refuses suppression directives such as `@phpstan-ignore*`.
 - Before any gate runs, `bin/check` looks up the tools the selected gates need and names the missing ones.
 

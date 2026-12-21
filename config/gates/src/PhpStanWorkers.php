@@ -19,7 +19,7 @@ final readonly class PhpStanWorkers
             return null;
         }
 
-        if (1 !== preg_match('/^[1-9]\d{0,3}$/', $value)) {
+        if (1 !== preg_match('/\A[1-9]\d{0,3}\z/', $value)) {
             throw new ScopeFailure(self::VARIABLE.' names no number of PHPStan analysis workers: expected a positive whole number from 1 to '.self::MOST);
         }
 
