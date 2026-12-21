@@ -39,7 +39,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -154,7 +154,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
+                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, with --cleanup-synthetic=<pid>,... those pids are never signaled for real (each signal is recorded and SIGKILL removes the pid's folder), and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -187,7 +187,37 @@ if (array_key_exists('deploy', $options)) {
                 $refused = array_key_exists('cleanup-kill-refused', $options);
                 $refusedMember = is_string($options['cleanup-member-refused'] ?? null) ? (int) $options['cleanup-member-refused'] : null;
                 $signalableMember = is_string($options['cleanup-member-signalable'] ?? null) ? (int) $options['cleanup-member-signalable'] : null;
-                $signal = static function (int $target, int $signal) use ($clock, &$kills, $refused, $refusedMember, $signalableMember): int {
+                $synthetic = is_string($options['cleanup-synthetic'] ?? null) ? array_map(intval(...), explode(',', $options['cleanup-synthetic'])) : [];
+                $sent = [];
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, $refused, $refusedMember, $signalableMember, $synthetic, $table): int {
+                    // A change the stand-in prepared for this signal to this target enters the table before the signal goes out.
+                    $change = $table.'/.on-'.($target < 0 ? 'group' : $target).'-'.$signal;
+                    if (is_dir($change)) {
+                        foreach (array_diff((array) scandir($change), ['.', '..']) as $pid) {
+                            new Filesystem()->mkdir($table.'/'.$pid);
+                            new Filesystem()->rename($change.'/'.$pid.'/stat', $table.'/'.$pid.'/stat', true);
+                        }
+
+                        new Filesystem()->remove($change);
+                    }
+
+                    // A synthetic process is never signaled for real: the signal is recorded, and SIGKILL ends it.
+                    if (in_array($target, $synthetic, true)) {
+                        if (0 !== $signal) {
+                            $sent[] = $target.':'.$signal;
+                        }
+
+                        if (9 === $signal) {
+                            new Filesystem()->remove($table.'/'.$target);
+                        }
+
+                        return 0;
+                    }
+
+                    if ($target === $signalableMember && 0 !== $signal) {
+                        $sent[] = $target.':'.$signal;
+                    }
+
                     if ($target === $refusedMember) {
                         return 1;
                     }
@@ -230,6 +260,8 @@ if (array_key_exists('deploy', $options)) {
                 });
                 echo 'cleanup clock moved ', $clock->now()->getTimestamp() - $started->getTimestamp(), " seconds\n";
                 echo 'most group kills at one clock time ', max([0, ...array_count_values($kills)]), "\n";
+                echo 'group kills ', count($kills), "\n";
+                echo 'signals to synthetic processes [', implode(' ', $sent), "]\n";
                 echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";
 
                 return;

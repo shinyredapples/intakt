@@ -19,6 +19,32 @@ final class DeployProcessStatusTest extends TestCase
         self::assertSame(77, $status?->group);
     }
 
+    public function testTheSessionAndTheStartTimeAreReadPastACommandNameWithSpacesAndParentheses(): void
+    {
+        $status = DeployProcessStatus::ofStatLine($this->statLine('a ) (b', 'S', 1));
+
+        self::assertSame([78, 4711], [$status?->session, $status?->start]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function linesWithoutAStartTime(): iterable
+    {
+        yield 'a line that ends at the thread count' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1\n"];
+        yield 'a line that ends before the start time' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0\n"];
+        yield 'a start time that is no number' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 soon 0\n"];
+    }
+
+    #[DataProvider('linesWithoutAStartTime')]
+    public function testALineWithoutAReadableStartTimeGivesNoStartTime(string $line): void
+    {
+        $status = DeployProcessStatus::ofStatLine($line);
+
+        self::assertSame([77, 78], [$status?->group, $status?->session]);
+        self::assertNull($status->start);
+    }
+
     /**
      * @return iterable<string, array{string, int}>
      */
@@ -53,7 +79,7 @@ final class DeployProcessStatusTest extends TestCase
 
     public function testTheLastFieldOfALineIsReadAsTheThreadCount(): void
     {
-        $line = substr($this->statLine('php', 'Z', 2), 0, -strlen(" 0\n"));
+        $line = substr($this->statLine('php', 'Z', 2), 0, -strlen(" 0 4711 0\n"));
 
         self::assertFalse(DeployProcessStatus::ofStatLine($line)?->isZombie());
     }
@@ -70,6 +96,6 @@ final class DeployProcessStatusTest extends TestCase
 
     private function statLine(string $command, string $state, int $threads): string
     {
-        return sprintf("4242 (%s) %s 1 77 77 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0\n", $command, $state, $threads);
+        return sprintf("4242 (%s) %s 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 4711 0\n", $command, $state, $threads);
     }
 }

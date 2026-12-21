@@ -7,8 +7,11 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessScan;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessStatus;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
+use Intakt\Core\Budget\UseCase\Drain\DeploySessionScan;
+use Intakt\Core\Budget\UseCase\Drain\DeploySessionStop;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -20,6 +23,9 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployProcesses::class)]
 #[CoversClass(DeployGroupCleanup::class)]
 #[CoversClass(DeployProcessStatus::class)]
+#[CoversClass(DeployProcessScan::class)]
+#[CoversClass(DeploySessionScan::class)]
+#[CoversClass(DeploySessionStop::class)]
 #[CoversClass(DeployRun::class)]
 #[CoversClass(DeployEnd::class)]
 final class DeployProcessesOnTheInstallTest extends TestCase
@@ -94,7 +100,109 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n", 'The child should have received SIGTERM once before it was killed.');
     }
 
-    // The parent holds the member unreaped outside the group until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
+    // The child reports its new group and unchanged session before the leader exits, and records SIGTERM and keeps running, so a cleanup that only waits for it ends not cleaned up and one that never sends it SIGTERM leaves no record.
+    public function testAChildThatLeftTheGroupButNotTheSessionGetsSigtermAndIsKilledBeforeTheResult(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-the-group', $this->directory.'/sigterm']);
+        $seen = $this->matched('/^child (\d+) group (\d+) session (\d+)$/m', $deploy);
+        [$end, $group] = $this->deployed($deploy);
+
+        self::assertNotSame($group, (int) $seen[2], 'The child should have left the group.');
+        self::assertSame($group, (int) $seen[3], 'The child should have stayed in the session.');
+        self::assertSame(DeployEnd::Succeeded->value, $end);
+        self::assertFalse($this->isLive((int) $seen[1]), 'The child should be gone when the result is returned.');
+        self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n");
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function outsidersThatMayRun(): iterable
+    {
+        yield 'a live process' => ['outsider'];
+        yield 'state Z with two threads' => ['outsider-zombie-with-two-threads'];
+        yield 'state X with two threads' => ['outsider-dead-with-two-threads'];
+    }
+
+    // A synthetic process of the session outside the group that only SIGKILL ends: a cleanup that ignores it, or takes a Z or X whose main thread exited while a second thread runs for gone, ends succeeded without a signal.
+    #[DataProvider('outsidersThatMayRun')]
+    public function testAProcessOfTheSessionOutsideTheGroupGetsSigtermThenSigkillAfterTheGrace(string $outsiders): void
+    {
+        $deploy = $this->fakeTable($outsiders, '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('1', $this->clockMoved($deploy), 'SIGKILL should follow the grace of one second.');
+    }
+
+    public function testAZombieOfTheSessionOutsideTheGroupCountsAsGoneWithoutASignal(): void
+    {
+        $deploy = $this->fakeTable('outsider-zombie', '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('0', $this->clockMoved($deploy));
+    }
+
+    // Without its start time the process cannot be told apart from a later one with its pid, so it gets no signal and the cleanup cannot show it gone.
+    public function testAProcessOutsideTheGroupWithoutAStartTimeIsNeverSignaledAndEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->fakeTable('outsider-without-a-start-time', '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('10', $this->clockMoved($deploy));
+    }
+
+    // The SIGTERM to 4241 hands pid 4242 to a process of another session after the scan found 4242 in the deploy's session, so a cleanup that signals what the scan found without reading the status again reaches the new process.
+    public function testAPidTakenByAnotherProcessBeforeItsSigtermGetsNoSignal(): void
+    {
+        $deploy = $this->fakeTable('outsiders-replaced-at-the-sigterm', '--cleanup-synthetic=4241,4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4241:15 4241:9', $this->signalsTo($deploy));
+    }
+
+    // The same with the SIGKILL to 4241, in the round in which 4242's grace has passed too.
+    public function testAPidTakenByAnotherProcessBeforeItsSigkillGetsNoSigkill(): void
+    {
+        $deploy = $this->fakeTable('outsiders-replaced-at-the-sigkill', '--cleanup-synthetic=4241,4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4241:15 4242:15 4241:9', $this->signalsTo($deploy));
+    }
+
+    // The process appears with the group SIGKILL that comes right before the confirming scan, so a cleanup that only checks that scan for group members ends succeeded at once.
+    public function testAProcessTheConfirmingScanFindsOutsideTheGroupIsKilledAfterTheGrace(): void
+    {
+        $deploy = $this->fakeTable('outsider-at-the-group-kill', '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('1', $this->clockMoved($deploy));
+    }
+
+    // The deploy's group is empty, so its first SIGKILL finds no process (ESRCH), while the process outside it keeps the cleanup going for a second of rounds.
+    public function testAGroupWhoseSigkillFoundNoProcessGetsNoFurtherSignal(): void
+    {
+        $deploy = $this->fakeTable('outsider', '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('1', $this->matched('/^group kills (\d+)$/m', $deploy)[1], 'Only the first SIGKILL should go to the group.');
+    }
+
+    // The process takes every signal and stays until the mock clock reaches the deadline, so the first scan that finds it gone comes after it.
+    public function testAProcessOutsideTheGroupFirstGoneAtTheDeadlineEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->fakeTable('outsider', '--cleanup-member-signalable=4242', '--cleanup-gone-at-the-deadline');
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertStringStartsWith('4242:15 4242:9 4242:9', $this->signalsTo($deploy));
+        self::assertSame('10', $this->clockMoved($deploy));
+    }
+
+    // The parent holds the member unreaped in a session of its own until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
     public function testAGroupWhoseOnlyMemberIsAZombieCountsAsGone(): void
     {
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-zombie']);
@@ -107,7 +215,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
         self::assertSame(DeployEnd::Succeeded->value, $end);
         self::assertSame('Z', $this->stateOf($zombie), 'The member should still be a zombie when the result is returned.');
-        self::assertNotSame($group, posix_getpgid($holder), 'The parent should be outside the group.');
+        self::assertNotSame($group, posix_getsid($holder), 'The parent should be outside the session.');
         self::assertTrue($this->isLive($holder));
         self::assertFalse($this->isLive($zombie));
     }
@@ -297,6 +405,24 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         }
 
         new Filesystem()->remove($this->directory);
+    }
+
+    private function fakeTable(string $members, string ...$ownerArguments): Process
+    {
+        return $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', $members],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', ...array_values($ownerArguments)],
+        );
+    }
+
+    private function signalsTo(Process $deploy): string
+    {
+        return $this->matched('/^signals to synthetic processes \[(.*)\]$/m', $deploy)[1];
+    }
+
+    private function clockMoved(Process $deploy): string
+    {
+        return $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1];
     }
 
     private function pidAfter(string $word, Process $deploy): int

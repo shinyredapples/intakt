@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Budget\UseCase\Drain;
+
+use Closure;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+// Reads the process table for one deploy session. Its id is the group's id, because setsid made the launcher lead both, and a process can change its group only within its session.
+#[Exclude]
+final readonly class DeployProcessScan
+{
+    private const int ESRCH = 3;
+
+    /**
+     * @param Closure(int, int): int $signal
+     */
+    public function __construct(
+        private string $processTable,
+        private Closure $signal,
+    ) {
+    }
+
+    // A process table that cannot be listed shows nothing to be gone, so the group stays present until the deadline.
+    public function of(int $session): DeploySessionScan
+    {
+        $entries = @scandir($this->processTable);
+
+        if (false === $entries) {
+            return new DeploySessionScan(groupMayBeAlive: true);
+        }
+
+        $scan = new DeploySessionScan();
+        foreach (array_filter($entries, ctype_digit(...)) as $entry) {
+            $scan = $this->withTheFindingOf((int) $entry, $session, $scan);
+        }
+
+        return $scan;
+    }
+
+    // The status is read again right before the signal, so a pid another process took since the scan gets none; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
+    public function signalTheSame(int $pid, int $start, int $signal): void
+    {
+        $status = $this->statusOf($pid);
+
+        if ($status instanceof DeployProcessStatus && $start === $status->start && !$status->isZombie()) {
+            ($this->signal)($pid, $signal);
+        }
+    }
+
+    // kill(2) fails with ESRCH only when no such process is left, so nothing could have escaped the signal.
+    public function mayBeSignaled(int $error): bool
+    {
+        return in_array($error, [0, self::ESRCH], true);
+    }
+
+    private function withTheFindingOf(int $pid, int $session, DeploySessionScan $scan): DeploySessionScan
+    {
+        $status = $this->statusOf($pid);
+
+        // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed process to be gone.
+        if (!$status instanceof DeployProcessStatus) {
+            return is_dir($this->processTable.'/'.$pid) || self::ESRCH !== ($this->signal)($pid, 0) ? $scan->withAMemberOrAnUnknown() : $scan;
+        }
+
+        if ($status->session !== $session) {
+            return $scan;
+        }
+
+        // A zombie a kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.
+        if ($status->isZombie()) {
+            return $this->mayBeSignaled(($this->signal)($pid, 0)) ? $scan : $scan->withAMemberOrAnUnknown();
+        }
+
+        // Without a start time a process outside the group cannot be told apart from a later one with its pid, so it is never signaled and keeps the scan going.
+        if ($status->group === $session || null === $status->start) {
+            return $scan->withAMemberOrAnUnknown();
+        }
+
+        return $scan->withAnOutsider($pid, $status->start);
+    }
+
+    private function statusOf(int $pid): ?DeployProcessStatus
+    {
+        $path = $this->processTable.'/'.$pid.'/stat';
+        $stat = is_file($path) ? @file_get_contents($path) : false;
+
+        return false === $stat ? null : DeployProcessStatus::ofStatLine($stat);
+    }
+}
