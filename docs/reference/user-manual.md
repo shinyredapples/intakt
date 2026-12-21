@@ -891,9 +891,11 @@ At most 3 calls run at the same time for one provider account (`intakt.vendor_ac
 
 A message that Messenger gives up on, once its tries are used up (it lands in the `failed` queue, shown by `php bin/console messenger:failed:show`), makes its reviewer blocked in the same step, before the message is parked, which counts as finished, so the round still completes.
 
-A reviewer that answered while another writer held the database (SQLite answers such a store with a lock timeout) stays running, and its message goes back to the queue with the answer. After 1 second, then 2 seconds (the `async` transport's `retry_strategy`), that answer is stored again without a new model call. Earlier waits of the message (a held or rate-limited reviewer) do not use up these tries. While one is pending, the round keeps collecting and publishes no `error`.
+A reviewer that finished while another writer held the database (SQLite answers such a store with a lock timeout) stays running, and its message goes back to the queue with its result: the verdict, or the failure or block with its reason. After 1 second, then 2 seconds (the `async` transport's `retry_strategy`), that result is stored again without a new model call.
 
-When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's verdict was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
+Earlier waits of the message (a held or rate-limited reviewer) do not use up these tries. While one is pending, the round keeps collecting and publishes no `error`. Once stored, a failure or block counts as it would have without the lock.
+
+When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's result was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 
@@ -1297,7 +1299,9 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files.
 
-Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config. The replacement check below still refuses a route it serves, and such a route gets the replacement message only when no other rule already refused it.
+Command checks judge only classes in the `Intakt\` namespace. Controller verification judges those and every class with a parent class there, so a subclass of your controller outside `Intakt\` is checked like the controller. Neither refuses a vendor class set up in config. The replacement check below still refuses a route it serves, and such a route gets the replacement message only when no other rule already refused it.
+
+Routes that only another environment registers (`when@dev`) are not checked, since the gate boots `prod` alone. A factory that returns a subclass of your controller fails even when the routed method comes from the parent's `#[Route]`: register the subclass itself with `#[Route]`.
 
 A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
@@ -1829,11 +1833,15 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
 - a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
 
-  A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt when it is judged, and every pass over an open pull request queues one retry once that time has come.
+  A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt from the moment it opens, and every pass over an open pull request queues one retry once that time has come.
 
   The pauses are 5 minutes after the judging, then 15, 45 and 60 minutes, and hourly from then on, each counted from the moment the previous attempt was queued (not from when it failed, so a worker that picks an attempt up late leaves less of the pause before the next one). A retry reuses the round's own comment and writes only the status that is missing, so no second comment appears.
 
-  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass. A round whose review failed before it was judged is not covered here.
+  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass.
+
+  A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good, or one still waiting in the queue, is not queued again, and a round of an older head, or an older round of the same head, is left alone.
+
+  A reviewer is not asked again while its message still waits in the queue (for example behind a paused or full review start), while a worker holds it, or while it waits for the network.
 
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 
@@ -2672,7 +2680,9 @@ Both builds are told, before the task, to aim for a change of at most 120000 cha
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
-Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff).
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
+
+Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
 
 It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
@@ -3593,7 +3603,9 @@ Before the landing step hands a head off, it reads main, CI on exactly that head
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
 
-Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head. The step still merges nothing.
+A head that passes has main merged into its branch, in the project's mirror only. It is handed off only when it already holds main. A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), a head that would need the merged commit pushed (`merge_needs_publication`) and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. Pushing the merged head and moving main come later.
+
+Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.

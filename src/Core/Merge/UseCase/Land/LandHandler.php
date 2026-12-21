@@ -6,6 +6,8 @@ namespace Intakt\Core\Merge\UseCase\Land;
 
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
@@ -15,9 +17,11 @@ use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Symfony\Component\Clock\ClockInterface;
 
-// Re-reads and records the hand-off only, because parts 3 and 4 of #344 add the main merge and the fast-forward.
+// Re-reads, merges main into the branch and records the hand-off, because part 4 of #5315 adds the publication of that merge and the fast-forward.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {
@@ -28,6 +32,7 @@ final readonly class LandHandler
         private ClockInterface $clock,
         private StartGuard $guard,
         private LandingReadiness $readiness,
+        private LandingBranches $branches,
     ) {
     }
 
@@ -45,7 +50,7 @@ final readonly class LandHandler
     // The forge reads run outside the transaction, so a slow forge never holds the project's row lock; the turn check at the end keeps a stale job off a newer turn.
     private function land(Land $land): void
     {
-        if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
+        if (!$this->holdsTheTurn($land)) {
             return;
         }
 
@@ -56,8 +61,19 @@ final readonly class LandHandler
             return;
         }
 
-        $refusal = $this->readAgain($land, $readyAt);
+        $merge = $this->readAgain($land, $readyAt);
+        // The reads are slow, so a job whose turn ended meanwhile leaves the branch to the next holder.
+        if (!$this->holdsTheTurn($land)) {
+            return;
+        }
+
+        $refusal = $merge instanceof BranchMerge ? $this->refusalOfTheMainMerge($merge) : $merge;
         $this->slots->inTurnOf($land->project, fn () => $this->recordTheOutcomeAndGiveTheSlotBack($land, $refusal));
+    }
+
+    private function holdsTheTurn(Land $land): bool
+    {
+        return $this->slots->holderOf($land->project)?->turn === $land->turn;
     }
 
     // Before the job counts as started, so the timed check never takes a held job for a dead one.
@@ -70,15 +86,31 @@ final readonly class LandHandler
     }
 
     // A rate limit says nothing about the head, so the head keeps the slot and the job waits for the reset instead of being refused.
-    private function readAgain(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
+    private function readAgain(Land $land, DateTimeImmutable $readyAt): BranchMerge|LandingRefusal
     {
         try {
-            return $this->readiness->refusalOf($land, $readyAt);
+            return $this->readiness->mergeOf($land, $readyAt);
         } catch (ForgeRateLimited $limit) {
             $this->slots->markJobWaiting($land->project, $land->turn);
 
             throw LandingHeld::untilReset($limit, $land->project, $this->clock->now());
         }
+    }
+
+    // Only a head that already holds main is handed off, because publishing a merged head, CI on it and the fast-forward come with part 4 of #5315; no registry list is configured yet, so every conflict is refused.
+    private function refusalOfTheMainMerge(BranchMerge $merge): ?LandingRefusal
+    {
+        try {
+            $prepared = $this->branches->prepareMerge($merge);
+        } catch (ForgeWriteFailed) {
+            return LandingRefusal::MergeNotPrepared;
+        }
+
+        return match (true) {
+            $prepared instanceof MainConflicts => LandingRefusal::MainConflicts,
+            $prepared->isNeeded() => LandingRefusal::MergeNeedsPublication,
+            default => null,
+        };
     }
 
     // Commit the record and release together so a retry after a crash cannot record the outcome twice.
