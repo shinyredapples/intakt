@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Infrastructure\LedgerMainChecks;
+use Intakt\Core\Dashboard\Infrastructure\MeasuredCheckFields;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -16,6 +17,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(LedgerMainChecks::class)]
+#[CoversClass(MeasuredCheckFields::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(RecordedEvent::class)]
 final class LedgerMainChecksTest extends TestCase

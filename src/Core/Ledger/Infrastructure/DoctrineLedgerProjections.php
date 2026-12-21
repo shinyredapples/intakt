@@ -14,10 +14,7 @@ use Intakt\Core\Ledger\Contract\LedgerProjection;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Domain\ProjectionPosition;
-use PDO;
-use PDOException;
-use SQLite3;
-use SQLite3Exception;
+use Intakt\Core\Platform\Contract\RefusedCommit;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
@@ -54,7 +51,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
                 }
             });
         } catch (Exception $refused) {
-            $this->rollBackWhatTheRefusedCommitLeftOpen($outer);
+            RefusedCommit::rollBackWhatItLeftOpen($this->connection, $outer);
 
             throw $refused;
         }
@@ -237,28 +234,6 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $subject = $row['subject'];
 
         return [(int) $position, new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt)];
-    }
-
-    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the write lock for every later request on the connection, as in BuildSlots. It runs after any failed catch-up without an outer transaction, because a refused commit cannot be told from another failure. A failing rollback is not reported, so the caller gets the refused commit.
-    private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
-    {
-        if (0 !== $outer) {
-            return;
-        }
-
-        $native = $this->connection->getNativeConnection();
-        try {
-            if ($native instanceof PDO && $native->inTransaction()) {
-                $native->rollBack();
-            }
-
-            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after every failed catch-up without an outer transaction.
-            if ($native instanceof SQLite3) {
-                $native->exec('ROLLBACK');
-            }
-        } catch (PDOException|SQLite3Exception) {
-            return;
-        }
     }
 
     private function numberOf(mixed $value): int
