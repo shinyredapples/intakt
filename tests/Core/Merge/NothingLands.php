@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge;
 
 use Closure;
+use Doctrine\DBAL\Exception;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
@@ -22,9 +25,14 @@ final class NothingLands implements LandingQueue
         return false;
     }
 
-    public function receivePush(string $project, ChangeId $change, CommitId $pushed, Closure $review): bool
+    // As landing reports it, so the lane under test sees the same failure.
+    public function receivePush(PushedCommit $pushed, Closure $review): bool
     {
-        $review();
+        try {
+            $review();
+        } catch (Exception $failure) {
+            throw LandingNotChanged::of($pushed->project, $failure);
+        }
 
         return false;
     }

@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
@@ -55,6 +56,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(ChangeHead::class)]
 #[UsesClass(LandingRelease::class)]
+#[UsesClass(PushedCommit::class)]
 final class QueuePushedHeadTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
@@ -88,7 +90,7 @@ final class QueuePushedHeadTest extends KernelTestCase
     public function testAPushedHeadTakesItsChangeOutOfTheLandingQueueAsNoLongerReady(): void
     {
         $landing = $this->createMock(LandingQueue::class);
-        $landing->expects($this->once())->method('receivePush')->with('alpha', new ChangeId('7'), new CommitId(self::NEXT), self::isInstanceOf(Closure::class))->willReturnCallback(static function (string $project, ChangeId $change, CommitId $pushed, Closure $review): bool {
+        $landing->expects($this->once())->method('receivePush')->with(new PushedCommit('alpha', new ChangeId('7'), new CommitId(self::NEXT)), self::isInstanceOf(Closure::class))->willReturnCallback(static function (PushedCommit $pushed, Closure $review): bool {
             $review();
 
             return true;
@@ -378,10 +380,10 @@ final class QueuePushedHeadTest extends KernelTestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('error')->with(
             'Could not queue a pushed head in the review lane.',
-            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof TableNotFoundException),
+            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof LandingNotChanged && $context['exception']->getPrevious() instanceof TableNotFoundException),
         );
 
-        $this->expectException(TableNotFoundException::class);
+        $this->expectException(LandingNotChanged::class);
 
         new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger, new NothingLands())->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }

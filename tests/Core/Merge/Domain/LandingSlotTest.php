@@ -16,51 +16,37 @@ final class LandingSlotTest extends TestCase
     private const string MERGED = '4444444444444444444444444444444444444444';
 
     /**
-     * @return iterable<string, array{string, ?string, int, bool}>
+     * @return iterable<string, array{string, ?string, bool}>
      */
     public static function candidates(): iterable
     {
-        yield 'the merge of this turn' => ['7', self::MERGED, 2, true];
-        yield 'the approved head itself' => ['7', self::HEAD, 2, false];
-        yield 'the merge named for another change' => ['8', self::MERGED, 2, false];
-        yield 'no listed commit' => ['7', null, 2, false];
-        yield 'the merge of an earlier turn' => ['7', self::MERGED, 1, false];
+        yield 'the merge of this turn' => ['7', self::MERGED, true];
+        yield 'the approved head itself' => ['7', self::HEAD, false];
+        yield 'the merge named for another change' => ['8', self::MERGED, false];
+        yield 'no listed commit' => ['7', null, false];
     }
 
     #[DataProvider('candidates')]
-    public function testOnlyTheExactMergeTheHoldersCurrentTurnRecordedIsItsPreparedMerge(string $change, ?string $commit, int $mergedTurn, bool $prepared): void
+    public function testOnlyTheExactMergeTheHoldersCurrentTurnRecordedIsItsPreparedMerge(string $change, ?string $commit, bool $prepared): void
     {
-        $slot = new LandingSlot(
-            'alpha',
-            '7',
-            self::HEAD,
-            turn: 2,
-            merged: self::MERGED,
-            mergedTurn: $mergedTurn,
-        );
-
-        self::assertSame($prepared, $slot->isPreparedMerge($change, $commit));
+        self::assertSame($prepared, $this->slotWithMergeOfTurn(2)->isPreparedMerge($change, $commit));
     }
 
-    public function testAMergeOfAnEarlierTurnIsNoMergeOfThisTurn(): void
+    public function testTheMergeOfAnEarlierTurnIsNeitherThisTurnsMergeNorItsPreparedMerge(): void
     {
-        self::assertSame([null, self::MERGED], [
-            new LandingSlot(
-                'alpha',
-                '7',
-                self::HEAD,
-                turn: 2,
-                merged: self::MERGED,
-                mergedTurn: 1,
-            )->mergeOfThisTurn(),
-            new LandingSlot(
-                'alpha',
-                '7',
-                self::HEAD,
-                turn: 2,
-                merged: self::MERGED,
-                mergedTurn: 2,
-            )->mergeOfThisTurn(),
-        ]);
+        $slot = $this->slotWithMergeOfTurn(1);
+
+        self::assertSame([null, false], [$slot->mergeOfThisTurn(), $slot->isPreparedMerge('7', self::MERGED)]);
+    }
+
+    public function testTheMergeOfThisTurnIsReadBack(): void
+    {
+        self::assertSame(self::MERGED, $this->slotWithMergeOfTurn(2)->mergeOfThisTurn());
+    }
+
+    // Turn 2 holds the slot, so a merge of turn 1 is one an older release left behind.
+    private function slotWithMergeOfTurn(int $mergedTurn): LandingSlot
+    {
+        return new LandingSlot('alpha', '7', self::HEAD, turn: 2, merged: self::MERGED, mergedTurn: $mergedTurn);
     }
 }

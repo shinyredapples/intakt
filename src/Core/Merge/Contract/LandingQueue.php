@@ -27,9 +27,9 @@ interface LandingQueue
     /**
      * @param Closure(): void $review
      *
-     * @throws LandingNotChanged
+     * @throws LandingNotChanged also when $review fails, so nothing is released for a push the review lane did not take
      */
-    public function receivePush(string $project, ChangeId $change, CommitId $pushed, Closure $review): bool;
+    public function receivePush(PushedCommit $pushed, Closure $review): bool;
 
     // For a listing: a change not listed, or listed at another head, stops being ready, so a closed or replaced head never holds or takes the slot. Returns the listed heads that are the holder's prepared merge, decided under the same lock, so the caller does not review them as new heads.
     /**

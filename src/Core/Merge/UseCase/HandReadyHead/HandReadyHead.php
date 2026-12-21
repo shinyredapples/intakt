@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
@@ -51,17 +52,19 @@ final readonly class HandReadyHead implements LandingQueue
         return $this->inTurnOf($project, fn (): bool => $this->turns->release(new ChangeHead($project, $change->value), $why));
     }
 
-    public function receivePush(string $project, ChangeId $change, CommitId $pushed, Closure $review): bool
+    public function receivePush(PushedCommit $pushed, Closure $review): bool
     {
-        return $this->inTurnOf($project, function () use ($project, $change, $pushed, $review): bool {
-            if ($this->isPreparedMerge($project, $change->value, $pushed->hash)) {
+        [$project, $change, $head] = [$pushed->project, $pushed->change->value, $pushed->head->hash];
+
+        return $this->inTurnOf($project, function () use ($project, $change, $head, $review): bool {
+            if ($this->isPreparedMerge($project, $change, $head)) {
                 return false;
             }
 
             $review();
-            $queued = $this->slots->queuedHeadOf($project, $change->value);
+            $queued = $this->slots->queuedHeadOf($project, $change);
 
-            return null !== $queued && $queued !== $pushed->hash && $this->turns->release(new ChangeHead($project, $change->value, $queued), LandingRelease::NoLongerReady);
+            return null !== $queued && $queued !== $head && $this->turns->release(new ChangeHead($project, $change, $queued), LandingRelease::NoLongerReady);
         });
     }
 

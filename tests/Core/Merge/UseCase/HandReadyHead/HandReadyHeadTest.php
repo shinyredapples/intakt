@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
@@ -46,6 +47,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LandingRelease::class)]
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(PreparedMerge::class)]
+#[UsesClass(PushedCommit::class)]
 final class HandReadyHeadTest extends KernelTestCase
 {
     private const string MERGED = '4444444444444444444444444444444444444444';
@@ -196,7 +198,7 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
-        $released = $this->rig->queue()->receivePush('alpha', new ChangeId($change), new CommitId($pushed), static function (): void {});
+        $released = $this->rig->queue()->receivePush(new PushedCommit('alpha', new ChangeId($change), new CommitId($pushed)), static function (): void {});
 
         self::assertSame($after, [$released, $this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
     }
@@ -224,7 +226,7 @@ final class HandReadyHeadTest extends KernelTestCase
     {
         $readyAt = $this->prepareTheMergeOfSeven();
 
-        $released = $this->rig->queue()->receivePush('alpha', new ChangeId('7'), new CommitId(self::MERGED), static fn (): never => self::fail('The prepared merge is no new head to review.'));
+        $released = $this->rig->queue()->receivePush(new PushedCommit('alpha', new ChangeId('7'), new CommitId(self::MERGED)), static fn (): never => self::fail('The prepared merge is no new head to review.'));
 
         self::assertSame([false, 1, LandingRig::FIRST, ['8']], [$released, $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->queuedHeadOf('alpha', '7'), $this->rig->waitingIn('alpha')]);
         self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST));
@@ -341,7 +343,7 @@ final class HandReadyHeadTest extends KernelTestCase
     private function reviews(string $change, string $pushed): bool
     {
         $reviewed = false;
-        $this->rig->queue()->receivePush('alpha', new ChangeId($change), new CommitId($pushed), static function () use (&$reviewed): void {
+        $this->rig->queue()->receivePush(new PushedCommit('alpha', new ChangeId($change), new CommitId($pushed)), static function () use (&$reviewed): void {
             $reviewed = true;
         });
 

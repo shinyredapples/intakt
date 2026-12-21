@@ -51,15 +51,11 @@ final class LandingSlotMergedMigrationTest extends TestCase
         $connection->executeStatement("UPDATE landing_slot SET change_id = NULL, head = NULL WHERE project = 'alpha' AND change_id = 7");
         $connection->executeStatement("UPDATE landing_slot SET change_id = 7, head = 'abc123', turn = turn + 1 WHERE project = 'alpha' AND change_id IS NULL");
 
-        $row = $connection->fetchAssociative('SELECT turn, merged, merged_turn FROM landing_slot') ?: self::fail('The slot is stored.');
-        $slot = new LandingSlot(
-            'alpha',
-            '7',
-            'abc123',
-            turn: (int) $row['turn'],
-            merged: (string) $row['merged'],
-            mergedTurn: (int) $row['merged_turn'],
-        );
+        [$turn, $merged, $mergedTurn] = $connection->fetchNumeric('SELECT turn, merged, merged_turn FROM landing_slot') ?: [null, null, null];
+        self::assertIsInt($turn);
+        self::assertIsString($merged);
+        self::assertIsInt($mergedTurn);
+        $slot = new LandingSlot('alpha', '7', 'abc123', turn: $turn, merged: $merged, mergedTurn: $mergedTurn);
 
         self::assertSame([4, 'fed987', null, false], [$slot->turn, $slot->merged, $slot->mergeOfThisTurn(), $slot->isPreparedMerge('7', 'fed987')]);
     }

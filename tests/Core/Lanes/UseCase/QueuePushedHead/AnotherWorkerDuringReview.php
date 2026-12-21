@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead;
 use Closure;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
@@ -32,9 +33,9 @@ final readonly class AnotherWorkerDuringReview implements LandingQueue
         return $this->landing->release($project, $change, $why);
     }
 
-    public function receivePush(string $project, ChangeId $change, CommitId $pushed, Closure $review): bool
+    public function receivePush(PushedCommit $pushed, Closure $review): bool
     {
-        return $this->landing->receivePush($project, $change, $pushed, function () use ($review): void {
+        return $this->landing->receivePush($pushed, function () use ($review): void {
             ($this->step)();
             $review();
         });

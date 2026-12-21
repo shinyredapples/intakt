@@ -43,7 +43,7 @@ final readonly class LandingSlot
         return $this->mergedTurn === $this->turn ? $this->merged : null;
     }
 
-    // The one rule for recognizing the prepared merge: the holding change and the exact commit of this turn, never its parents, branch or tree.
+    // Exact commit only, because another merge with the same parents was never part of the approved head's turn and must be reviewed as a new head.
     public function isPreparedMerge(string $change, ?string $commit): bool
     {
         return null !== $commit && $this->change === $change && $this->mergeOfThisTurn() === $commit;

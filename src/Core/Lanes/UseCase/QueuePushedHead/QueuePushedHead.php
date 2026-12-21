@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -35,8 +36,8 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
     public function queue(string $project, ChangeId $change, CommitId $head): void
     {
         try {
-            $this->landing->receivePush($project, $change, $head, fn () => $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now()));
-        } catch (Exception|LandingNotChanged $failure) {
+            $this->landing->receivePush(new PushedCommit($project, $change, $head), fn () => $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now()));
+        } catch (LandingNotChanged $failure) {
             $this->logger->error('Could not queue a pushed head in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
 
             throw $failure;
