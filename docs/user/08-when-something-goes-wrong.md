@@ -117,6 +117,12 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
 - **What to do:** for the first, remove the named file from the mirror and run the command again. For the second, fix the named reason (a full disk, say) and run it again.
 
+## A pull request's head does not boot
+
+- **What you see:** no review starts; `php bin/console intakt:lanes:handed-over` lists the head under "Handed back after a failed boot", with its project, change, full commit and the boot's reason.
+- **Why:** that commit failed to start while main started, so it goes back to you instead of to a reviewer. It is not booted again, and Intakt does not look at it again on its own.
+- **What to do:** fix what the reason says and push. The new head replaces the old one and its review starts as usual ([details](../reference/user-manual.md#checking-that-an-install-boots)).
+
 ## Main does not boot: "Operation not permitted"
 
 - **What you see:** the boot gate says main does not boot; its log shows `exec: ... Operation not permitted`.
