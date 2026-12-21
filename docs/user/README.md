@@ -61,9 +61,9 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, boot failed), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, unbootable), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
-`intakt:check:pull-request-text` checks a pull request text before a push: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
+`intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
 A build runs it before its push. A first miss is sent back to the Developer: the build stops with `the pull request text is sent back to the Developer:`, the reason and the missing items, and nothing is pushed. A second miss in a row is handed to the Code reviewers: the head is pushed and they see the gap. Planned: the Developer redoes just the text.
 

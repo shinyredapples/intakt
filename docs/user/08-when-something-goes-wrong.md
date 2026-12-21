@@ -119,8 +119,8 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** no review; `intakt:lanes:handed-over` lists the head and the reason.
-- **Why:** it failed to start while main started. It is not tried again.
+- **What you see:** no review; `intakt:lanes:handed-over` lists the head and reason.
+- **Why:** it failed to start while main started; no retry.
 - **What to do:** fix that and push.
 
 ## Main does not boot: "Operation not permitted"
@@ -164,7 +164,7 @@ With another published port, say 8080, use it in all three places: `http://local
 After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
 - **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it; for a used model call, see below.
+- **Why:** the reason says it.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** once it ends, reload and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
