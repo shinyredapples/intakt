@@ -74,7 +74,7 @@ The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBr
 
 `UseCase\CheckLandingSlots\LandingSchedule` sends `CheckLandingSlots` every minute. The image consumes `scheduler_landing` alongside `scheduler_watcher` and `scheduler_retention`.
 
-`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`). Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
+`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`). Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release and reads the start mark again under the slot lock, so a job that prepared its merge (which clears the mark) after the first read keeps its turn. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
 
 The handler logs a failed release with project, change and head, continues with other projects and retries next minute.
 
@@ -89,7 +89,7 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 ## Tests
 
-Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `LandingTurnsInterleavingTest` forces a competing connection to act before commit.
+Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `CheckLandingSlotsHandlerTest` records the prepared merge between the timed read and the lock. `LandingTurnsInterleavingTest` forces a competing connection to act before commit.
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a clean merge that keeps its turn, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
