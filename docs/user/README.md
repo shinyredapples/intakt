@@ -49,7 +49,7 @@ Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a
 
 ## Which tier a build runs on
 
-When Intakt builds a task, these inputs decide its tier, the first that applies wins:
+These inputs decide a built task's tier; the first that applies wins:
 
 1. A path the build touches matches one of the project's sensitive paths: strong.
 2. An escalation review confirmed a recurring P1 on the change's latest head: strong. A rejected one changes no tier, but starts [one more review](../reference/user-manual.md#a-p1-that-comes-back-on-the-next-head) of that commit with the reasons.
@@ -61,7 +61,7 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, unbootable), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 `intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 

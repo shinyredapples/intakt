@@ -100,9 +100,9 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **What you see:** reviews stall, or Projects shows a red broken count beside **Health**.
 - **Why:** a part of Intakt is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
+  1. Open **Projects**, then **Health**. The broken count on Projects is from the last background check (opening Health does not update it), up to a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
-  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute; with none watched, Health is fresh on each load.
+  3. Fix it as the row says; the row turns back once the part answers. With a project watched, the page refreshes about once a minute; without, Health is fresh on each load.
   4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
@@ -115,7 +115,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 - **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
 - **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
-- **What to do:** for the first, remove the named file from the mirror and run the command again. For the second, fix the named reason (a full disk, say) and run it again.
+- **What to do:** for the first, remove the named file from the mirror; for the second, fix the named reason (a full disk, say). Then run the command again.
 
 ## A pull request's head does not boot
 
@@ -149,7 +149,7 @@ On another device, the server's address shows a page asking you to open the dash
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
 3. Keep that terminal open and open `http://localhost:7781` on the device.
 
-With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
+With another published port, say 8080, use it everywhere: `http://localhost:8080`, `ssh -L 8080:localhost:8080 you@your-server`.
 
 ## The page waits for live updates
 
@@ -163,13 +163,13 @@ With another published port, say 8080, use it in all three places: `http://local
 
 After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
-- **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it.
+- **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another review in the ledger already used a model call of the demo recording." or one below.
+- **Why:** the reason says it. The model call reason: a review in your ledger (another project's, or of another recording you played) already uses a model call id of this recording, so the review list has no run of it.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** once it ends, reload and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
-  - **Another review used a model call, and it was an earlier demo run of another recording:** run `intakt:demo:remove`, then press Play, which recreates the project.
-  - **Another review used a model call, and it is another project's review that must stay:** install a recording made with other model calls. The log names the call.
+  - **The model call was used by an earlier demo run of another recording:** run `intakt:demo:remove`, then press Play, which recreates the project.
+  - **The model call was used by another project's review that must stay:** install a recording made with other model calls. The log names the call.
   - **You removed the demo project with `intakt:demo:remove`:** press Play; it recreates the project.
   - **The page still shows the completed run after a removal:** reload it; a page opened after the refusal does not show it.
 
@@ -185,7 +185,7 @@ More cases, and the exact wording of every reason, are in the [complete referenc
 
 `bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone` (of the repository you name). Then it plays the demo run in a browser and checks every dashboard page. When the clone has `bin/journey-check`, it removes the played run and, if that worked, walks the journeys. A `cd` carries to the next README line. Its commands never see your checkout, your keys or a GitHub token.
 
-When you have set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
+With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
 
 ```
 bin/install-check                     # the GitHub repository's default branch
