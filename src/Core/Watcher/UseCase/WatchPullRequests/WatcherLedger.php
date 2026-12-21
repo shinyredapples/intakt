@@ -246,7 +246,7 @@ final readonly class WatcherLedger
         [$run, $attempt, $seconds] = [$fields->number('run'), $fields->number('attempt'), $fields->number('seconds')];
         $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('completed_at') ?? '', new DateTimeZone('UTC'));
 
-        return null === $run || null === $attempt || null === $seconds || false === $moment ? null : ['run' => new MainCiRun($run, $attempt), 'check' => new MainCheckDuration($moment, $seconds)];
+        return in_array(null, [$run, $attempt, $seconds], true) || false === $moment ? null : ['run' => new MainCiRun($run, $attempt), 'check' => new MainCheckDuration($moment, $seconds)];
     }
 
     // Written once the issue was filed or updated, under the measured line's subject, so each slow attempt is published once.
