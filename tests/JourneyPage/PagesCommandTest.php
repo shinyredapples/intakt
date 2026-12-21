@@ -145,14 +145,15 @@ final class PagesCommandTest extends TestCase
 
     public function testNoPublishedHtmlPageOfTheRepositoryHoldsALiquidOpening(): void
     {
-        $names = [];
+        $openings = [];
         foreach (new Finder()->files()->in(self::PAGE_SOURCES)->depth(0)->name('*.html')->sortByName() as $page) {
-            $names[] = $page->getFilename();
-            self::assertDoesNotMatchRegularExpression('/\{[{%]/', $page->getContents(), $page->getFilename().' holds a {{ or {%, which Jekyll would run as Liquid once the page has front matter');
+            preg_match_all('/\{[{%]/', $page->getContents(), $found);
+            $openings[$page->getFilename()] = $found[0];
         }
 
-        self::assertContains('index.html', $names);
-        self::assertContains('team.html', $names);
+        self::assertArrayHasKey('index.html', $openings);
+        self::assertArrayHasKey('team.html', $openings);
+        self::assertSame([], array_filter($openings), 'Jekyll would run these as Liquid once the page has front matter');
     }
 
     public function testWithoutAnyIssueStateTheHighlightsPageKeepsEveryStatusAsWrittenAndStatesNoRule(): void
