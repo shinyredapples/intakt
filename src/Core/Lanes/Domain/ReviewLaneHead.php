@@ -57,6 +57,9 @@ final readonly class ReviewLaneHead
         // Set when the look that recorded this head's first green confirmed it a blocker and marked it, and kept only for this head, so a push that replaces it must be confirmed again before it goes first: see docs/design/05-architecture/08-merge.md#blockers.
         #[ORM\Column(options: ['default' => false])]
         public bool $blocker = false,
+        // The redacted reason of a failed boot the watcher handed back on a head without a review round, kept only for this head, so the Maintainer reads who must fix what until a push replaces it.
+        #[ORM\Column(name: 'boot_failure', type: 'text', nullable: true)]
+        public ?string $bootFailure = null,
     ) {
     }
 
