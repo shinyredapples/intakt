@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
-use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
@@ -108,6 +107,12 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     private bool $headBoots = false;
 
+    /** @var array<string, mixed> */
+    private array $pull = [];
+
+    /** @var list<array<string, string>> */
+    private array $runs = [];
+
     public function testATrustedGreenHeadThatFailsToBootWhileMainBootsGoesBackAsAFailedBootInTheTick(): void
     {
         $this->tick();
@@ -158,11 +163,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->relistAReviewedHeadThatFailsToBoot();
         $this->tick();
 
-        $this->editRecording(static function (array $recorded): array {
-            $recorded['workflow_runs'][] = ['name' => 'instance/boot', 'event' => 'pull_request', 'head_sha' => $recorded['pulls'][0]['head']['sha'], 'created_at' => '2026-11-03T00:00:00+00:00', 'status' => 'completed', 'conclusion' => 'success'];
-
-            return $recorded;
-        });
+        $this->runs[] = $this->ciRun('instance/boot', '2026-11-03T00:00:00+00:00', 'success');
+        $this->dumpRecording();
         $this->tick();
         $this->completeTheOldRound();
 
@@ -176,11 +178,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     public function testOrdinaryRedCiOfAReviewedHeadWithdrawsItsRoundWithoutAHandBack(): void
     {
         $this->relistAReviewedHeadThatFailsToBoot();
-        $this->editRecording(static function (array $recorded): array {
-            $recorded['workflow_runs'][0]['conclusion'] = 'failure';
-
-            return $recorded;
-        });
+        $this->runs = [$this->ciRun('ci', '2026-11-02T00:00:00+00:00', 'failure')];
+        $this->dumpRecording();
 
         $this->tick();
 
@@ -193,11 +192,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     {
         $this->relistAReviewedHeadThatFailsToBoot();
         $this->headBoots = true;
-        $this->editRecording(static function (array $recorded): array {
-            $recorded['pulls'][0]['body'] = 'The body, rewritten by the rework.';
-
-            return $recorded;
-        });
+        $this->pull['body'] = 'The body, rewritten by the rework.';
+        $this->dumpRecording();
 
         $this->tick();
 
@@ -346,10 +342,22 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     {
         $at = '2026-11-01T00:00:00+00:00';
         $pull = ['number' => 12, 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted, 'body' => $body];
-        new Filesystem()->dumpFile($this->recording, json_encode([
-            'pulls' => [null === $title ? $pull : ['title' => $title, ...$pull]],
-            'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
-        ], JSON_THROW_ON_ERROR));
+        $this->pull = null === $title ? $pull : ['title' => $title, ...$pull];
+        $this->runs = [$this->ciRun('ci', $at, 'success')];
+        $this->dumpRecording();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function ciRun(string $name, string $at, string $conclusion): array
+    {
+        return ['name' => $name, 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => $conclusion];
+    }
+
+    private function dumpRecording(): void
+    {
+        new Filesystem()->dumpFile($this->recording, json_encode(['pulls' => [$this->pull], 'workflow_runs' => $this->runs], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -429,7 +437,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         new Filesystem()->dumpFile($folder.'/hand-back.txt', sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the tick:\n%s\nboot jobs run: %d\nround_queued lines: %d\nhead_red lines: %d\n", $received, $parked, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
     }
 
-    // A round opened on the booting head, its lane row queued again as a listing does, and the head relisted with a boot that now fails.
+    // Queued again as a listing does, because the round took the lane row and this part of issue #5418 covers a row still present at the hand-back.
     private function relistAReviewedHeadThatFailsToBoot(): void
     {
         $this->headBoots = true;
@@ -439,21 +447,34 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertInstanceOf(ReviewLaneQueue::class, $lane);
         $lane->queue(self::PROJECT, new ChangeId('12'), new CommitId($this->head));
         $this->headBoots = false;
-        $this->editRecording(static function (array $recorded): array {
-            $recorded['pulls'][0]['updated_at'] = '2026-11-02T00:00:00+00:00';
+        $this->pull['updated_at'] = '2026-11-02T00:00:00+00:00';
+        $this->dumpRecording();
+    }
 
-            return $recorded;
-        });
+    // Opt-in like exportEvidence(), so the pull request's evidence shows the order of issue #5418 as the installed tick ran it.
+    private function exportReviewedHandBack(string $file, string $received): void
+    {
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (!is_string($folder) || '' === $folder) {
+            return;
+        }
+
+        $lane = $this->laneRow();
+        $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
+        $rounds = implode("\n", array_map(static fn (array $round): string => json_encode($round, JSON_THROW_ON_ERROR), $this->storedRounds()));
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the ticks:\n%s\nreview_round (verdicts_stale, stale_cause):\n%s\nboot jobs run: %d\nround_queued lines: %d\nverdicts_stale lines: %d\nhead_red lines: %d\n", $received, $parked, $rounds, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::VerdictsStale)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
     }
 
     /**
-     * @param Closure(array<mixed>): array<mixed> $edit
+     * @return list<array{verdicts_stale: int, stale_cause: mixed}>
      */
-    private function editRecording(Closure $edit): void
+    private function storedRounds(): array
     {
-        $recorded = json_decode(new Filesystem()->readFile($this->recording), true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($recorded);
-        new Filesystem()->dumpFile($this->recording, json_encode($edit($recorded), JSON_THROW_ON_ERROR));
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return array_map(static fn (array $row): array => ['verdicts_stale' => is_numeric($row['verdicts_stale']) ? (int) $row['verdicts_stale'] : -1, 'stale_cause' => $row['stale_cause']], $entities->getConnection()->fetchAllAssociative('SELECT verdicts_stale, stale_cause FROM review_round ORDER BY id'));
     }
 
     // Published again as a decided round's completion publishes it, because the round's reviewers are not run here.
@@ -475,33 +496,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
 
-        return array_map(strval(...), $entities->getConnection()->fetchFirstColumn('SELECT id FROM review_round'));
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function storedRounds(): array
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-
-        return array_map(static fn (array $row): array => ['verdicts_stale' => (int) $row['verdicts_stale'], 'stale_cause' => $row['stale_cause']], $entities->getConnection()->fetchAllAssociative('SELECT verdicts_stale, stale_cause FROM review_round ORDER BY id'));
-    }
-
-    // Opt-in like exportEvidence(), so the pull request's evidence shows the order of issue #5418 as the installed tick ran it.
-    private function exportReviewedHandBack(string $file, string $received): void
-    {
-        $folder = getenv(self::EVIDENCE_VARIABLE);
-
-        if (!is_string($folder) || '' === $folder) {
-            return;
-        }
-
-        $lane = $this->laneRow();
-        $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
-        $rounds = implode("\n", array_map(static fn (array $round): string => json_encode($round, JSON_THROW_ON_ERROR), $this->storedRounds()));
-        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the ticks:\n%s\nreview_round (verdicts_stale, stale_cause):\n%s\nboot jobs run: %d\nround_queued lines: %d\nverdicts_stale lines: %d\nhead_red lines: %d\nlabels on 12: %s\n", $received, $parked, $rounds, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::VerdictsStale)), count($this->payloadsOf(LedgerEventKind::HeadRed)), json_encode($this->labels->on('12'), JSON_THROW_ON_ERROR)));
+        return array_map(static fn (mixed $id): string => is_string($id) ? $id : self::fail('A round id is not a string.'), $entities->getConnection()->fetchFirstColumn('SELECT id FROM review_round'));
     }
 
     private function now(): DateTimeImmutable
