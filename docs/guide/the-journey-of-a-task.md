@@ -202,6 +202,6 @@ flowchart TD
 | A version will not start before review | the Maintainer gets it with the reason (`intakt:lanes:handed-over`) |
 | CI was cancelled | when newer checks replaced the cancelled ones (a push or a restart), Intakt judges those. When nothing replaced them (timed out or stopped for good), Intakt treats it like failing checks; the ledger says cancelled |
 | The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes it over when the task has no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins), Intakt combines them and runs the checks; the change goes back the same way when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's change that clashes with main is never joined or sent to a Developer: it waits for the bot's next version |
-| A check fails on main itself | main's audit fails: its fix gets a `blocker` label, is reviewed first and holds changes failing only the audit, which merge main once it merges; owners, merging first planned |
+| A check fails on main itself | main's audit fails: its `blocker`-labeled fix goes first and holds changes failing only the audit, which then merge main; owners, merging first planned |
 | The same problem keeps coming back | a stronger model, then the Maintainer |
 | Something needs a real decision | you get one message with the options and a recommendation |
