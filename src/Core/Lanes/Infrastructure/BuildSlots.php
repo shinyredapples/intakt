@@ -243,5 +243,4 @@ final readonly class BuildSlots
             return;
         }
     }
-
 }

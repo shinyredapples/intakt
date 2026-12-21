@@ -68,7 +68,7 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
         self::assertFalse($this->native()->inTransaction());
         self::assertSame(1, $this->reader->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewer->id()->toBinary()]));
         self::assertSame('the vendor failed', $this->fixture->reviewer($reviewer->id()->toRfc4122())->failure());
-        self::assertSame(1, $this->reader->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::ReviewerFailed->value]) + 0);
+        self::assertEquals(1, $this->reader->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::ReviewerFailed->value]));
         self::assertSame('the vendor failed', $this->reader->fetchOne('SELECT failure FROM round_reviewer WHERE id = ?', [$reviewer->id()->toBinary()]));
     }
 
