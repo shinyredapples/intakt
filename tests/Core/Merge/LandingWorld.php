@@ -10,6 +10,10 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
@@ -21,13 +25,16 @@ use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
+use LogicException;
 
-// Answers as the forge did for an approved head by default; a test changes one answer, so each case shows the single re-read it fails.
-final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard
+// Answers as the forge did for an approved head that already holds main by default; a test changes one answer, so each case shows the single re-read or merge step it fails.
+final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches
 {
     public const string MAIN = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 
@@ -69,6 +76,16 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var list<string> */
     public array $reads = [];
 
+    // Null for a pull request whose head lives in another repository.
+    public ?string $pullBranch = 'task';
+
+    // A real merge of a temporary repository where a test needs one; by default the head already holds main.
+    /** @var Closure(BranchMerge): (PreparedMerge|MainConflicts) */
+    public Closure $preparing;
+
+    /** @var list<BranchMerge> */
+    public array $prepared = [];
+
     public function __construct()
     {
         $this->taskLabels = new Labels('ready');
@@ -76,6 +93,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         $this->taskUpdatedAt = new DateTimeImmutable('2026-12-19T09:00:00+00:00');
         $this->pullUpdatedAt = new DateTimeImmutable('2026-12-19T09:00:00+00:00');
         $this->mainTip = static fn (): string => self::MAIN;
+        $this->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, $merge->head);
     }
 
     public function pullRequestOf(string $project, ChangeId $change): LandingPullRequest
@@ -83,7 +101,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         $this->reads[] = 'pull request';
         $this->failIfUnreachable();
 
-        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, 'task');
+        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranch);
     }
 
     public function taskOf(string $project, int $number): LandingTask
@@ -133,6 +151,23 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     public function decideRound(): StartDecision
     {
         return StartDecision::Start;
+    }
+
+    // Turned into the forge's write failure as the forge plugin does, so a refused git step reaches the landing as it would in production.
+    public function prepareMerge(BranchMerge $merge): PreparedMerge|MainConflicts
+    {
+        $this->prepared[] = $merge;
+
+        try {
+            return ($this->preparing)($merge);
+        } catch (BranchNotPushed $failed) {
+            throw new ForgeWriteFailed($failed->getMessage(), 0, $failed);
+        }
+    }
+
+    public function publishMerge(PreparedMerge $merge): void
+    {
+        throw new LogicException('The landing publishes no merge of main before part 4 of #5315.');
     }
 
     private function failIfUnreachable(): void
