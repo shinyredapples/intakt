@@ -10,7 +10,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 final readonly class CheckDurations
 {
     /**
-     * @param array<string, list<array{run: int, attempt: int, completed_at: string, seconds: int}>>                                       $main
+     * @param array<string, list<array{run: int, attempt: int, completed_at: string, seconds: int}>>                                      $main
      * @param array<string, list<array{change: string, checks: list<array{run: int, attempt: int, completed_at: string, seconds: int}>}>> $pullRequests
      */
     public function __construct(
