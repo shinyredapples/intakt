@@ -412,11 +412,10 @@ final readonly class ReviewLaneHeads
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
     public function lookAgainAtWhileUnmarked(ReviewLaneHead $read, DateTimeImmutable $at): void
     {
-        $mark = UnchangedColumn::ciMarkLookOf($read);
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND '.$mark->sql,
-            [$at, $read->id, $read->lookAgainAt, ...$mark->parameters],
-            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$mark->types],
+            'UPDATE review_lane_head SET look_again_at = ? WHERE id = ? AND look_again_at = ? AND '.$this->markUnchanged($read),
+            [$at, $read->id, $read->lookAgainAt, ...$this->markParameters($read)],
+            [self::UTC_INSTANT, UuidType::NAME, self::UTC_INSTANT, ...$this->markTypes($read)],
         );
     }
 
@@ -516,10 +515,9 @@ final readonly class ReviewLaneHeads
      */
     private function eligibility(ReviewLaneHead $head, HeadLook $look, DateTimeImmutable $dueAt): array
     {
-        $mark = UnchangedColumn::ciMarkLookOf($head);
         [$ci, $ciParameters, $ciTypes] = HeadLook::Finished === $look
             ? ['ci_finished_at IS NOT NULL', [], []]
-            : [$mark->sql, $mark->parameters, $mark->types];
+            : [$this->markUnchanged($head), $this->markParameters($head), $this->markTypes($head)];
 
         return [
             'id = ? AND look_again_at = ? AND handed_over_at IS NULL AND '.$ci,
@@ -552,6 +550,27 @@ final readonly class ReviewLaneHeads
             [...array_column($bound, 0), $head->project, $head->change->value, $head->head->hash],
             [...array_column($bound, 1), Types::STRING, Types::STRING, Types::STRING],
         );
+    }
+
+    private function markUnchanged(ReviewLaneHead $read): string
+    {
+        return null === $read->ciMarkLook ? 'ci_mark_look IS NULL' : 'ci_mark_look = ?';
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function markParameters(ReviewLaneHead $read): array
+    {
+        return null === $read->ciMarkLook ? [] : [$read->ciMarkLook];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function markTypes(ReviewLaneHead $read): array
+    {
+        return null === $read->ciMarkLook ? [] : [Types::INTEGER];
     }
 
     private function tryToQueue(PushedHead $pushed, DateTimeImmutable $at, int $attempt): bool
