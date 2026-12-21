@@ -71,11 +71,6 @@ final class ShortestEdit
         return count($this->old) + count($this->new) === $this->bestReach();
     }
 
-    private function bestReach(): int
-    {
-        return 2 * $this->bestOld - $this->bestDiagonal;
-    }
-
     private function extend(int $diagonal): void
     {
         $adding = $this->reached[$diagonal + 1] ?? -1;
@@ -105,5 +100,10 @@ final class ShortestEdit
             $this->bestOld = $at;
             $this->bestDiagonal = $diagonal;
         }
+    }
+
+    private function bestReach(): int
+    {
+        return 2 * $this->bestOld - $this->bestDiagonal;
     }
 }
