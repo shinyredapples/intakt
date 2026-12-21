@@ -85,6 +85,90 @@ final class ReviewSizeScriptTest extends TestCase
         self::assertStringContainsString('review size: '.$expected.' characters', $run->getOutput());
     }
 
+    #[TestWith(['-]'])]
+    #[TestWith(['+}'])]
+    #[TestWith(['[-'])]
+    #[TestWith(['{+'])]
+    public function testAMarkdownContextLineHoldingAWordDiffDelimiterStaysWhole(string $delimiter): void
+    {
+        $this->main = $this->history->commitFile('page.md', str_repeat('x', 480).$delimiter."\ncat\n", 'docs: start');
+        $this->write('page.md', str_repeat('x', 480).$delimiter."\ndog\n");
+        $this->write('src.php', str_repeat('a', 119357)."\n");
+
+        $run = $this->whenTheSizeIsMeasured('120000');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('review size: 120079 characters', $run->getOutput());
+    }
+
+    #[TestWith([401])]
+    #[TestWith([402])]
+    #[TestWith([480])]
+    public function testAPlainMarkdownContextLineLongerThan400CharactersCountsAs403(int $length): void
+    {
+        $this->main = $this->history->commitFile('page.md', str_repeat('x', $length)."\ncat\n", 'docs: start');
+        $this->write('page.md', str_repeat('x', $length)."\ndog\n");
+        $this->write('src.php', str_repeat('a', 119359)."\n");
+
+        $run = $this->whenTheSizeIsMeasured('120000');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString('review size: 120002 characters', $run->getOutput());
+    }
+
+    public function testAMarkdownContextLineOf400MultibyteCharactersStaysWhole(): void
+    {
+        $this->main = $this->history->commitFile('page.md', str_repeat('é', 400)."\ncat\n", 'docs: start');
+        $this->write('page.md', str_repeat('é', 400)."\ndog\n");
+
+        $run = $this->whenTheSizeIsMeasured('1000');
+
+        self::assertStringContainsString('review size: 521 characters', $run->getOutput());
+    }
+
+    public function testAnEmbeddedDiffHeaderLineInMarkdownDoesNotEndTheHunk(): void
+    {
+        $embedded = "diff --git a/example b/example\n";
+        $this->main = $this->history->commitFile('page.md', $embedded.str_repeat('x', 480)."\ncat\n", 'docs: start');
+        $this->write('page.md', $embedded.str_repeat('x', 480)."\ndog\n");
+
+        $run = $this->whenTheSizeIsMeasured('1000');
+
+        self::assertStringContainsString('review size: 555 characters', $run->getOutput());
+    }
+
+    public function testAnEmbeddedDiffHeaderFollowedByAnIndexLineDoesNotEndTheHunk(): void
+    {
+        $embedded = "diff --git a/example b/example\nindex 1111111..2222222 100644\n";
+        $this->main = $this->history->commitFile('page.md', $embedded.str_repeat('x', 480)."\ncat\n", 'docs: start');
+        $this->write('page.md', $embedded.str_repeat('x', 480)."\ndog\n");
+
+        $run = $this->whenTheSizeIsMeasured('1000');
+
+        self::assertStringContainsString('review size: 585 characters', $run->getOutput());
+    }
+
+    public function testAPureRenameCountsAsGitRendersIt(): void
+    {
+        $this->main = $this->history->commitFile('first.php', str_repeat('b', 61000)."\n", 'feat: start');
+        $this->git('mv', 'first.php', 'second.php');
+
+        $run = $this->whenTheSizeIsMeasured('120000');
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertSame("review size: 101 characters against main (code 101, prose 0), at or below the target of 120000\n", $run->getOutput());
+    }
+
+    public function testTheMeasureUsesTheAbbreviationWidthOfTheClone(): void
+    {
+        $this->git('config', 'core.abbrev', '12');
+        $this->write('file.php', "abcde\n");
+
+        $run = $this->whenTheSizeIsMeasured('1000');
+
+        self::assertStringContainsString('review size: 137 characters', $run->getOutput());
+    }
+
     public function testAnIgnoredFileAddedWithForceCountsAndAnIgnoredUntrackedOneDoesNot(): void
     {
         $this->main = $this->history->commitFile('.gitignore', "*.php\n", 'chore: ignore php');
