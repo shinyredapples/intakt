@@ -1740,6 +1740,8 @@ A head still missing after the fetch (the fetch failed, or the commit is no long
 
 The board shows it as a quiet banner, "waits for its head", with the time it started waiting. Each try is logged as info, with the fetch error when the fetch failed. Once the head has waited more than 30 minutes since its first wait, each further try is logged as a warning, so a wait that never ends stands out.
 
+A head whose newest state line is `head_pending` for its CI, due, but with no stored retry (its row in `watcher_pending_head` is gone) is read again on the next tick, also when GitHub's listing is unchanged (304). Intakt logs a warning, "A head waited for its CI without a pending row, so it is read again.", with `cause` `pending_row_missing`, the change, the head and whether the listing was `unchanged` or `changed`. Its finished CI then queues a round (`round_queued`) or records `head_red`. A head waiting for its commit (`head_not_fetched`) is not restored this way.
+
 Before each round reads a pull request's diff, Intakt also fetches the watch's `base` branch from `origin` into `refs/remotes/origin/<base>` and diffs the head against that, so the diff holds only the pull request's own commits however far the clone's local base branch has fallen behind. The local branch itself is never moved, so a clone with it checked out or with your own commits on it is safe.
 
 For an SSH `origin`, Intakt diffs against `refs/remotes/origin/<base>` as your own fetch job left it, or against the local base branch when the clone has no such ref. When the base fetch fails, no round starts: the head waits as described above, with no failure counted.
