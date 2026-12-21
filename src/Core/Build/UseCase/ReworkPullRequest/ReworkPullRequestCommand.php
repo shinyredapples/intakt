@@ -170,7 +170,7 @@ final readonly class ReworkPullRequestCommand
         return true;
     }
 
-    // A merge of main after a blocker is handed over whatever stopped it, its input too, because its accepted row spent the hand-over and no later run merges main for it again.
+    // A failed merge of main after a blocker is handed over, because its accepted row lets no later run merge main for it again.
     private function ran(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkDecision $decision): int
     {
         $status = $this->assembled($io, $input, $decision);

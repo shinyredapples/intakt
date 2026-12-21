@@ -12,7 +12,7 @@ use NoDiscard;
 // An interface, because the lanes hand a held head on, the work source ranks its merge of main, and other modules may use only this module's contract (docs/design/05-architecture/08-merge.md#blockers).
 interface BlockerMerges
 {
-    // Once per head: a head already recorded appends nothing and counts as recorded, so a look that repeats the hand-over adds no second merge. False when the record could not be written.
+    // A head already recorded appends nothing and counts as recorded, so a repeated look adds no second merge.
     #[NoDiscard('a hand-over that was not recorded must keep the head held')]
     public function record(BlockerMerge $merge, BlockerMergeRoute $route): bool;
 
