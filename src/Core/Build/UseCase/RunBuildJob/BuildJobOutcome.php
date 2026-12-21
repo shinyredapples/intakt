@@ -60,6 +60,11 @@ final readonly class BuildJobOutcome
         return clone($this, ['stopCause' => $cause]);
     }
 
+    public function withRemainder(BuildRemainder $remainder): self
+    {
+        return clone($this, ['remainder' => $remainder]);
+    }
+
     public function withUsage(SessionUsage $usage): self
     {
         return clone($this, ['usage' => $usage]);

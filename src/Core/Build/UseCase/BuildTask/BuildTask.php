@@ -16,7 +16,6 @@ use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
-use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\RegressionEvidence;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
@@ -328,10 +327,7 @@ final readonly class BuildTask
             return $change;
         }
 
-        $remainder = $this->builtIn($results)->remainder;
-        $notFiled = $remainder instanceof BuildRemainder ? $this->remainders->filed($request->project, $task, $remainder) : null;
-
-        return $notFiled ?? $this->pushes->outcomeOf($request, $change);
+        return $this->remainders->filed($request->project, $task, $this->builtIn($results)->remainder) ?? $this->pushes->outcomeOf($request, $change);
     }
 
     // With the branch the push step returned, because the pull request belongs to exactly the head this run pushed.

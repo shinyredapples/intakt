@@ -305,20 +305,10 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoPullRequestText, $bundle, log: $log);
         }
 
-        return $this->built($bundle, $text, $output->contents(self::REMAINDER), $log);
-    }
+        $built = new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        $remainder = $output->contents(self::REMAINDER);
 
-    private function built(string $bundle, string $text, ?string $remainder, string $log): BuildJobOutcome
-    {
-        if (null === $remainder) {
-            return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
-        }
-
-        try {
-            return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log, remainder: BuildRemainder::fromHandedBack($remainder));
-        } catch (RemainderRefused $refusal) {
-            return new BuildJobOutcome(BuildVerdict::RemainderRefused, log: $log.'remainder refused: '.$refusal->getMessage()."\n");
-        }
+        return null === $remainder ? $built : $this->withRemainder($built, $remainder);
     }
 
     private function asked(string $text, string $log): BuildJobOutcome
@@ -331,6 +321,16 @@ final readonly class RunBuildJob
             );
         } catch (QuestionRefused $refusal) {
             return new BuildJobOutcome(BuildVerdict::QuestionRefused, log: $log.'question refused: '.$refusal->getMessage()."\n");
+        }
+    }
+
+    // A refused remainder ends the job as refused, because a bundle whose left-out work cannot be filed would lose that work once it is pushed.
+    private function withRemainder(BuildJobOutcome $built, string $remainder): BuildJobOutcome
+    {
+        try {
+            return $built->withRemainder(BuildRemainder::fromHandedBack($remainder));
+        } catch (RemainderRefused $refusal) {
+            return new BuildJobOutcome(BuildVerdict::RemainderRefused, log: $built->log.'remainder refused: '.$refusal->getMessage()."\n");
         }
     }
 

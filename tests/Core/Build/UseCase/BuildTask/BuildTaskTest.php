@@ -864,10 +864,11 @@ final class BuildTaskTest extends TestCase
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
 
         self::assertSame([BuildStep::PullRequest, null], [$outcome->last, $outcome->failure]);
-        self::assertCount(1, $this->filedParts->filed ?? []);
-        self::assertSame(['Add the export', ['ready']], [$this->filedParts->filed[0]['title'], $this->filedParts->filed[0]['labels']]);
-        self::assertStringStartsWith('Remainder of #7,', $this->filedParts->filed[0]['body']);
-        self::assertStringContainsString('Done when it lists every row.', $this->filedParts->filed[0]['body']);
+        $filed = $this->filedIssues();
+        self::assertCount(1, $filed);
+        self::assertSame(['Add the export', ['ready']], [$filed[0]['title'], $filed[0]['labels']]);
+        self::assertStringStartsWith('Remainder of #7,', $filed[0]['body']);
+        self::assertStringContainsString('Done when it lists every row.', $filed[0]['body']);
         self::assertSame(1, $this->changes->opened);
     }
 
@@ -878,7 +879,7 @@ final class BuildTaskTest extends TestCase
         $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
 
         self::assertNull($outcome->failure);
-        self::assertSame([], $this->filedParts->filed ?? []);
+        self::assertSame([], $this->filedIssues());
     }
 
     public function testAnIssueTheForgeCannotFileEndsAtThePushStepAndPushesNothing(): void
@@ -903,7 +904,7 @@ final class BuildTaskTest extends TestCase
         $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
 
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
-        self::assertSame([], $this->filedParts->filed ?? []);
+        self::assertSame([], $this->filedIssues());
     }
 
     public function testARetryAfterALostCreateAnswerFilesTheRemainderOnceAndOpensOnePullRequest(): void
@@ -920,7 +921,7 @@ final class BuildTaskTest extends TestCase
         self::assertSame(BuildStep::Push, $first->last);
         self::assertNotNull($first->failure);
         self::assertSame([BuildStep::PullRequest, null], [$second->last, $second->failure]);
-        self::assertCount(1, $this->filedParts->filed);
+        self::assertCount(1, $this->filedIssues());
         self::assertSame(1, $this->changes->opened);
     }
 
@@ -928,13 +929,12 @@ final class BuildTaskTest extends TestCase
     {
         $ledger = new InMemoryLedger();
         $this->sentBack($ledger);
-        $inner = $this->reworkingRunner();
-        $this->runner = $this->withRemainder($inner, self::REMAINDER);
+        $this->runner = $this->withRemainder($this->runner, self::REMAINDER);
 
         $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
 
         self::assertSame([BuildStep::Push, null], [$outcome->last, $outcome->failure]);
-        self::assertSame(['Add the export'], $this->filedParts?->titles());
+        self::assertSame(['Add the export'], array_column($this->filedIssues(), 'title'));
         self::assertSame(1, $this->changes->opened);
     }
 
@@ -2249,6 +2249,27 @@ final class BuildTaskTest extends TestCase
         return (string) $this->remoteTip();
     }
 
+    // The job's own output with the remainder file added, because the rework runner hands back no remainder of its own.
+    private function withRemainder(JobRunner $inner, string $remainder): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec, ?JobWatcher $watcher = null) use ($inner, $remainder): JobResult {
+            $result = $inner->run($spec, $watcher);
+
+            return new JobResult($result->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $result->output->contents(RunBuildJob::BUNDLE), RunBuildJob::PULL_REQUEST_TEXT => (string) $result->output->contents(RunBuildJob::PULL_REQUEST_TEXT), RunBuildJob::REMAINDER => $remainder]));
+        });
+
+        return $runner;
+    }
+
+    /**
+     * @return list<array{number: int, title: string, body: string, marker: string, labels: list<string>}>
+     */
+    private function filedIssues(): array
+    {
+        return $this->filedParts instanceof FiledParts ? $this->filedParts->filed : [];
+    }
+
     private function reworkOf(InMemoryLedger $ledger): BuildTask
     {
         return $this->taskOf($ledger, [Issues::task(7)]);
@@ -2283,19 +2304,6 @@ final class BuildTaskTest extends TestCase
             new Filesystem()->remove([$job, $job.'.bundle']);
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([RunBuildJob::BUNDLE => $bundle, RunBuildJob::PULL_REQUEST_TEXT => "feat: task 7\n"]));
-        });
-
-        return $runner;
-    }
-
-    // The job's own output with the remainder file added, because the rework runner hands back no remainder of its own.
-    private function withRemainder(JobRunner $inner, string $remainder): JobRunner
-    {
-        $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(static function (JobSpec $spec, ?JobWatcher $watcher = null) use ($inner, $remainder): JobResult {
-            $result = $inner->run($spec, $watcher);
-
-            return new JobResult($result->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $result->output->contents(RunBuildJob::BUNDLE), RunBuildJob::PULL_REQUEST_TEXT => (string) $result->output->contents(RunBuildJob::PULL_REQUEST_TEXT), RunBuildJob::REMAINDER => $remainder]));
         });
 
         return $runner;
