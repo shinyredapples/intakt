@@ -63,6 +63,8 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working".
 
+The same line lists **Check times**: how long CI's `check` job took on main's recent runs and on each open pull request, newest first. A time creeping toward CI's limit is your cue to look before CI starts cancelling runs.
+
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
 A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects; the counts and Working now include every page. A live update returns to the first page, keeping **Show more** where another page exists. The board also updates after a new commit or your approval.

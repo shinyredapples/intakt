@@ -364,6 +364,12 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The board's live stream replaces `#status-line` from the same partial (see Live updates). The id is the board's alone, because the Status page listens to the same shell topic.
 
+  Check times (#5282, part 2 of #5249): `LedgerReviewPages::cardReadWith()` runs `LedgerMainChecks` and `LedgerPullRequestChecks` (see [Status read model](status.md)) over the same rows it places the cards from, and `BoardCardRead` hands the result to both of its boards as `Domain/CheckDurations`. `BoardLedgerRead` and `cardRead()` add `LedgerReviewPages::CHECK_DURATIONS` (the readers' `KINDS`) to their read by kind, so neither the page nor the push reads the ledger again.
+
+  `CheckDurations::groups()` orders the projects by name, main before the project's open pull requests (in the reader's order), and writes each duration as `Nm SSs`, or `Ns` under a minute; a GitHub pull request is named `#<number>`, any other change by its address. `_status_line.html.twig` takes it as `checks` and, when a group exists, adds `span.check-times` (a "Check times" label and one `span.check-time` per group, with `data-project` and `data-scope`) inside the link; without one the line is unchanged. `components.css` lets the line wrap so the times are never cut by the summary's ellipsis.
+
+  Tests: `CheckDurationsTest`, and in `ShowBoardControllerTest` main's times by end, a pull request under its project, a closed and a reopened pull request, and a board without times.
+
   The Status page (`UseCase/ShowLanes/ShowLanesController`, `/lanes`; `/status` stays the JSON report `intakt:status` matches) renders `templates/dashboard/lanes.html.twig` from one ledger read with `rail_section` `board`. It holds a breadcrumb back to Now, `statusLine()` as its lead, and the lanes in `section.working#working > .lanes`.
 
   Each lane is a card with its live dot, a 24 px code reviewer head (see Characters below), role and tier, the start time (UTC), the change, the project and the round. The card is an `a.lane` linking to `DashboardRoutes::SHOW_REVIEW` with the lane's round id (`Lane::$roundId`, from `ReviewedRound::$round`). So it opens the review page of the round the reviewer works on (#1729).
@@ -424,9 +430,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Columns (#2219, part 1 of #2207): the same publish also pushes the board's Waiting on you, In review and Done columns as `replace` streams of the targets `col-waiting-on-you`, `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (all three are always shown). Waiting on you joined with #4933, because a publication or red CI moves a judged card into or out of it.
 
-  Two more triggers push the board (#4933): `BoardHeadlineRoundUpdates::verdictPublished()` listens for `Review\Contract\VerdictPublished`, which `PublishVerdictHandler` dispatches after the publication's record committed, and `Infrastructure/BoardWatcherUpdates` calls `publishTheBoard()` once the worker is done with a watch tick that wrote a watcher state line (`WatcherLines::ALL`), as `ProjectCardsWatcherUpdates` does for the project cards.
+  Two more triggers push the board (#4933): `BoardHeadlineRoundUpdates::verdictPublished()` listens for `Review\Contract\VerdictPublished`, which `PublishVerdictHandler` dispatches after the publication's record committed, and `Infrastructure/BoardWatcherUpdates` calls `publishTheBoard()` once the worker is done with a watch tick that wrote a watcher state line (`WatcherLines::ALL`), as `ProjectCardsWatcherUpdates` does for the project cards. A tick that recorded a `main_check_measured` or `pull_request_check_measured` line (`LedgerReviewPages::CHECK_DURATIONS`) pushes it too, for the status line's check times (#5282).
 
-  Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line).
+  Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line; a measured check pushes the status line with its time).
 
   Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
 

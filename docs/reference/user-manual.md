@@ -193,6 +193,8 @@ Escape folds a column you opened from its strip and puts the focus back on the s
 
 Above the columns, the board shows one quiet status line: "Running smoothly · N reviewers working" ("1 reviewer" for one). While builds of `intakt:build:task` are in flight, ", N builds running" ("1 build") is added, and with no reviewer running the line reads "Running smoothly · 1 build running". While neither runs, it reads "Quiet · nobody working".
 
+Once the watcher has measured CI's `check` job, the line also lists **Check times**: for each project in name order, main's last ten durations, then each open pull request's last five (by its number, such as `#7`), the one whose check ended last first. Each list is newest first, written as minutes and seconds (`19m 47s`, or `45s` under a minute). A closed pull request leaves the line, and comes back when reopened. A line with no measurement shows no check times.
+
 The line links to the **Status** page (`/lanes`), which repeats the line and lists the lanes, newest review first; Now stays marked in the menu. A lane is a reviewer still running in the latest round of a review. That round is one the Code reviewers' verdict step has not decided and that has not ended as **Blocked** (see the review page below).
 
 A reviewer that started an hour ago or more (the review ceiling) is no longer counted, in the lanes or in the line, even when its round was never decided. Each lane shows a green dot and a small meerkat head (only a picture, which screen readers skip) before its role and tier, then the time it started (UTC), its change, its project and its round.
@@ -552,7 +554,7 @@ Published on the shell topic are the project filter's list (when a project start
 
 The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI), a new commit or the owner's approval: its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
 
-It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
+It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload. A watcher pass that measured a `check` job sends the board too, so the status line's check times follow without a reload.
 
 A build sends no update of its own yet, so a build's Working now card and the build count in the status line change only with such a push or a reload (a card you reached with the keyboard, or an explained term on it, keeps the keyboard focus when its column changes, and the page does not scroll).
 
