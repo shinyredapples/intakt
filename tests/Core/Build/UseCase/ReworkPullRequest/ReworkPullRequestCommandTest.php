@@ -746,6 +746,24 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([[LedgerEventKind::ReworkRefused, 'past_split_tier']], $this->recorded());
     }
 
+    public function testAHeadWhoseSizeCannotBeMeasuredIsNotDecidedAndRecordsNothing(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->sizing = new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                return PushedHeadScreening::Unread;
+            }
+        };
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringStartsWith('rework not decided: The size of the head of pull request 7', $tester->getDisplay());
+        self::assertSame([], $this->recorded());
+    }
+
     public function testAHeadWithGreenCiAndNoReviewAskingForChangesIsRefusedWithItsReason(): void
     {
         $this->openedHere();

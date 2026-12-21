@@ -26,7 +26,7 @@ final class ReworkNotDecided extends RuntimeException implements ReportableFailu
 
     public static function sizeUnread(ReworkRequest $request): self
     {
-        return new self(sprintf('The size of the head of pull request %d of project "%s" cannot be measured, so it may be past the split tier; the rework waits until the forge gives its whole change.', $request->number, $request->project));
+        return new self(sprintf('The size of the head of pull request %d of project "%s" cannot be measured, so it may be past the split tier; the rework waits until its whole change can be read.', $request->number, $request->project));
     }
 
     public static function notRecorded(ReworkRequest $request, string $reason): self
