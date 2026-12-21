@@ -28,6 +28,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreStayedLocked;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -64,6 +65,8 @@ use Throwable;
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
 final class VerdictStoreRetryTest extends KernelTestCase
 {
+    use AssertsLoggedErrors;
+
     // The async transport's max_retries in config/packages/messenger.yaml, because a delivery that already came back that often has no ordinary retry left.
     private const int MAX_RETRIES = 2;
     private const string FIRST_ROLE = 'Look at part 1.';
@@ -118,7 +121,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertSame(VerdictStoreStayedLocked::REASON, $this->payloadOf(LedgerEventKind::ReviewerBlocked)['reason']);
         $this->judged($round);
         self::assertSame(HeadStatus::Error, $this->publication($round));
-        $this->fixture->log->cleanLogs();
+        self::assertSame([], $this->fixture->log->cleanLogs());
     }
 
     public function testARedeliveredVerdictForAnAttemptThatIsNoLongerRunningLeavesTheReviewerAlone(): void
@@ -267,7 +270,8 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertSame(0, iterator_count($this->fixture->ledger()->readOfKind(LedgerEventKind::ReviewerFailed)));
         $this->judged($round);
         self::assertSame(HeadStatus::Error, $this->publication($round));
-        $this->fixture->log->cleanLogs();
+        // The listener blocked the reviewer, so it logged no failure of its own.
+        self::assertSame([], $this->fixture->log->cleanLogs());
     }
 
     /**
