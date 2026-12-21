@@ -3606,7 +3606,9 @@ Before the landing step hands a head off, it reads main, CI on exactly that head
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch, in the project's mirror only. It is handed off only when it already holds main. A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), a head that would need the merged commit pushed (`merge_needs_publication`) and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. Pushing the merged head and moving main come later.
+A head that passes has main merged into its branch, in the project's mirror only. A head that already holds main is handed off. A clean merge keeps the slot and records `landing_merge_prepared`: when the forge later shows exactly that merged commit, the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+
+A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused. Nothing is pushed: pushing the merged head and moving main come later, so today the slot is given back at the 20-minute wait ceiling.
 
 Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 

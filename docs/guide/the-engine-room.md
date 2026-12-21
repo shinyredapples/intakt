@@ -8,7 +8,7 @@ Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
 - The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** lets approved work through one at a time per project. *(Planned:)* It merges into main; today it checks work holds main.
+- The **landing step** lets approved work through one at a time per project. Today it merges main into the work in Intakt's own copy, and that merge keeps the work's reviews. *(Planned:)* It then lands the work on main.
 
 The benches work **independently**: while one task is reviewed, the next is being built. They hand work on like an assembly line.
 

@@ -99,7 +99,7 @@ Open **Projects** in the menu: every project you configured or that has had a re
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
 6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   A branch lacking main loses the slot.
+   A branch lacking main keeps the slot while Intakt merges main into it. That clean merge keeps the reviews and your approval; any other new commit loses the place. Pushing the merge comes later, so today the slot is given back after 20 minutes.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 

@@ -561,9 +561,9 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands every seen head that differs from its `queued_head` to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
-Before commit, `ChangedHeads` calls `ReviewLaneQueue::releaseClosed()` for closed and replaced heads. A failure rolls back the listing and skips push queuing until the next successful tick.
+Before commit, `ChangedHeads` calls `ReviewLaneQueue::releaseClosed()` for closed and replaced heads. It returns the listed heads that are a landing turn's prepared merge of main, which `ChangedHeads` leaves out of the pending heads. A failure rolls back the listing and skips push queuing until the next successful tick.
 
-`UseCase\QueuePushedHead\QueuePushedHead` queues the push for now (`ClockInterface`), then calls `LandingQueue::releaseOnPush(project, change, head)`. A repeated commit keeps its place. A replaced one loses it (`no_longer_ready`). The oldest ready head takes a freed slot (#5313, see [Merge](merge.md)).
+`UseCase\QueuePushedHead\QueuePushedHead` first asks `LandingQueue::isPreparedMerge()` and queues nothing for the holder's prepared merge (#5376). Otherwise it queues the push for now (`ClockInterface`), then calls `LandingQueue::releaseOnPush(project, change, head)`. A repeated commit keeps its place. A replaced one loses it (`no_longer_ready`). The oldest ready head takes a freed slot (#5313, see [Merge](merge.md)).
 
 On `Doctrine\DBAL\Exception` (including a rethrown unique violation) or `Merge\Contract\LandingNotChanged` the queue logs the project, change and head as an error and rethrows. `ChangedHeads` retries that push next tick and continues with later heads.
 
