@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
-use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMessagesInQueue;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
@@ -141,9 +140,6 @@ final class ReviewerMessagesInQueueTest extends KernelTestCase
 
     private function messagesOn(string $dsn, DoctrineTransport|InMemoryTransport $queue): ReviewerMessagesInQueue
     {
-        $doctrine = self::getContainer()->get('doctrine');
-        assert($doctrine instanceof ManagerRegistry);
-
-        return new ReviewerMessagesInQueue($doctrine, $dsn, new PhpSerializer(), $queue);
+        return new ReviewerMessagesInQueue(self::getContainer()->get('doctrine'), $dsn, new PhpSerializer(), $queue);
     }
 }

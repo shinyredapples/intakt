@@ -1831,7 +1831,9 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass.
 
-  A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again (not one whose message still waits in the queue, for example behind a paused or full review start, not one a worker still holds, and not one waiting for the network), a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good is not queued again, and a round of an older head is left alone.
+  A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good is not queued again, and a round of an older head is left alone.
+
+  A reviewer is not asked again while its message still waits in the queue (for example behind a paused or full review start), while a worker holds it, or while it waits for the network.
 
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
 

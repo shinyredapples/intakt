@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
+use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
 use Symfony\Component\Messenger\Envelope;
@@ -39,7 +40,7 @@ final readonly class ReviewerMessagesInQueue
 
     private static function names(object $message, string $reviewerId): bool
     {
-        return $message instanceof ReviewWithReviewer && isset($message->reviewerId) && $reviewerId === $message->reviewerId;
+        return $message instanceof ReviewWithReviewer && new ReflectionProperty($message, 'reviewerId')->isInitialized($message) && $reviewerId === $message->reviewerId;
     }
 
     // Only the rows whose body holds the reviewer's id, so a pass decodes no unrelated message; the id is a UUID, which holds no LIKE wildcard.
@@ -67,9 +68,11 @@ final readonly class ReviewerMessagesInQueue
         $body = $row['body'] ?? null;
         $headers = is_string($row['headers'] ?? null) ? json_decode($row['headers'], true) : null;
 
-        if (!is_string($body) || !is_array($headers)) {
+        if (!is_string($body) || !is_array($headers) || array_any($headers, static fn (mixed $value, int|string $name): bool => !is_string($name) || !is_string($value))) {
             return true;
         }
+
+        /** @var array<string, string> $headers */
 
         try {
             $message = $this->serializer->decode(['body' => $body, 'headers' => $headers])->getMessage();
