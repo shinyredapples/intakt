@@ -52,7 +52,10 @@ final class OverdueGreenHeadsTest extends TestCase
 
     public function testAHeadGreenForTwentyMinutesIsListedAndOneSecondFewerIsNot(): void
     {
-        $this->green = [$this->head('1', new DateTimeImmutable('2026-11-02T11:40:00+00:00'))];
+        $this->green = [
+            $this->head('1', new DateTimeImmutable('2026-11-02T11:40:00+00:00')),
+            $this->head('2', new DateTimeImmutable('2026-11-02T11:40:01+00:00')),
+        ];
 
         self::assertSame(['1'], $this->changesOf($this->overdue()));
         self::assertSame(['2026-11-02T11:40:00+00:00'], $this->sinceOf($this->overdue()));

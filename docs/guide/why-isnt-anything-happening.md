@@ -73,6 +73,8 @@ Docker's health check uses them too: it reports unhealthy when the hub fails, no
 
 Run `php bin/console intakt:status --format=json`. It prints one line of JSON: for each project, the reviews in progress, the tasks `intakt:build:task` worked on with the last step each reached in its latest run (and why it failed; a task parked on a question shows `asked`, with the question, its choices and the recommended one), the pull requests the watcher holds back and why, the ones handed over to you, the last results and how long main's last `check` jobs took.
 
+Has a pull request passed CI and still got no verdict? Look at `overdue_green_heads`. It names each one that has waited 20 minutes or more, with where it is stuck: not started, queued, in review, not published, or ended without a verdict.
+
 It also shows any pause or drain in effect and how many messages wait in each background queue. It reads only Intakt's database, so it answers when no background worker runs; a growing count in the `async` queue then tells you the workers are stopped. It never shows a secret.
 
 The dashboard gives the same JSON at `http://localhost:7780/status`, for a script on the same computer. The fields are described in the [user documentation](../reference/user-manual.md#the-status-document).

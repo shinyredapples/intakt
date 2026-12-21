@@ -13,6 +13,7 @@ use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\Infrastructure\StoredGreenHeads;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -21,10 +22,13 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(HeadCiObservations::class)]
 #[CoversClass(StoredGreenHeads::class)]
 #[CoversClass(SeenChange::class)]
+#[CoversClass(SeenListings::class)]
 #[UsesClass(GreenHead::class)]
 #[UsesClass(StartedRound::class)]
 #[UsesClass(HeadDecision::class)]
@@ -82,6 +86,27 @@ final class HeadCiObservationsTest extends KernelTestCase
         $this->entities->flush();
 
         self::assertNull($this->greenSince('1'));
+    }
+
+    // Forced order of two workers on a database that does not serialize them: the listing holds the row it read before the old head's observation lands.
+    public function testAnObservationTheListingNeverReadIsNotKeptOnTheNewHead(): void
+    {
+        $this->seen('1', self::HEAD);
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = ?', ['2026-11-02 10:00:00.000000']);
+
+        new SeenListings($this->entities, new LockFactory(new InMemoryStore()))->record('alpha', [$this->open('1', self::NEXT_HEAD)], null);
+
+        self::assertNull($this->greenSince('1'));
+    }
+
+    public function testAListingOfTheSameHeadKeepsItsGreenMoment(): void
+    {
+        $this->seen('1', self::HEAD);
+        $this->observations->observe('alpha', $this->decision('1', self::HEAD, HeadAdmission::Green));
+
+        new SeenListings($this->entities, new LockFactory(new InMemoryStore()))->record('alpha', [$this->open('1', self::HEAD)], null);
+
+        self::assertSame('2026-11-02 10:00:00.000000', $this->greenSince('1'));
     }
 
     public function testTheHeadsGreenForTheWholeWaitAreListedWithTheirLiveRound(): void
