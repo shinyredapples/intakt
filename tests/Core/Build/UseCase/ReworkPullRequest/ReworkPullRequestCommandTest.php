@@ -729,7 +729,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame("rework refused (not_opened_by_intakt): this install did not open pull request 7\n", $this->rework()->getDisplay());
     }
 
-    public function testAHeadPastTheSplitTierIsRefusedWithoutSpendingARun(): void
+    public function testAHeadPastTheSplitTierIsRefusedWithoutSpendingARunAndItsTaskIsHandedOver(): void
     {
         $this->openedHere();
         $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
@@ -743,8 +743,15 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tester = $this->rework();
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertSame("rework refused (past_split_tier): the head of pull request 7 is past the review size limit, so no run starts and the Maintainer splits the task\n", $tester->getDisplay());
+        self::assertSame(
+            "rework refused (past_split_tier): the head of pull request 7 is past the review size limit, so no run starts and the Maintainer splits the task\n"
+            ."handed over: issue 42 is labelled intakt:needs-you and waits for you\n",
+            $tester->getDisplay(),
+        );
         self::assertSame([[LedgerEventKind::ReworkRefused, 'past_split_tier']], $this->recorded());
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertSame(['split_tier'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
     }
 
     public function testAHeadWhoseSizeCannotBeMeasuredIsNotDecidedAndRecordsNothing(): void

@@ -17,6 +17,7 @@ enum OutcomeCause: string
     case Conflict = 'conflict';
     case Question = 'question';
     case ReviewBudget = 'review_budget';
+    case SplitTier = 'split_tier';
 
     public static function ofStop(BuildStopCause $stop): self
     {

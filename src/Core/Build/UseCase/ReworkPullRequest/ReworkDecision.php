@@ -60,12 +60,19 @@ final readonly class ReworkDecision
         return new self(ReworkRefusal::ReviewBudgetReached, 0, $change);
     }
 
+    // With the pull request, because the task it answers is handed over for a split, also when the lane holds no entry of the head.
+    public static function pastSplitTier(OpenChange $change): self
+    {
+        return new self(ReworkRefusal::PastSplitTier, 0, $change);
+    }
+
     // The cause of a refusal that hands the task over, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
     public function handOverCause(): ?OutcomeCause
     {
         return match ($this->refusal) {
             ReworkRefusal::RunLimitReached => OutcomeCause::ReviewCycles,
             ReworkRefusal::ReviewBudgetReached => OutcomeCause::ReviewBudget,
+            ReworkRefusal::PastSplitTier => OutcomeCause::SplitTier,
             default => null,
         };
     }

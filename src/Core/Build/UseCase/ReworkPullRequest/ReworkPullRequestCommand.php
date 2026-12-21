@@ -124,7 +124,7 @@ final readonly class ReworkPullRequestCommand
         return null === $remote ? null : 'rework not built: '.OutputFormatter::escape(PushRemoteRefused::because($remote)->getMessage());
     }
 
-    // On every refusal at the run limit or the review budget, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
+    // On every refusal at the run limit, the review budget or the split tier, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
     private function handOverAtTheLimit(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
     {
         $cause = $decision->handOverCause();

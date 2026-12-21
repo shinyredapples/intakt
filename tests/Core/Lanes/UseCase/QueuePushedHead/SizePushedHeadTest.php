@@ -78,6 +78,89 @@ final class SizePushedHeadTest extends KernelTestCase
         self::assertSame([PushedHeadScreening::Unread, false, []], [$screening, $this->isHandedOver(self::NEXT), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
     }
 
+    public function testAPushDuringAReadWithinTheLimitLeavesTheReplacedHeadUnreadAndUnrecorded(): void
+    {
+        $this->queue(self::HEAD);
+        $bus = $this->answeringAfter(function (): Change {
+            $this->queue(self::NEXT);
+
+            return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT));
+        });
+
+        $screening = $this->screened($bus);
+
+        self::assertSame([PushedHeadScreening::Unread, false, []], [$screening, $this->isHandedOver(self::NEXT), $this->recorded(LedgerEventKind::HeadSized)]);
+    }
+
+    public function testAMeasuredHeadAPushReplacedSinceIsUnreadFromItsRecordedSizeToo(): void
+    {
+        $this->queue(self::HEAD);
+        $first = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
+        $this->queue(self::NEXT);
+
+        self::assertSame([PushedHeadScreening::Within, PushedHeadScreening::Unread, false], [$first, $this->screened($this->unasked()), $this->isHandedOver(self::NEXT)]);
+    }
+
+    public function testAnOversizeHeadTheLaneHoldsNoEntryOfGetsOneThatIsHandedOver(): void
+    {
+        $first = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+        $shown = $this->isHandedOver(self::HEAD);
+        $this->queue(self::HEAD);
+
+        self::assertSame(
+            [PushedHeadScreening::PastSplitTier, true, PushedHeadScreening::PastSplitTier, true, [[self::LIMIT + 1, self::LIMIT]]],
+            [$first, $shown, $this->screened($this->unasked()), $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)],
+        );
+    }
+
+    public function testAnOversizeHeadPutBackUnchangedIsHandedOverAgainWithoutAnotherRead(): void
+    {
+        $this->queue(self::HEAD);
+        $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+        $this->putBack();
+
+        self::assertSame([PushedHeadScreening::PastSplitTier, true, 2], [$this->screened($this->unasked()), $this->isHandedOver(self::HEAD), count($this->recorded(LedgerEventKind::HeadSplitRequested))]);
+    }
+
+    public function testAMeasuredHeadIsHandedOverOnceTheLimitDropsBelowItsSize(): void
+    {
+        $this->queue(self::HEAD);
+        $first = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
+
+        self::assertSame(
+            [PushedHeadScreening::Within, PushedHeadScreening::PastSplitTier, true, [[self::LIMIT, self::LIMIT - 1]]],
+            [$first, $this->screened($this->unasked(), self::LIMIT - 1), $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)],
+        );
+    }
+
+    public function testAHandedOverHeadWaitsForItsReturnBeforeARaisedLimitLetsItProceed(): void
+    {
+        $this->queue(self::HEAD);
+        $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+        $waiting = $this->screened($this->unasked(), self::LIMIT + 1);
+        $this->putBack();
+
+        self::assertSame(
+            [PushedHeadScreening::PastSplitTier, PushedHeadScreening::Within, false],
+            [$waiting, $this->screened($this->unasked(), self::LIMIT + 1), $this->isHandedOver(self::HEAD)],
+        );
+    }
+
+    public function testTwoScreeningsOfOneOversizeHeadAtOnceRecordOneSplitRequest(): void
+    {
+        $this->queue(self::HEAD);
+        $other = null;
+        $bus = $this->answeringAfter(function () use (&$other): Change {
+            $other = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+
+            return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
+        });
+
+        $screening = $this->screened($bus);
+
+        self::assertSame([PushedHeadScreening::PastSplitTier, PushedHeadScreening::PastSplitTier, [[self::LIMIT + 1, self::LIMIT]]], [$screening, $other, $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+    }
+
     public function testAReadThatAnswersAnotherCommitLeavesTheHeadUnread(): void
     {
         $this->queue(self::HEAD);
@@ -129,6 +212,25 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->clock = new MockClock('2026-12-21 10:00:00 UTC');
     }
 
+    private function screened(MessageBusInterface $bus, int $limit = self::LIMIT): PushedHeadScreening
+    {
+        return $this->sizing($bus, $limit)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+    }
+
+    // Fails the test on any read, because the recorded size must answer.
+    private function unasked(): MessageBusInterface
+    {
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects($this->never())->method('dispatch');
+
+        return $bus;
+    }
+
+    private function putBack(): void
+    {
+        self::assertTrue($this->heads()->returnHandedOver('alpha', new ChangeId('7'), $this->clock->now()));
+    }
+
     private function queue(string $head): void
     {
         $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
@@ -139,9 +241,9 @@ final class SizePushedHeadTest extends KernelTestCase
         return $this->answeringAfter(fn (): Change => $this->changeAt($head, $addedLine));
     }
 
-    private function sizing(MessageBusInterface $bus): SizePushedHead
+    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT): SizePushedHead
     {
-        $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit(self::LIMIT))]);
+        $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit($limit))]);
 
         return new SizePushedHead($bus, ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], $limits, $this->heads(), self::getContainer()->get(Ledger::class), self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
     }

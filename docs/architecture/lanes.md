@@ -1100,12 +1100,18 @@ Tests, on SQLite:
 
 Before any CI read, send-back or admission, `LookAtHeads` asks `PushedHeadSizing::screen()` about each due head. `SizePushedHead` asks the query bus for the whole change of exactly that commit (`WholeChangeAt`, merge base to head), which `LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandler` reads from the watched project's clone as the review reads it (`LocalGitForge::changeAt()`).
 
-`SizePushedHead` measures that change with `PushedHeadSize` (code by changed lines, Markdown and text files by a word diff, matched moved lines under `docs/` left out, all in characters and summed once) and compares it with `ReviewSizeLimits::for()`.
+`SizePushedHead` measures that change with `PushedHeadSize` (code by changed lines, Markdown and text files by a word diff, matched moved lines under `docs/` left out one to one, all in characters and summed once) and compares it with `ReviewSizeLimits::for()`.
 
-A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row.
+A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
 
-A head screened once is answered from its `head_sized` or `head_split_requested` row without another read. A read that fails, that returns another commit, or of a project that is not watched leaves the head unstarted for a later tick, and so does a push during the read: the hand-over touches only an entry of the read commit, so a newer queued head is left as it is.
+A head measured once is not read again: its `head_sized` or `head_split_requested` row gives the size, compared with today's limit and the current entry:
 
-`DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run.
+- a lower limit hands the head over;
+- a raised one lets it proceed once the Maintainer returned it;
+- a head returned unchanged and still past the limit is handed over again.
 
-Tests: `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php` (the limit boundary, a push during the read, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not watched), `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php` (the clone's change at the asked commit, not at the branch's newer head) and `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`.
+A read that fails, that returns another commit, or of a project that is not watched leaves the head unstarted for a later tick, and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
+
+`DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
+
+Tests: `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php` (the limit boundary, a push during the read and after the measurement, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not watched), `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php` (the clone's change at the asked commit, not at the branch's newer head) and `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`.

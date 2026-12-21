@@ -127,7 +127,7 @@ final readonly class DecideRework
 
             // Before every other answer, because a head past the split tier goes to the Maintainer for a split: it spends no run, starts no job and is never held (docs/design/05-architecture/07-reviews.md).
             if (!$this->withinSizeLimit($request, $change)) {
-                return $this->refuse($request, $change, ReworkRefusal::PastSplitTier);
+                return $this->refusedPastSplitTier($request, $change);
             }
 
             // Before nothing_to_rework and the run limit, because a later approval leaves the hand-over in force and no build starts while that head is the latest (docs/design/05-architecture/07-reviews.md#review-convergence).
@@ -183,6 +183,16 @@ final readonly class DecideRework
         } catch (EscalationStillPending) {
             throw ReworkNotDecided::budgetUnread($request);
         }
+    }
+
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function refusedPastSplitTier(ReworkRequest $request, OpenChange $change): ReworkDecision
+    {
+        $this->runs->recordRefused($request, $change, ReworkRefusal::PastSplitTier);
+
+        return ReworkDecision::pastSplitTier($change);
     }
 
     /**

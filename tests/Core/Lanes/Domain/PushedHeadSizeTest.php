@@ -9,8 +9,10 @@ use Intakt\Core\Lanes\Domain\MovedLines;
 use Intakt\Core\Lanes\Domain\PatchedFile;
 use Intakt\Core\Lanes\Domain\PatchReader;
 use Intakt\Core\Lanes\Domain\PushedHeadSize;
+use Intakt\Core\Lanes\Domain\ShortestEdit;
 use Intakt\Core\Lanes\Domain\WordDiffSize;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(PushedHeadSize::class)]
@@ -19,6 +21,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ChangeBlock::class)]
 #[CoversClass(MovedLines::class)]
 #[CoversClass(WordDiffSize::class)]
+#[CoversClass(ShortestEdit::class)]
 final class PushedHeadSizeTest extends TestCase
 {
     public function testCodeCountsTheCharactersOfItsRemovedAndAddedLinesAndNothingElse(): void
@@ -89,6 +92,45 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(8, PushedHeadSize::ofPatch($patch)->characters);
     }
 
+    public function testOneRemovedCopyTakesOnlyOneAddedCopyOutWhateverPageHoldsTheOthers(): void
+    {
+        $paragraphs = array_map(static fn (int $n): string => str_pad((string) $n, 1001, 'ä', STR_PAD_LEFT), range(100, 199));
+        $paragraphs = array_map(static fn (string $line): string => mb_substr($line.str_repeat('ö', 1001), 0, 1001), $paragraphs);
+        $added = implode('', array_map(static fn (string $page): string => self::fileDiff($page, [], $paragraphs), ['docs/b.md', 'docs/c.md', 'docs/d.md']));
+        $removed = self::fileDiff('docs/a.md', $paragraphs, []);
+
+        self::assertSame(200_200, PushedHeadSize::ofPatch($removed.$added)->characters);
+        self::assertSame(0, PushedHeadSize::ofPatch($removed.self::fileDiff('docs/b.md', [], $paragraphs))->characters);
+    }
+
+    public function testOneAddedCopyTakesOnlyOneRemovedCopyOutAcrossBlocksOfAPage(): void
+    {
+        $twoBlocks = str_replace("-between\n", " between\n", self::fileDiff('docs/a.md', ['same line', 'between', 'same line'], []));
+
+        self::assertSame(8, PushedHeadSize::ofPatch($twoBlocks.self::fileDiff('docs/b.md', [], ['same line']))->characters);
+    }
+
+    public function testALinkTargetEditedInPlaceCountsAlsoWhenAnotherPageGetsTheSameEdit(): void
+    {
+        $edit = static fn (string $page): string => self::fileDiff($page, ['See [guide](old.md) now.'], ['See [guide](different.md) now.']);
+        $counted = strlen('[guide](old.md)') + strlen('[guide](different.md)');
+
+        self::assertSame($counted, PushedHeadSize::ofPatch($edit('docs/a.md'))->characters);
+        self::assertSame(2 * $counted, PushedHeadSize::ofPatch($edit('docs/a.md').$edit('docs/b.md'))->characters);
+    }
+
+    #[TestWith(["a/docs/my page.md\t", "b/docs/my page.md\t"])]
+    #[TestWith(['"a/docs/\303\251.md"', '"b/docs/\303\251.md"'])]
+    #[TestWith(["\"a/docs/a \\\"b\\\".md\"\t", "\"b/docs/a \\\"b\\\".md\"\t"])]
+    #[TestWith(["a/docs/my page.md\t", '/dev/null'])]
+    public function testAPageWhosePathGitTerminatesOrQuotesIsMeasuredAsProse(string $old, string $new): void
+    {
+        $kept = str_repeat('steady ', 16_700);
+        $patch = sprintf("diff --git a/x b/x\nindex 1111111..2222222 100644\n--- %s\n+++ %s\n@@ -1,1 +1,1 @@\n-%sold\n+%snew\n", $old, $new, $kept, $kept);
+
+        self::assertSame(6, PushedHeadSize::ofPatch($patch)->characters);
+    }
+
     public function testMovedCodeIsNeverTakenOutOfTheMeasure(): void
     {
         $patch = self::fileDiff('src/A.php', ['moved();'], []).self::fileDiff('src/B.php', [], ['moved();']);
@@ -129,6 +171,29 @@ final class PushedHeadSizeTest extends TestCase
         $added = implode(' ', array_map(static fn (int $n): string => 'b'.$n, range(1, 2500)));
 
         self::assertSame(strlen($removed) + strlen($added) - 2 * 2499, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', [$removed], [$added]))->characters);
+    }
+
+    public function testALongUnchangedMiddleBetweenTwoSmallEditsIsNotCharged(): void
+    {
+        $middle = str_repeat(' '.str_repeat('w', 50), 1999);
+
+        self::assertSame(4, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', ['a'.$middle.' b'], ['c'.$middle.' d']))->characters);
+    }
+
+    public function testWordsAddedInFrontOfALongUnchangedMiddleLeaveItUncharged(): void
+    {
+        $words = static fn (string $prefix, int $count): string => implode(' ', array_map(static fn (int $n): string => sprintf('%s%04d', $prefix, $n), range(1, $count)));
+        $kept = $words('k', 6000);
+
+        self::assertSame(1500 * 5 + 2, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', ['a '.$kept.' b'], ['a '.$words('n', 1500).' '.$kept.' c']))->characters);
+    }
+
+    public function testMoreEditsThanOneSearchAllowsStillLeaveTheLaterUnchangedWordsUncharged(): void
+    {
+        $words = static fn (string $prefix, int $count): string => implode(' ', array_map(static fn (int $n): string => sprintf('%s%04d', $prefix, $n), range(1, $count)));
+        $steady = str_repeat(' steady', 3000);
+
+        self::assertSame(2 * 1500 * 5 + 2, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', [$words('o', 1500).$steady.' b'], [$words('n', 1500).$steady.' c']))->characters);
     }
 
     /**

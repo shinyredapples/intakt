@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\QueuePushedHead;
 
+use DateTimeImmutable;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
@@ -51,19 +53,33 @@ final readonly class SizePushedHead implements PushedHeadSizing
     ) {
     }
 
+    // The recorded measurement spares a second forge read and nothing more: the limit and the lane's entry are read on every screening, because either may have changed since.
     public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
     {
         $pushed = new PushedHead($project, $change, $head);
+        $size = $this->recordedSize($pushed) ?? $this->measuredSize($pushed);
+        if (!$size instanceof PushedHeadSize) {
+            return PushedHeadScreening::Unread;
+        }
 
-        return $this->recordedAnswer($pushed) ?? $this->measured($pushed);
+        $limit = $this->limits->for($project)->characters;
+
+        return $size->isPast($limit) ? $this->requestedSplit($pushed, $size, $limit) : $this->allowed($pushed, $size, $limit);
     }
 
-    private function recordedAnswer(PushedHead $pushed): ?PushedHeadScreening
+    private function recordedSize(PushedHead $pushed): ?PushedHeadSize
+    {
+        $newest = $this->newestRowOf($pushed);
+        $characters = $newest instanceof RecordedEvent ? PayloadFields::of($newest)->number('characters') : null;
+
+        return null === $characters ? null : new PushedHeadSize($characters);
+    }
+
+    private function newestRowOf(PushedHead $pushed): ?RecordedEvent
     {
         $rows = $this->ledger->readOfKindsMentioning(new Mentions($pushed->head->hash), LedgerEventKind::HeadSized, LedgerEventKind::HeadSplitRequested);
-        $own = array_last(array_values(array_filter([...$rows], fn (RecordedEvent $row): bool => $this->names($row, $pushed))));
 
-        return null === $own ? null : (LedgerEventKind::HeadSplitRequested === $own->event->kind ? PushedHeadScreening::PastSplitTier : PushedHeadScreening::Within);
+        return array_last(array_values(array_filter([...$rows], fn (RecordedEvent $row): bool => $this->names($row, $pushed))));
     }
 
     private function names(RecordedEvent $row, PushedHead $pushed): bool
@@ -74,17 +90,11 @@ final readonly class SizePushedHead implements PushedHeadSizing
     }
 
     // The forge is read before any write, so no transaction waits on it.
-    private function measured(PushedHead $pushed): PushedHeadScreening
+    private function measuredSize(PushedHead $pushed): ?PushedHeadSize
     {
         $change = $this->wholeChangeOf($pushed);
-        if (!$change instanceof Change) {
-            return PushedHeadScreening::Unread;
-        }
 
-        $size = PushedHeadSize::ofPatch($change->diff->patch);
-        $limit = $this->limits->for($pushed->project)->characters;
-
-        return $size->isPast($limit) ? $this->requestedSplit($pushed, $size, $limit) : $this->recordedWithin($pushed, $size, $limit);
+        return $change instanceof Change ? PushedHeadSize::ofPatch($change->diff->patch) : null;
     }
 
     // A read of another commit proves nothing about this one, because a push may have replaced it meanwhile.
@@ -112,26 +122,30 @@ final readonly class SizePushedHead implements PushedHeadSizing
     // The hand-over of exactly this commit and its record in one transaction, so a head never leaves the lane without the size a reader looks for, and a head a push replaced is never touched.
     private function requestedSplit(PushedHead $pushed, PushedHeadSize $size, int $limit): PushedHeadScreening
     {
-        $recorded = $this->heads->atomically(fn (): bool => $this->handedOver($pushed) && $this->recordedSplit($pushed, $size, $limit));
+        try {
+            $waits = $this->heads->atomically(fn (): bool => $this->handedOverNow($pushed) ? $this->recordedSplit($pushed, $size, $limit) : $this->heads->isHandedOver($pushed));
+        } catch (UniqueConstraintViolationException) {
+            // Another turn queued a head of the change first, so nothing is decided from this one's older view and the next tick screens again.
+            return PushedHeadScreening::Unread;
+        }
 
-        return $recorded ? PushedHeadScreening::PastSplitTier : PushedHeadScreening::Unread;
+        return $waits ? PushedHeadScreening::PastSplitTier : PushedHeadScreening::Unread;
     }
 
-    // A change in review has no queued row, so only a row of another commit means the head was replaced.
-    private function handedOver(PushedHead $pushed): bool
+    // The conditional write comes first and decides, so of two screenings at once only the one that handed the entry over records it. A change without an entry (its head went back or is in review) gets one, because a head no entry shows would wait with nobody told.
+    private function handedOverNow(PushedHead $pushed): bool
     {
-        $queued = $this->heads->queued($pushed->project, $pushed->change);
-        if (!$queued instanceof ReviewLaneHead) {
+        if ($this->heads->handOverCommit($pushed, $this->clock->now())) {
             return true;
         }
 
-        if ($queued->head !== $pushed->head->hash) {
+        if ($this->heads->queued($pushed->project, $pushed->change) instanceof ReviewLaneHead) {
             return false;
         }
 
-        $this->heads->handOverCommit($pushed, $this->clock->now());
+        $this->heads->queueUnlessQueued($pushed, $this->clock->now());
 
-        return true;
+        return $this->heads->handOverCommit($pushed, $this->clock->now());
     }
 
     private function recordedSplit(PushedHead $pushed, PushedHeadSize $size, int $limit): bool
@@ -144,14 +158,32 @@ final readonly class SizePushedHead implements PushedHeadSizing
         return $recorded->succeeded();
     }
 
-    private function recordedWithin(PushedHead $pushed, PushedHeadSize $size, int $limit): PushedHeadScreening
+    // An entry of another commit means a push replaced the head, whatever it measures. An entry still handed over for a split waits for the Maintainer, also after the limit rose.
+    private function allowed(PushedHead $pushed, PushedHeadSize $size, int $limit): PushedHeadScreening
+    {
+        $queued = $this->heads->queued($pushed->project, $pushed->change);
+        if ($queued instanceof ReviewLaneHead && $queued->head !== $pushed->head->hash) {
+            return PushedHeadScreening::Unread;
+        }
+
+        $newest = $this->newestRowOf($pushed)?->event->kind;
+        if (LedgerEventKind::HeadSplitRequested === $newest && $queued?->handedOverAt instanceof DateTimeImmutable) {
+            return PushedHeadScreening::PastSplitTier;
+        }
+
+        if (LedgerEventKind::HeadSized !== $newest) {
+            $this->recordWithin($pushed, $size, $limit);
+        }
+
+        return PushedHeadScreening::Within;
+    }
+
+    private function recordWithin(PushedHead $pushed, PushedHeadSize $size, int $limit): void
     {
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::HeadSized, $this->payload($pushed, $size, $limit), $pushed->project));
         if (!$recorded->succeeded()) {
             $this->logger->warning('The size of a pushed head within the limit was not recorded, so the next tick measures it again.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $recorded->failure]);
         }
-
-        return PushedHeadScreening::Within;
     }
 
     private function payload(PushedHead $pushed, PushedHeadSize $size, int $limit): string

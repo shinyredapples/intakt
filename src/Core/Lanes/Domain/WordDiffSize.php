@@ -7,7 +7,7 @@ namespace Intakt\Core\Lanes\Domain;
 // The characters of the words a block removes and adds, so a long line with one changed word counts that word and not the line.
 final readonly class WordDiffSize
 {
-    // A block whose middle is larger counts every word, because the matching table would cost more than the answer is worth.
+    // A block whose middle is larger is matched along its shortest edit script instead, because the table would cost more than the answer is worth.
     private const int MATCHING_CELLS = 4_000_000;
 
     /**
@@ -20,9 +20,9 @@ final readonly class WordDiffSize
         $new = self::wordsOf($added);
         [$old, $new] = self::withoutCommonEnds($old, $new);
 
-        $all = self::lengthOf($old) + self::lengthOf($new);
+        $matched = count($old) * count($new) > self::MATCHING_CELLS ? ShortestEdit::matchedLength($old, $new) : self::matchedLength($old, $new);
 
-        return count($old) * count($new) > self::MATCHING_CELLS ? $all : $all - 2 * self::matchedLength($old, $new);
+        return self::lengthOf($old) + self::lengthOf($new) - 2 * $matched;
     }
 
     /**
