@@ -512,7 +512,7 @@ Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads
 
 A head whose newest state line is a `head_pending` line for its commit, due and not caused by `head_not_fetched`, but whose `watcher_pending_head` row is gone, is stored again by `ChangedHeads` in the listing's transaction (`WatcherLedger::waitsForItsCi()`, `PendingHeads::restoreMissing()`), also on a 304. The row is due at once, so the locked CI read, the lane admission and the settlement decide it as for any pending head; an existing row keeps its wait and failures.
 
-A later state line, or one recorded at the same moment, keeps the old line from reviving the head. The warning carries `cause` `pending_row_missing` and `listing` (`unchanged` or `changed`). Tests: `WatchPullRequestsHandlerTest`, `WatchTickOverRecordedGitHubTest`.
+A later state line, or one recorded at the same moment, keeps the old line from reviving the head. A head with a started round (`StartedRounds::hasStartedAt()`) is left alone too: a green read after a pending CI rerun removes its row without a line. The warning carries `cause` `pending_row_missing` and `listing` (`unchanged` or `changed`). Tests: `WatchPullRequestsHandlerTest`, `WatchTickOverRecordedGitHubTest`.
 
 A round start on a head the review lane admitted by age is a further case that keeps the pending row. `StartedRounds::readingAgainAt()` keeps the row with its read-again time in the start's transaction, so a later red read withdraws the round's approvals through `StaleVerdicts::noteRefusedHead()`. After a red or cancelled read, by contrast, the row is kept and nothing starts.
 

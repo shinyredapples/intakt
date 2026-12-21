@@ -1750,7 +1750,7 @@ The board shows it as a quiet banner, "waits for its head", with the time it sta
 
 A head whose newest state line is `head_pending` for its CI, due, with its stored retry (the `watcher_pending_head` row) gone, is read again on the next tick, also when GitHub's listing is unchanged (304). Its finished CI then queues a round (`round_queued`) or records `head_red`.
 
-Intakt logs a warning, "A head waited for its CI without a pending row, so it is read again.", with `cause` `pending_row_missing`, the change, the head and whether the listing was `unchanged` or `changed`. A head waiting for its commit (`head_not_fetched`) is not restored this way.
+Intakt logs a warning, "A head waited for its CI without a pending row, so it is read again.", with `cause` `pending_row_missing`, the change, the head and whether the listing was `unchanged` or `changed`. A head waiting for its commit (`head_not_fetched`) is not restored this way, and neither is a head whose review round already started.
 
 Before each round reads a pull request's diff, Intakt also fetches the watch's `base` branch from `origin` into `refs/remotes/origin/<base>` and diffs the head against that, so the diff holds only the pull request's own commits however far the clone's local base branch has fallen behind. The local branch itself is never moved, so a clone with it checked out or with your own commits on it is safe.
 

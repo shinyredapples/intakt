@@ -68,9 +68,9 @@ The reviewers of a watched pull request read its title and description first, wh
 
 A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
-A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer. One exception: while a fix for a failing dependency audit on main is open, a head whose only failure is that audit waits instead of going back, as described above. If its CI fails or it stops starting after its review started, the review's approvals are withdrawn.
+A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer. The one exception is the dependency audit wait above. If its CI fails or it stops starting after its review started, the review's approvals are withdrawn.
 
-A waiting head needs no new push.
+A waiting head needs no push: Intakt reads it again once its CI ends.
 
 A failure that is not the code's fault, such as a package registry out of reach or a runner that shut down, first gets its failed job run once more, and the head waits for it. A second failure goes back. A project whose failed CI another tool already reruns can switch this off (`rerun_transient_ci: false`); its failures then go back at once.
 

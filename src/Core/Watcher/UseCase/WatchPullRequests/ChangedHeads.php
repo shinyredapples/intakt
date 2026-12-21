@@ -35,6 +35,7 @@ final readonly class ChangedHeads
         private ReviewLaneQueue $reviewLane,
         private ClosedChangeCleanup $closedHeads,
         private ReviewSlots $slots,
+        private StartedRounds $rounds,
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
         private EventDispatcherInterface $events = new EventDispatcher(),
@@ -105,7 +106,7 @@ final readonly class ChangedHeads
         return array_values(array_filter($changed, static fn (OpenChange $head): bool => !array_any($left, static fn (OpenChange $merge): bool => $merge->id->value === $head->id->value && $merge->head->hash === $head->head->hash)));
     }
 
-    // Every open pull request, also on an unchanged listing that names none, because a head whose ledger says it waits for CI but whose pending row is gone would otherwise never be read again; the row is stored due, so the locked CI read, the lane admission and the settlement decide it as for any pending head. No forge call here: the transaction holds the write lock.
+    // Every open pull request, also on an unchanged listing that names none, because a head whose ledger says it waits for CI but whose pending row is gone would otherwise never be read again; the row is stored due, so the locked CI read, the lane admission and the settlement decide it as for any pending head. Never a head with a started round, because a green read after a pending CI rerun removes its row without a line, so it would be read on every tick. No forge call here: the transaction holds the write lock.
     /**
      * @param list<OpenChange> $open
      */
@@ -114,7 +115,7 @@ final readonly class ChangedHeads
         $now = $this->clock->now();
 
         foreach ($open as $head) {
-            if ($this->ledger->waitsForItsCi($project, $head, $now) && $this->pending->restoreMissing($project, $head)) {
+            if ($this->ledger->waitsForItsCi($project, $head, $now) && !$this->rounds->hasStartedAt($project, $head) && $this->pending->restoreMissing($project, $head)) {
                 $this->logger->warning('A head waited for its CI without a pending row, so it is read again.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'cause' => 'pending_row_missing', 'listing' => $listing->isUnchanged() ? 'unchanged' : 'changed']);
             }
         }
