@@ -356,6 +356,36 @@ final class PullRequestChecksTest extends KernelTestCase
         self::assertSame([[52, 51], ['pull-request-check:5:alpha:1:7:52:1', 'pull-request-check:5:alpha:1:7:51:1'], []], [$this->reads, $ledger->subjects(), $this->logger->logged]);
     }
 
+    public function testALockAnotherTickTookDuringAListingWithoutNewRunsEndsTheTickBeforeTheNextHeadsSlotIsTaken(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z'));
+        $store = new ExpiringStore();
+        $this->locks = new LockFactory($store);
+        $listed = [];
+        // Made outside the listing, so the other tick still holds it when the listing returns.
+        $other = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', 'alpha'));
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOfChange')->willReturnCallback(static function (string $project, OpenChange $change) use (&$listed, $store, $other): array {
+            $listed[] = $change->id->value;
+
+            if (1 === count($listed)) {
+                $store->expire();
+                self::assertTrue($other->acquire(false));
+            }
+
+            return [];
+        });
+        $checks = $this->checks($durations, new InMemoryLedger());
+
+        $checks->recordNewOf($this->project());
+        $before = $listed;
+        $other->release();
+        $checks->recordNewOf($this->project());
+
+        self::assertSame([['7'], ['7', '8'], [self::WARNING]], [$before, $listed, array_column($this->logger->logged, 0)]);
+        self::assertInstanceOf(LockConflictedException::class, $this->logger->logged[0][1]['exception'] ?? null);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-02 10:00:00 UTC');

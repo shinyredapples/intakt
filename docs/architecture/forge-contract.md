@@ -276,7 +276,7 @@ Each head is listed at most once in `PullRequestChecks::LISTING_SECONDS` (600 se
 
 When the pool does not save the due time, that head is not listed in the tick and a warning names it, so a pool that refuses every write costs no listings.
 
-The lock has Symfony's default lifetime of 300 seconds, so it is renewed (`refresh()`) after each job read and before the append, and the ledger is asked again then. A lock another tick took meanwhile (`LockConflictedException`, `LockExpiredException` or `LockAcquiringException`) ends the reads with a warning and appends nothing; an attempt another tick recorded while the lock had run out is not appended twice.
+The lock has Symfony's default lifetime of 300 seconds, so `PullRequestChecks` renews it (`refresh()`) before it takes each head's listing slot, because listings without new runs renew nothing else, and again after each job read and before the append, when the ledger is asked again. A lock another tick took meanwhile (`LockConflictedException`, `LockExpiredException` or `LockAcquiringException`) ends the reads with a warning, takes no further listing slot and appends nothing; an attempt another tick recorded while the lock had run out is not appended twice.
 
 Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded answers), `tests/Core/Watcher/UseCase/WatchPullRequests/MainChecksTest.php`, `PullRequestChecksTest.php`, the main-check and pull-request-check tests of `WatchPullRequestsHandlerTest`, and `WatchTickOverRecordedGitHubTest`.
 

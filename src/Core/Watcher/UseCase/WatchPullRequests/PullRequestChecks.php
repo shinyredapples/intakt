@@ -56,6 +56,9 @@ final readonly class PullRequestChecks
 
         try {
             foreach ($this->find->openOf($project->name) as $change) {
+                // Renewed before each head's listing slot is taken, because listings without new runs renew nothing else and the traversal can outlast the lock's lifetime; a lock another tick took in the meantime ends this tick before both list the same head.
+                $lock->refresh();
+
                 if ($this->isDue($project, $change)) {
                     $this->recordUnrecorded($lock, $project, $change);
                 }
