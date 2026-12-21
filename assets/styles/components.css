@@ -880,6 +880,11 @@ details.ev > summary time { margin-left: auto; color: var(--muted); font-size: v
 .status-line .grow { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .status-line > .i:first-child { color: var(--primary); }
 .status-line .go { transform: rotate(-90deg); }
+/* The check times wrap below the summary on a narrow screen instead of being cut off by its ellipsis, because a slow check is what they warn of. */
+.status-line:has(.check-times) { flex-wrap: wrap; padding-block: var(--s8); }
+.status-line .check-times { flex: 1 1 20rem; display: flex; flex-wrap: wrap; gap: var(--s4) var(--s12); min-width: 0; font-size: var(--t13); }
+.status-line .check-times-label { color: var(--ink); }
+.status-line .check-time { overflow-wrap: anywhere; }
 /* Infrastructure row: muted like the status line, so only a down source or an unhealthy hub draws the eye; it wraps, so a long reason never widens the page. */
 .infra-figures { display: flex; flex-wrap: wrap; gap: var(--s8) var(--s24); margin: var(--s24) 0 0; padding: 0 var(--s16); color: var(--muted); }
 .infra-figure { display: flex; gap: var(--s8); min-width: 0; }
