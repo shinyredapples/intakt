@@ -151,18 +151,18 @@ final class LandingPreparationTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function landTheTask(string $head): void
-    {
-        $this->rig->hand('alpha', '7', $head);
-
-        $this->rig->land()(new Land('alpha', '7', $head, 1));
-    }
-
     /**
      * @return array{main: string, task: string}
      */
     private function tips(): array
     {
         return ['main' => $this->scenario->tipOf('main'), 'task' => $this->scenario->tipOf('task')];
+    }
+
+    private function landTheTask(string $head): void
+    {
+        $this->rig->hand('alpha', '7', $head);
+
+        $this->rig->land()(new Land('alpha', '7', $head, 1));
     }
 }

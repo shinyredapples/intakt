@@ -76,10 +76,10 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var list<string> */
     public array $reads = [];
 
-    // Null for a pull request whose head lives in another repository.
+    // Null when the head lives in another repository, because the forge then names no branch Intakt may push to.
     public ?string $pullBranch = 'task';
 
-    // A real merge of a temporary repository where a test needs one; by default the head already holds main.
+    // By default the head already holds main, because most cases test a re-read; a test of the merge swaps in real git on a temporary repository.
     /** @var Closure(BranchMerge): (PreparedMerge|MainConflicts) */
     public Closure $preparing;
 
