@@ -360,7 +360,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `statusLine()` is the quiet line of the UX2 frame (#3325): "Running smoothly · N reviewers working" (singular for one). It adds ", N builds running" for the build tasks in flight that `Board` passes in (`Board::tasksInFlight()`, the count the headline's "A build is running." uses). With no reviewer it reads "Running smoothly · 1 build running", and "Quiet · nobody working" while neither runs.
 
-  The line names no total, because reviewers are the only lanes with a source and builds are counted, not listed. `ShowBoardController` (part 2, #1706) passes it to the template as `working`. `templates/dashboard/board.html.twig` includes `_status_line.html.twig` above the columns: one `a.status-line#status-line` (check icon, the line, a chevron turned right) linking to `DashboardRoutes::SHOW_LANES`.
+  The line names no total, because reviewers are the only lanes with a source and builds are counted, not listed. `ShowBoardController` (part 2, #1706) passes it to the template as `working`. `templates/dashboard/board.html.twig` includes `_status_line.html.twig` above the columns: one `a.status-line#status-line` (check icon, the line, the check times when any, a chevron turned right) linking to `DashboardRoutes::SHOW_LANES`.
 
   The board's live stream replaces `#status-line` from the same partial (see Live updates). The id is the board's alone, because the Status page listens to the same shell topic.
 
