@@ -69,10 +69,11 @@ final readonly class ReworkDecision
         return new self(ReworkRefusal::ReviewBudgetReached, 0, $change);
     }
 
-    // The cause of a refusal that hands the task over, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
+    // The cause of a refusal, or of a merge of main after a blocker that pushed no head, that hands the task over, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
     public function handOverCause(): ?OutcomeCause
     {
         return match ($this->refusal) {
+            null => $this->blockerMerge instanceof CommitId ? OutcomeCause::BlockerMerge : null,
             ReworkRefusal::RunLimitReached => OutcomeCause::ReviewCycles,
             ReworkRefusal::ReviewBudgetReached => OutcomeCause::ReviewBudget,
             default => null,

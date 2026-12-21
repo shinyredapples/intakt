@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
-use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\HoldReason;
@@ -78,7 +77,7 @@ final readonly class ReworkPullRequestCommand
 
         if ($decision->refusal instanceof ReworkRefusal) {
             $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
-            $handOver = $this->handOverAtTheLimit($io, $request, $decision);
+            $handOver = $this->handOverOf($io, $request, $decision);
 
             // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
             if ($handOver instanceof HandedOverTask && !in_array($handOver->task, $completed, true)) {
@@ -92,7 +91,22 @@ final readonly class ReworkPullRequestCommand
             ? sprintf('rework accepted: a merge of main that must bring in the blocker\'s merge commit %s, counted as no run', $decision->blockerMerge->hash)
             : sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
-        return $this->assembled($io, $input, $decision);
+        $status = $this->assembled($io, $input, $decision);
+
+        return Command::SUCCESS !== $status && $decision->blockerMerge instanceof CommitId ? $this->afterFailedBlockerMerge($io, $request, $decision) : $status;
+    }
+
+    // Whatever stopped the run, its input too, because its accepted row spent the hand-over and no later run merges main for it again (docs/design/05-architecture/08-merge.md#blockers).
+    private function afterFailedBlockerMerge(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): int
+    {
+        $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
+        $handOver = $this->handOverOf($io, $request, $decision);
+
+        if ($handOver instanceof HandedOverTask) {
+            $this->reportedHandOver($io, $handOver);
+        }
+
+        return Command::FAILURE;
     }
 
     // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
@@ -129,7 +143,7 @@ final readonly class ReworkPullRequestCommand
     }
 
     // On every refusal at the run limit or the review budget, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
-    private function handOverAtTheLimit(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
+    private function handOverOf(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
     {
         $cause = $decision->handOverCause();
 
@@ -237,8 +251,9 @@ final readonly class ReworkPullRequestCommand
         // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
         $reported = $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
 
+        // Neither a question nor a hold is a pushed head, so the one merge of main failed then too.
         if ($assembled->blockerMerge instanceof CommitId) {
-            return $this->afterBlockerMerge($io, $request, $outcome) ?? $reported;
+            return $outcome->parked() || $outcome->hold instanceof HoldReason ? Command::FAILURE : $reported;
         }
 
         if (!$outcome->hold instanceof HoldReason) {
@@ -274,26 +289,5 @@ final readonly class ReworkPullRequestCommand
         });
 
         return $outcome->failed() ? Command::FAILURE : Command::SUCCESS;
-    }
-
-    // Null after a push, whose head carries the blocker's fix and is judged by its CI as usual. Anything else goes to the Maintainer once, because this run spent the hand-over and no later run merges main for it again (docs/design/05-architecture/08-merge.md#blockers).
-    private function afterBlockerMerge(SymfonyStyle $io, BuildTaskRequest $request, BuildTaskOutcome $outcome): ?int
-    {
-        if (!$outcome->failed() && !$outcome->parked() && !$outcome->hold instanceof HoldReason) {
-            return null;
-        }
-
-        $buildStep = $this->buildSteps->of($request->project, $request->issue);
-
-        if (!$request->pullRequest instanceof PullRequestHead || null === $buildStep) {
-            $io->writeln(sprintf('not handed over: no build step of issue %d is recorded', $request->issue));
-
-            return Command::FAILURE;
-        }
-
-        $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
-        $this->reportedHandOver($io, new HandedOverTask($request->project, $request->issue, OutcomeCause::BlockerMerge, $request->pullRequest->change->value, $request->pullRequest->head->hash, $buildStep));
-
-        return Command::FAILURE;
     }
 }

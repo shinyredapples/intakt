@@ -684,6 +684,32 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertCount(1, $this->pushedBranches, 'No second merge of main is tried.');
     }
 
+    public function testAMergeOfMainAfterTheBlockerWhoseInputIsNotAssembledGoesToTheMaintainer(): void
+    {
+        $this->listRedPullRequest();
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => 'acme', 'head' => self::HEAD, 'change' => self::PULL, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
+        $this->pullRequestStepEnded(self::PULL, 'acme');
+        $this->handedOnAfterTheBlockerMerged();
+
+        $tester = $this->rework();
+
+        self::assertStringContainsString('rework input not assembled: ', $tester->getDisplay());
+        self::assertSame([Command::FAILURE, ['blocker_merge']], [$tester->getStatusCode(), $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause')]);
+    }
+
+    public function testAMergeOfMainAfterTheBlockerThatEndsInAQuestionGoesToTheMaintainer(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        new Filesystem()->remove($this->folder.'/output/'.RunBuildJob::BUNDLE);
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::QUESTION, '{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}');
+
+        $tester = $this->rework();
+
+        self::assertStringContainsString('build_job asked: ', $tester->getDisplay());
+        self::assertSame([Command::FAILURE, ['blocker_merge']], [$tester->getStatusCode(), $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause')]);
+    }
+
     public function testARefusedReworkStartsNoBuild(): void
     {
         $this->listRedPullRequest();
