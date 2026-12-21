@@ -135,7 +135,11 @@ It prints one line, `review size: <total> characters against main (code <n>, pro
 
 A target that is no positive whole number, an unset `INTAKT_BUILD_MAIN`, a folder outside a checkout, a base git cannot find, a scratch folder that cannot be made, or a git or count that fails prints a fixed line ending `so nothing was measured` and exits with 2, never a count.
 
-It is advice: nothing reads its result, the precheck without `size` is unchanged, and the review size limit stays the hard ceiling.
+`sh precheck.sh size <target> <commit>` (#5410) measures a committed head instead, in the repository `GIT_DIR` names, with no checkout and no index: the base is `git merge-base $INTAKT_BUILD_MAIN <commit>` and the diffs are `git diff --text -M <base> <commit>` with the same rules.
+
+A commit that is not hex digits, or not a commit of the repository, prints a fixed line ending `so nothing was measured` and exits with 2. `ReviewSizeScriptTest` runs every `loopCounts` fixture both ways and gets the same line.
+
+The builder's run of it is advice. The orchestrator runs the committed-head form itself on the accepted head ([Build task](build-task.md#the-steps), hand-back check), and that run decides. The precheck without `size` is unchanged, and the review size limit stays the hard ceiling.
 
 ## The question
 
@@ -184,7 +188,7 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 
 `BuildScriptTest` also runs the size measure in a scripted session: a change of exactly 120000 characters is `at or below the target` with exit 0, and one more character makes it 120001, `above the target` with exit 1. A rework session whose build clone names main `trunk` gets that branch's commit as `INTAKT_BUILD_MAIN` and counts its earlier commit but not main's newer one; a build clone with two other branches gets none.
 
-`ReviewSizeScriptTest` covers the counting rules above in a temporary clone, each error line, and that a change above the target leaves the plain precheck clean.
+`ReviewSizeScriptTest` covers the counting rules above in a temporary clone, each error line, and that a change above the target leaves the plain precheck clean. For the committed-head form it measures each `loopCounts` fixture in the bare mirror as in the checkout, a head of 120001 characters above the target, an earlier build counted and a later main not, and a head that is no object ID or not in the repository.
 
 `PrecheckScriptTest` runs `docker/job/precheck.sh` with `sh` in a temporary clone:
 

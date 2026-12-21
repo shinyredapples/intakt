@@ -1042,7 +1042,7 @@ It also refuses a folder that holds an `index.md` at its root, left from the old
 
 A rerun with the same inputs changes nothing and prints `site is current`. It never deletes a file: a drawing removed from `docs/journey/` stays in the folder's `journey/` when you build into the same folder again, so build into a fresh folder to leave it out. Apart from the folder, it changes only what the two commands regenerate under `docs/`.
 
-It copies every other page beside the front page the same way, such as the team page `docs/pages/team.html`.
+It copies every other page beside the front page the same way, such as the team page `docs/pages/team.html`. The top bar of both pages keeps all its links on a phone: Team (or Home), Journey and GitHub move to a second row below the logo, beside the theme button.
 
 The files under `assets/` arrive unchanged. In the copied pages, each stylesheet and script link to one of them, written as a quoted `assets/<file>`, gets a short hash of the file's content, such as `assets/site.css?v=1a2b3c4d`, so after a release a browser loads the new file instead of a copy it cached. A bare value, a leading `./`, a query or a fragment stays as written.
 
@@ -1842,6 +1842,10 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
 - a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+
+  When no reviewer gave a verdict at all (every reviewer failed or was blocked), the `error` comes after one comment that says why: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, the line `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason, such as `- correctness reviewer blocked, <reason>`, in the words `intakt:review` prints.
+
+  The comment has no `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
 
   A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt from the moment it opens, and every pass over an open pull request queues one retry once that time has come.
 
@@ -2688,7 +2692,9 @@ Each of these is marked as untrusted text with its source (`task`, `decisions`, 
 
 A task, CI log excerpt or pull request text longer than 100000 bytes is cut to at most 100000 bytes, ending a little earlier when needed so no character is split, and Intakt's own note after the marked text says how much was left out.
 
-Both builds are told, before the task, to aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
+Both builds are told, before the task, to keep the change at or below 120000 characters of diff against the base branch, measured as the review measures its size. The review size limit (200000 characters unless the project sets `review_size_limit`) stays the hard ceiling; a lower project limit still applies.
+
+Intakt measures the head a build hands back itself, the same way, against main and with the commits of earlier builds of the branch. A head above 120000 characters fails the `hand_back_check` step with `the change is <n> characters of diff against main, above the build size target of 120000, so nothing is pushed`: nothing is pushed and no pull request opens. A head it cannot measure fails the same step and is not pushed either.
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
@@ -2696,7 +2702,7 @@ Both are also told to measure their change while they work with `sh /input/prech
 
 Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
 
-It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
+It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing and stops nothing itself (the hand-back check above decides), and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
 A first build is asked to write the pull request text to `PR.md`; a rework is asked to edit the published text and change only the lines it changes. Both are told to run their own check, `sh /input/precheck.sh`, before they end with `PR.md`, and to fix each line it prints until it prints `precheck clean` (see [Running a build](#running-a-build)).
 
