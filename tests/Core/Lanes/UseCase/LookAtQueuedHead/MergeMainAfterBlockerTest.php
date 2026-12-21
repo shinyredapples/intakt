@@ -187,6 +187,11 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         return $this->heads()->startLook($queued) ?? throw new LogicException('The head was not queued.');
     }
 
+    private function stored(): ReviewLaneHead
+    {
+        return $this->heads()->queued('widget', new ChangeId(self::PULL_4872)) ?? throw new LogicException('The head was not queued.');
+    }
+
     private function merges(): BlockerMergeRequests
     {
         return new BlockerMergeRequests($this->ledger);
@@ -195,11 +200,6 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
     private function open(): OpenChange
     {
         return new OpenChange(new ChangeId(self::PULL_4872), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-11T09:00:00Z'));
-    }
-
-    private function stored(): ReviewLaneHead
-    {
-        return $this->heads()->queued('widget', new ChangeId(self::PULL_4872)) ?? throw new LogicException('The head was not queued.');
     }
 
     private function heads(): ReviewLaneHeads
