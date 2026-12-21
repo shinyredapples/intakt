@@ -892,7 +892,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/comments$#', $path, $commented) => $this->commentsOf($method.' '.$path, (int) $commented[1], $this->bodyOf($options)),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], $this->bodyOf($options)),
-            null !== $this->scriptedPull($method, $path) => $this->pullRequest((int) $this->scriptedPull($method, $path)),
+            null !== $this->scriptedPull($method, $path) => $this->pullRequest($this->scriptedPull($method, $path)),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
     }

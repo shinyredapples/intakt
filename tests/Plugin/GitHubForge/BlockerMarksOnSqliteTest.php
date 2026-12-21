@@ -478,17 +478,6 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/installation_issues_write.json'));
     }
 
-    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted, so no other read can answer for it.
-    private function blockerPull(string $method, string $url): ?MockResponse
-    {
-        if ('GET' !== $method || '/repos/acme/widget/pulls/4871' !== new Uri($url)->getPath()) {
-            return null;
-        }
-        $this->reads[] = 'pull 4871';
-
-        return new MockResponse(json_encode(['number' => 4871, ...$this->blocker], JSON_THROW_ON_ERROR));
-    }
-
     /**
      * @param array<mixed> $options
      */
@@ -503,6 +492,17 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $this->writes[] = sprintf('%s %s %s', $method, $path, $body);
 
         return $this->labelsAdded((int) $issue[1], $body);
+    }
+
+    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted, so no other read can answer for it.
+    private function blockerPull(string $method, string $url): ?MockResponse
+    {
+        if ('GET' !== $method || '/repos/acme/widget/pulls/4871' !== new Uri($url)->getPath()) {
+            return null;
+        }
+        $this->reads[] = 'pull 4871';
+
+        return new MockResponse(json_encode(['number' => 4871, ...$this->blocker], JSON_THROW_ON_ERROR));
     }
 
     private function labelsAdded(int $number, string $body): MockResponse
