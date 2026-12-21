@@ -10,7 +10,7 @@ The boot step boots one commit and answers `booted`, `failed` or `crashed`, neve
 
 The boot step boots one commit of a project once with `bin/instance` ([Instance and probes](instance-and-probes.md)) and reports the outcome (plan task T58, part 1). It is the harness side of the boot gate in [Reviews](../design/05-architecture/07-reviews.md). `BootGate` ([below](#the-gate-decision)) decides from it whether a head goes back.
 
-The watcher passes every head whose CI is green, and a pending head the review lane admitted by age, through `BootGate` before that head's round starts, and boots the head only when its pull request author is trusted ([In the watcher](#in-the-watcher)).
+The watcher passes every head whose CI is green, and a pending head the review lane admitted by age, through `BootGate` before that head's round starts, and boots the head only when its pull request author is trusted ([In the watcher](#in-the-watcher)). One exception: a fresh green head the lane has not admitted yet is not booted while it waits for a slot, only at its admission.
 
 ## Contract
 
@@ -96,7 +96,9 @@ Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both s
 
 ## In the watcher
 
-`SettleHead` (plan task T58, part 2) passes every head whose CI is green, and every pending head the review lane admitted by age, through its `HeadGate` before anything else. In the install that gate is `BootGate` (`#[AsAlias(HeadGate::class)]`), which boots a head only when its pull request author is trusted ([above](#the-gate-decision)); any other author's head goes to review unbooted, with a `head_boot_skipped` line.
+`SettleHead` (plan task T58, part 2) passes every head whose CI is green, and every pending head the review lane admitted by age, through its `HeadGate` before anything else, after the withdrawals the head owes.
+
+The one exception is a green head with no matching admission this tick (`SettleHead::waitsFreshForAdmission()`) and no stored round at all for its project, change and commit (stale and replaceable rounds count as stored), with no withdrawal owed for the pull request: it is not booted, because it holds no approval to lose, and the gate runs once when the lane admits it, before its round starts. A failed boot at admission still sends it back and starts no round. A head with a stored round, an admission by age, or an admission of its own is booted as before, so a previously approved head that stops booting loses its approval without waiting for a slot. The cost is deferred feedback: a fresh head that waits for a slot shows its boot result only at admission. In the install that gate is `BootGate` (`#[AsAlias(HeadGate::class)]`), which boots a head only when its pull request author is trusted ([above](#the-gate-decision)); any other author's head goes to review unbooted, with a `head_boot_skipped` line.
 
 A trusted author's head runs `composer install` (with the plugins the commit allows) and main's `bin/instance` in a job container, away from the install's home, keys and database ([below](#how-a-commit-boots)). In the test environment `AuthorTrust` is `tests/Core/Watcher/RecordedPullRequests`, which answers trusted only for a recorded pull request with `"author_trusted": true`, so a recording without the key (as the journeys write) boots nothing.
 

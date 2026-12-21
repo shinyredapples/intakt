@@ -254,6 +254,35 @@ final class StartedRoundsTest extends KernelTestCase
         self::assertSame('round-1', $this->storedRoundId());
     }
 
+    public function testAHeadWithNoStoredRoundIsFresh(): void
+    {
+        self::assertTrue($this->rounds->isFreshHead('alpha', $this->green()));
+    }
+
+    public function testAHeadWithAStoredRoundIsNotFresh(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+
+        self::assertFalse($this->rounds->isFreshHead('alpha', $this->green()));
+    }
+
+    public function testAHeadWhoseStoredRoundIsStaleIsNotFresh(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $this->rounds->markStaleOnce($this->rounds->notYetRecorded('alpha')[0], static function (): void {});
+
+        self::assertFalse($this->rounds->isFreshHead('alpha', $this->green()));
+    }
+
+    public function testARoundOfAnotherProjectChangeOrCommitDoesNotMakeTheHeadStale(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+
+        self::assertTrue($this->rounds->isFreshHead('beta', $this->green()));
+        self::assertTrue($this->rounds->isFreshHead('alpha', RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z')));
+        self::assertTrue($this->rounds->isFreshHead('alpha', RecordedForge::change('7', 'c', '2026-11-02T09:00:00Z')));
+    }
+
     public function testAReturningHeadWhoseStaleRoundStillOwesItsQueuedLineStaysDueUntilTheLineIsRecorded(): void
     {
         $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));

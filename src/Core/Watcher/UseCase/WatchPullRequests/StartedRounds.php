@@ -133,6 +133,14 @@ final readonly class StartedRounds
         return $this->entities->getRepository(StartedRound::class)->count(['project' => $project, 'change' => $change->id->value]) > 0;
     }
 
+    // One count of the exact key, stale and replaceable rows included, and no withdrawal owed for the pull request, so a head with any stored round or revocation to protect never counts as fresh; a failed read throws and never defers.
+    public function isFreshHead(string $project, OpenChange $change): bool
+    {
+        $stored = $this->entities->getRepository(StartedRound::class)->count(['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
+
+        return 0 === $stored && [] === $this->owingWithdrawal($project, $change);
+    }
+
     // Read once per start, so the row this read returns decides both whether the round starts and whether the head stays due; a stale row is returned too, because a start replaces it with a fresh round.
     public function roundAt(string $project, OpenChange $change): ?StartedRound
     {

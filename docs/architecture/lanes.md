@@ -709,6 +709,8 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes, freeSlots)` once with the changes it holds and the install's free review slots. A tick that holds no head asks nothing.
 
+A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed) is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
+
 Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
 
 The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()` and `StartedRounds::offerUnlessStarted()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::hasStartedAt()`, the start's own rule). A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due.

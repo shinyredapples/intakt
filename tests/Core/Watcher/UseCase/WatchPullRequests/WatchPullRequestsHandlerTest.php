@@ -2838,6 +2838,37 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([1, str_repeat(self::GREEN, 40), 1, false], [count($this->commands->started), $this->queuedInTheReviewLane('8')->head, $this->entities->getRepository(PendingHead::class)->count([]), $this->hasStartedRound('8')]);
     }
 
+    public function testAFreshGreenHeadWaitingTenTicksForASlotIsBootedOnceAtItsAdmissionAndQueuedOnce(): void
+    {
+        $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
+        for ($tick = 0; $tick < 10; ++$tick) {
+            $this->clock->modify('+61 seconds');
+            $this->tick();
+        }
+        self::assertCount(1, $this->queries->bootedHeads, 'Only the slot holder was booted while the head waited.');
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame([2, 2], [count($this->queries->bootedHeads), count($this->commands->started)]);
+        self::assertSame(str_repeat(self::GREEN, 40), $this->queries->bootedHeads[1]->head->commit->hash);
+    }
+
+    public function testAFreshGreenHeadWhoseBootFailsAtItsAdmissionStartsNoRound(): void
+    {
+        $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertFalse($this->hasStartedRound('8'));
+        self::assertContains(LedgerEventKind::HeadRed, $this->ledger->kinds());
+    }
+
     public function testAfterTheRoundInTheOnlyReviewSlotRecordsItsVerdictTheNextTickAdmitsTheQueuedHead(): void
     {
         $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
