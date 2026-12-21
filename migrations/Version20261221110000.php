@@ -12,28 +12,31 @@ use Doctrine\Migrations\AbstractMigration;
 
 final class Version20261221110000 extends AbstractMigration
 {
-    private const string GREEN_SINCE = 'green_since';
+    private const string SLOT = 'landing_slot';
+    private const string MERGED = 'merged';
+    private const string MERGED_TURN = 'merged_turn';
 
     public function getDescription(): string
     {
-        return 'Add the first moment the watcher read a listed head green to watcher_seen_change, so the status can list green heads still without a verdict';
+        return 'Add the clean merge of main prepared in the landing turn, and the turn that prepared it, to landing_slot';
     }
 
-    // Empty for every head listed before, because the moment was never recorded; each gets one at its next green CI read.
+    // Nullable, because the release before never prepares a merge it keeps, so its rows read as a turn without one (docs/design/02-principles.md, add, don't move, on upgrade). The merge carries its turn, because the release before takes and frees slots without clearing it.
     public function up(Schema $schema): void
     {
-        $since = Column::editor()->setUnquotedName(self::GREEN_SINCE)->setTypeName(Types::STRING)->setLength(26)->setNotNull(false)->create();
+        $merged = Column::editor()->setUnquotedName(self::MERGED)->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create();
+        $mergedTurn = Column::editor()->setUnquotedName(self::MERGED_TURN)->setTypeName(Types::INTEGER)->setNotNull(false)->create();
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('watcher_seen_change'), addedColumns: [$since])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable(self::SLOT), addedColumns: [$merged, $mergedTurn])) as $sql) {
             $this->addSql($sql);
         }
     }
 
     public function down(Schema $schema): void
     {
-        $table = $schema->getTable('watcher_seen_change');
+        $slot = $schema->getTable(self::SLOT);
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn(self::GREEN_SINCE)])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($slot, droppedColumns: [$slot->getColumn(self::MERGED), $slot->getColumn(self::MERGED_TURN)])) as $sql) {
             $this->addSql($sql);
         }
     }

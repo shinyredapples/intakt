@@ -42,11 +42,12 @@ final readonly class SettleHead
         // Right after the head's line and before the stale check, because that check keeps throwing while the repository cannot be read, and a cancelled head must not stay pending behind it; a refused status is logged, not thrown, so it skips nothing below.
         $this->cancelled->publishFor($project->name, $decision);
         // Withdrawn before the stale check, because that check throws when the repository cannot be read and the head's next boot may pass or crash, so a withdrawal not owed by then would never be sent.
-        $refusedRound = $this->stale->noteRefusedHead($project, $decision);
+        $this->stale->noteRefusedHead($project, $decision);
+        $this->withdrawAndHandBack($project, $decision);
         $this->stale->noteRewrittenText($project, $decision->change, $task);
         $this->stale->noteMovedHead($project, $decision->change, $task);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
-        $this->withoutRound->settled($project->name, $decision, $refusedRound);
+        $this->withoutRound->settled($project->name, $decision);
     }
 
     public function retryOwed(WatchedProject $project, OpenChange $head): void
@@ -71,5 +72,15 @@ final readonly class SettleHead
             && !$decision->admittedByAge
             && HeadAdmission::Green === $decision->admission
             && $this->starts->isFreshHead($project, $decision->change);
+    }
+
+    // Handed back in finally, because a failed boot needs an owner whether or not Review takes the withdrawal now (issue #5418); a refused withdrawal stays owed, throws and leaves the head pending, so the next settling sends it again.
+    private function withdrawAndHandBack(WatchedProject $project, HeadDecision $decision): void
+    {
+        try {
+            $this->stale->withdrawOwed($project, $decision->change);
+        } finally {
+            $this->withoutRound->handBackFailedBoot($project->name, $decision);
+        }
     }
 }

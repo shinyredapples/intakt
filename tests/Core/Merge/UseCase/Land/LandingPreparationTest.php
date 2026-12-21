@@ -4,26 +4,42 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Merge\UseCase\Land;
 
+use Closure;
+use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 
 // Real git on a bare remote and the project's mirror behind recorded forge answers, because only what git really fetched and merged shows that a refused landing pushed nothing (test_fixpass_git.py).
 #[Group('persistence')]
 #[CoversClass(LandHandler::class)]
 #[CoversClass(LandingReadiness::class)]
 #[CoversClass(LandingRefusal::class)]
+#[CoversClass(HandReadyHead::class)]
+#[CoversClass(LandingSlots::class)]
+#[CoversClass(QueuePushedHead::class)]
+#[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(MergeMainIntoBranch::class)]
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(PreparedMerge::class)]
@@ -45,8 +61,8 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame($tips, $this->tips());
     }
 
-    // Publishing the merge, CI on it and the fast-forward arrive with part 4 of #5315, so an unpublished merge never counts as landed.
-    public function testABranchBehindMainThatMergesCleanlyIsRefusedWithoutAPush(): void
+    // Publishing the merge, CI on it and the fast-forward arrive with part 4 of #5315, so an unpublished merge never counts as landed: the turn keeps the slot for it.
+    public function testABranchBehindMainThatMergesCleanlyKeepsItsTurnForTheMergeWithoutAPush(): void
     {
         $head = $this->scenario->branch('task', 'b.txt', "two\n");
         $this->scenario->commitOn('main', 'c.txt', "three\n");
@@ -54,8 +70,79 @@ final class LandingPreparationTest extends KernelTestCase
 
         $this->landTheTask($head);
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 merge_needs_publication', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
+        $holder = $this->rig->slots()->holderOf('alpha');
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
+        self::assertSame(['7', 1, $head, true], [$holder?->change, $holder?->turn, $holder?->head, 40 === strlen((string) $holder?->merged) && $head !== $holder?->merged]);
         self::assertSame($tips, $this->tips());
+    }
+
+    // Recorded before the forge shows it, because part 4 of #5315 publishes it only after this record.
+    public function testThePreparedMergePushedAndListedKeepsTheApprovedHeadsTurnAndReadyTimeAndIsNotReviewedAgain(): void
+    {
+        $readyAt = $this->landACleanMergeWithChangeEightWaiting();
+        $merged = new CommitId((string) $this->rig->slots()->holderOf('alpha')?->merged);
+
+        $this->lane()->queue('alpha', new ChangeId('7'), $merged);
+        $kept = $this->lane()->releaseClosed('alpha', [$this->listed('7', $merged->hash), $this->listed('8', LandingRig::SECOND)]);
+
+        self::assertEquals([$this->listed('7', $merged->hash)], $kept);
+        self::assertSame(['7', 1, $merged->hash, ['8']], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->holderOf('alpha')?->merged, $this->rig->waitingIn('alpha')]);
+        self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', $this->rig->world->pullHeads['7']));
+        self::assertNull($this->laneHeads()->queued('alpha', new ChangeId('7')));
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
+    }
+
+    // Same parents on purpose, because only the exact commit the turn recorded may keep the verdicts.
+    public function testAnotherMergeOfMainWithTheSameParentsLosesTheTurnAndIsQueuedForReview(): void
+    {
+        $this->landACleanMergeWithChangeEightWaiting();
+        $head = $this->rig->world->pullHeads['7'];
+        $other = $this->scenario->mergeMainOn('task');
+
+        $this->lane()->queue('alpha', new ChangeId('7'), new CommitId($other));
+
+        self::assertSame([$head, $this->scenario->tipOf('main')], $this->scenario->parentsOf($other));
+        self::assertSame(['8', null], [$this->rig->holderOf('alpha'), $this->rig->slots()->queuedHeadOf('alpha', '7')]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+        self::assertSame($other, $this->laneHeads()->queued('alpha', new ChangeId('7'))?->head);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
+    public static function replacementsSeenWhileMerging(): iterable
+    {
+        yield 'a push' => [static function (self $test): void {
+            $test->lane()->queue('alpha', new ChangeId('7'), new CommitId(LandingRig::THIRD));
+        }];
+        yield 'a listing' => [static function (self $test): void {
+            $test->lane()->releaseClosed('alpha', [$test->listed('7', LandingRig::THIRD), $test->listed('8', LandingRig::SECOND)]);
+        }];
+    }
+
+    // Forced after git merged and before the record, because only that order shows the late result cannot win the slot back.
+    /**
+     * @param Closure(self): void $observe
+     */
+    #[DataProvider('replacementsSeenWhileMerging')]
+    public function testAReplacementSeenWhileMainIsMergedInEndsTheTurnAndTheLateMergeIsNotKept(Closure $observe): void
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $this->rig->hand('alpha', '7', $head);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $preparing = $this->rig->world->preparing;
+        $this->rig->world->preparing = function (BranchMerge $merge) use ($preparing, $observe): PreparedMerge|MainConflicts {
+            $prepared = $preparing($merge);
+            $observe($this);
+
+            return $prepared;
+        };
+
+        $this->rig->land()(new Land('alpha', '7', $head, 1));
+
+        self::assertSame(['8', 2, null], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->holderOf('alpha')?->merged]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
     // No registry list is configured yet, so a conflict in any file is one that reaches beyond registry files.
@@ -137,6 +224,17 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame($tips, $this->tips());
     }
 
+    // Production classes on both sides, because recognition must hold on the path a push and a listing really take.
+    public function lane(): QueuePushedHead
+    {
+        return new QueuePushedHead($this->laneHeads(), $this->rig->clock, new NullLogger(), $this->rig->queue());
+    }
+
+    public function listed(string $change, string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId($change), new CommitId($head), new DateTimeImmutable('2026-12-19T10:00:00+00:00'));
+    }
+
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
@@ -164,5 +262,22 @@ final class LandingPreparationTest extends KernelTestCase
         $this->rig->hand('alpha', '7', $head);
 
         $this->rig->land()(new Land('alpha', '7', $head, 1));
+    }
+
+    private function landACleanMergeWithChangeEightWaiting(): DateTimeImmutable
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $this->rig->hand('alpha', '7', $head);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+
+        $this->rig->land()(new Land('alpha', '7', $head, 1));
+
+        return $this->rig->slots()->readyAtOf('alpha', '7', $head) ?? self::fail('The approved head is ready.');
+    }
+
+    private function laneHeads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
     }
 }

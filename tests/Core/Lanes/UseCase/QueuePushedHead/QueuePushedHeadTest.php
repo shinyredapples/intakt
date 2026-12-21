@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
@@ -18,10 +19,19 @@ use Intakt\Core\Lanes\Infrastructure\StartingEntry;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\PushedCommit;
+use Intakt\Core\Merge\Domain\ChangeHead;
+use Intakt\Core\Merge\Domain\LandingSlot;
+use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\LandingTurns;
+use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -39,10 +49,19 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PushedHead::class)]
 #[UsesClass(StartingEntry::class)]
 #[UsesClass(LandingNotChanged::class)]
+#[UsesClass(HandReadyHead::class)]
+#[UsesClass(LandingSlots::class)]
+#[UsesClass(LandingTurns::class)]
+#[UsesClass(LandingSlot::class)]
+#[UsesClass(ReadyHead::class)]
+#[UsesClass(ChangeHead::class)]
+#[UsesClass(LandingRelease::class)]
+#[UsesClass(PushedCommit::class)]
 final class QueuePushedHeadTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
     private const string NEXT = '2222222222222222222222222222222222222222';
+    private const string OTHER = '3333333333333333333333333333333333333333';
     private const string REASON = 'The kernel does not boot: broken-kernel.php has a syntax error.';
 
     private MockClock $clock;
@@ -71,16 +90,81 @@ final class QueuePushedHeadTest extends KernelTestCase
     public function testAPushedHeadTakesItsChangeOutOfTheLandingQueueAsNoLongerReady(): void
     {
         $landing = $this->createMock(LandingQueue::class);
-        $landing->expects($this->once())->method('releaseOnPush')->with('alpha', new ChangeId('7'), new CommitId(self::NEXT))->willReturn(true);
+        $landing->expects($this->once())->method('receivePush')->with(new PushedCommit('alpha', new ChangeId('7'), new CommitId(self::NEXT)), self::isInstanceOf(Closure::class))->willReturnCallback(static function (PushedCommit $pushed, Closure $review): bool {
+            $review();
+
+            return true;
+        });
 
         new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+
+        self::assertSame(self::NEXT, $this->heads()->queued('alpha', new ChangeId('7'))?->head);
+    }
+
+    public function testALandingTurnsPreparedMergeLandingDoesNotHandToReviewIsNotQueued(): void
+    {
+        $landing = self::createStub(LandingQueue::class);
+        $landing->method('receivePush')->willReturn(false);
+
+        new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+
+        self::assertNull($this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
+    // Forced order on two connections to one SQLite file of its own: the landing job records the pushed commit as its merge while landing decides the push. No busy timeout, so the record is refused at once instead of waiting; its retry then finds the turn released, so the commit is reviewed and never also kept.
+    public function testALandingRecordOfThePushedCommitDuringThePushWaitsForItAndThenFindsTheTurnGone(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'landing');
+        $pusher = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $file]);
+        $lander = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $file]);
+
+        try {
+            $pusher->executeStatement('PRAGMA busy_timeout=0');
+            $lander->executeStatement('PRAGMA busy_timeout=0');
+            $manager = $this->managerOn($pusher);
+            new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+            $rig = new LandingRig(self::getContainer());
+            $landing = new HandReadyHead(new LandingSlots($pusher), new LandingTurns(new LandingSlots($pusher), $rig->ledger, $rig, $rig->clock), $rig->clock);
+            $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+            $landing->handReadyHead('alpha', new ChangeId('8'), new CommitId(self::OTHER));
+            $slots = new LandingSlots($lander);
+            $refused = null;
+            $record = static function () use ($slots, &$refused): void {
+                try {
+                    $slots->inTurnOf('alpha', static fn (): bool => $slots->keepPreparedMerge('alpha', 1, self::NEXT));
+                } catch (LockWaitTimeoutException $busy) {
+                    $refused = $busy;
+                }
+            };
+
+            new QueuePushedHead(new ReviewLaneHeads($manager), $this->clock, new NullLogger(), new AnotherWorkerDuringReview($landing, $record))->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+
+            self::assertInstanceOf(LockWaitTimeoutException::class, $refused);
+            self::assertSame(
+                [false, '8', self::NEXT],
+                [$slots->inTurnOf('alpha', static fn (): bool => $slots->keepPreparedMerge('alpha', 1, self::NEXT)), $slots->holderOf('alpha')?->change, new ReviewLaneHeads($this->managerOn($lander))->queued('alpha', new ChangeId('7'))?->head],
+            );
+        } finally {
+            $lander->close();
+            $pusher->close();
+            array_map(unlink(...), array_filter([$file, $file.'-journal', $file.'-wal', $file.'-shm'], is_file(...)));
+        }
+    }
+
+    public function testAListingPassesOnTheHeadsLandingKeptAsPreparedMerges(): void
+    {
+        $merge = new OpenChange(new ChangeId('7'), new CommitId(self::NEXT), $this->clock->now());
+        $landing = self::createStub(LandingQueue::class);
+        $landing->method('releaseClosed')->willReturn([$merge]);
+
+        self::assertSame([$merge], new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->releaseClosed('alpha', [$merge]));
     }
 
     public function testALandingReleaseThatFailsIsLoggedWithTheHeadAndFailsTheCallerSoItCanTryAgain(): void
     {
         $failure = LandingNotChanged::of('alpha', new RuntimeException('the ledger is full'));
         $landing = self::createStub(LandingQueue::class);
-        $landing->method('releaseOnPush')->willThrowException($failure);
+        $landing->method('receivePush')->willThrowException($failure);
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('error')->with(
             'Could not queue a pushed head in the review lane.',
@@ -119,22 +203,10 @@ final class QueuePushedHeadTest extends KernelTestCase
     {
         $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
         $this->clock->sleep(90);
 
         $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-
-        self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
-    }
-
-    public function testARedHeadAFailedBootParkedIsDueAtTheClocksNowForTheLanesLook(): void
-    {
-        $queue = $this->pushedHeads();
-        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $this->clock->sleep(90);
-
-        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
     }
@@ -215,7 +287,7 @@ final class QueuePushedHeadTest extends KernelTestCase
     {
         $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
-        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
         $parked = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
         self::assertTrue($this->heads()->handOver($parked, $parked->looks, $this->clock->now()));
         $before = $this->heads()->queued('alpha', new ChangeId('7'));
@@ -296,10 +368,10 @@ final class QueuePushedHeadTest extends KernelTestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('error')->with(
             'Could not queue a pushed head in the review lane.',
-            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof TableNotFoundException),
+            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof LandingNotChanged && $context['exception']->getPrevious() instanceof TableNotFoundException),
         );
 
-        $this->expectException(TableNotFoundException::class);
+        $this->expectException(LandingNotChanged::class);
 
         new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger, new NothingLands())->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }
