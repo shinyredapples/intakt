@@ -8,7 +8,7 @@ Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
 - The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** lets approved work through one at a time per project. *(Planned:)* It merges into main; today it records the hand-off.
+- The **landing step** lets approved work through one at a time per project. Today it checks that the work still merges with main and records the hand-off; work that clashes with main gives its turn to the next. *(Planned:)* It merges into main.
 
 The benches work **independently**: while one task is reviewed, the next is already being built. They hand work on like an assembly line.
 

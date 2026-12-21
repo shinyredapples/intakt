@@ -99,6 +99,8 @@ Open **Projects** in the menu: every project you configured or that has had a re
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
 6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
+   A holder leaves the slot when its branch conflicts with main or is behind it, and the next head in the queue takes it. Nothing is pushed for it.
+
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
    The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed from here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link, as browsers drop such segments from addresses; its card still links to its reviews.
