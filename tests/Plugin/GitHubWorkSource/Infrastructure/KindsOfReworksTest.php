@@ -41,12 +41,14 @@ final class KindsOfReworksTest extends TestCase
         self::assertSame([3 => OpenPullRequestWork::Other], $kinds);
     }
 
-    public function testAHeldHeadWhoseBlockerMergedIsAMergeOfMainWithoutAnyConflict(): void
+    public function testAHeldHeadWhoseBlockerMergedIsAMergeOfMainThoughItsOldRunsAreRed(): void
     {
         $conflicts = $this->createMock(BaseConflicts::class);
         $conflicts->expects(self::never())->method('conflictsWithBase');
+        $heads = self::createStub(SentBackHeads::class);
+        $heads->method('isSentBack')->willReturn(true);
 
-        $kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts, $this->handedOver(true))->of('app', [3 => $this->pull(7)]);
+        $kinds = new KindsOfReworks($heads, $conflicts, $this->handedOver(true))->of('app', [3 => $this->pull(7)]);
 
         self::assertSame([3 => OpenPullRequestWork::MergeOfMain], $kinds);
     }

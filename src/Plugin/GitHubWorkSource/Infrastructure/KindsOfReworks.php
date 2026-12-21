@@ -24,7 +24,7 @@ final readonly class KindsOfReworks
     ) {
     }
 
-    // A sent-back head is not asked whether it conflicts, because its rework goes first either way; a held head whose blocker merged owes a merge of main without any conflict, read from Intakt's own record before the forge is asked.
+    // A sent-back head is not asked whether it conflicts, because its rework goes first either way; a held head whose blocker merged owes a merge of main first, because its old runs are red and would rank it as sent back.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *
@@ -36,8 +36,8 @@ final readonly class KindsOfReworks
     public function of(string $project, array $reworks): array
     {
         return array_map(fn (BranchPullRequest $pull): OpenPullRequestWork => match (true) {
+            $this->blockerMerges->isOutstanding($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::MergeOfMain,
             $this->sentBack->isSentBack($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::SentBackRework,
-            $this->blockerMerges->isOutstanding($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)),
             $this->conflicts->conflictsWithBase($project, $pull) => OpenPullRequestWork::MergeOfMain,
             default => OpenPullRequestWork::Other,
         }, $reworks);
