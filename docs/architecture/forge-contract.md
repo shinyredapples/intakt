@@ -264,7 +264,7 @@ For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null
 
 Below the installation's reserve, `completedRunsOfChange()` reads nothing and throws `ForgeRateLimited` with the reading's reset (`BudgetReserve::admitInformational()`), because these durations only inform the owner and the rest of the hour belongs to the heads (see [GitHub App identity](github-app-identity.md)). `completedRunsOn()` and `checkOf()` do not ask the reserve.
 
-The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), after the connectivity check and before it looks at the heads, also with no open pull request; an offline tick reads nothing.
+The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), after the connectivity check and before it looks at the heads, also with no open pull request; an offline tick reads nothing. After it and `PullRequestChecks` (below), the tick calls `Build\Contract\ReworkHolds::releaseWhereMainMoved(<project>)`, which reads main only while a rework hold of the project stands ([Holds](build-rework.md#holds)).
 
 Under a per-project lock tried without waiting, it asks the ledger about each listed attempt just before reading it, reads the jobs of an attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again, and an attempt the listing names twice is recorded once.
 

@@ -1667,7 +1667,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Each card shows the severity chip and the text, autoescaped through `_finding_card_text.html.twig` as on a judged card: the headline as the title, the whole text below it when it goes on. Then come the place, `p.fc-call` "Quote not found in the code" and a closed `details.fc-quotes` ("Quoted code").
 
-  A finding the declaration check refuted (#4848) is the exception: `LedgerRounds` passes the entry's `DroppedFinding::$kind` into `RoundFinding` as its `dropKind`, and when `RoundFinding::isRefuted()` holds (kind `declared_name`), the card shows `p.fc-call` "Refuted by the head's code" and `p.fc-reason` `Dropped before the verdict step: <reason>` instead of the `details`. A row written before the kind existed reads as a quote drop.
+  A finding the declaration check refuted (#4848; a missing file or test too, #4805) is the exception: `LedgerRounds` passes the entry's `DroppedFinding::$kind` into `RoundFinding` as its `dropKind`, and when `RoundFinding::isRefuted()` holds (kind `declared_name`), the card shows `p.fc-call` "Refuted by the head's code" and `p.fc-reason` `Dropped before the verdict step: <reason>` instead of the `details`. A row written before the kind existed reads as a quote drop.
 
   The `details` holds `ul.fc-quote-list` with one `<code>` per counted quote. Under each quote, `ul.fc-near-lines` lists the changed lines the row recorded for it: one item per line, `span.fc-near-place` `<file>:<line>` in mono and the line's text in `<code>`, autoescaped. The list is styled as an indented list taking the whole row.
 

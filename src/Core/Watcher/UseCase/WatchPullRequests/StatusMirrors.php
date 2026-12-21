@@ -6,6 +6,8 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use Intakt\Core\Review\Contract\ReviewCycleRecovery;
+use Intakt\Core\Review\Contract\ReviewRoundRecovery;
+use Intakt\Core\Review\Contract\VerdictPublicationRecovery;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
@@ -21,6 +23,8 @@ final readonly class StatusMirrors
         private RoundStatusMirror $mirror,
         private OwnerApprovedHeads $approvals,
         private ReviewCycleRecovery $recovery,
+        private VerdictPublicationRecovery $publication,
+        private ReviewRoundRecovery $roundRecovery,
         private LoggerInterface $logger,
     ) {
     }
@@ -79,8 +83,10 @@ final readonly class StatusMirrors
         $approval = $this->recordOwnerApprovalOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
+        $verdict = $this->recoverVerdictOf($project, $change);
+        $round = $this->recoverRoundOf($project, $change);
 
-        return $approval ?? $label ?? $recovery;
+        return $approval ?? $label ?? $recovery ?? $verdict ?? $round;
     }
 
     private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
@@ -123,6 +129,36 @@ final readonly class StatusMirrors
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
         } catch (Throwable $failure) {
             $this->logger->error('The review cycle hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the others, because a verdict whose publication failed must be retried also when the label or the hand-over read fails, and the other way round.
+    private function recoverVerdictOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->publication->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The verdict publication of {change} of {project} was not retried: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the others, because a round stranded before judgment must be taken up also when the label, the hand-over or the publication retry fails, and the other way round.
+    private function recoverRoundOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->roundRecovery->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The review round of {change} of {project} was not recovered: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

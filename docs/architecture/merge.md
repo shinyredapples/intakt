@@ -1,6 +1,6 @@
 # Merge and the landing slot
 
-Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. In #5313 (part 1 of T62), `Core/Merge` only records the hand-off. Parts 2 through 4 add the task, PR and CI checks, the merge of main, and the signed fast-forward with read-back.
+Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. `Core/Merge` re-reads the forge before a hand-off (#5361). It still merges nothing: the merge of main and the signed fast-forward with read-back come in parts 3 and 4.
 
 ## The owner's rule
 
@@ -39,9 +39,23 @@ The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlo
 
 `UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
 
-The worker marks the start only for the current turn. It then frees that turn, records `landing_handed_off`, releases as `merged` and passes the slot on. Finally it releases the lock. The stub writes no forge state.
+`UseCase\Land\LandingReadiness::refusalOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, and main again. CI comes first so a task or pull request edit made while it is read is still seen. Refusals are `LandingRefusal` causes.
+
+A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads run outside the database transaction, and the release is checked against the turn. A budget back-off does not refuse an approved head.
+
+The worker marks the start only for the current turn. It then frees that turn, records `landing_handed_off`, releases as `merged` and passes the slot on. Finally it releases the lock. The step writes no forge state.
 
 Redelivery after commit finds a different or free turn and records nothing. A crash inside the transaction rolls it back. A retry in the same second can match without changing MySQL's row count, so `markJobStarted` rechecks ownership.
+
+## Merging main into the branch
+
+Part 3 of #344 builds the merge in two steps; the landing step does not call it yet. `Git\Contract\MainMerge::prepare()` checks that the remote branch and main are still at the commits the landing read, fetches both into the project's mirror without writing a ref, checks both tips again (a tip that moved forward during the fetch still brings the read commit along), and returns a `PreparedMerge`.
+
+When the head already holds main, its merged commit is the head and nothing is pushed. Otherwise it writes a merge signed with the push key, with the approved head as first parent, or returns `MainConflicts` with the paths and pushes nothing.
+
+`publish()` takes the branch's push lock without waiting and pushes the merged commit leased on the approved head, so a branch that moved since, even forward, is refused. A remote already at the merged commit counts as pushed. A push git accepted whose branch then cannot be read back, or reads back at another commit, fails with `RemoteWrite::Unknown`.
+
+The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBranches` with the App's token sent as an `x-access-token` login to the project's push address, and reports a refused merge or a project without a GitHub repository as `ForgeWriteFailed` naming the branch. `LandingPullRequest::$branch` names the pull request's branch, or is null for a head in another repository.
 
 ## The timed check
 

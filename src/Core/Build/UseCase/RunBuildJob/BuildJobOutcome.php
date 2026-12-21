@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\ContextFigures;
+use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\Domain\SessionUsage;
 
 // Untrusted, because the builder wrote both: the hand-back check reads the bundle before anything trusts it.
@@ -33,6 +35,21 @@ final readonly class BuildJobOutcome
     public function built(): bool
     {
         return BuildVerdict::Built === $this->verdict;
+    }
+
+    public function failure(): ?string
+    {
+        return $this->built() ? null : $this->verdict->reason();
+    }
+
+    // Only a job that ended on its own without a commit, because a stopped, killed or refused job says nothing about what the head needs.
+    public function holdIn(Rework $rework): ?HoldReason
+    {
+        if (BuildVerdict::NoCommits !== $this->verdict || $this->stopCause instanceof BuildStopCause) {
+            return null;
+        }
+
+        return HoldReason::ofUnchangedRework($rework, $this->pullRequestText);
     }
 
     public function stoppedFor(?BuildStopCause $cause): self

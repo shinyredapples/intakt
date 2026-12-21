@@ -46,9 +46,10 @@ final readonly class ReworkRuns
     /**
      * @throws ReworkNotDecided
      */
-    public function recordAccepted(ReworkRequest $request, OpenChange $change, int $run): void
+    // With the release the run spends, so that release lets no later run merge main.
+    public function recordAccepted(ReworkRequest $request, OpenChange $change, ReworkDecision $accepted): void
     {
-        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $run]);
+        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $accepted->run, ...(null === $accepted->release ? [] : ['release' => $accepted->release])]);
     }
 
     /**
@@ -74,7 +75,8 @@ final readonly class ReworkRuns
         $this->append(LedgerEventKind::TaskNeedsPerson, $request, [...$this->changeFields($change), 'reason' => ReworkRefusal::RunLimitReached->value, 'cause' => OutcomeCause::ReviewCycles->value, 'runs' => (string) $runs]);
     }
 
-    private static function subjectOfAddress(string $address): string
+    // By address too, because a hold names its pull request by its id alone.
+    public static function subjectOfAddress(string $address): string
     {
         return 'rework-'.hash('sha256', ChangeAddress::canonical($address));
     }

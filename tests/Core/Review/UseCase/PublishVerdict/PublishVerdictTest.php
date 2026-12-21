@@ -62,6 +62,7 @@ use Intakt\Core\ReviewerForLoop\Contract\PullRequestComment;
 use Intakt\Core\ReviewerForLoop\Domain\LoopReviewReader;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
@@ -153,6 +154,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RoundStatusLabel::class)]
 #[UsesClass(VerdictPublished::class)]
 #[UsesClass(OwnerFindings::class)]
+#[UsesClass(ListedHeads::class)]
 final class PublishVerdictTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -1653,7 +1655,7 @@ final class PublishVerdictTest extends KernelTestCase
         $handed = new HandedOverChanges($this->fixture->ledger());
         $asks = new OwnerAsks($handed, $this->protectedHeads(), $askLedger ?? $this->fixture->ledger());
 
-        return new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews($modes, $handed), $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log, $this->events);
+        return new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews($modes, $handed), $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log, $this->events, new ListedHeads(self::getContainer()->get(EntityManagerInterface::class)));
     }
 
     private function protectedHeads(): ProtectedHeads

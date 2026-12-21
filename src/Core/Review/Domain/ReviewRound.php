@@ -26,6 +26,9 @@ use Symfony\Component\Uid\UuidV7;
 #[ORM\Table(name: 'review_round')]
 final class ReviewRound implements HasPlace
 {
+    // The pauses after a verdict that is not published, in minutes: the original publication's, then each retry's; the last one repeats, because a verdict is retried until it is published or its head is superseded.
+    private const array RETRY_PAUSES = [5, 15, 45, 60];
+
     // The properties are not readonly because the lazy proxy a reviewer holds for its round sets them again when it loads. The reviewers are ordered by id, the panel order the ids are handed out in, because an engine returns unordered rows as it keeps them, and PostgreSQL moves a row it updates, so repeated rounds listed their reviewers differently.
     /** @var Collection<int, RoundReviewer> */
     #[ORM\OneToMany(targetEntity: RoundReviewer::class, mappedBy: 'round', cascade: ['persist'])]
@@ -66,6 +69,13 @@ final class ReviewRound implements HasPlace
 
     #[ORM\Embedded(class: KeptPublication::class, columnPrefix: false)]
     private KeptPublication $publication;
+
+    // Null on a round judged before migration Version20261220110000, which reads as due at once, because nothing armed a retry for it.
+    #[ORM\Column(name: 'publication_retry_at', nullable: true)]
+    private ?DateTimeImmutable $publicationRetryAt = null;
+
+    #[ORM\Column(name: 'publication_retries', options: ['default' => 0])]
+    private int $publicationRetries = 0;
 
     public function __construct(
         #[ORM\Id]
@@ -139,6 +149,27 @@ final class ReviewRound implements HasPlace
     public function recordPublication(DateTimeImmutable $at, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
         $this->publication = KeptPublication::taken($at, $status, $ownerFindings);
+    }
+
+    // Armed when the round opens and again when it is judged, beside the first publication, so a restart that loses a queue entry of either stage finds the deadline stored.
+    public function armPublicationRetry(DateTimeImmutable $now): void
+    {
+        $this->publicationRetries = 0;
+        $this->publicationRetryAt = $this->afterPause($now, 0);
+    }
+
+    public function publicationRetryIsDue(DateTimeImmutable $now): bool
+    {
+        return !$this->publicationRetryAt instanceof DateTimeImmutable || $this->publicationRetryAt <= $now;
+    }
+
+    // The next deadline is set when the retry is queued, so a worker that dies with it still leaves a later one stored.
+    public function claimPublicationRetry(DateTimeImmutable $now): int
+    {
+        ++$this->publicationRetries;
+        $this->publicationRetryAt = $this->afterPause($now, $this->publicationRetries);
+
+        return $this->publicationRetries;
     }
 
     public function publishedAt(): ?DateTimeImmutable
@@ -311,5 +342,12 @@ final class ReviewRound implements HasPlace
     public function moveTo(string $place): void
     {
         $this->state = RoundState::from($place);
+    }
+
+    private function afterPause(DateTimeImmutable $now, int $attempt): DateTimeImmutable
+    {
+        $minutes = self::RETRY_PAUSES[min($attempt, count(self::RETRY_PAUSES) - 1)];
+
+        return $now->modify(sprintf('+%d minutes', $minutes));
     }
 }

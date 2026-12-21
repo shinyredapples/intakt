@@ -42,6 +42,24 @@ final readonly class CheckedOutFile
         });
     }
 
+    // Declared for a regular file at exactly this path, NotFound only when nothing is there, and Uncertain for anything else (a directory, a link or a path under one, a path outside the checkout), because none of them settles whether the file exists.
+    public static function existenceOf(Checkout $checkout, string $path): DeclarationSearch
+    {
+        try {
+            $real = $checkout->resolve($path);
+        } catch (PathNotInCheckout) {
+            return DeclarationSearch::NotFound;
+        } catch (PathOutsideCheckout) {
+            return DeclarationSearch::Uncertain;
+        }
+
+        if ($checkout->relative($real) !== $path) {
+            return DeclarationSearch::Uncertain;
+        }
+
+        return null === self::readSameRegularFile($real, static fn (): string => '') ? DeclarationSearch::Uncertain : DeclarationSearch::Declared;
+    }
+
     private static function realPathOf(Checkout $checkout, string $path): ?string
     {
         try {

@@ -16,9 +16,6 @@ use Symfony\Component\Filesystem\Filesystem;
 // Checked against the project's mirror, because the checks need a bare repository whose HEAD names main, and the build clone's HEAD names the task's branch.
 final readonly class HandBackFile
 {
-    // Never asked, because a first build has no rework that asks for a merge of main.
-    private const bool MERGE_OF_MAIN_ASKED = false;
-
     public function __construct(
         private BuildCheckout $checkout,
         private Filesystem $filesystem,
@@ -61,8 +58,8 @@ final readonly class HandBackFile
             // Inside the try, because tempnam already made the file, and a write that fails must not leave it behind.
             $this->filesystem->dumpFile($file, $bundle);
 
-            // No credentials, because the build job mounts none yet, so there is nothing to redact.
-            return $check(new HandBack($this->checkout->mirrorOf($request->project), $request->branch, $file, self::MERGE_OF_MAIN_ASKED, new JobCredentials()));
+            // No credentials, because the build job mounts none yet, so there is nothing to redact; a merge of main only for the rework a move of main released, because no other build is asked for one.
+            return $check(new HandBack($this->checkout->mirrorOf($request->project), $request->branch, $file, $request->mergeMain, new JobCredentials()));
         } finally {
             $this->filesystem->remove($file);
         }
