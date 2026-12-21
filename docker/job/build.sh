@@ -696,10 +696,13 @@ if [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
     fi
 fi
 
-# The same baseline for REMAINDER.json, the work the builder left out for size: a file the checkout already holds is not this session's remainder.
+# The same baseline for REMAINDER.json, the work the builder left out for size: a file the checkout already holds is not this session's remainder,
+# and neither is a link or a folder it holds there, which has no bytes to hash and so gets words no hash can equal.
 remainder_before=''
 remainder_hashed=1
-if [ -f REMAINDER.json ] && [ ! -L REMAINDER.json ]; then
+if [ -L REMAINDER.json ] || [ -d REMAINDER.json ]; then
+    remainder_before='no regular file'
+elif [ -f REMAINDER.json ]; then
     if ! remainder_before="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_before" ]; then
         remainder_hashed=0
     fi
@@ -1057,14 +1060,23 @@ elif [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
     fi
 fi
 
-# The same for the remainder, with the same baseline and the same refusals.
-if [ "$remainder_hashed" -eq 0 ]; then
-    echo 'REMAINDER.json is not handed back: it could not be hashed before the session' >> "$log"
-elif [ -f REMAINDER.json ] && [ ! -L REMAINDER.json ]; then
-    if ! remainder_after="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_after" ]; then
-        echo 'REMAINDER.json is not handed back: it could not be hashed after the session' >> "$log"
-    elif [ "$remainder_after" != "$remainder_before" ]; then
-        cp REMAINDER.json "$output/remainder.json"
+# The remainder against its own baseline, but one that cannot be collected ends the job with a code of its own and no bundle,
+# because the orchestrator would read a missing file as no remainder, push the smaller change and lose the work left out.
+remainder_lost() {
+    printf 'REMAINDER.json is not handed back: %s\n' "$1" >> "$log"
+    rm -f -- "$output/remainder.json"
+    exit 4
+}
+# Not next to a question, because the orchestrator then takes the question alone, and a lost remainder must not cost it.
+if [ ! -f "$output/question.json" ] && { [ -e REMAINDER.json ] || [ -L REMAINDER.json ]; }; then
+    if [ "$remainder_hashed" -eq 0 ]; then
+        remainder_lost 'it could not be hashed before the session'
+    elif [ -L REMAINDER.json ] || [ ! -f REMAINDER.json ]; then
+        [ "$remainder_before" = 'no regular file' ] || remainder_lost 'it is not a regular file'
+    elif ! remainder_after="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_after" ]; then
+        remainder_lost 'it could not be hashed after the session'
+    elif [ "$remainder_after" != "$remainder_before" ] && ! cp REMAINDER.json "$output/remainder.json" 2> /dev/null; then
+        remainder_lost 'it could not be copied'
     fi
 fi
 

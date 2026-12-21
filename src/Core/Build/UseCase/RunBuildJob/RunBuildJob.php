@@ -67,6 +67,9 @@ final readonly class RunBuildJob
     // An exit code, because a builder that can plant files in the output can plant any marker there too, but cannot set the script's exit code.
     public const int OUTPUT_NOT_CLEARED = 3;
 
+    // An exit code for the same reason: a remainder the script could not collect must not read as none, or the smaller bundle would be pushed and the work left out lost.
+    public const int REMAINDER_NOT_COLLECTED = 4;
+
     // Covers a failed listing too, because the exception does not say which refusal it was.
     private const string REFUSED_OUTPUT = "no result: the runner refused the job's output: it could not be listed, or an entry in it is not a plain file or could not be read, or it passed the limit on entries or bytes\n";
 
@@ -269,10 +272,12 @@ final readonly class RunBuildJob
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
             JobCause::TimedOut => new BuildJobOutcome(BuildVerdict::TimedOut, log: $log),
-            // The builder cannot set the script's exit code, so the one code that says its files may still be in the output is trusted; what a build hands back is read from the output only.
-            JobCause::Exited => self::OUTPUT_NOT_CLEARED === $result->end->exitCode
-                ? new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n")
-                : $this->handedBack($result->output, $log),
+            // The builder cannot set the script's exit code, so the two codes that say its files may still be in the output or its remainder was lost are trusted; what a build hands back is read from the output only.
+            JobCause::Exited => match ($result->end->exitCode) {
+                self::OUTPUT_NOT_CLEARED => new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n"),
+                self::REMAINDER_NOT_COLLECTED => new BuildJobOutcome(BuildVerdict::RemainderNotCollected, log: $log),
+                default => $this->handedBack($result->output, $log),
+            },
         };
     }
 

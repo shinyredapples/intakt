@@ -472,6 +472,17 @@ final class RunBuildJobTest extends TestCase
         self::assertSame("log\nremainder refused: the remainder's title is not a non-empty text\n", $outcome->log);
     }
 
+    public function testAJobWhoseScriptCouldNotCollectTheRemainderIsNotBuiltWhateverItsOutputHolds(): void
+    {
+        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "REMAINDER.json is not handed back: it could not be copied\n"]);
+
+        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::REMAINDER_NOT_COLLECTED))->run($this->job());
+
+        self::assertSame([BuildVerdict::RemainderNotCollected, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
+        self::assertSame('the build job could not collect the work the build left out for size', $outcome->failure());
+        self::assertSame("REMAINDER.json is not handed back: it could not be copied\n", $outcome->log);
+    }
+
     public function testAJobWithoutThePullRequestTextIsNotBuilt(): void
     {
         $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE']))->run($this->job());

@@ -2335,13 +2335,89 @@ final class BuildScriptTest extends TestCase
         self::assertSame('{"title":"New","body":"new"}', $this->outputFile('remainder.json'));
     }
 
-    public function testARemainderThatIsALinkIsNotHandedBack(): void
+    #[TestWith(['ln -s "$RECORD/prompt.md" REMAINDER.json'])]
+    #[TestWith(['ln -s missing REMAINDER.json'])]
+    #[TestWith(['mkdir REMAINDER.json'])]
+    public function testARemainderTheCliLeavesAsNoRegularFileFailsTheHandBack(string $left): void
     {
-        $this->givenTheCli('ln -s "$RECORD/prompt.md" REMAINDER.json');
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && '.$left);
 
-        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
+        $this->thenTheRemainderWasLost($run, 'it is not a regular file');
+    }
+
+    public function testALinkTheBranchAlreadyHeldInPlaceOfARemainderStillHandsTheBundleBack(): void
+    {
+        $this->history->commitLink('REMAINDER.json', 'missing', 'docs: keep a link');
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the task"');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileExists($this->output.'/handback.bundle');
         self::assertFileDoesNotExist($this->output.'/remainder.json');
+    }
+
+    public function testARemainderWhoseDigestFailedBeforeTheSessionFailsTheHandBack(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheDigestFailsOnItsCall(1);
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && echo "{}" > REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it could not be hashed before the session');
+    }
+
+    public function testARemainderTheCliRemovedAfterItsDigestFailedStillHandsTheBundleBack(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheDigestFailsOnItsCall(1);
+        $this->givenTheCli('git rm --quiet REMAINDER.json && git commit --quiet -m "docs: drop the old remainder"');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileExists($this->output.'/handback.bundle');
+    }
+
+    #[TestWith([1])]
+    #[TestWith([0])]
+    public function testARemainderWhoseDigestFailsOrPrintsNothingAfterTheSessionFailsTheHandBack(int $status): void
+    {
+        $this->givenTheDigestFailsOnItsCall(1, $status);
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && echo "{}" > REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it could not be hashed after the session');
+    }
+
+    public function testARemainderThatCannotBeCopiedFailsTheHandBack(): void
+    {
+        $copy = (string) new ExecutableFinder()->find('cp');
+        file_put_contents($this->bin.'/cp', <<<SH
+            #!/bin/sh
+            [ "\$1" != REMAINDER.json ] || exit 1
+            exec '{$copy}' "\$@"
+            SH);
+        chmod($this->bin.'/cp', 0o755);
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && echo text > PR.md && echo "{}" > REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it could not be copied');
+    }
+
+    public function testAQuestionIsHandedBackAlsoNextToARemainderThatCannotBeCollected(): void
+    {
+        $this->givenTheCli('echo "{}" > QUESTION.json && mkdir REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("{}\n", $this->outputFile('question.json'));
     }
 
     public function testARemainderPlantedInTheOutputFolderIsNotHandedBack(): void
@@ -2886,6 +2962,14 @@ final class BuildScriptTest extends TestCase
             exec '{$git}' "\$@"
             SH);
         chmod($this->bin.'/git', 0o755);
+    }
+
+    private function thenTheRemainderWasLost(Process $run, string $reason): void
+    {
+        self::assertSame(RunBuildJob::REMAINDER_NOT_COLLECTED, $run->getExitCode());
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+        self::assertStringEndsWith("REMAINDER.json is not handed back: {$reason}\n", $this->outputFile('build.log'));
     }
 
     // Only the given call fails or prints nothing, because the script hashes once before the session and once after it, and each side has a rule of its own.
