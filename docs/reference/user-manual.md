@@ -2038,7 +2038,7 @@ While another open pull request of the project carries the `blocker` label, a he
 
 Once no open pull request carries the label, the next pass reads the pull request that held the head.
 
-If it merged, a held head that Intakt's builder pushed gets one merge of main instead of being sent back, so its new head contains the fix and its next CI tests it; from then on its own CI and reviews decide it as usual. The old red runs never send it back. A head someone else pushed gets one comment asking its author to merge main.
+If it merged, a held head Intakt's builder pushed gets one merge of main instead of a send-back, so its next CI tests the fix; its own CI and reviews then decide it. A head someone else pushed gets one comment asking its author to merge main.
 
 If it closed without merging, or the head now fails more than the audit, the head goes back as red CI. If the merge of main fails or pushes no head with the fix, the task goes to the Maintainer once.
 

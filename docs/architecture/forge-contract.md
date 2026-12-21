@@ -303,7 +303,7 @@ Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite te
 
 ### Open blockers
 
-`BlockerMarks::openBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884; named since #5168) gives the first other open pull request of the project, in listing order, that carries the `blocker` label as Intakt's own App applied it, or null. The lane records it on the head it holds, so a later look can ask through `CiStartNudges::stateOf()` whether that blocker merged ([hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker)).
+`BlockerMarks::openBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884; named since #5168) gives the first other open pull request of the project, in listing order, that carries the `blocker` label as Intakt's own App applied it, or null. The lane records it on the head it holds, and a later look reads its merge commit through `BlockerMarks::mergeCommitOf()` ([hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker)).
 
 - **Its identity:** on GitHub the listed number in the project's repository, as `RepositoryAddress::pullRequest()` spells it (`https://github.com/<owner>/<repo>/pull/<n>`), so the forge's other reads take it back.
 
