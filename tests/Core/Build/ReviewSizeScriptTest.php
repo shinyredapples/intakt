@@ -126,6 +126,17 @@ final class ReviewSizeScriptTest extends TestCase
         self::assertStringContainsString('review size: 521 characters', $run->getOutput());
     }
 
+    public function testAnEmbeddedDiffHeaderLineInMarkdownDoesNotEndTheHunk(): void
+    {
+        $embedded = "diff --git a/example b/example\n";
+        $this->main = $this->history->commitFile('page.md', $embedded.str_repeat('x', 480)."\ncat\n", 'docs: start');
+        $this->write('page.md', $embedded.str_repeat('x', 480)."\ndog\n");
+
+        $run = $this->whenTheSizeIsMeasured('1000');
+
+        self::assertStringContainsString('review size: 555 characters', $run->getOutput());
+    }
+
     public function testAPureRenameCountsAsGitRendersIt(): void
     {
         $this->main = $this->history->commitFile('first.php', str_repeat('b', 61000)."\n", 'feat: start');

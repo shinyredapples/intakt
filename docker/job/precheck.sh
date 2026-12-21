@@ -63,12 +63,20 @@ review_size() {
 # An unchanged line of a word diff longer than 400 characters counts as 403, the way the review trims it; headers, hunk headers and lines holding a word diff mark stay whole.
 # Characters are counted as bytes that do not continue a UTF-8 sequence, because awks differ in whether length() counts characters or bytes.
 trimmed_prose() {
+    # A "diff --git" line opens a file only when git'"'"'s next header line follows it: a word diff prints unchanged text with no marker, so the same words inside a document are content.
     LC_ALL=C awk '
         BEGIN { short = sprintf("%403s", ""); gsub(/ /, "x", short) }
-        /^diff --git / { hunk = 0; print; next }
-        /^@@/ { hunk = 1; print; next }
-        !hunk || index($0, "[-") || index($0, "-]") || index($0, "{+") || index($0, "+}") { print; next }
-        { rest = $0; continued = gsub(/[\200-\277]/, "", rest); if (length($0) - continued > 400) { print short } else { print } }
+        { line[NR] = $0 }
+        END {
+            for (n = 1; n <= NR; n++) {
+                text = line[n]
+                if (text ~ /^diff --git / && line[n + 1] ~ /^(index |new file mode|deleted file mode|old mode|new mode|similarity index|dissimilarity index|Binary files )/) { hunk = 0; print text; continue }
+                if (text ~ /^@@/) { hunk = 1; print text; continue }
+                if (!hunk || index(text, "[-") || index(text, "-]") || index(text, "{+") || index(text, "+}")) { print text; continue }
+                rest = text; continued = gsub(/[\200-\277]/, "", rest)
+                if (length(text) - continued > 400) { print short } else { print text }
+            }
+        }
     ' "$1"
 }
 

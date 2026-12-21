@@ -128,7 +128,7 @@ Each finding is one fixed line and the script exits with 1; with none it prints 
 - **Text:** `--text` makes a path marked `-diff` count as text. The count equals the loop's on the fixtures of `ReviewSizeScriptTest::loopCounts`.
 - **Prose:** `*.md` files anywhere count as a word diff (`--word-diff=plain --word-diff-regex='[^[:space:]]+'`). In a hunk, an unchanged line longer than 400 characters counts as 403, also one of 401 or 402. A line holding `[-`, `-]`, `{+` or `+}`, the patch headers and every `@@` header stay whole. Every other file, `.txt` too, counts as the plain diff above.
 - **Awk:** the trim runs under `LC_ALL=C` and counts a line's characters as its bytes that do not continue a UTF-8 sequence, so the result does not depend on the awk variant.
-- **Moves:** git's rename detection (`-M`) is on, as the review renders the diff, so a pure rename counts only its header lines. The move check that takes moved `docs/` text out of a pushed head's size is not applied.
+- **Moves:** git's rename detection (`-M`) is on, as the review renders the diff, so a pure rename counts only its header lines. The code and the prose diffs filter paths separately, so a rename between a `.md` path and another path is rendered as a deletion and an addition. The move check that takes moved `docs/` text out of a pushed head's size is not applied.
 - **Characters:** the rendered text is counted by `wc -m` under `LC_ALL=C.UTF-8`, so a character of several bytes counts once.
 
 It prints one line, `review size: <total> characters against main (code <n>, prose <n>), at or below the target of <target>` with exit 0, or the same line ending `above the target of <target>` with exit 1.

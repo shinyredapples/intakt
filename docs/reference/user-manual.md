@@ -2674,7 +2674,7 @@ Both builds are told, before the task, to aim for a change of at most 120000 cha
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
-Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename).
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, except a file renamed between a `.md` name and another name, which counts as a deletion and an addition).
 
 Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
 
