@@ -204,7 +204,7 @@ final class QueuePushedHeadTest extends KernelTestCase
         $queue = $this->pushedHeads();
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
         $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
-        $parked =$this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
+        $parked = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
         self::assertTrue($this->heads()->handOver($parked, $parked->looks, $this->clock->now()));
         $before = $this->heads()->queued('alpha', new ChangeId('7'));
 
