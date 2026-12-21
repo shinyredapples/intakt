@@ -68,6 +68,15 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         self::assertStringContainsString('push a fix to the change', $printed);
     }
 
+    public function testAFailedBootsReasonIsListedWithTheFormattingTagsItNames(): void
+    {
+        $this->handBackTheQueuedHead('Unexpected element <info> in config.xml');
+
+        $this->command();
+
+        self::assertStringContainsString('Unexpected element <info> in config.xml', (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+    }
+
     public function testAnInstallWithOnlyAFailedBootsHandBackListsIt(): void
     {
         $this->heads()->returnHandedOver('alpha', new ChangeId(self::HANDED_OVER), $this->clock->now());
@@ -197,9 +206,9 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         return $command(new SymfonyStyle(new ArrayInput([]), $this->output), $project, $change);
     }
 
-    private function handBackTheQueuedHead(): void
+    private function handBackTheQueuedHead(string $reason = self::BOOT_FAILURE): void
     {
-        $this->heads()->handBackFailedBoot(new PushedHead('alpha', new ChangeId(self::QUEUED), new CommitId(str_repeat('2', 40))), $this->clock->now()->modify('+1 year'), self::BOOT_FAILURE);
+        $this->heads()->handBackFailedBoot(new PushedHead('alpha', new ChangeId(self::QUEUED), new CommitId(str_repeat('2', 40))), $this->clock->now()->modify('+1 year'), $reason);
     }
 
     private function heads(): ReviewLaneHeads

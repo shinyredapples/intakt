@@ -15,6 +15,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -85,7 +86,7 @@ final readonly class HandedOverHeadsCommand
         ));
     }
 
-    // With the corrective action, because only a push of a fixed head replaces such a head: putting it back would boot the same commit again.
+    // With the corrective action, because only a push of a fixed head replaces such a head: putting it back would boot the same commit again. The reason is escaped because it quotes the head's own output, which may hold a tag the console would read as a style.
     /**
      * @param list<ReviewLaneHead> $failedBoots
      */
@@ -97,7 +98,7 @@ final readonly class HandedOverHeadsCommand
 
         $io->text('Handed back after a failed boot, before any review: push a fix to the change; the new head replaces this one.');
         $io->table(['Project', 'Change', 'Head', 'Reason'], array_map(
-            static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, $head->bootFailure],
+            static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, OutputFormatter::escape((string) $head->bootFailure)],
             $failedBoots,
         ));
     }

@@ -373,23 +373,19 @@ final readonly class ReviewLaneHeads
     // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
     public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
     {
-        $this->clearMark($sentBack, 'look_again_at = ?', [$lookAgainAt]);
+        $this->clearMark($sentBack, 'look_again_at = ?', [$lookAgainAt], [self::UTC_INSTANT]);
     }
 
     // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count; that send-back replaces a failed boot's hand-back, so the reason goes with the parking.
     public function clearFinishedMarkDueBy(PushedHead $red, DateTimeImmutable $by): void
     {
-        $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END, boot_failure = NULL', [$by, $by]);
+        $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END, boot_failure = NULL', [$by, $by], [self::UTC_INSTANT, self::UTC_INSTANT]);
     }
 
     // Parks the head like clearFinishedMark() and keeps the reason in the same statement, so the Maintainer never finds a parked head without its reason; only the entry of exactly this commit, so a head pushed since keeps its own due time and gets no old reason.
     public function handBackFailedBoot(PushedHead $failed, DateTimeImmutable $lookAgainAt, string $reason): void
     {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, look_again_at = ?, boot_failure = ? WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
-            [$lookAgainAt, $reason, $failed->project, $failed->change->value, $failed->head->hash],
-            [self::UTC_INSTANT, Types::TEXT, Types::STRING, Types::STRING, Types::STRING],
-        );
+        $this->clearMark($failed, 'look_again_at = ?, boot_failure = ?', [$lookAgainAt, $reason], [self::UTC_INSTANT, Types::TEXT]);
     }
 
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
@@ -524,14 +520,15 @@ final readonly class ReviewLaneHeads
     }
 
     /**
-     * @param list<DateTimeImmutable> $dueTimes
+     * @param list<DateTimeImmutable|string> $values
+     * @param list<string>                   $types
      */
-    private function clearMark(PushedHead $head, string $dueTime, array $dueTimes): void
+    private function clearMark(PushedHead $head, string $assignments, array $values, array $types): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, '.$dueTime.' WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
-            [...$dueTimes, $head->project, $head->change->value, $head->head->hash],
-            [...array_fill(0, count($dueTimes), self::UTC_INSTANT), Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, '.$assignments.' WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
+            [...$values, $head->project, $head->change->value, $head->head->hash],
+            [...$types, Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
