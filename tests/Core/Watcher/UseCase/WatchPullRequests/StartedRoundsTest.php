@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
 use Intakt\Core\Review\Contract\DiscardQueuedRound;
 use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Watcher\Domain\PendingHead;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -252,6 +253,49 @@ final class StartedRoundsTest extends KernelTestCase
 
         self::assertSame(0, $started);
         self::assertSame('round-1', $this->storedRoundId());
+    }
+
+    public function testAHeadWithNoStoredRoundIsFresh(): void
+    {
+        self::assertTrue($this->rounds->isFreshHead('alpha', $this->green()));
+    }
+
+    public function testAHeadWithAStoredRoundIsNotFresh(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+
+        self::assertFalse($this->rounds->isFreshHead('alpha', $this->green()));
+    }
+
+    public function testAHeadWhoseStoredRoundIsStaleIsNotFresh(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $this->rounds->markStaleOnce($this->rounds->notYetRecorded('alpha')[0], static function (): void {});
+
+        self::assertFalse($this->rounds->isFreshHead('alpha', $this->green()));
+    }
+
+    public function testANewCommitWhoseChangeStillOwesAWithdrawalForAnOlderCommitIsFreshOnlyOnceItIsWithdrawn(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $old = $this->rounds->notYetRecorded('alpha')[0];
+        $this->rounds->oweWithdrawalOnce($old, WithdrawalCause::FailedCheck, static function (): void {});
+        $newer = RecordedForge::change('7', 'c', '2026-11-02T09:00:00Z');
+
+        self::assertFalse($this->rounds->isFreshHead('alpha', $newer));
+
+        $this->rounds->withdrawn($old);
+
+        self::assertTrue($this->rounds->isFreshHead('alpha', $newer));
+    }
+
+    public function testARoundOfAnotherProjectChangeOrCommitLeavesTheHeadFresh(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+
+        self::assertTrue($this->rounds->isFreshHead('beta', $this->green()));
+        self::assertTrue($this->rounds->isFreshHead('alpha', RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z')));
+        self::assertTrue($this->rounds->isFreshHead('alpha', RecordedForge::change('7', 'c', '2026-11-02T09:00:00Z')));
     }
 
     public function testAReturningHeadWhoseStaleRoundStillOwesItsQueuedLineStaysDueUntilTheLineIsRecorded(): void

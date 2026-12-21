@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-Better, split it as you write it: a build measures itself against a 120,000-character target, below the review's 200,000 limit.
+Better, split it as you write it: a build above 120,000 characters is not pushed.
 
 Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a task estimated at 700 changed lines or more (or the project's number; at most one AI account caps that at 400, a lower number stays).
 
@@ -49,7 +49,7 @@ Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a
 
 ## Which tier a build runs on
 
-When Intakt builds a task, these inputs decide its tier, the first that applies wins:
+These inputs decide a built task's tier; the first that applies wins:
 
 1. A path the build touches matches one of the project's sensitive paths: strong.
 2. An escalation review confirmed a recurring P1 on the change's latest head: strong. A rejected one changes no tier, but starts [one more review](../reference/user-manual.md#a-p1-that-comes-back-on-the-next-head) of that commit with the reasons.
@@ -61,9 +61,9 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists handed-over heads (CI unstarted, cycles used), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
-`intakt:check:pull-request-text` checks a pull request text before a push: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
+`intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
 A build runs it before its push. A first miss is sent back to the Developer: the build stops with `the pull request text is sent back to the Developer:`, the reason and the missing items, and nothing is pushed. A second miss in a row is handed to the Code reviewers: the head is pushed and they see the gap. Planned: the Developer redoes just the text.
 

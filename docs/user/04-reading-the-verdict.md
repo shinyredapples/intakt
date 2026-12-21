@@ -20,21 +20,21 @@ The owl's call is one of three outcomes:
 
 - **Approve:** the panel's rule is met.
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
-- **Blocked:** no approval could be counted, for example because a reviewer failed or the round is a replay.
+- **Blocked:** a reviewer failed, the round is a replay, or counted approvals fell short of quorum. A comment says why only when no reviewer gave a verdict.
 
 Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
 
-When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
+When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
 So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
 
 ## No verdict on a merged pull request
 
-A pull request merged or closed before its verdict is posted gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A pull request merged or closed before its verdict is posted gets no comment or status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## When posting fails
 
-Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Intakt reposts a refused verdict after 5, 15 and 45 minutes, then hourly, until posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## Out of review cycles
 

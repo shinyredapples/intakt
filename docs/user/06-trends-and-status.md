@@ -61,17 +61,17 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working".
+Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working". Its **Check times** list recent `check` durations of main and open pull requests, a warning before CI cancels slow runs.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects; the counts and Working now include every page. A live update returns to the first page, keeping **Show more** where another page exists. The board also updates after a new commit or your approval.
+A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
 
-Working now shows a build until its newest try fails, finishes or stops to ask you a question. An ended build's project stays in the project filter.
+Working now shows a build until its newest try fails, finishes or asks you a question. An ended build's project stays in the filter.
 
 1. Click the status line.
-2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
-3. Click a lane to open the review it is working on.
+2. The **Status** page lists every reviewer at work, with its role, change, project and round, except one that started an hour ago or more.
+3. Click a lane to open its review.
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 

@@ -25,7 +25,7 @@ final readonly class Board
      * @param list<Review>    $reviews
      * @param list<BuildTask> $tasks
      */
-    public function __construct(DateTimeImmutable $now, array $reviews, private array $tasks = [])
+    public function __construct(DateTimeImmutable $now, array $reviews, private array $tasks = [], private CheckDurations $checkDurations = new CheckDurations())
     {
         usort($reviews, static fn (Review $one, Review $other): int => $other->latest()->startedAt <=> $one->latest()->startedAt);
         $this->cards = $reviews;
@@ -87,6 +87,12 @@ final readonly class Board
     public function whoIsWorking(): WhoIsWorking
     {
         return $this->working;
+    }
+
+    // Kept on the board, so the pushed status line carries them and a push differs from the last one when a check is measured.
+    public function checkDurations(): CheckDurations
+    {
+        return $this->checkDurations;
     }
 
     // From the cards in their order, so the Trends page lists the same rounds the board shows in review; the queued rounds come apart, because a round no worker started has no card yet.

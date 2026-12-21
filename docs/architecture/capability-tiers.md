@@ -109,7 +109,11 @@ It also returns when a later round of the change that reviewed the same head com
 
 It builds a `Plugin/Forge/Contract/PublishedVerdict` for the round's reviewed head (`ReviewRound::identity()`), carrying the round's id as its `ReviewToken`. A round whose `ReviewRound::replayMark()` is `Replay` is `Error` with the description `Intakt does not count a replay as a review of this head.` and no comment. That comes before any vote is read and before the withdrawal of a stale round, so a replay round marked stale keeps that `Error`.
 
-A round not in the `judged` state (only a verdict step that failed for good publishes one) and a `blocked` decision are `Error` with the description `Intakt could not review this head.` and no comment, because the comment's verdict is only `approve` or `changes`. Otherwise the status follows `LoopReviewComment::verdict()`, `approve` as `HeadStatus::Success` and `changes` as `Failure`, both with the comment, so the status and the comment cannot disagree.
+A round not in the `judged` state (only a verdict step that failed for good publishes one) and a `blocked` decision are `Error` with the description `Intakt could not review this head.` and no verdict comment, because the comment's verdict is only `approve` or `changes`.
+
+When every vote is `blocked`, that `Error` carries one comment from `LoopReviewComment::blockedTextOf()` with no `json` block: the heading, `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason (`StoredVerdicts::reasonOf()`, the words `intakt:review` prints), each redacted on its own line with `<!--` broken. A `blocked` decision beside a counted approval keeps the bare `Error`.
+
+Otherwise the status follows `LoopReviewComment::verdict()`, `approve` as `HeadStatus::Success` and `changes` as `Failure`, both with the comment, so the status and the comment cannot disagree.
 
 That verdict is the decision, except that an `approve` whose act list holds a P1 becomes `changes`, because the loop reads an open P1 as changes whatever the JSON says (`ReviewerForLoop/Domain/LoopReviewReader`). Under an `approve` the findings follow a `Follow-ups:` line, below which the loop does not count a P2 as blocking.
 
@@ -157,11 +161,15 @@ The same test decodes the block's `reviewers` for a split round (`approve`/`null
 
 It also covers a round whose verdict step failed for good (and none queued while it will be retried), a round whose reviewer messages were all parked, a comment that trips the scan, an approved round of a replay project, a live project, a round reviewed before its project switched to `reviewer-for-loop`, a verdict step delivered again, a local branch, and a refused status and its retry, which posts no second comment.
 
+For a round whose every vote is `blocked` it asserts the comment naming each reviewer's reason (a cut approval and no tools, two parked reviewers, no reason recorded), no `json` block, one comment on a retry and the round left unpublished; a round with an approval but no quorum keeps the bare `Error`.
+
 There the loop's `LoopReviewReader` reads the published comment as the verdict of that head. `tests/Core/Review/UseCase/DecideRound/VerdictStepPublicationTest.php`: the publication queued once for a verdict step that fails for good, and once for one that succeeds; a verdict step that is retried queues no publication.
 
 `tests/Plugin/GitHubForge/PostedCommentsTest.php`: also a marker in a person's or another App's comment, and one quoted in a finding of this App's comment of another round; compared by text, the App's comment under the marker stops the same text and not another one, and another App's comment stops neither (#5293). `tests/Plugin/GitHubForge/GitHubForgeVerdictDeliveriesTest.php`: two deliveries that both reach the read post one comment; a failed post frees the lock.
 
 `tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker; the block's `findings` entries for an owner finding, a developer finding beside an owner one in list order, and an empty list; the block's `reviewers` entries in the order given.
+
+The same test covers `blockedTextOf()`: a reason with a line break, a fence and a quoted verdict marker stays on its line with `<!--` broken, a token-shaped reason is redacted, and no reasons end the text at its sentence.
 
 Since #4609, an approval on a split vote (see [Review flow](review-flow.md)) also carries its open P2s (`PublishedVerdict::$openFindings`), scanned for secrets with the comment. `PullRequestOpenFindings` writes them into the pull request text between the comment and the status, only while the pull request's head is the verdict's head (see [Forge contract](forge-contract.md)). That write reads the head first; the comment and the status still read none, as they name the head they judge.
 

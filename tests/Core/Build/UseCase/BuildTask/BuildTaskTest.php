@@ -47,6 +47,7 @@ use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
+use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -241,6 +242,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(GitBuildCheckout::class)]
 #[CoversClass(BuildCheckoutFailed::class)]
 #[CoversClass(HandBackCheck::class)]
+#[CoversClass(BuildChangeSize::class)]
 #[CoversClass(HandBackFile::class)]
 #[CoversClass(PrePushCheck::class)]
 #[CoversClass(PullRequestTextCheck::class)]
@@ -1897,6 +1899,23 @@ final class BuildTaskTest extends TestCase
         self::assertSame(1, $this->changes->opened);
     }
 
+    public function testASmallReworkThatTakesTheWholeBranchAboveTheSizeTargetFailsTheHandBackCheckAndLeavesThePublishedHead(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $this->git(['checkout', '--quiet', 'feat/task'], $this->remote->path);
+        $published = trim($this->remote->commitFile('big.php', str_repeat('a', 119800)."\n"));
+        $this->git(['checkout', '--quiet', '-'], $this->remote->path);
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame(BuildStep::HandBackCheck, $outcome->last);
+        self::assertStringEndsWith('characters of diff against main, above the build size target of 120000, so nothing is pushed', (string) $outcome->failure);
+        self::assertSame(['hand_back_check', 'failed', 'failed_checks'], array_values(array_intersect_key(array_last($this->stepsIn($ledger)) ?? [], array_flip(['step', 'outcome', 'cause']))));
+        self::assertSame($published, $this->remoteTip());
+        self::assertSame(1, $this->changes->opened);
+    }
+
     public function testAReworkWhoseBranchMovedOnTheRemoteWhileTheBuildJobRanIsRefusedAtThePrePushCheck(): void
     {
         $ledger = new InMemoryLedger();
@@ -2296,7 +2315,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

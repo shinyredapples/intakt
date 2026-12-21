@@ -7,6 +7,7 @@ namespace Intakt\Tests\JourneyPage;
 use Dom\Element;
 use Dom\HTMLDocument;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 // Issue #4754: blog posts link the team page, so its file name stays team.html, and every role of the README's team line has one entry.
@@ -109,6 +110,40 @@ final class TeamPageTest extends TestCase
         self::assertMatchesRegularExpression('/\.member \{[^}]*align-content: start;/', $css);
         self::assertStringNotContainsString('grid-column: 1 / -1', $css);
         self::assertCount(0, $this->page('team.html')->querySelectorAll('.member.lead'));
+    }
+
+    /** @param array<string, string> $links */
+    #[DataProvider('topBars')]
+    public function testEachPageKeepsItsPageLinksInTheTopBarAtEveryWidth(string $name, array $links): void
+    {
+        $nav = $this->element($this->page($name), 'header.top nav');
+
+        foreach ($links as $label => $href) {
+            $link = $this->element($nav, 'a[href="'.$href.'"]');
+            self::assertSame($label, trim((string) $link->textContent), $name);
+            self::assertFalse($link->hasAttribute('class'), $name.': '.$label.' carries a class a phone rule could hide');
+        }
+        self::assertNotNull($nav->querySelector('button.theme'), $name);
+    }
+
+    /** @return iterable<string, array{string, array<string, string>}> */
+    public static function topBars(): iterable
+    {
+        $github = 'https://github.com/shinyredapples/intakt';
+
+        yield 'home' => ['index.html', ['Team' => 'team.html', 'Journey' => 'journey/', 'GitHub' => $github]];
+        yield 'team' => ['team.html', ['Home' => './', 'Journey' => 'journey/', 'GitHub' => $github]];
+    }
+
+    // D5 of #5188: at 390 px the logo, three links and the theme button are wider than the bar, so the bar wraps instead of hiding links.
+    public function testTheSharedTopBarWrapsOnPhonesInsteadOfHidingALink(): void
+    {
+        $css = (string) file_get_contents(self::PAGES.'/assets/site.css');
+
+        self::assertMatchesRegularExpression('/\.bar \.top \{[^}]*flex-wrap: wrap;/', $css);
+        self::assertMatchesRegularExpression('/\.bar nav \{[^}]*flex-wrap: wrap;/', $css);
+        self::assertDoesNotMatchRegularExpression('/\.bar nav[^{]*\{[^}]*display: none/', $css);
+        self::assertStringNotContainsString('.opt', $css);
     }
 
     /** @return array<string, string> */
