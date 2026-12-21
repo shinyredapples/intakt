@@ -70,7 +70,7 @@ A pull request opened by a GitHub App counts the same way when GitHub shows that
 
 A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer. One exception: while a fix for a failing dependency audit on main is open, a head whose only failure is that audit waits instead of going back, as described above. If its CI fails or it stops starting after its review started, the review's approvals are withdrawn.
 
-Once its CI ends, a waiting head is read again without a push.
+A waiting head needs no new push.
 
 A failure that is not the code's fault, such as a package registry out of reach or a runner that shut down, first gets its failed job run once more, and the head waits for it. A second failure goes back. A project whose failed CI another tool already reruns can switch this off (`rerun_transient_ci: false`); its failures then go back at once.
 

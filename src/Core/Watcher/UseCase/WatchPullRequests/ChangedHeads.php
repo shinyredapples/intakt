@@ -94,6 +94,17 @@ final readonly class ChangedHeads
         return $this->headsMoved($before, $recorded->changed);
     }
 
+    /**
+     * @param list<OpenChange> $changed
+     * @param list<OpenChange> $left
+     *
+     * @return list<OpenChange>
+     */
+    private function without(array $changed, array $left): array
+    {
+        return array_values(array_filter($changed, static fn (OpenChange $head): bool => !array_any($left, static fn (OpenChange $merge): bool => $merge->id->value === $head->id->value && $merge->head->hash === $head->head->hash)));
+    }
+
     // Every open pull request, also on an unchanged listing that names none, because a head whose ledger says it waits for CI but whose pending row is gone would otherwise never be read again; the row is stored due, so the locked CI read, the lane admission and the settlement decide it as for any pending head. No forge call here: the transaction holds the write lock.
     /**
      * @param list<OpenChange> $open
@@ -107,17 +118,6 @@ final readonly class ChangedHeads
                 $this->logger->warning('A head waited for its CI without a pending row, so it is read again.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'cause' => 'pending_row_missing', 'listing' => $listing->isUnchanged() ? 'unchanged' : 'changed']);
             }
         }
-    }
-
-    /**
-     * @param list<OpenChange> $changed
-     * @param list<OpenChange> $left
-     *
-     * @return list<OpenChange>
-     */
-    private function without(array $changed, array $left): array
-    {
-        return array_values(array_filter($changed, static fn (OpenChange $head): bool => !array_any($left, static fn (OpenChange $merge): bool => $merge->id->value === $head->id->value && $merge->head->hash === $head->head->hash)));
     }
 
     // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.
