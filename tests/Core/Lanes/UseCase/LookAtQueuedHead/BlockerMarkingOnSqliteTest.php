@@ -26,6 +26,7 @@ use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -1211,13 +1212,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $admission;
     }
 
-    // Both at once, because a merged pull request leaves the open listing the hold reads.
-    private function blockerMerged(): void
-    {
-        $this->openMarked = [4870 => false];
-        $this->blockerState = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
-    }
-
     // Each hand-over as Intakt recorded it: the change, the route and the blocker's merge commit, in the order of the three heads, so a second hand-over of one head shows.
     /**
      * @return list<string>
@@ -1229,13 +1223,19 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $handOvers = [];
         foreach ([self::PULL_4872, self::PULL_4873, self::PULL_4874] as $change) {
             foreach ($ledger->readOfKindAbout(LedgerEventKind::BlockerMergeHandedOver, ReworkRuns::subjectOfAddress($change)) as $recorded) {
-                $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
-                self::assertIsArray($payload);
-                $handOvers[] = sprintf('%s %s %s', $change, is_string($payload['route'] ?? null) ? $payload['route'] : '', is_string($payload['merge_commit'] ?? null) ? $payload['merge_commit'] : '');
+                $fields = PayloadFields::of($recorded);
+                $handOvers[] = sprintf('%s %s %s', $change, $fields->text('route') ?? '', $fields->text('merge_commit') ?? '');
             }
         }
 
         return $handOvers;
+    }
+
+    // Both at once, because a merged pull request leaves the open listing the hold reads.
+    private function blockerMerged(): void
+    {
+        $this->openMarked = [4870 => false];
+        $this->blockerState = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
     }
 
     // As the work source asks before it ranks a pull request's merge of main, so the test reads what the builder would pick.

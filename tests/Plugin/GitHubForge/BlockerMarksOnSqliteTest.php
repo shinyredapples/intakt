@@ -398,10 +398,12 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     {
         $this->blocker = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => 'not-a-commit'];
 
-        $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('GitHub answered the read of merged pull request #4871 without a merge commit.');
-
-        (void) $this->marks()->mergeCommitOf('widget', new ChangeId(self::PULL_4871));
+        try {
+            $this->marks()->mergeCommitOf('widget', new ChangeId(self::PULL_4871));
+            self::fail('A merged blocker without a valid merge commit must fail the read.');
+        } catch (ForgeReadFailed $failure) {
+            self::assertSame('GitHub answered the read of merged pull request #4871 without a merge commit.', $failure->getMessage());
+        }
     }
 
     public function testABlockerOfAnotherRepositoryIsNotFoundAndNotRead(): void
@@ -410,7 +412,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $marks = $this->marks();
 
         try {
-            (void) $marks->mergeCommitOf('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'));
+            $marks->mergeCommitOf('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'));
             self::fail('A pull request of another repository must not be read.');
         } catch (ChangeNotFound) {
             self::assertNotContains('pull 4871', $this->reads);

@@ -52,6 +52,16 @@ final class NoBlockerDetection
         return new MergeMainAfterBlocker($marks, $evidence, self::noHeads(), self::noIssues(), self::noHandOvers(), self::noComments(), $heads, new NullLogger(), new InMemoryLedger());
     }
 
+    private static function noHeads(): ChangeHeads
+    {
+        return new class implements ChangeHeads {
+            public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
+            {
+                throw new LogicException('No head is read while no blocker held it.');
+            }
+        };
+    }
+
     private static function noHandOvers(): BlockerMerges
     {
         return new class implements BlockerMerges {
@@ -78,16 +88,6 @@ final class NoBlockerDetection
             public function postOnce(string $project, int $number, KeyedComment $comment): void
             {
                 throw new LogicException('No notice is posted while no blocker that held the head merged.');
-            }
-        };
-    }
-
-    private static function noHeads(): ChangeHeads
-    {
-        return new class implements ChangeHeads {
-            public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
-            {
-                throw new LogicException('No head is read while no blocker held it.');
             }
         };
     }
