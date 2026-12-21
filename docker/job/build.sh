@@ -1,7 +1,8 @@
 #!/bin/sh
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
-# Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds>
+# Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login file>]
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
+# With a login file (the account's subscription token, mounted read-only), the CLI gets its content as CLAUDE_CODE_OAUTH_TOKEN and no login of the image; a login that cannot be read, or is empty, ends the job with 1 before the session, logging 'the login cannot be read'.
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
@@ -36,6 +37,7 @@ turns="$5"
 allowance="$6"
 gates="$7"
 tool_time_limit="$8"
+login="${9:-}"
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
@@ -648,6 +650,19 @@ if ! bundle_git="$(system_command git)"; then
     echo 'the image'"'"'s git is not in its system folders' >> "$log"
     exit 1
 fi
+# Read before the session, so a failed or empty read ends the job instead of letting the CLI fall back to another login.
+# Tracing and allexport go off first, because the one would write the login to the log and the other would export it to every command;
+# the variable is unset first and never exported, because one the image exports under this name would stay exported with the login in it.
+if [ -n "$login" ]; then
+    set +ax
+    unset login_token
+    if ! login_token="$(cat -- "$login" 2>> "$log")" || [ -z "$login_token" ]; then
+        echo 'the login cannot be read' >> "$log"
+        exit 1
+    fi
+    # An API key, another login or another address of the image would win over the login.
+    unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
+fi
 # The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
 usage_awk="$(system_command awk)" || usage_awk=''
 # Some awks (mawk) read a pipe in blocks unless told otherwise, which would hold a record back until the next ones fill the block; an awk that knows no such option is run without it.
@@ -728,9 +743,18 @@ else
     exec 5>&8
 fi
 exec 8>&-
-# In a session of its own, so the processes it leaves running can be ended with it.
-setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
+# In a session of its own, so the processes it leaves running can be ended with it. The login goes into the environment of the CLI's session alone, never onto a command line,
+# and is dropped from the script once the session started, so no command after it gets it.
+(
+    if [ -n "$login" ]; then
+        export CLAUDE_CODE_OAUTH_TOKEN="$login_token"
+    fi
+    exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
+) &
 session=$!
+if [ -n "$login" ]; then
+    unset login_token
+fi
 # A stop that arrived before the session's id was known ends it now.
 if [ "$stopped" -eq 1 ] && kill -s KILL -- "-$session" 2>/dev/null; then
     killed=1
