@@ -66,13 +66,11 @@ final readonly class ReviewerMessagesInQueue
     private function rowNames(array $row, string $reviewerId): bool
     {
         $body = $row['body'] ?? null;
-        $headers = is_string($row['headers'] ?? null) ? json_decode($row['headers'], true) : null;
+        $headers = self::namedHeaders($row['headers'] ?? null);
 
-        if (!is_string($body) || !is_array($headers) || array_any($headers, static fn (mixed $value, int|string $name): bool => !is_string($name) || !is_string($value))) {
+        if (!is_string($body) || null === $headers) {
             return true;
         }
-
-        /** @var array<string, string> $headers */
 
         try {
             $message = $this->serializer->decode(['body' => $body, 'headers' => $headers])->getMessage();
@@ -81,5 +79,29 @@ final readonly class ReviewerMessagesInQueue
         }
 
         return $message instanceof MessageDecodingFailedException || self::names($message, $reviewerId);
+    }
+
+    /**
+     * @return ?array<string, string>
+     */
+    private static function namedHeaders(mixed $column): ?array
+    {
+        $headers = is_string($column) ? json_decode($column, true) : null;
+
+        if (!is_array($headers)) {
+            return null;
+        }
+
+        $named = [];
+
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                return null;
+            }
+
+            $named[$name] = $value;
+        }
+
+        return $named;
     }
 }
