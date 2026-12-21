@@ -4078,7 +4078,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, $landing);
     }
 
-    // The production landing queue on the watcher's database, wired into the tick, with change 7's reviewed green head holding the slot in turn 1.
+    // The production landing queue on the watcher's database, because the listing must consult the real slot; change 7's reviewed green head holds it in turn 1.
     private function greenHeadOfSevenHoldingTheLandingSlot(): LandingSlots
     {
         $slots = new LandingSlots($this->entities->getConnection());

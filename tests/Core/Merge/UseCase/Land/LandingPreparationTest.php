@@ -76,7 +76,7 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame($tips, $this->tips());
     }
 
-    // Recorded before the forge shows it, as part 4 of #5315 publishes it only after this record.
+    // Recorded before the forge shows it, because part 4 of #5315 publishes it only after this record.
     public function testThePreparedMergePushedAndListedKeepsTheApprovedHeadsTurnAndReadyTimeAndIsNotReviewedAgain(): void
     {
         $readyAt = $this->landACleanMergeWithChangeEightWaiting();
@@ -92,7 +92,7 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
     }
 
-    // Recognition is by the exact commit the turn recorded, never by its parents.
+    // Same parents on purpose, because only the exact commit the turn recorded may keep the verdicts.
     public function testAnotherMergeOfMainWithTheSameParentsLosesTheTurnAndIsQueuedForReview(): void
     {
         $this->landACleanMergeWithChangeEightWaiting();
@@ -112,8 +112,12 @@ final class LandingPreparationTest extends KernelTestCase
      */
     public static function replacementsSeenWhileMerging(): iterable
     {
-        yield 'a push' => [static fn (self $test) => $test->lane()->queue('alpha', new ChangeId('7'), new CommitId(LandingRig::THIRD))];
-        yield 'a listing' => [static fn (self $test) => $test->lane()->releaseClosed('alpha', [$test->listed('7', LandingRig::THIRD), $test->listed('8', LandingRig::SECOND)])];
+        yield 'a push' => [static function (self $test): void {
+            $test->lane()->queue('alpha', new ChangeId('7'), new CommitId(LandingRig::THIRD));
+        }];
+        yield 'a listing' => [static function (self $test): void {
+            $test->lane()->releaseClosed('alpha', [$test->listed('7', LandingRig::THIRD), $test->listed('8', LandingRig::SECOND)]);
+        }];
     }
 
     // Forced after git merged and before the record, because only that order shows the late result cannot win the slot back.
@@ -220,7 +224,7 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame($tips, $this->tips());
     }
 
-    // The production lane over the production landing queue, as a push and a listing reach them.
+    // Production classes on both sides, because recognition must hold on the path a push and a listing really take.
     public function lane(): QueuePushedHead
     {
         return new QueuePushedHead($this->laneHeads(), $this->rig->clock, new NullLogger(), $this->rig->queue());

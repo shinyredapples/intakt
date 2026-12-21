@@ -1,6 +1,8 @@
 # Merge and the landing slot
 
-Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. `Core/Merge` re-reads the forge before a hand-off (#5361) and then merges main into the branch in the project's mirror (#5375). It still pushes nothing: a head that already holds main is handed off, and a clean merge keeps the turn, recorded so that the forge showing that exact commit keeps the head's verdicts, approval and place (#5376). Publishing it, CI on it and the signed fast-forward come in part 4 of #5315.
+Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. `Core/Merge` re-reads the forge before a hand-off (#5361) and then merges main into the branch in the project's mirror (#5375).
+
+It still pushes nothing: a head that already holds main is handed off, and a clean merge keeps the turn, recorded so that the forge showing that exact commit keeps the head's verdicts, approval and place (#5376). Publishing it, CI on it and the signed fast-forward come in part 4 of #5315.
 
 ## The owner's rule
 
@@ -89,4 +91,6 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `LandingTurnsInterleavingTest` forces a competing connection to act before commit.
 
-`LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a clean merge that keeps its turn, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were. It also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
+`LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a clean merge that keeps its turn, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
+
+It also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
