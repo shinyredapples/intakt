@@ -188,7 +188,7 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 
 `BuildScriptTest` also runs the size measure in a scripted session: a change of exactly 120000 characters is `at or below the target` with exit 0, and one more character makes it 120001, `above the target` with exit 1. A rework session whose build clone names main `trunk` gets that branch's commit as `INTAKT_BUILD_MAIN` and counts its earlier commit but not main's newer one; a build clone with two other branches gets none.
 
-`ReviewSizeScriptTest` covers the counting rules above in a temporary clone, each error line, and that a change above the target leaves the plain precheck clean.
+`ReviewSizeScriptTest` covers the counting rules above in a temporary clone, each error line, and that a change above the target leaves the plain precheck clean. For the committed-head form it measures each `loopCounts` fixture in the bare mirror as in the checkout, a head of 120001 characters above the target, an earlier build counted and a later main not, and a head that is no object ID or not in the repository.
 
 `PrecheckScriptTest` runs `docker/job/precheck.sh` with `sh` in a temporary clone:
 
