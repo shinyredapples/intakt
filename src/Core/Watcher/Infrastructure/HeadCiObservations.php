@@ -49,7 +49,8 @@ final readonly class HeadCiObservations
     private function green(string $project, HeadDecision $decision): void
     {
         // Kept from the first green read, because the wait is counted from then and not from the latest read.
-        $this->update('UPDATE watcher_seen_change SET green_since = COALESCE(green_since, ?) WHERE project = ? AND change_ref = ? AND head = ?', $project, $decision, [self::textOf($this->clock->now())]);
+        $this->write('UPDATE watcher_seen_change SET green_since = COALESCE(green_since, ?) WHERE project = ? AND change_ref = ? AND head = ?', [self::textOf($this->clock->now()), ...$this->keyOf($project, $decision)]);
+        $this->detached($project, $decision);
     }
 
     /**
@@ -57,18 +58,31 @@ final readonly class HeadCiObservations
      */
     private function notGreen(string $project, HeadDecision $decision): void
     {
-        $this->update('UPDATE watcher_seen_change SET green_since = NULL WHERE project = ? AND change_ref = ? AND head = ?', $project, $decision);
+        $this->write('UPDATE watcher_seen_change SET green_since = NULL WHERE project = ? AND change_ref = ? AND head = ?', $this->keyOf($project, $decision));
+        $this->detached($project, $decision);
     }
 
     /**
-     * @param list<string> $leading
+     * @return list<string>
+     */
+    private function keyOf(string $project, HeadDecision $decision): array
+    {
+        return [$project, $decision->change->id->value, $decision->change->head->hash];
+    }
+
+    /**
+     * @param list<string> $values
      *
      * @throws Exception
      */
-    private function update(string $statement, string $project, HeadDecision $decision, array $leading = []): void
+    private function write(string $statement, array $values): void
     {
-        $this->entities->getConnection()->executeStatement($statement, [...$leading, $project, $decision->change->id->value, $decision->change->head->hash]);
-        // Detached, because a loaded row would keep the old moment and a later flush of this entity manager could write it back over the new one.
+        $this->entities->getConnection()->executeStatement($statement, $values);
+    }
+
+    // Detached, because a loaded row would keep the old moment and a later flush of this entity manager could write it back over the new one.
+    private function detached(string $project, HeadDecision $decision): void
+    {
         $seen = $this->entities->getUnitOfWork()->tryGetById(['project' => $project, 'change' => $decision->change->id->value], SeenChange::class);
 
         if ($seen instanceof SeenChange) {

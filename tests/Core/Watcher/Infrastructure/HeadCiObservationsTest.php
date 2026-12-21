@@ -150,6 +150,7 @@ final class HeadCiObservationsTest extends KernelTestCase
 
     private function greenSince(string $change): ?string
     {
+        /** @var string|false $moment */
         $moment = $this->entities->getConnection()->fetchOne('SELECT green_since FROM watcher_seen_change WHERE project = ? AND change_ref = ?', ['alpha', $change]);
 
         return false === $moment ? null : $moment;

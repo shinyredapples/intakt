@@ -868,7 +868,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
-        self::assertNull($this->greenSince('1'));
+        self::assertSame('', $this->greenSince('1'));
 
         $this->clock->modify('+5 minutes');
         $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T10:05:30Z'));
@@ -3839,11 +3839,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->handler = $this->handler();
     }
 
-    private function greenSince(string $change): ?string
+    private function greenSince(string $change): string
     {
+        /** @var string|false $moment */
         $moment = $this->entities->getConnection()->fetchOne('SELECT green_since FROM watcher_seen_change WHERE project = ? AND change_ref = ?', ['alpha', $change]);
 
-        return false === $moment ? null : $moment;
+        return (string) $moment;
     }
 
     private function tick(): void

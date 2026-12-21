@@ -13,7 +13,6 @@ final readonly class GreenHead
         public string $change,
         public string $head,
         public DateTimeImmutable $greenSince,
-        // Null while no live round was started for this exact head.
         public ?string $roundId,
     ) {
     }

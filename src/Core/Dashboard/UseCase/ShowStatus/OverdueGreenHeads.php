@@ -48,11 +48,6 @@ final readonly class OverdueGreenHeads
         return $overdue;
     }
 
-    private function isPublished(GreenHead $head): bool
-    {
-        return $this->verdicts->verdictAt($head->project, $head->change, new CommitId($head->head))->published;
-    }
-
     /**
      * @return array<string, ReviewedRound>
      */
@@ -81,5 +76,10 @@ final readonly class OverdueGreenHeads
         }
 
         return $byId;
+    }
+
+    private function isPublished(GreenHead $head): bool
+    {
+        return $this->verdicts->verdictAt($head->project, $head->change, new CommitId($head->head))->published;
     }
 }

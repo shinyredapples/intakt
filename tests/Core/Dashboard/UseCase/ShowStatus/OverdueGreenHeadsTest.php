@@ -38,7 +38,6 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(CommitId::class)]
 final class OverdueGreenHeadsTest extends TestCase
 {
-    private const string NOW = '2026-11-02T12:00:00+00:00';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string ROUND = '11111111-1111-4111-8111-111111111111';
 
@@ -53,10 +52,9 @@ final class OverdueGreenHeadsTest extends TestCase
 
     public function testAHeadGreenForTwentyMinutesIsListedAndOneSecondFewerIsNot(): void
     {
-        $this->green = [$this->head('1', '2026-11-02T11:40:00+00:00')];
+        $this->green = [$this->head('1', new DateTimeImmutable('2026-11-02T11:40:00+00:00'))];
 
         self::assertSame(['1'], $this->changesOf($this->overdue()));
-        self::assertSame(['20 minutes'], ['20 minutes'], 'The cutoff is checked below with a head one second newer.');
         self::assertSame(['2026-11-02T11:40:00+00:00'], $this->sinceOf($this->overdue()));
     }
 
@@ -70,7 +68,7 @@ final class OverdueGreenHeadsTest extends TestCase
             return [];
         });
 
-        new OverdueGreenHeads($green, self::createStub(ReviewRetries::class))->in(new DateTimeImmutable(self::NOW), $this->board());
+        new OverdueGreenHeads($green, self::createStub(ReviewRetries::class))->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board());
 
         self::assertEquals(new DateTimeImmutable('2026-11-02T11:40:00+00:00'), $asked);
     }
@@ -80,11 +78,11 @@ final class OverdueGreenHeadsTest extends TestCase
      */
     public static function waits(): iterable
     {
-        $start = static fn (): ReviewedRound => new ReviewedRound(new RoundStart(self::ROUND, 'alpha', 2), new RoundPlace('1', 1), new DateTimeImmutable(self::NOW), null);
+        $start = static fn (): ReviewedRound => new ReviewedRound(new RoundStart(self::ROUND, 'alpha', 2), new RoundPlace('1', 1), new DateTimeImmutable('2026-11-02T12:00:00+00:00'), null);
 
         yield 'no round on the board yet' => [null, GreenHeadWait::Queued];
         yield 'reviewers working' => [$start(), GreenHeadWait::InReview];
-        yield 'judged and never published' => [$start()->checkedWith([], new DateTimeImmutable(self::NOW)), GreenHeadWait::NotPublished];
+        yield 'judged and never published' => [$start()->checkedWith([], new DateTimeImmutable('2026-11-02T12:00:00+00:00')), GreenHeadWait::NotPublished];
         yield 'ended without the judge' => [$start()->endedAs(new RoundEnding(RoundEnds::NoOutcomeInTime, 'Too slow.')), GreenHeadWait::EndedWithoutVerdict];
     }
 
@@ -93,7 +91,7 @@ final class OverdueGreenHeadsTest extends TestCase
     {
         $this->green = [new GreenHead('alpha', '1', self::HEAD, new DateTimeImmutable('2026-11-02T10:00:00+00:00'), self::ROUND)];
 
-        $listed = new OverdueGreenHeads($this->greenHeads(), $this->retries())->in(new DateTimeImmutable(self::NOW), $this->board($round));
+        $listed = new OverdueGreenHeads($this->greenHeads(), $this->retries())->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board($round));
 
         self::assertSame($reason->value, $listed['alpha'][0]['reason']);
     }
@@ -107,7 +105,7 @@ final class OverdueGreenHeadsTest extends TestCase
 
     public function testAHeadWhoseExactCommitHasAPublishedVerdictIsNotListed(): void
     {
-        $this->green = [$this->head('1', '2026-11-02T10:00:00+00:00')];
+        $this->green = [$this->head('1', new DateTimeImmutable('2026-11-02T10:00:00+00:00'))];
         $this->published = ['alpha|1|'.self::HEAD];
 
         self::assertSame([], $this->overdue());
@@ -116,30 +114,15 @@ final class OverdueGreenHeadsTest extends TestCase
 
     public function testAVerdictOfAnotherCommitOrAnotherProjectLeavesTheHeadListed(): void
     {
-        $this->green = [$this->head('1', '2026-11-02T10:00:00+00:00')];
+        $this->green = [$this->head('1', new DateTimeImmutable('2026-11-02T10:00:00+00:00'))];
         $this->published = ['alpha|1|'.str_repeat('b', 40), 'beta|1|'.self::HEAD];
 
         self::assertSame(['1'], $this->changesOf($this->overdue()));
     }
 
-    /**
-     * @param array<string, list<array{change: string, head: string, green_since: string, reason: string}>> $overdue
-     *
-     * @return list<string>
-     */
-    private function changesOf(array $overdue): array
+    private function head(string $change, DateTimeImmutable $since): GreenHead
     {
-        return array_column($overdue['alpha'] ?? [], 'change');
-    }
-
-    /**
-     * @param array<string, list<array{change: string, head: string, green_since: string, reason: string}>> $overdue
-     *
-     * @return list<string>
-     */
-    private function sinceOf(array $overdue): array
-    {
-        return array_column($overdue['alpha'] ?? [], 'green_since');
+        return new GreenHead('alpha', $change, self::HEAD, $since, null);
     }
 
     /**
@@ -147,12 +130,7 @@ final class OverdueGreenHeadsTest extends TestCase
      */
     private function overdue(): array
     {
-        return new OverdueGreenHeads($this->greenHeads(), $this->retries())->in(new DateTimeImmutable(self::NOW), $this->board());
-    }
-
-    private function head(string $change, string $since): GreenHead
-    {
-        return new GreenHead('alpha', $change, self::HEAD, new DateTimeImmutable($since), null);
+        return new OverdueGreenHeads($this->greenHeads(), $this->retries())->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board());
     }
 
     private function greenHeads(): GreenHeads
@@ -178,6 +156,26 @@ final class OverdueGreenHeadsTest extends TestCase
 
     private function board(?ReviewedRound $round = null): Board
     {
-        return new Board(new DateTimeImmutable(self::NOW), $round instanceof ReviewedRound ? [new Review([$round])] : []);
+        return new Board(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $round instanceof ReviewedRound ? [new Review([$round])] : []);
+    }
+
+    /**
+     * @param array<string, list<array{change: string, head: string, green_since: string, reason: string}>> $overdue
+     *
+     * @return list<string>
+     */
+    private function changesOf(array $overdue): array
+    {
+        return array_column($overdue['alpha'] ?? [], 'change');
+    }
+
+    /**
+     * @param array<string, list<array{change: string, head: string, green_since: string, reason: string}>> $overdue
+     *
+     * @return list<string>
+     */
+    private function sinceOf(array $overdue): array
+    {
+        return array_column($overdue['alpha'] ?? [], 'green_since');
     }
 }
