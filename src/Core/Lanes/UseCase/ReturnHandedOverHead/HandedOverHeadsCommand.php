@@ -15,11 +15,12 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The Maintainer's way to pick up a head the lane handed over (its CI never started, or its review cycles ran out): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over.
-#[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started or their review cycles ran out, or put the head of one change with review cycles left back in the queue')]
+// The Maintainer's way to pick up a head the lane handed over (its CI never started, or its review cycles ran out): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over. A head the watcher handed back after a failed boot is listed too, with its reason, because it stays parked until someone pushes a fix.
+#[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started or their review cycles ran out, and the heads handed back after a failed boot, or put the head of one change with review cycles left back in the queue')]
 final readonly class HandedOverHeadsCommand
 {
     private ReviewCycleLimit $limit;
@@ -57,24 +58,62 @@ final readonly class HandedOverHeadsCommand
     private function list(SymfonyStyle $io): int
     {
         $handedOver = $this->heads->handedOver();
-        if ([] === $handedOver) {
+        $failedBoots = $this->heads->handedBackAfterFailedBoot();
+        if ([] === $handedOver && [] === $failedBoots) {
             $io->success('No head is handed over.');
 
             return Command::SUCCESS;
+        }
+
+        $this->listHandedOver($io, $handedOver);
+        $this->listFailedBoots($io, $failedBoots);
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * @param list<ReviewLaneHead> $handedOver
+     */
+    private function listHandedOver(SymfonyStyle $io, array $handedOver): void
+    {
+        if ([] === $handedOver) {
+            return;
         }
 
         $io->table(['Project', 'Change', 'Head', 'Handed over at'], array_map(
             static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, $head->handedOverAt?->format(DATE_ATOM)],
             $handedOver,
         ));
+    }
 
-        return Command::SUCCESS;
+    // With the corrective action, because only a push of a fixed head replaces such a head: putting it back would boot the same commit again. The reason is escaped because it quotes the head's own output, which may hold a tag the console would read as a style.
+    /**
+     * @param list<ReviewLaneHead> $failedBoots
+     */
+    private function listFailedBoots(SymfonyStyle $io, array $failedBoots): void
+    {
+        if ([] === $failedBoots) {
+            return;
+        }
+
+        $io->text('Handed back after a failed boot, before any review: push a fix to the change; the new head replaces this one.');
+        $io->table(['Project', 'Change', 'Head', 'Reason'], array_map(
+            static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, OutputFormatter::escape((string) $head->bootFailure)],
+            $failedBoots,
+        ));
     }
 
     // A change out of review cycles is refused, because the lane would hand its head straight back on the next turn: its count stays, and the hand-back that gives a person's head one full review (docs/design/05-architecture/07-reviews.md, Handing an item back) is not built yet. The handed-over state is checked first, so a queued or unknown change is never told it stays handed over.
     private function putBack(SymfonyStyle $io, string $project, string $change): int
     {
-        if (!$this->heads->queued($project, new ChangeId($change))?->handedOverAt instanceof DateTimeImmutable) {
+        $queued = $this->heads->queued($project, new ChangeId($change));
+        if (null !== $queued?->bootFailure && !$queued->handedOverAt instanceof DateTimeImmutable) {
+            $io->error(sprintf('The head of change %s of project %s failed to boot, so putting it back would boot it again; push a fix to the change instead.', $change, $project));
+
+            return Command::FAILURE;
+        }
+
+        if (!$queued?->handedOverAt instanceof DateTimeImmutable) {
             return $this->notHandedOver($io, $project, $change);
         }
 
