@@ -60,21 +60,23 @@ final readonly class ReviewerLeases
         return $this->inOneTransaction($this->onSqlite() && $this->isFinished($row) ? $take : $this->afterTheWriteLock($take), $row);
     }
 
-    // Says whether the stored verdict answered a stop request, because the stop may be shown only once this transaction has committed. A lock goes back to the queue at once rather than through the local retries, because another writer's lock can outlast them and the answer is kept on the message.
+    // Says whether the stored verdict answered a stop request, because the stop may be shown only once this transaction has committed; a failed or blocked end answers none. A lock goes back to the queue at once rather than through the local retries, because another writer's lock can outlast them and the outcome is kept on the message.
     /**
      * @throws VerdictStoreLocked
      */
     #[NoDiscard]
     public function recordVerdict(RoundReviewer $reviewer, PendingVerdict $pending): bool
     {
-        $receive = fn (RoundReviewer $stored): bool => $this->moves->receive($stored, $pending->review);
-
-        return true === $this->retried(fn (): mixed => VerdictStoreLocked::raisedBy($pending, fn (): mixed => $this->recordOnce($reviewer, $receive, $this->failAtTheCeiling(...))));
+        return $this->recordPending($reviewer, $pending);
     }
 
+    // Stored like a verdict, because the reviewer finished too and a retry of its message would review, and pay, again.
+    /**
+     * @throws VerdictStoreLocked
+     */
     public function recordFailure(RoundReviewer $reviewer, string $failure): void
     {
-        $this->record($reviewer, fn (RoundReviewer $stored) => $this->moves->fail($stored, $failure));
+        $this->recordEnd($reviewer, PendingReviewerEnd::failed($failure));
     }
 
     // Neither a failure nor a restart, because an outage is a wait and only a real failure may use up a limit.
@@ -105,9 +107,12 @@ final readonly class ReviewerLeases
     }
 
     // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around.
+    /**
+     * @throws VerdictStoreLocked
+     */
     public function recordOutage(RoundReviewer $reviewer, string $reason): void
     {
-        $this->record($reviewer, fn (RoundReviewer $stored) => $this->moves->block($stored, $reason));
+        $this->recordEnd($reviewer, PendingReviewerEnd::blocked($reason));
     }
 
     // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
@@ -189,6 +194,24 @@ final readonly class ReviewerLeases
     private function record(RoundReviewer $reviewer, Closure $move, ?Closure $afterTheCeiling = null): mixed
     {
         return $this->retried(fn (): mixed => $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...)));
+    }
+
+    /**
+     * @throws VerdictStoreLocked
+     */
+    private function recordEnd(RoundReviewer $reviewer, PendingReviewerEnd $end): void
+    {
+        $this->recordPending($reviewer, PendingVerdict::of($reviewer, $end));
+    }
+
+    /**
+     * @throws VerdictStoreLocked
+     */
+    private function recordPending(RoundReviewer $reviewer, PendingVerdict $pending): bool
+    {
+        $move = fn (RoundReviewer $stored): bool => $this->moves->finish($stored, $pending->review);
+
+        return true === $this->retried(fn (): mixed => VerdictStoreLocked::raisedBy($pending, fn (): mixed => $this->recordOnce($reviewer, $move, $this->failAtTheCeiling(...))));
     }
 
     // Failed rather than recorded, because a result after the ceiling lands on a reviewer a redelivery may already treat as stopped; an outage passes its own move instead, since it stays a wait.

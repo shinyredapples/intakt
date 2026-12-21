@@ -17,7 +17,7 @@ use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 use Throwable;
 
-// Stands in for a vendor because a test must never reach a provider. It answers by the reviewer's role prompt, so a verdict belongs to one reviewer whatever order the messages arrive in; the briefs and the call log show what each reviewer was told and which reviewers ran.
+// Stands in for a vendor because a test must never reach a provider. It answers by the reviewer's role prompt, so a verdict belongs to one reviewer whatever order the messages arrive in; the briefs and the call log show what each reviewer was told and which reviewers ran. A failure can be named per role prompt too, so one reviewer of a round can fail beside another that answers.
 final class VerdictPerRole implements Vendor
 {
     public int $calls = 0;
@@ -35,12 +35,14 @@ final class VerdictPerRole implements Vendor
     public array $jobs = [];
 
     /**
-     * @param array<string, Verdict> $verdicts
+     * @param array<string, Verdict>   $verdicts
+     * @param array<string, Throwable> $failures
      */
     public function __construct(
         private readonly array $verdicts = [],
         private readonly ?Throwable $failure = null,
         private readonly Verdict $otherwise = new Verdict(Decision::Approve, [], [], []),
+        private readonly array $failures = [],
     ) {
     }
 
@@ -53,7 +55,9 @@ final class VerdictPerRole implements Vendor
         $this->jobs[] = $request->job;
         $this->briefs[$request->conversation->rolePrompt] = $request->brief;
 
-        return $this->failure instanceof Throwable ? throw $this->failure : new VendorReview($this->verdicts[$request->conversation->rolePrompt] ?? $this->otherwise);
+        $failure = $this->failures[$request->conversation->rolePrompt] ?? $this->failure;
+
+        return $failure instanceof Throwable ? throw $failure : new VendorReview($this->verdicts[$request->conversation->rolePrompt] ?? $this->otherwise);
     }
 
     #[Override]
