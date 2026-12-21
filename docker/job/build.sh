@@ -7,7 +7,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file), question.json (only when QUESTION.json is a regular file) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -696,6 +696,15 @@ if [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
     fi
 fi
 
+# The same baseline for REMAINDER.json, the work the builder left out for size: a file the checkout already holds is not this session's remainder.
+remainder_before=''
+remainder_hashed=1
+if [ -f REMAINDER.json ] && [ ! -L REMAINDER.json ]; then
+    if ! remainder_before="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_before" ]; then
+        remainder_hashed=0
+    fi
+fi
+
 # The egress allowlist lets only the vendor's API through, so the CLI's telemetry and update checks would only fail.
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
@@ -984,17 +993,18 @@ if ! replace_settings >> "$log" 2>&1; then
 fi
 
 # Only what this script writes after the session is handed back.
-for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage" "$context"; do
+for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context"; do
     if [ -d "$planted" ] && [ ! -L "$planted" ]; then
         restore_folders "$planted"
     fi
 done
-rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage" "$context"
+rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context"
 
 # The orchestrator reads this exit code as no result, because a planted file left here would otherwise be handed back.
 if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
     || [ -e "$output/handback.bundle" ] || [ -L "$output/handback.bundle" ] \
     || [ -e "$output/question.json" ] || [ -L "$output/question.json" ] \
+    || [ -e "$output/remainder.json" ] || [ -L "$output/remainder.json" ] \
     || [ -e "$usage" ] || [ -L "$usage" ] \
     || [ -e "$context" ] || [ -L "$context" ]; then
     echo 'the output folder could not be cleared' >> "$log"
@@ -1044,6 +1054,17 @@ elif [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
         echo 'QUESTION.json is not handed back: it could not be hashed after the session' >> "$log"
     elif [ "$question_after" != "$question_before" ]; then
         cp QUESTION.json "$output/question.json"
+    fi
+fi
+
+# The same for the remainder, with the same baseline and the same refusals.
+if [ "$remainder_hashed" -eq 0 ]; then
+    echo 'REMAINDER.json is not handed back: it could not be hashed before the session' >> "$log"
+elif [ -f REMAINDER.json ] && [ ! -L REMAINDER.json ]; then
+    if ! remainder_after="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_after" ]; then
+        echo 'REMAINDER.json is not handed back: it could not be hashed after the session' >> "$log"
+    elif [ "$remainder_after" != "$remainder_before" ]; then
+        cp REMAINDER.json "$output/remainder.json"
     fi
 fi
 

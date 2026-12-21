@@ -2302,6 +2302,58 @@ final class BuildScriptTest extends TestCase
         self::assertSame('{"question":"Which store?","choices":["SQLite"],"recommendation":"SQLite"}', $this->outputFile('question.json'));
     }
 
+    public function testARemainderTheCliWritesInTheCheckoutIsHandedBack(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            printf '{"title":"Add the export","body":"Build it."}' > REMAINDER.json
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame('{"title":"Add the export","body":"Build it."}', $this->outputFile('remainder.json'));
+    }
+
+    public function testARemainderTheBranchAlreadyHeldIsNotHandedBackWhenTheCliLeavesItUntouched(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheCli('true');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+    }
+
+    public function testARemainderTheBranchAlreadyHeldIsHandedBackWhenTheCliRewritesIt(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheCli(<<<'SH'
+            printf '{"title":"New","body":"new"}' > REMAINDER.json
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame('{"title":"New","body":"new"}', $this->outputFile('remainder.json'));
+    }
+
+    public function testARemainderThatIsALinkIsNotHandedBack(): void
+    {
+        $this->givenTheCli('ln -s "$RECORD/prompt.md" REMAINDER.json');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+    }
+
+    public function testARemainderPlantedInTheOutputFolderIsNotHandedBack(): void
+    {
+        file_put_contents($this->output.'/remainder.json', '{"title":"Planted","body":"planted"}');
+        $this->givenTheCli('true');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+    }
+
     public function testAQuestionTheBranchAlreadyHeldIsNotHandedBackWhenTheCliLeavesItUntouched(): void
     {
         $this->history->commitFile('QUESTION.json', '{"question":"Old?","choices":["a"],"recommendation":"a"}', 'docs: keep an old question');

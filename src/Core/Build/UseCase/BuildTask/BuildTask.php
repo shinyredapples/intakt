@@ -16,6 +16,7 @@ use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\RegressionEvidence;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
@@ -66,6 +67,7 @@ final readonly class BuildTask
         private PushRemoteCheck $remoteCheck,
         private LockFactory $locks,
         private EarlierBuildJobs $earlierJobs,
+        private FileBuildRemainder $remainders,
     ) {
     }
 
@@ -176,7 +178,7 @@ final readonly class BuildTask
                 BuildStep::BuildJob => $this->runBuildJob($request, $run, $task),
                 BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results)),
                 BuildStep::PrePushCheck => $this->prePushCheck($request, $task, $results),
-                BuildStep::Push => $this->push($request, $results),
+                BuildStep::Push => $this->push($request, $task, $results),
                 BuildStep::PullRequest => $this->pullRequest($request, $results),
             };
 
@@ -318,11 +320,18 @@ final readonly class BuildTask
     /**
      * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null> $results
      */
-    private function push(BuildTaskRequest $request, array $results): PushedBranch|EndedStep|string
+    private function push(BuildTaskRequest $request, ListedIssue $task, array $results): PushedBranch|EndedStep|string
     {
         $change = $this->changeOf($results);
 
-        return $change instanceof AcceptedChange ? $this->pushes->outcomeOf($request, $change) : $change;
+        if (!$change instanceof AcceptedChange) {
+            return $change;
+        }
+
+        $remainder = $this->builtIn($results)->remainder;
+        $notFiled = $remainder instanceof BuildRemainder ? $this->remainders->filed($request->project, $task, $remainder) : null;
+
+        return $notFiled ?? $this->pushes->outcomeOf($request, $change);
     }
 
     // With the branch the push step returned, because the pull request belongs to exactly the head this run pushed.

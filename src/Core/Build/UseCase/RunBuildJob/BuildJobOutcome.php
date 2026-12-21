@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\HoldReason;
@@ -29,6 +30,8 @@ final readonly class BuildJobOutcome
         public ?BuildObservation $observation = null,
         // Null when the job handed back no context.log (an older script, a killed job, a refused output), so such a row reads as no figures and not as malformed ones.
         public ?ContextFigures $context = null,
+        // Only in a built outcome whose job left work out for size, checked by plain code, though untrusted until the head passes the checks.
+        public ?BuildRemainder $remainder = null,
     ) {
     }
 

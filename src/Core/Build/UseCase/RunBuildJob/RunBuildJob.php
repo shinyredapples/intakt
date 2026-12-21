@@ -10,11 +10,13 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
+use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
@@ -48,6 +50,8 @@ final readonly class RunBuildJob
     public const string PULL_REQUEST_TEXT = 'pull-request.md';
 
     public const string QUESTION = 'question.json';
+
+    public const string REMAINDER = 'remainder.json';
 
     public const string LOG = 'build.log';
 
@@ -301,7 +305,20 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoPullRequestText, $bundle, log: $log);
         }
 
-        return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        return $this->built($bundle, $text, $output->contents(self::REMAINDER), $log);
+    }
+
+    private function built(string $bundle, string $text, ?string $remainder, string $log): BuildJobOutcome
+    {
+        if (null === $remainder) {
+            return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        }
+
+        try {
+            return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log, remainder: BuildRemainder::fromHandedBack($remainder));
+        } catch (RemainderRefused $refusal) {
+            return new BuildJobOutcome(BuildVerdict::RemainderRefused, log: $log.'remainder refused: '.$refusal->getMessage()."\n");
+        }
     }
 
     private function asked(string $text, string $log): BuildJobOutcome

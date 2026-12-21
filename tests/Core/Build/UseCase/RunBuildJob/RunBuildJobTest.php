@@ -21,7 +21,9 @@ use Intakt\Core\Build\Domain\BuildWatch;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\QuestionRefused;
+use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\TaskSoFar;
@@ -106,6 +108,8 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(QuestionRefused::class)]
+#[UsesClass(BuildRemainder::class)]
+#[UsesClass(RemainderRefused::class)]
 #[UsesClass(GatesAtOnce::class)]
 #[UsesClass(GatesByDefault::class)]
 #[UsesClass(Fence::class)]
@@ -438,6 +442,34 @@ final class RunBuildJobTest extends TestCase
         self::assertSame(BuildVerdict::QuestionRefused, $outcome->verdict);
         self::assertNull($outcome->question);
         self::assertSame("log\nquestion refused: the recommendation is not one of the choices\n", $outcome->log);
+    }
+
+    public function testABuiltJobThatLeavesAValidRemainderCarriesItAndStaysBuilt(): void
+    {
+        $remainder = '{"title":"Add the export","body":"Build the export screen."}';
+
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'remainder.json' => $remainder]))->run($this->job());
+
+        self::assertTrue($outcome->built());
+        self::assertSame(['Add the export', 'Build the export screen.'], [$outcome->remainder?->title, $outcome->remainder?->body]);
+    }
+
+    public function testABuiltJobWithoutARemainderCarriesNone(): void
+    {
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n"]))->run($this->job());
+
+        self::assertTrue($outcome->built());
+        self::assertNull($outcome->remainder);
+    }
+
+    public function testAJobThatLeavesARefusedRemainderEndsAsRefusedWithTheReasonInItsLogAndHandsBackNoBundle(): void
+    {
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'remainder.json' => '{"title":"","body":"b"}', 'build.log' => "log\n"]))->run($this->job());
+
+        self::assertSame(BuildVerdict::RemainderRefused, $outcome->verdict);
+        self::assertFalse($outcome->built());
+        self::assertNull($outcome->bundle);
+        self::assertSame("log\nremainder refused: the remainder's title is not a non-empty text\n", $outcome->log);
     }
 
     public function testAJobWithoutThePullRequestTextIsNotBuilt(): void
