@@ -516,9 +516,9 @@ A later state line, or one recorded at the same moment, keeps the old line from 
 
 A round start on a head the review lane admitted by age is a further case that keeps the pending row. `StartedRounds::readingAgainAt()` keeps the row with its read-again time in the start's transaction, so a later red read withdraws the round's approvals through `StaleVerdicts::noteRefusedHead()`. After a red or cancelled read, by contrast, the row is kept and nothing starts.
 
-For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
+For every decision that goes back, `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit, so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-A failed boot on a head without a round uses `handBackFailedBoot()` instead, which also stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
+A failed boot uses `handBackFailedBoot()`, with or without a round on the head, which also parks the entry and stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 Right after `HeadsWithoutRound` recorded a cancelled head, and before the stale check and the settling, `SettleHead` has `CancelledHeadStatus` publish its failed `intakt/review` status until GitHub takes it (#4793), so a loop that waits for that status gets one ([Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 

@@ -89,6 +89,21 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
         self::assertNotContains('landing_slot_released alpha 7 job_died', $this->rig->lines());
     }
 
+    // The job ends after the check read its start mark, so the free lock no longer means a dead job.
+    public function testAJobThatPreparedItsMergeAfterTheCheckReadItsStartKeepsTheTurn(): void
+    {
+        $this->twoHeadsReady();
+        $this->rig->slots()->markJobStarted('alpha', 1, $this->rig->clock->now());
+        $prepared = new LockStoreWithAnInterlude(function (): void {
+            $this->rig->slots()->keepPreparedMerge('alpha', 1, str_repeat('c', 40));
+        });
+
+        $this->rig->check(locks: new LockFactory($prepared))();
+
+        self::assertSame(['7', 1, str_repeat('c', 40)], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->holderOf('alpha')?->merged]);
+        self::assertNotContains('landing_slot_released alpha 7 job_died', $this->rig->lines());
+    }
+
     public function testAFailedReleaseInOneProjectIsLoggedAndTheNextProjectStillGetsItsSlotBack(): void
     {
         $this->twoHeadsReady();

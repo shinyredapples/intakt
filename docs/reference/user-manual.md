@@ -193,6 +193,10 @@ Escape folds a column you opened from its strip and puts the focus back on the s
 
 Above the columns, the board shows one quiet status line: "Running smoothly · N reviewers working" ("1 reviewer" for one). While builds of `intakt:build:task` are in flight, ", N builds running" ("1 build") is added, and with no reviewer running the line reads "Running smoothly · 1 build running". While neither runs, it reads "Quiet · nobody working".
 
+Once the watcher has measured CI's `check` job, the line also lists **Check times**: for each project in name order, main's last ten durations, then each open pull request's last five (by its number, such as `#7`), the one whose check ended last first.
+
+Each list is newest first, written as minutes and seconds (`19m 47s`, or `45s` under a minute). A closed pull request leaves the line, and comes back when reopened. A line with no measurement shows no check times.
+
 The line links to the **Status** page (`/lanes`), which repeats the line and lists the lanes, newest review first; Now stays marked in the menu. A lane is a reviewer still running in the latest round of a review. That round is one the Code reviewers' verdict step has not decided and that has not ended as **Blocked** (see the review page below).
 
 A reviewer that started an hour ago or more (the review ceiling) is no longer counted, in the lanes or in the line, even when its round was never decided. Each lane shows a green dot and a small meerkat head (only a picture, which screen readers skip) before its role and tier, then the time it started (UTC), its change, its project and its round.
@@ -552,7 +556,7 @@ Published on the shell topic are the project filter's list (when a project start
 
 The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI), a new commit or the owner's approval: its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
 
-It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
+It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload. A watcher pass that measured a `check` job sends the board too, so the status line's check times follow without a reload.
 
 A build sends no update of its own yet, so a build's Working now card and the build count in the status line change only with such a push or a reload (a card you reached with the keyboard, or an explained term on it, keeps the keyboard focus when its column changes, and the page does not scroll).
 
@@ -959,7 +963,11 @@ A head from a fork is never booted, also when a trusted author opened it and als
 
 For a trusted author's head, a head goes back, like red CI, only when it fails while main boots: no review starts, the ledger records `head_red` with the cause `boot_failed` and the reason, and a review already made on that same head is withdrawn (its status on the forge becomes `failure`, see below), so an approved head that does not boot keeps no approval.
 
-A head that fails to boot before any review of it goes to the Maintainer: `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix. The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
+A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+
+A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
+
+The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
 
 When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
@@ -3621,7 +3629,9 @@ Before the landing step hands a head off, it reads main, CI on exactly that head
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch, in the project's mirror only. It is handed off only when it already holds main. A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), a head that would need the merged commit pushed (`merge_needs_publication`) and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. Pushing the merged head and moving main come later.
+A head that passes has main merged into its branch, in the project's mirror only. A head that already holds main is handed off. A clean merge keeps the slot and records `landing_merge_prepared`: when the forge later shows exactly that merged commit, the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+
+A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused. Nothing is pushed: pushing the merged head and moving main come later, so today the slot is given back at the 20-minute wait ceiling.
 
 Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 

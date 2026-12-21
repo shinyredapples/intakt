@@ -28,6 +28,24 @@ final readonly class LandingSlot
         // Raised on every take, so two takes of the same head stay apart.
         #[ORM\Column(options: ['default' => 0])]
         public int $turn = 0,
+        // The clean merge of main prepared in this turn, because only that exact commit keeps the approved head's verdicts, approval and place when the forge shows it.
+        #[ORM\Column(length: 64, nullable: true)]
+        public ?string $merged = null,
+        // The turn that recorded the merge, because a release that knows no merge column can take the slot again and leave an old merge behind.
+        #[ORM\Column(name: 'merged_turn', nullable: true)]
+        public ?int $mergedTurn = null,
     ) {
+    }
+
+    // Null when the merge belongs to an earlier turn, so a merge left behind never speaks for the current one.
+    public function mergeOfThisTurn(): ?string
+    {
+        return $this->mergedTurn === $this->turn ? $this->merged : null;
+    }
+
+    // Exact commit only, because another merge with the same parents was never part of the approved head's turn and must be reviewed as a new head.
+    public function isPreparedMerge(string $change, ?string $commit): bool
+    {
+        return null !== $commit && $this->change === $change && $this->mergeOfThisTurn() === $commit;
     }
 }
