@@ -88,7 +88,7 @@ final class HeadCiObservationsTest extends KernelTestCase
         self::assertNull($this->greenSince('1'));
     }
 
-    // Forced order of two workers on a database that does not serialize them: the listing holds the row it read before the old head's observation lands.
+    // The order is forced, because a database that does not serialize the two workers lets the old head's observation land after the listing read the row.
     public function testAnObservationTheListingNeverReadIsNotKeptOnTheNewHead(): void
     {
         $this->seen('1', self::HEAD);
