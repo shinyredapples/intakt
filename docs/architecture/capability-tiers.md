@@ -71,7 +71,7 @@ A project's optional `mode` key is split off like its `review` section and valid
 
 ### Reviewer-for-loop mode
 
-Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` has Intakt's panel review the heads the build loop that developed Intakt pushes, in place of the loop's own Claude reviewer, while the loop keeps building, merging and asking the owner.
+Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` has Intakt's panel review the heads the build loop that developed Intakt pushes, in place of the loop's own reviewers, while the loop keeps building, merging and asking the owner.
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 

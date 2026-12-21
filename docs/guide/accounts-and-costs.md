@@ -80,7 +80,7 @@ Intakt used to have a **shadow mode**, for trying it alongside your process with
 
 ## Reviewer for the loop: Intakt's review takes a reviewer's place
 
-If a build loop already builds and merges a project, you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's Claude reviewer, and its verdicts count.
+If a build loop already builds and merges a project, you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own reviewers, and its verdicts count.
 
 Each reviewed head gets a check mark named `intakt/review` (passed for approve, failed for changes, an error when it could not review) and one pull request comment with the findings to fix and a verdict block the loop reads.
 
