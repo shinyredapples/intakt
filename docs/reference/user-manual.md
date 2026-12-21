@@ -2698,7 +2698,9 @@ A build that finds its change growing past the target finishes a smaller part an
 
 After the smaller head passes the hand-back, pre-push and text checks, and before the push, Intakt files one issue with that title and body, marked `ready`, naming the issue it is the remainder of. A head that fails a check files nothing. A rework hands off its remainder the same way and updates the open pull request.
 
-If the issue cannot be filed, the `push` step fails with `the remainder was not filed as a follow-up issue, so nothing is pushed`; the next run finds an issue it already filed by its marker and files no second one. A `REMAINDER.json` that breaks the rules fails the `build_job` step.
+If the issue cannot be filed, the `push` step fails with `the remainder was not filed as a follow-up issue, so nothing is pushed`; the next run finds an issue it already filed by its marker and files no second one.
+
+A `REMAINDER.json` that breaks the rules, or that Intakt cannot read back from the job, fails the `build_job` step. One whose title or body holds a secret fails the `hand_back_check` step. In each case nothing is filed and nothing is pushed.
 
 Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
 

@@ -37,11 +37,11 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-Split it early; a build over 120,000 characters files the rest as a `ready` issue.
+Split it early. A Developer over 120,000 characters must first finish a smaller change within that limit. Only once it passes every check does Intakt file the rest as a `ready` issue.
 
 Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a task estimated at 700 changed lines or more (or the project's number; at most one AI account caps that at 400, a lower number stays).
 
-1. Intakt records its plan, then files two to four new issues, the parts. The AI gives each part as an object with exactly one `line` field in the part's line form; any other part makes the answer invalid, and no part is filed. Each part has the task's labels and waits for the parts it builds on.
+1. Intakt records its plan, then files two to four new issues, the parts. If the AI gives any part in a wrong form, none is filed. Each part has the task's labels and waits for the parts it builds on.
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
 3. If the command stops halfway, run it again. It finishes from the plan and files no part twice.
 4. A task is split only once, and a part is never split again ([details](../reference/user-manual.md#sizing-a-new-task)).
