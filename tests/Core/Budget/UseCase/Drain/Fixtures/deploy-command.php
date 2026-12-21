@@ -141,43 +141,42 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    // Through the start time (field 22 of proc_pid_stat(5)), in the leader's group and session unless a group or session is given.
-    $format = static fn (int $pid, string $state, int $threads = 1, ?int $group = null, ?int $session = null): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 100\n", $pid, $state, $group ?? getmypid(), $session ?? getmypid(), $threads);
+    // Through the start time (field 22 of proc_pid_stat(5)), because the cleanup tells a process outside the group apart by it.
+    $format = static fn (int $pid, string $state, int $threads = 1): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 100\n", $pid, $state, getmypid(), getmypid(), $threads);
+    // In a group of its own and the leader's session, because that is what a process that left the group with setpgid() shows.
+    $outsider = static fn (int $pid, string $state = 'S', int $threads = 1): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 100\n", $pid, $state, $pid, getmypid(), $threads);
     $write = static function (string $folder, string $line): void {
         mkdir($folder, 0777, true);
         file_put_contents($folder.'/stat', $line);
     };
 
-    // Processes of the session outside the group, each in a group of its own. A change under .on-<target>-<signal> is moved into the table by deploy-owner.php when that signal goes to that target, so a pid is taken by a process of another session, or a process appears, at a forced point of the cleanup; the listing skips the dot folder.
+    // A change under .on-<target>-<signal> is moved into the table by deploy-owner.php when that signal goes to that target, because only then is the point of the cleanup at which a pid is taken by a process of another session, or a process appears, forced; the listing skips the dot folder.
     $outsiders = match ($arguments[3]) {
-        'outsider' => [4242 => $format(4242, 'S', group: 4242)],
-        'outsider-without-a-start-time' => [4242 => substr($format(4242, 'S', group: 4242), 0, -strlen(" 0 100\n"))."\n"],
-        'outsider-zombie' => [4242 => $format(4242, 'Z', group: 4242)],
-        'outsider-zombie-with-two-threads' => [4242 => $format(4242, 'Z', 2, 4242)],
-        'outsider-dead-with-two-threads' => [4242 => $format(4242, 'X', 2, 4242)],
-        'outsiders-replaced-at-the-sigterm', 'outsiders-replaced-at-the-sigkill' => [4241 => $format(4241, 'S', group: 4241), 4242 => $format(4242, 'S', group: 4242)],
-        'outsider-at-the-group-kill' => [],
+        'outsider', 'outsider-at-the-group-kill' => [4242 => $outsider(4242)],
+        'outsider-without-a-start-time' => [4242 => substr($outsider(4242), 0, -strlen(" 0 100\n"))."\n"],
+        'outsider-zombie' => [4242 => $outsider(4242, 'Z')],
+        'outsider-zombie-with-two-threads' => [4242 => $outsider(4242, 'Z', 2)],
+        'outsider-dead-with-two-threads' => [4242 => $outsider(4242, 'X', 2)],
+        'outsiders-replaced-at-the-sigterm', 'outsiders-replaced-at-the-sigkill' => [4241 => $outsider(4241), 4242 => $outsider(4242)],
         default => null,
     };
 
     if (null !== $outsiders) {
         mkdir($arguments[2], 0777, true);
+        $folder = 'outsider-at-the-group-kill' === $arguments[3] ? $arguments[2].'/.on-group-9' : $arguments[2];
         foreach ($outsiders as $pid => $line) {
-            $write($arguments[2].'/'.$pid, $line);
+            $write($folder.'/'.$pid, $line);
         }
 
-        $replacement = str_replace(' 100', ' 200', $format(
-            4242,
-            'S',
-            group: 4242,
-            session: 4242,
-        ));
-        match ($arguments[3]) {
-            'outsiders-replaced-at-the-sigterm' => $write($arguments[2].'/.on-4241-15/4242', $replacement),
-            'outsiders-replaced-at-the-sigkill' => $write($arguments[2].'/.on-4241-9/4242', $replacement),
-            'outsider-at-the-group-kill' => $write($arguments[2].'/.on-group-9/4242', $format(4242, 'S', group: 4242)),
+        // A process of another session with another start time takes pid 4242, because a pid freed after the scan can go to any process.
+        $replaced = match ($arguments[3]) {
+            'outsiders-replaced-at-the-sigterm' => '/.on-4241-15/4242',
+            'outsiders-replaced-at-the-sigkill' => '/.on-4241-9/4242',
             default => null,
         };
+        if (null !== $replaced) {
+            $write($arguments[2].$replaced, "4242 (a b) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 200\n");
+        }
 
         exit(0);
     }

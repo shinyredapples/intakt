@@ -21,9 +21,8 @@ final class DeploySessionStop
     // A process that handles SIGTERM needs time to act on it before SIGKILL, which cannot be handled, ends it.
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
+    // Start time and first finding by pid, because the grace of each process outside the group runs from when it was first found.
     /**
-     * Each live process outside the group by pid: its start time and when it was first found.
-     *
      * @var array<int, array{int, DateTimeImmutable}>
      */
     private array $outsiders = [];
@@ -72,7 +71,7 @@ final class DeploySessionStop
         return $confirming->showsNothing();
     }
 
-    // SIGTERM goes to a process when it is first found and SIGKILL on every round once its grace has passed; a pid found with another start time is a new process with a grace of its own.
+    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time gets a grace of its own, because it is a new process.
     private function stopTheOutsiders(DeploySessionScan $scan, DateTimeImmutable $now): void
     {
         foreach ($scan->outsiders as $pid => $start) {

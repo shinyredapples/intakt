@@ -42,7 +42,7 @@ final class DeployProcessStatusTest extends TestCase
         $status = DeployProcessStatus::ofStatLine($line);
 
         self::assertSame([77, 78], [$status?->group, $status?->session]);
-        self::assertNull($status->start);
+        self::assertNull($status?->start);
     }
 
     /**

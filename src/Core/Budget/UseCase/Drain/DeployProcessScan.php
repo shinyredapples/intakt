@@ -59,22 +59,12 @@ final readonly class DeployProcessScan
     {
         $status = $this->statusOf($pid);
 
-        // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed process to be gone.
-        if (!$status instanceof DeployProcessStatus) {
-            return is_dir($this->processTable.'/'.$pid) || self::ESRCH !== ($this->signal)($pid, 0) ? $scan->withAMemberOrAnUnknown() : $scan;
-        }
-
-        if ($status->session !== $session) {
+        if (($status instanceof DeployProcessStatus && $status->session !== $session) || !$this->mayBeAlive($pid, $status)) {
             return $scan;
         }
 
-        // A zombie a kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.
-        if ($status->isZombie()) {
-            return $this->mayBeSignaled(($this->signal)($pid, 0)) ? $scan : $scan->withAMemberOrAnUnknown();
-        }
-
         // Without a start time a process outside the group cannot be told apart from a later one with its pid, so it is never signaled and keeps the scan going.
-        if ($status->group === $session || null === $status->start) {
+        if (null === $status?->start || $status->group === $session) {
             return $scan->withAMemberOrAnUnknown();
         }
 
@@ -87,5 +77,16 @@ final readonly class DeployProcessScan
         $stat = is_file($path) ? @file_get_contents($path) : false;
 
         return false === $stat ? null : DeployProcessStatus::ofStatLine($stat);
+    }
+
+    private function mayBeAlive(int $pid, ?DeployProcessStatus $status): bool
+    {
+        // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed process to be gone.
+        if (!$status instanceof DeployProcessStatus) {
+            return is_dir($this->processTable.'/'.$pid) || self::ESRCH !== ($this->signal)($pid, 0);
+        }
+
+        // A zombie a kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.
+        return !$status->isZombie() || !$this->mayBeSignaled(($this->signal)($pid, 0));
     }
 }

@@ -6,7 +6,7 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// What one scan of the process table found of a deploy session: whether a group member, or a process whose status is unknown, may be alive, and each live process of the session outside the group by its pid and start time.
+// A group member and a process whose status is unknown share one flag, because either keeps the group's SIGKILL waiting for the grace; a live process of the session outside the group is kept by pid with its start time, because only that tells it apart from a later process with the same pid.
 #[Exclude]
 final readonly class DeploySessionScan
 {

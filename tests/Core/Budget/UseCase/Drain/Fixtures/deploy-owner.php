@@ -190,7 +190,7 @@ if (array_key_exists('deploy', $options)) {
                 $synthetic = is_string($options['cleanup-synthetic'] ?? null) ? array_map(intval(...), explode(',', $options['cleanup-synthetic'])) : [];
                 $sent = [];
                 $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, $refused, $refusedMember, $signalableMember, $synthetic, $table): int {
-                    // A change the stand-in prepared for this signal to this target enters the table before the signal goes out.
+                    // A change the stand-in prepared for this signal to this target enters the table before the signal goes out, because that forces the point of the cleanup at which it happens.
                     $change = $table.'/.on-'.($target < 0 ? 'group' : $target).'-'.$signal;
                     if (is_dir($change)) {
                         foreach (array_diff((array) scandir($change), ['.', '..']) as $pid) {
@@ -201,7 +201,7 @@ if (array_key_exists('deploy', $options)) {
                         new Filesystem()->remove($change);
                     }
 
-                    // A synthetic process is never signaled for real: the signal is recorded, and SIGKILL ends it.
+                    // A synthetic pid may belong to a real process on the machine, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
                     if (in_array($target, $synthetic, true)) {
                         if (0 !== $signal) {
                             $sent[] = $target.':'.$signal;
@@ -260,6 +260,8 @@ if (array_key_exists('deploy', $options)) {
                 });
                 echo 'cleanup clock moved ', $clock->now()->getTimestamp() - $started->getTimestamp(), " seconds\n";
                 echo 'most group kills at one clock time ', max([0, ...array_count_values($kills)]), "\n";
+                // In milliseconds too, because the mock clock starts within a second and whole seconds of a short cleanup can round either way.
+                echo 'cleanup clock moved milliseconds ', (int) round(((float) $clock->now()->format('U.u') - (float) $started->format('U.u')) * 1000), "\n";
                 echo 'group kills ', count($kills), "\n";
                 echo 'signals to synthetic processes [', implode(' ', $sent), "]\n";
                 echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";

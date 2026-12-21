@@ -124,7 +124,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         yield 'state X with two threads' => ['outsider-dead-with-two-threads'];
     }
 
-    // A synthetic process of the session outside the group that only SIGKILL ends: a cleanup that ignores it, or takes a Z or X whose main thread exited while a second thread runs for gone, ends succeeded without a signal.
+    // The synthetic process of the session outside the group ends only with SIGKILL, so a cleanup that ignores it, or takes a Z or X whose main thread exited while a second thread runs for gone, ends succeeded without a signal.
     #[DataProvider('outsidersThatMayRun')]
     public function testAProcessOfTheSessionOutsideTheGroupGetsSigtermThenSigkillAfterTheGrace(string $outsiders): void
     {
@@ -132,7 +132,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
         self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
-        self::assertSame('1', $this->clockMoved($deploy), 'SIGKILL should follow the grace of one second.');
+        self::assertSame('1050', $this->clockMoved($deploy), 'SIGKILL should follow the grace of one second, and the next scan find the process gone.');
     }
 
     public function testAZombieOfTheSessionOutsideTheGroupCountsAsGoneWithoutASignal(): void
@@ -144,6 +144,15 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('0', $this->clockMoved($deploy));
     }
 
+    // Each signal-zero kill to the zombie is refused, as for a process of another user that may have forked after the listing, so a cleanup that takes every zombie outside the group for gone ends succeeded.
+    public function testAZombieOfTheSessionOutsideTheGroupTheUserMayNotSignalEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->fakeTable('outsider-zombie', '--cleanup-member-refused=4242');
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
     // Without its start time the process cannot be told apart from a later one with its pid, so it gets no signal and the cleanup cannot show it gone.
     public function testAProcessOutsideTheGroupWithoutAStartTimeIsNeverSignaledAndEndsAsNotCleanedUp(): void
     {
@@ -151,7 +160,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
         self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
         self::assertSame('', $this->signalsTo($deploy));
-        self::assertSame('10', $this->clockMoved($deploy));
+        self::assertSame('10000', $this->clockMoved($deploy));
     }
 
     // The SIGTERM to 4241 hands pid 4242 to a process of another session after the scan found 4242 in the deploy's session, so a cleanup that signals what the scan found without reading the status again reaches the new process.
@@ -163,7 +172,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('4241:15 4241:9', $this->signalsTo($deploy));
     }
 
-    // The same with the SIGKILL to 4241, in the round in which 4242's grace has passed too.
+    // The pid changes hands at the SIGKILL to 4241, because 4242's grace ends in that same round, so a cleanup that skips the read before SIGKILL reaches the new process.
     public function testAPidTakenByAnotherProcessBeforeItsSigkillGetsNoSigkill(): void
     {
         $deploy = $this->fakeTable('outsiders-replaced-at-the-sigkill', '--cleanup-synthetic=4241,4242');
@@ -179,7 +188,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
         self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
-        self::assertSame('1', $this->clockMoved($deploy));
+        self::assertSame('1050', $this->clockMoved($deploy));
     }
 
     // The deploy's group is empty, so its first SIGKILL finds no process (ESRCH), while the process outside it keeps the cleanup going for a second of rounds.
@@ -199,7 +208,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
         self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
         self::assertStringStartsWith('4242:15 4242:9 4242:9', $this->signalsTo($deploy));
-        self::assertSame('10', $this->clockMoved($deploy));
+        self::assertSame('10000', $this->clockMoved($deploy));
     }
 
     // The parent holds the member unreaped in a session of its own until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
@@ -422,7 +431,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
 
     private function clockMoved(Process $deploy): string
     {
-        return $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1];
+        return $this->matched('/^cleanup clock moved milliseconds (\d+)$/m', $deploy)[1];
     }
 
     private function pidAfter(string $word, Process $deploy): int
