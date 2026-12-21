@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
@@ -15,6 +16,7 @@ final readonly class HeadDecisions
         private AdmitHeads $admit,
         private AdmissionDecision $admission,
         private HeadBackOff $backOff,
+        private HeadCiObservations $observations,
     ) {
     }
 
@@ -25,7 +27,7 @@ final readonly class HeadDecisions
      */
     public function of(string $project, array $heads): array
     {
-        $decisions = array_map(fn (OpenChange $head): ?HeadDecision => $this->backOff->tryAlone($project, $head, fn (): HeadDecision => ($this->admit)($project, $head)), $heads);
+        $decisions = array_map(fn (OpenChange $head): ?HeadDecision => $this->backOff->tryAlone($project, $head, fn (): HeadDecision => $this->observed($project, ($this->admit)($project, $head))), $heads);
 
         return $this->admission->order(array_values(array_filter($decisions)));
     }
@@ -34,5 +36,13 @@ final readonly class HeadDecisions
     public function startingByAge(HeadDecision $decision): HeadDecision
     {
         return $decision->startingByAge($this->admit->readAgainAt());
+    }
+
+    // Inside the head's own failure boundary, so a refused write backs this head off and not the others.
+    private function observed(string $project, HeadDecision $decision): HeadDecision
+    {
+        $this->observations->observe($project, $decision);
+
+        return $decision;
     }
 }

@@ -68,6 +68,7 @@ use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -804,7 +805,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $online = new ScriptedConnectivity();
         $slots = new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission());
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, $slots), $pending, $doctrine, $logger, $online);
-        $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff, new HeadCiObservations($this->entities, $clock));
         $steering = $this->steering;
         if (!$steering instanceof ChangeLabels) {
             $steering = self::createStub(ChangeLabels::class);

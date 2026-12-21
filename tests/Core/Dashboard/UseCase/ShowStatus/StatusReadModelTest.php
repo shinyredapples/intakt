@@ -38,6 +38,8 @@ use Intakt\Core\Dashboard\Infrastructure\MessageQueues;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
+use Intakt\Core\Dashboard\Domain\GreenHeadWait;
+use Intakt\Core\Dashboard\UseCase\ShowStatus\OverdueGreenHeads;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\ProjectStatuses;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\StatusReadModel;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -49,10 +51,12 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\Watcher\Contract\GreenHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -89,6 +93,7 @@ use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 #[UsesClass(LedgerFailingHeads::class)]
 #[UsesClass(LedgerHandedOverTasks::class)]
 #[UsesClass(LedgerMainChecks::class)]
+#[UsesClass(OverdueGreenHeads::class)]
 #[UsesClass(LedgerPullRequestChecks::class)]
 #[UsesClass(MeasuredCheckFields::class)]
 #[UsesClass(PullRequestAttempt::class)]
@@ -675,7 +680,7 @@ final class StatusReadModelTest extends TestCase
     {
         $project = $this->projectOf($this->read(), 'beta');
 
-        self::assertSame(['name' => 'beta', 'mark' => 'live', 'lanes' => ['review' => [], 'build' => []], 'guard_decisions' => [], 'waiting_for_owner' => [], 'needs_you' => [], 'last_outcomes' => [], 'main_checks' => [], 'pull_request_checks' => []], $project);
+        self::assertSame(['name' => 'beta', 'mark' => 'live', 'lanes' => ['review' => [], 'build' => []], 'guard_decisions' => [], 'waiting_for_owner' => [], 'needs_you' => [], 'last_outcomes' => [], 'main_checks' => [], 'pull_request_checks' => [], 'overdue_green_heads' => []], $project);
     }
 
     // Evidence of #5287, because the issue asks for tests of the reported values: the durations the watcher recorded for main reach the status of their own project only, newest first, without a skipped check.
@@ -729,6 +734,11 @@ final class StatusReadModelTest extends TestCase
         self::assertSame(array_column(SharedHold::cases(), 'value'), $this->schemaAt('properties', 'holds', 'items', 'enum'));
         self::assertSame(array_column(ReviewerProgress::cases(), 'value'), $this->schemaAt(...$project, ...['lanes', 'properties', 'review', 'items', 'properties', 'steps', 'items', 'properties', 'progress', 'enum']));
         self::assertSame([...array_column(Decision::cases(), 'value'), null], $this->schemaAt(...$project, ...['last_outcomes', 'items', 'properties', 'decision', 'enum']));
+    }
+
+    public function testTheSchemaNamesEveryWaitReasonOfAnOverdueGreenHeadTheCodeHas(): void
+    {
+        self::assertSame(array_column(GreenHeadWait::cases(), 'value'), $this->schemaAt('properties', 'projects', 'items', 'properties', 'overdue_green_heads', 'items', 'properties', 'reason', 'enum'));
     }
 
     public function testTheSchemaNamesEveryRoundEndTheCodeHas(): void
@@ -871,7 +881,7 @@ final class StatusReadModelTest extends TestCase
         $pages = new LedgerReviewPages(new MockClock('2026-10-28T12:30:00+00:00'), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, $marks);
         $questions = self::createStub(ParkedQuestions::class);
         $questions->method('of')->willReturnCallback(fn (string $project, int $task): ?ParkedQuestion => 'alpha' === $project && 12 === $task ? $this->parked : null);
-        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), new LedgerMainChecks(), new LedgerPullRequestChecks(), ['alpha' => [], 'beta' => []]);
+        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), new LedgerMainChecks(), new LedgerPullRequestChecks(), new OverdueGreenHeads(self::createStub(GreenHeads::class), self::createStub(ReviewRetries::class)), ['alpha' => [], 'beta' => []]);
 
         return new StatusReadModel(new MockClock('2026-10-28T12:30:00+00:00'), $holds, new MessageQueues($this->receivers), $projects);
     }
