@@ -292,6 +292,67 @@ final class ReviewSizeScriptTest extends TestCase
         self::assertSame("review size: the target is not a positive whole number of characters, so nothing was measured\n", $run->getOutput());
     }
 
+    /**
+     * @param array{string, string, string} $change
+     */
+    #[DataProvider('loopCounts')]
+    public function testACommittedHeadInABareRepositoryMeasuresAsTheCheckoutHoldingIt(array $change, string $attributes, int $expected): void
+    {
+        [$path, $before, $after] = $change;
+        if ('' !== $attributes) {
+            $this->history->commitFile('.gitattributes', $attributes, 'chore: attributes');
+        }
+        if ('' !== $before) {
+            $this->history->commitFile($path, $before, 'feat: start');
+        }
+        $this->history->push('task');
+        $this->main = $this->git('rev-parse', 'task');
+        $this->history->commitFile($path, $after, 'feat: build the task');
+        $this->history->push('task');
+
+        $checkout = $this->whenTheSizeIsMeasured('120000');
+        $head = $this->whenTheHeadIsMeasured('120000', $this->git('rev-parse', 'task'));
+
+        self::assertStringContainsString('review size: '.$expected.' characters', $head->getOutput());
+        self::assertSame([$checkout->getExitCode(), $checkout->getOutput()], [$head->getExitCode(), $head->getOutput()]);
+    }
+
+    public function testACommittedHeadOneCharacterAboveTheTargetIsAboveIt(): void
+    {
+        $this->history->commitFile('src.php', str_repeat('a', 119882)."\n", 'feat: build the task');
+        $this->history->push('task');
+
+        $run = $this->whenTheHeadIsMeasured('120000', $this->git('rev-parse', 'task'));
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertSame("review size: 120001 characters against main (code 120001, prose 0), above the target of 120000\n", $run->getOutput());
+    }
+
+    public function testACommittedHeadCountsTheCommitsOfAnEarlierBuildAndNotALaterMain(): void
+    {
+        $this->history->commitFile('earlier.php', "earlier\n", 'feat: an earlier build');
+        $this->history->checkout('main');
+        $this->history->commitFile('main.php', str_repeat('m', 500)."\n", 'feat: main moves on');
+        $this->history->push('main');
+        $this->history->checkout('task');
+        $this->history->commitFile('now.php', "now\n", 'feat: this build');
+        $this->history->push('task');
+
+        $run = $this->whenTheHeadIsMeasured('1000', $this->git('rev-parse', 'task'));
+
+        self::assertSame("review size: 260 characters against main (code 260, prose 0), at or below the target of 1000\n", $run->getOutput());
+    }
+
+    #[TestWith(['--output=x', 'review size: the commit is no object ID, so nothing was measured'])]
+    #[TestWith(['HEAD', 'review size: the commit is no object ID, so nothing was measured'])]
+    #[TestWith(['0123456789abcdef0123456789abcdef01234567', 'review size: the commit is not in the repository, so nothing was measured'])]
+    public function testAHeadThatIsNoCommitOfTheRepositoryMeasuresNothing(string $head, string $line): void
+    {
+        $run = $this->whenTheHeadIsMeasured('1000', $head);
+
+        self::assertSame([2, $line."\n"], [$run->getExitCode(), $run->getOutput()]);
+    }
+
     public function testAChangeAboveTheTargetLeavesThePrecheckWithoutTheSizeArgumentClean(): void
     {
         $this->history->commitFile('src.php', str_repeat('a', 200)."\n", 'feat: build the task');
@@ -327,6 +388,15 @@ final class ReviewSizeScriptTest extends TestCase
     private function whenTheSizeIsMeasured(string $target): Process
     {
         $run = new Process(['/bin/sh', self::SCRIPT, 'size', $target], $this->history->work, $this->environment(), timeout: 20);
+        $run->run();
+
+        return $run;
+    }
+
+    // In the bare mirror GIT_DIR names, with no checkout, because the hand-back check runs it there.
+    private function whenTheHeadIsMeasured(string $target, string $head): Process
+    {
+        $run = new Process(['/bin/sh', self::SCRIPT, 'size', $target, $head], $this->history->mirror, [...$this->environment(), 'GIT_DIR' => $this->history->mirror], timeout: 20);
         $run->run();
 
         return $run;

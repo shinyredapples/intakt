@@ -30,13 +30,13 @@ final readonly class DeveloperPrompt
         A task, review, CI log or pull request text that is too long is cut. A note from Intakt after the fence says how many bytes were left out; its sentence on approvals is for reviewers and does not concern you.
         TEXT;
 
-    // Well below the review size limit, so a review never spends a round moving work out to make room.
-    private const int TARGET_CHARACTERS = 120000;
+    // Well below the review size limit, so a review never spends a round moving work out to make room; public, because the hand-back check measures the head against the same number.
+    public const int TARGET_CHARACTERS = 120000;
 
-    private const string SIZE = 'Aim for a change of at most %d characters of diff against the base branch, measured as the review measures its size. The review size limit (%d characters unless the project sets another) stays the hard ceiling; the target is advice below it, and a lower project limit still applies. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues.';
+    private const string SIZE = 'Keep the change at or below %d characters of diff against the base branch, measured as the review measures its size. Intakt measures the head you hand back the same way, against main, with the commits of earlier builds of this branch included, and pushes nothing above the target. The review size limit (%d characters unless the project sets another) stays the hard ceiling above it, and a lower project limit still applies. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues. When your change grows past the target anyway, stop adding to it and finish the part you have within the target.';
 
     // The target goes in as the measure's argument, so the number the builder is told and the number it is measured against are one.
-    private const string MEASURE = 'To see where the change stands while you work, run "sh %s size %d" in the checkout, as often as you like: it measures what the checkout holds against main, uncommitted and new files included, as the review measures a head (the rendered diff text, with its headers and context, and Markdown files as a word diff), and says whether that is at or below the target or above it. It changes nothing and is advice.';
+    private const string MEASURE = 'To see where the change stands while you work, run "sh %s size %d" in the checkout, as often as you like: it measures what the checkout holds against main, uncommitted and new files included, as the review measures a head (the rendered diff text, with its headers and context, and Markdown files as a word diff), and says whether that is at or below the target or above it. It changes nothing.';
 
     private const string FIRST_BUILD = 'When the change is complete, write the pull request text to PR.md in the checkout root: a title in Conventional Commits form on the first line, a blank line, then the body.';
 

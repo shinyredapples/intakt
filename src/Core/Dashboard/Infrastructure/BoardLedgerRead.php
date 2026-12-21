@@ -66,7 +66,7 @@ final readonly class BoardLedgerRead
         return new BoardLedgerMoment($this->ledger->readOfKinds(...$this->kindsTheBoardPlaces()), $this->buildTasks->current());
     }
 
-    // Only the rows that place the cards and the lines the banners decide on, never the reviewer and usage rows that are most of a busy ledger, because only the shown cards read those, after the snapshot (#5268); taken from the lists their readers keep, so a kind added to one reaches this read without a second list.
+    // Only the rows that place the cards, the lines the banners decide on and the check durations the status line shows, never the reviewer and usage rows that are most of a busy ledger, because only the shown cards read those, after the snapshot (#5268); taken from the lists their readers keep, so a kind added to one reaches this read without a second list.
     /**
      * @return list<LedgerEventKind>
      */
@@ -74,7 +74,7 @@ final readonly class BoardLedgerRead
     {
         $kinds = [];
 
-        foreach ([...BoardCardRows::PLACING, ...WatcherLines::ALL, ...FailingMains::KINDS] as $kind) {
+        foreach ([...BoardCardRows::PLACING, ...WatcherLines::ALL, ...FailingMains::KINDS, ...LedgerReviewPages::CHECK_DURATIONS] as $kind) {
             $kinds[$kind->value] = $kind;
         }
 
