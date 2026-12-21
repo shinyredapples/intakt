@@ -85,7 +85,7 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
         }
 
         $connection->commit();
-        self::assertSame(7, (int) $connection->fetchOne('SELECT interruptions FROM round_reviewer WHERE id = ?', [$reviewer->id()->toBinary()]));
+        self::assertEquals(7, $connection->fetchOne('SELECT interruptions FROM round_reviewer WHERE id = ?', [$reviewer->id()->toBinary()]));
     }
 
     public function testAThrownLeaseBodyRollsBackAndKeepsItsOwnFailure(): void

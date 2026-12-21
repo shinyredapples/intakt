@@ -14,10 +14,6 @@ use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use NoDiscard;
-use PDO;
-use PDOException;
-use SQLite3;
-use SQLite3Exception;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
@@ -367,32 +363,9 @@ final readonly class ReviewerLeases
             // Boundary: clears the entity manager and rethrows because rolled-back entities and their database ids would collide with the next transaction.
         } catch (Throwable $failure) {
             $this->entities->clear();
-            $this->rollBackWhatTheRefusedCommitLeftOpen($outer);
+            RefusedCommit::rollBackWhatItLeftOpen($connection, $outer);
 
             throw $failure;
-        }
-    }
-
-    // Only for the outermost transaction, because a refused commit leaves the native transaction open while DBAL already counts none, and the open one keeps SQLite's lock from every other writer until the worker ends; a caller's transaction is never ended here.
-    private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
-    {
-        if (0 !== $outer) {
-            return;
-        }
-
-        $native = $this->entities->getConnection()->getNativeConnection();
-
-        try {
-            if ($native instanceof PDO && $native->inTransaction()) {
-                $native->rollBack();
-            }
-
-            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after a failed outermost transaction only.
-            if ($native instanceof SQLite3) {
-                $native->exec('ROLLBACK');
-            }
-        } catch (PDOException|SQLite3Exception) {
-            return;
         }
     }
 
