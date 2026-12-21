@@ -129,6 +129,16 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->clock = new MockClock('2026-12-21 10:00:00 UTC');
     }
 
+    private function queue(string $head): void
+    {
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
+    }
+
+    private function answering(string $head, string $addedLine): MessageBusInterface
+    {
+        return $this->answeringAfter(fn (): Change => $this->changeAt($head, $addedLine));
+    }
+
     private function sizing(MessageBusInterface $bus): SizePushedHead
     {
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit(self::LIMIT))]);
@@ -136,9 +146,11 @@ final class SizePushedHeadTest extends KernelTestCase
         return new SizePushedHead($bus, ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], $limits, $this->heads(), self::getContainer()->get(Ledger::class), self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
     }
 
-    private function answering(string $head, string $addedLine): MessageBusInterface
+    private function changeAt(string $head, string $addedLine): Change
     {
-        return $this->answeringAfter(fn (): Change => $this->changeAt($head, $addedLine));
+        $patch = sprintf("diff --git a/src/Thing.php b/src/Thing.php\nindex 1111111..2222222 100644\n--- a/src/Thing.php\n+++ b/src/Thing.php\n@@ -0,0 +1,1 @@\n+%s\n", $addedLine);
+
+        return new Change(new ChangeId('7'), new CommitRange(new CommitId(self::BASE), new CommitId($head)), new Diff($patch, new ChangedFiles()));
     }
 
     /**
@@ -150,18 +162,6 @@ final class SizePushedHeadTest extends KernelTestCase
         $bus->method('dispatch')->willReturnCallback(static fn (WholeChangeAt $query): Envelope => new Envelope($query, [new HandledStamp($read(), 'handler')]));
 
         return $bus;
-    }
-
-    private function changeAt(string $head, string $addedLine): Change
-    {
-        $patch = sprintf("diff --git a/src/Thing.php b/src/Thing.php\nindex 1111111..2222222 100644\n--- a/src/Thing.php\n+++ b/src/Thing.php\n@@ -0,0 +1,1 @@\n+%s\n", $addedLine);
-
-        return new Change(new ChangeId('7'), new CommitRange(new CommitId(self::BASE), new CommitId($head)), new Diff($patch, new ChangedFiles()));
-    }
-
-    private function queue(string $head): void
-    {
-        $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
     }
 
     private function isHandedOver(string $head): bool
