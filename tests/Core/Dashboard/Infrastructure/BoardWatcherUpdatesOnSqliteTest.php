@@ -189,6 +189,8 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
             new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $logger, new NothingLands()),
             $cleanup ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger),
             new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
+            $clock,
+            $logger,
             $this->events,
         );
     }
