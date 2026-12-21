@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-Better, split it as you write it. A build that outgrows 120,000 characters finishes a smaller part and files the rest as a `ready` issue.
+Split it early; a build over 120,000 characters files the rest as a `ready` issue.
 
 Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a task estimated at 700 changed lines or more (or the project's number; at most one AI account caps that at 400, a lower number stays).
 
