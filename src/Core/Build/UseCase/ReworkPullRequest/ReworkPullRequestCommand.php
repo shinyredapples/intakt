@@ -91,22 +91,7 @@ final readonly class ReworkPullRequestCommand
             ? sprintf('rework accepted: a merge of main that must bring in the blocker\'s merge commit %s, counted as no run', $decision->blockerMerge->hash)
             : sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
-        $status = $this->assembled($io, $input, $decision);
-
-        return Command::SUCCESS !== $status && $decision->blockerMerge instanceof CommitId ? $this->afterFailedBlockerMerge($io, $request, $decision) : $status;
-    }
-
-    // Whatever stopped the run, its input too, because its accepted row spent the hand-over and no later run merges main for it again.
-    private function afterFailedBlockerMerge(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): int
-    {
-        $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
-        $handOver = $this->handOverOf($io, $request, $decision);
-
-        if ($handOver instanceof HandedOverTask) {
-            $this->reportedHandOver($io, $handOver);
-        }
-
-        return Command::FAILURE;
+        return $this->ran($io, $input, $decision);
     }
 
     // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
@@ -183,6 +168,25 @@ final readonly class ReworkPullRequestCommand
         $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
 
         return true;
+    }
+
+    // A merge of main after a blocker is handed over whatever stopped it, its input too, because its accepted row spent the hand-over and no later run merges main for it again.
+    private function ran(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkDecision $decision): int
+    {
+        $status = $this->assembled($io, $input, $decision);
+
+        if (Command::SUCCESS === $status || !$decision->blockerMerge instanceof CommitId) {
+            return $status;
+        }
+
+        $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
+        $handOver = $this->handOverOf($io, new ReworkRequest($input->project, $input->number), $decision);
+
+        if ($handOver instanceof HandedOverTask) {
+            $this->reportedHandOver($io, $handOver);
+        }
+
+        return $status;
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
