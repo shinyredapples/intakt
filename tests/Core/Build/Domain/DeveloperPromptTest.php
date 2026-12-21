@@ -258,7 +258,7 @@ final class DeveloperPromptTest extends TestCase
     {
         $prompt = $this->promptFor($this->rework());
 
-        $target = (int) strpos($prompt, 'Aim for a change of at most');
+        $target = (int) strpos($prompt, 'Keep the change at or below');
         self::assertGreaterThan(0, $target);
         self::assertLessThan(strpos($prompt, "The task:\n\n<<<UNTRUSTED task"), $target);
     }
