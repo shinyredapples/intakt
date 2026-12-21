@@ -18,7 +18,7 @@
 .intro .now { color: var(--stage-soft); font-size: 17px; max-width: 46ch; }
 .key { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 14px; margin: 40px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 15px; }
 .team { list-style: none; padding: 0; margin: 36px 0 0; display: grid; gap: 22px; }
-.member { display: grid; grid-template-columns: 96px 1fr; gap: 6px 18px; align-items: start; background: var(--raised); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 18px; }
+.member { display: grid; grid-template-columns: 96px 1fr; gap: 6px 18px; align-items: start; align-content: start; background: var(--raised); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 18px; }
 .member .art { grid-row: 1 / 4; height: 96px; display: flex; align-items: flex-end; justify-content: center; position: relative; }
 .member .art::before { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 74px; border-radius: 48px 48px 12px 12px; background: var(--spot); }
 .member .art img { position: relative; height: 88px; width: auto; }
@@ -40,7 +40,6 @@
   .member .art { height: 120px; }
   .member .art::before { height: 92px; border-radius: 60px 60px 14px 14px; }
   .member .art img { height: 110px; }
-  .member.lead { grid-column: 1 / -1; }
 }
 </style>
 </head>
@@ -86,7 +85,7 @@
     </ul>
 
     <ol class="team">
-      <li class="member lead">
+      <li class="member">
         <div class="art">
           <img class="lt" src="assets/octopus-light.webp" alt="The octopus conductor, raising its baton" width="639" height="640">
           <img class="dk" src="assets/octopus-dark.webp" alt="The octopus conductor, raising its baton" width="639" height="640">
