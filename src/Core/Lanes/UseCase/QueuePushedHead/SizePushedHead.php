@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\QueuePushedHead;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
+use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\PushedHeadSize;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -17,21 +18,30 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
+use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangeId;
-use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\Forge;
-use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Throwable;
 
 // Without a model call, because a size is plain code (docs/design/05-architecture/07-reviews.md): a head past the split tier is neither reviewed nor sent back, since the Developer cannot split a pushed pull request, so it goes to the Maintainer (#468).
 final readonly class SizePushedHead implements PushedHeadSizing
 {
+    /**
+     * @param array<string, array{repository: string, base: string, task: string, github?: string}> $projects
+     */
     public function __construct(
-        private Forge $forge,
+        #[Autowire(service: 'query.bus')]
+        private MessageBusInterface $queries,
+        #[Autowire(param: WatcherServices::PROJECTS)]
+        private array $projects,
         private ReviewSizeLimits $limits,
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
@@ -80,15 +90,23 @@ final readonly class SizePushedHead implements PushedHeadSizing
     // A read of another commit proves nothing about this one, because a push may have replaced it meanwhile.
     private function wholeChangeOf(PushedHead $pushed): ?Change
     {
-        try {
-            $change = $this->forge->change($pushed->change);
-        } catch (ChangeNotFound|ForgeReadFailed $failure) {
-            $this->logger->warning('Could not read the whole change of a pushed head, so it is not measured and stays unstarted until a later tick reads it.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $failure->getMessage()]);
+        $project = $this->projects[$pushed->project] ?? null;
+        if (null === $project) {
+            $this->logger->warning('A pushed head of a project that is not watched is not measured, so it stays unstarted.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash]);
 
             return null;
         }
 
-        return $change->commits->head->equals($pushed->head) ? $change : null;
+        try {
+            $change = $this->queries->dispatch(new WholeChangeAt(new ChangeSource($project['repository'], $project['base']), $pushed->change, $pushed->head))->last(HandledStamp::class)?->getResult();
+            // Boundary: any failure of the read (a clone that lacks the head, a git error, the bus's wrapper of either) leaves the head unmeasured, because a size that could not be read must never let a head start, and a later tick reads it again.
+        } catch (Throwable $failure) {
+            $this->logger->warning('Could not read the whole change of a pushed head, so it is not measured and stays unstarted until a later tick reads it.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'exception' => $failure]);
+
+            return null;
+        }
+
+        return $change instanceof Change && $change->commits->head->equals($pushed->head) ? $change : null;
     }
 
     // The hand-over of exactly this commit and its record in one transaction, so a head never leaves the lane without the size a reader looks for, and a head a push replaced is never touched.
