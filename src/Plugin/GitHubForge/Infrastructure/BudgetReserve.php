@@ -46,6 +46,19 @@ final readonly class BudgetReserve
         }
     }
 
+    // Refused outright below the reserve, because these reads only inform the owner and the last share of the hour belongs to the heads.
+    /**
+     * @throws ForgeRateLimited
+     */
+    public function admitInformational(): void
+    {
+        $reading = $this->readings->latest($this->tokens->installationId);
+
+        if ($reading instanceof RateLimitReading && $this->isInForce($reading)) {
+            throw new ForgeRateLimited($reading->resetsAt);
+        }
+    }
+
     public function isInForce(RateLimitReading $reading): bool
     {
         return $reading->isBelowShare($this->percent);

@@ -1,0 +1,4 @@
+## Symfony components
+
+| Lock (pull request check durations) | the watcher reads and records the `check` job durations of each open pull request's CI runs under a per-project lock of its own, tried without waiting, renews it before each head's listing and after each job read and checks the ledger for each attempt again while it holds it, so two overlapping ticks write one `pull_request_check_measured` line per attempt also when the lock ran out; a busy lock leaves the runs to the next tick | in progress | #5288 (part of #5281), `src/Core/Watcher/UseCase/WatchPullRequests/PullRequestChecks.php` |
+| Cache (pull request check listings) | the pool `intakt.watcher.pull_request_check_listings` keeps when each open pull request's head is next due for a runs listing, so a settled head costs one GitHub request in ten minutes instead of one per tick | in progress | #5288 (part of #5281), `src/Core/Watcher/UseCase/WatchPullRequests/PullRequestChecks.php` |

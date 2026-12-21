@@ -51,6 +51,28 @@ final class BudgetReserveTest extends TestCase
     }
 
     #[DoesNotPerformAssertions]
+    public function testAtTheReserveEveryInformationalReadIsAdmitted(): void
+    {
+        $this->read(remaining: 1000);
+        $reserve = $this->reserve();
+
+        $reserve->admitInformational();
+        $reserve->admitInformational();
+    }
+
+    public function testBelowTheReserveAnInformationalReadWaitsForTheReset(): void
+    {
+        $this->read(remaining: 999);
+
+        try {
+            $this->reserve()->admitInformational();
+            self::fail('An informational read was admitted below the reserve.');
+        } catch (ForgeRateLimited $limited) {
+            self::assertSame('2026-11-25T10:30:00+00:00', $limited->resetsAt->format(DATE_ATOM));
+        }
+    }
+
+    #[DoesNotPerformAssertions]
     public function testAtTheReserveEveryListingIsAdmitted(): void
     {
         $this->read(remaining: 1000);
