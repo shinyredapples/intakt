@@ -15,7 +15,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Throwable;
 
-// The check durations of main's recent runs, recorded so the status shows them from the database alone; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
+// The check durations of main's recent runs, recorded so the status shows them from the database alone, and the newest slow one reported in an issue; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
 final readonly class MainChecks
 {
     public function __construct(
@@ -23,10 +23,11 @@ final readonly class MainChecks
         private WatcherLedger $ledger,
         private LockFactory $locks,
         private LoggerInterface $logger,
+        private SlowMainChecks $slowChecks,
     ) {
     }
 
-    // Held through the check and the append, so two overlapping ticks of a project write one line per attempt.
+    // Held through the check and the append, and through the report, so two overlapping ticks of a project write one line per attempt and file one issue.
     public function recordNewOf(WatchedProject $project): void
     {
         $lock = $this->locks->createLock('watcher-main-checks-'.hash('sha256', $project->name));
@@ -36,7 +37,8 @@ final readonly class MainChecks
         }
 
         try {
-            $this->recordUnrecorded($project);
+            $runs = $this->recordUnrecorded($project);
+            $this->slowChecks->reportNewestOf($project, $runs);
         } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
             $this->leftToTheNextTick($project, $failure);
         } finally {
@@ -57,18 +59,24 @@ final readonly class MainChecks
     }
 
     /**
+     * @return list<MainCiRun>
+     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws WatcherEventNotRecorded
      */
-    private function recordUnrecorded(WatchedProject $project): void
+    private function recordUnrecorded(WatchedProject $project): array
     {
+        $runs = $this->durations->completedRunsOn($project->name, $project->source->base);
+
         // Asked of the ledger just before each read, so an attempt the listing names twice is recorded once.
-        foreach ($this->durations->completedRunsOn($project->name, $project->source->base) as $run) {
+        foreach ($runs as $run) {
             if (!$this->ledger->mainCheckRecorded($project->name, $run)) {
                 $this->recordOne($project, $run);
             }
         }
+
+        return $runs;
     }
 
     // An attempt whose jobs cannot be read stays unrecorded for the next tick and does not hold back the older attempts; a rate limit still ends the reads, because the forge refuses every further one.

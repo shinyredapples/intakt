@@ -93,6 +93,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
@@ -111,6 +112,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
@@ -833,7 +835,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.

@@ -219,6 +219,29 @@ final readonly class WatcherLedger
         return $this->ledger->newestOfKindAbout(LedgerEventKind::MainCheckMeasured, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
     }
 
+    // From the recorded line, so a slow check is reported again after a failed publication without reading the attempt's jobs again; none for an attempt without a check job or a line that holds no readable moment.
+    public function measuredMainCheck(string $project, MainCiRun $run): ?MainCheckDuration
+    {
+        $line = $this->ledger->newestOfKindAbout(LedgerEventKind::MainCheckMeasured, $this->mainCheckSubjectOf($project, $run));
+        $fields = $line instanceof RecordedEvent ? PayloadFields::of($line) : null;
+        $seconds = $fields?->number('seconds');
+        $completed = $fields?->text('completed_at');
+        $moment = null === $completed ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $completed);
+
+        return null === $seconds || false === $moment ? null : new MainCheckDuration($moment, $seconds);
+    }
+
+    // Written once the issue was filed or updated, under the measured line's subject, so each slow attempt is published once.
+    public function slowMainCheckReported(string $project, MainCiRun $run, int $issue): void
+    {
+        $this->append(LedgerEventKind::SlowMainCheckReported, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'issue' => $issue], $this->mainCheckSubjectOf($project, $run));
+    }
+
+    public function slowMainCheckReportedBefore(string $project, MainCiRun $run): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckReported, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
+    }
+
     // One line per attempt as for main, naming the pull request, so the status can leave out the checks of a pull request closed since.
     public function pullRequestCheckMeasured(PullRequestAttempt $attempt, ?MainCheckDuration $check): void
     {

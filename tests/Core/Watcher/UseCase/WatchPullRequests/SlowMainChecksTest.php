@@ -1,0 +1,213 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
+
+use DateTimeImmutable;
+use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\MainCheckAlert;
+use Intakt\Plugin\Forge\Contract\MainCheckDuration;
+use Intakt\Plugin\Forge\Contract\MainCheckDurations;
+use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+
+#[CoversClass(SlowMainChecks::class)]
+#[UsesClass(MainChecks::class)]
+#[UsesClass(WatcherLedger::class)]
+#[UsesClass(WatchedProject::class)]
+#[UsesClass(ChangeSource::class)]
+#[UsesClass(MainCiRun::class)]
+#[UsesClass(MainCheckDuration::class)]
+#[UsesClass(MainCheckAlert::class)]
+#[UsesClass(WatcherEventNotRecorded::class)]
+final class SlowMainChecksTest extends TestCase
+{
+    private const string WARNING = 'The slow check of the main branch of {project} is reported on a later tick, because its issue could not be filed, updated or recorded.';
+
+    private LockFactory $locks;
+
+    private RecordingLogger $logger;
+
+    private PublishedMainCheckAlerts $alerts;
+
+    private InMemoryLedger $ledger;
+
+    /** @var array<int, ?int> seconds of each run's check, by run id */
+    private array $seconds = [];
+
+    /** @var list<int> */
+    private array $reads = [];
+
+    public function testAMainCheckOfSeventeenMinutesAndOneSecondFilesAnIssueNamingItsRunAndDuration(): void
+    {
+        $this->seconds = [31 => 1021];
+
+        $this->tick(new MainCiRun(31, 2));
+
+        self::assertEquals([new MainCheckAlert(
+            'CI: the check on main runs over 17 minutes',
+            "The `check` job of CI run 31 (attempt 2) on `main` took 17m 01s, over the 17-minute warning. It finished at 2026-11-02T09:30:00+00:00.\n\nIntakt updates this issue while it is open, each time a newer run on `main` takes over 17 minutes. Close it once the check is fast again; a later slow run then files a new one.",
+        )], $this->alerts->published);
+    }
+
+    public function testAMainCheckOfSixteenMinutesAndFiftyNineSecondsFilesNothing(): void
+    {
+        $this->seconds = [31 => 1019];
+
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame([[], ['main-check:5:alpha:31:1']], [$this->alerts->published, $this->ledger->subjects()]);
+    }
+
+    public function testAMainCheckOfExactlySeventeenMinutesFilesNothing(): void
+    {
+        $this->seconds = [31 => 1020];
+
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame([], $this->alerts->published);
+    }
+
+    public function testAnAttemptThatRanNoCheckJobFilesNothing(): void
+    {
+        $this->seconds = [31 => null];
+
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame([], $this->alerts->published);
+    }
+
+    public function testThePublishedReportIsRecordedWithTheIssueNumberUnderTheAttemptsSubject(): void
+    {
+        $this->seconds = [31 => 1021];
+
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame(['main-check:5:alpha:31:1', 'main-check:5:alpha:31:1'], $this->ledger->subjects());
+        self::assertSame(['project' => 'alpha', 'run' => 31, 'attempt' => 1, 'issue' => 7], $this->ledger->payloads()[1]);
+    }
+
+    public function testASlowAttemptIsReportedOnceOverTwoTicks(): void
+    {
+        $this->seconds = [31 => 1500];
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertCount(1, $this->alerts->published);
+    }
+
+    public function testANewerSlowRunOnMainIsReportedAgainWithItsOwnRunAndDuration(): void
+    {
+        $this->seconds = [31 => 1500, 32 => 1080];
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->tick(new MainCiRun(32, 1), new MainCiRun(31, 1));
+
+        self::assertCount(2, $this->alerts->published);
+        self::assertStringStartsWith('The `check` job of CI run 32 (attempt 1) on `main` took 18m 00s,', $this->alerts->published[1]->body);
+    }
+
+    public function testOnlyTheNewestSlowAttemptOfTheListingIsReported(): void
+    {
+        $this->seconds = [33 => 600, 32 => 1080, 31 => 1500];
+
+        $this->tick(new MainCiRun(33, 1), new MainCiRun(32, 1), new MainCiRun(31, 1));
+
+        self::assertCount(1, $this->alerts->published);
+        self::assertStringContainsString('CI run 32 (attempt 1)', $this->alerts->published[0]->body);
+    }
+
+    public function testTheWarningNamesTheProjectsBaseBranch(): void
+    {
+        $this->seconds = [31 => 1021];
+
+        $this->tickOn('trunk', new MainCiRun(31, 1));
+
+        self::assertSame('CI: the check on trunk runs over 17 minutes', $this->alerts->published[0]->title);
+    }
+
+    public function testAFailedPublicationIsLoggedAndTriedAgainOnTheNextTickWithoutReadingTheJobsAgain(): void
+    {
+        $this->seconds = [31 => 1021];
+        $this->alerts->failure = new ForgeWriteFailed('GitHub answered 502 to a write.');
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->alerts->failure = null;
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame([[31], 1, [self::WARNING]], [$this->reads, count($this->alerts->published), array_column($this->logger->logged, 0)]);
+    }
+
+    public function testAReportTheLedgerRefusesIsLoggedAndPublishedAgainOnTheNextTick(): void
+    {
+        $this->ledger = new InMemoryLedger(1);
+        $this->seconds = [31 => 1021];
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame([2, [self::WARNING, self::WARNING]], [count($this->alerts->published), array_column($this->logger->logged, 0)]);
+    }
+
+    // Forced in the order that would file twice without the lock: the second tick runs while the first is publishing.
+    public function testATickThatOverlapsAPublicationPublishesNothing(): void
+    {
+        $this->seconds = [31 => 1021];
+        $overlapped = false;
+        $this->alerts->whilePublishing = function () use (&$overlapped): void {
+            if (!$overlapped) {
+                $overlapped = true;
+                $this->tick(new MainCiRun(31, 1));
+            }
+        };
+
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertSame([true, 1], [$overlapped, count($this->alerts->published)]);
+    }
+
+    protected function setUp(): void
+    {
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->logger = new RecordingLogger();
+        $this->alerts = new PublishedMainCheckAlerts();
+        $this->ledger = new InMemoryLedger();
+    }
+
+    private function tick(MainCiRun $newest, MainCiRun ...$older): void
+    {
+        $this->tickOn('main', $newest, ...$older);
+    }
+
+    private function tickOn(string $base, MainCiRun ...$runs): void
+    {
+        $durations = self::createStub(MainCheckDurations::class);
+        $durations->method('completedRunsOn')->willReturn(array_values($runs));
+        $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): ?MainCheckDuration {
+            $this->reads[] = $run->id;
+            $seconds = $this->seconds[$run->id] ?? null;
+
+            return null === $seconds ? null : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), $seconds);
+        });
+        $ledger = new WatcherLedger($this->ledger);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', $base), 'Review it.', self::createStub(ChangeTexts::class), self::createStub(AuthorTrust::class));
+
+        new MainChecks($durations, $ledger, $this->locks, $this->logger, new SlowMainChecks($this->alerts, $ledger, $this->logger))->recordNewOf($project);
+    }
+}
