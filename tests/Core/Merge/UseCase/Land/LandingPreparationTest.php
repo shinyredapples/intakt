@@ -220,6 +220,17 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame($tips, $this->tips());
     }
 
+    // The production lane over the production landing queue, as a push and a listing reach them.
+    public function lane(): QueuePushedHead
+    {
+        return new QueuePushedHead($this->laneHeads(), $this->rig->clock, new NullLogger(), $this->rig->queue());
+    }
+
+    public function listed(string $change, string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId($change), new CommitId($head), new DateTimeImmutable('2026-12-19T10:00:00+00:00'));
+    }
+
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
@@ -240,17 +251,6 @@ final class LandingPreparationTest extends KernelTestCase
     private function tips(): array
     {
         return ['main' => $this->scenario->tipOf('main'), 'task' => $this->scenario->tipOf('task')];
-    }
-
-    // The production lane over the production landing queue, as a push and a listing reach them.
-    public function lane(): QueuePushedHead
-    {
-        return new QueuePushedHead($this->laneHeads(), $this->rig->clock, new NullLogger(), $this->rig->queue());
-    }
-
-    public function listed(string $change, string $head): OpenChange
-    {
-        return new OpenChange(new ChangeId($change), new CommitId($head), new DateTimeImmutable('2026-12-19T10:00:00+00:00'));
     }
 
     private function landTheTask(string $head): void
