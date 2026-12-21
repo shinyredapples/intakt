@@ -924,13 +924,17 @@ Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and 
 
 **Recovering a round stranded before judgment** (issue #5352, part 2 of #5193). `ReviewRounds::open()` arms the same deadline (`armPublicationRetry()`) when the round opens, and the judging arms it again, so one deadline and one counter serve a round until its verdict is published. Every watcher pass also calls `Review/Contract/ReviewRoundRecovery::recoverFor()` for each open change (`StatusMirrors`, a failure of its own).
 
-`RecoverReviewRound` acts only in `reviewer-for-loop` mode. It takes the newest round of the listed head (`ofEverySpelling()`), skips a replay and a judged round (the publication recovery's), and when the deadline has passed claims it under the round's row lock and its change's lock (`withLockedRoundAndChange()`, a judging's order), checks again that it is due and still the newest round of the head, and queues in the same transaction. A round opening holds the change's lock until it commits, so a round of the same head opened after the first read is seen there and the older round is left alone.
+`RecoverReviewRound` acts only in `reviewer-for-loop` mode. It takes the newest round of the listed head (`ofEverySpelling()`), skips a replay and a judged round (the publication recovery's), and when the deadline has passed claims it under the round's row lock and its change's lock (`withLockedRoundAndChange()`, a judging's order), checks again that it is due and still the newest round of the head, and queues in the same transaction.
+
+A round opening holds the change's lock until it commits, so a round of the same head opened after the first read is seen there and the older round is left alone.
 
 A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
 On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
 
-A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read). A judging has no lease, so a copy beside a waiting one would call the judge model twice.
+A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
+
+A judging has no lease, so a copy beside a waiting one would call the judge model twice.
 
 An interrupted reviewer is left to the outage poll, and a reviewer inside its hold to its worker. A reviewer delivery that comes twice is harmless: the lease decides on the locked row. A replacement head leaves the old round alone, because only the listed head's round is asked.
 

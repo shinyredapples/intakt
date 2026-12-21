@@ -6,8 +6,8 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
 use Doctrine\DBAL\Connection;
-use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
@@ -72,7 +72,7 @@ final readonly class ReviewerMessagesInQueue
 
     // A row that mentions the id but does not decode counts as its message, because a doubt must wait rather than queue a second copy; the worker parks such a row, and then it is gone.
     /**
-     * @param array<string, mixed>   $row
+     * @param array<string, mixed>  $row
      * @param Closure(object): bool $names
      */
     private function rowNames(array $row, Closure $names): bool
