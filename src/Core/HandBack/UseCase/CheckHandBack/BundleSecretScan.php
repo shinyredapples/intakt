@@ -12,7 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 
-// gitleaks with its built-in rules over every object the bundle adds and over the pull request text, because the build controls both and so any scanner settings among them.
+// gitleaks with its built-in rules over every object the bundle adds, the pull request text and the remainder, because the build controls them all and so any scanner settings among them.
 final readonly class BundleSecretScan
 {
     private const int FOUND = 3;
@@ -52,6 +52,19 @@ final readonly class BundleSecretScan
         }
 
         return $this->findsSecretIn($text, $repository) ? HandBackRefusal::TextHoldsSecret : null;
+    }
+
+    /**
+     * @throws HandBackNotChecked
+     */
+    public function refusalOfRemainder(string $remainder, string $repository, JobCredentials $credentials): ?HandBackRefusal
+    {
+        // Refused, not redacted, for the same reason as the pull request text.
+        if ($this->holdsAny($remainder, $credentials)) {
+            return HandBackRefusal::RemainderHoldsCredential;
+        }
+
+        return $this->findsSecretIn($remainder, $repository) ? HandBackRefusal::RemainderHoldsSecret : null;
     }
 
     private function holdsAny(string $contents, JobCredentials $credentials): bool

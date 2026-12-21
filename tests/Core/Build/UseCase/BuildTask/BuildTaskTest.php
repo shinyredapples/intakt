@@ -907,6 +907,24 @@ final class BuildTaskTest extends TestCase
         self::assertSame([], $this->filedIssues());
     }
 
+    #[TestWith(['title'])]
+    #[TestWith(['body'])]
+    public function testASecretInEitherFieldOfTheRemainderFailsTheHandBackCheckAndNeitherFilesNorPushes(string $field): void
+    {
+        // Built at run time and random, so the repository holds no key the secrets gates would find.
+        $key = 'sk_live_'.bin2hex(random_bytes(12));
+        $this->runner = $this->committingRunner(remainder: json_encode(['title' => 'Add the export', 'body' => 'Build it.', $field => 'Use the key '.$key], JSON_THROW_ON_ERROR));
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::HandBackCheck, 'the secret scan finds a secret in the title or body of the remainder'], [$outcome->last, $outcome->failure]);
+        self::assertSame([], $this->filedIssues());
+        self::assertNull($this->remoteTip());
+        self::assertSame(0, $this->changes->calls);
+        self::assertStringNotContainsString($key, json_encode($ledger->payloads(), JSON_THROW_ON_ERROR));
+    }
+
     public function testARetryAfterALostCreateAnswerFilesTheRemainderOnceAndOpensOnePullRequest(): void
     {
         $this->runner = $this->committingRunner(remainder: self::REMAINDER);

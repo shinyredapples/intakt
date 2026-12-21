@@ -121,6 +121,20 @@ final class BuildSizeOnSqliteTest extends KernelTestCase
         self::assertSame([[], []], [[...$this->ledger()->readOfKind(LedgerEventKind::BranchPushed)], [...$this->ledger()->readOfKind(LedgerEventKind::ChangeOpened)]]);
     }
 
+    public function testASecretInTheRemainderAloneFilesNoIssueAndPushesNothing(): void
+    {
+        // Built at run time and random, so the repository holds no key the secrets gates would find.
+        $this->scriptTheBuilder(1000, '{"title":"Add the export screen","body":"Use the key sk_live_'.bin2hex(random_bytes(12)).'"}');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('hand_back_check failed: the secret scan finds a secret in the title or body of the remainder', $this->oneLine($tester->getDisplay()));
+        self::assertSame([], $this->filedParts()->filed);
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+        self::assertSame([[], []], [[...$this->ledger()->readOfKind(LedgerEventKind::BranchPushed)], [...$this->ledger()->readOfKind(LedgerEventKind::ChangeOpened)]]);
+    }
+
     public function testALostCreateAnswerStopsBeforeThePushAndTheRetryFilesTheRemainderOnceAndOpensOnePullRequest(): void
     {
         $this->scriptTheBuilder(1000, '{"title":"Add the export screen","body":"Build it."}');

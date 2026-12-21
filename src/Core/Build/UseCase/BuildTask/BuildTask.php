@@ -175,7 +175,7 @@ final readonly class BuildTask
                 BuildStep::Mirror => $this->updateMirror($request),
                 BuildStep::Clone => $this->makeClone($request),
                 BuildStep::BuildJob => $this->runBuildJob($request, $run, $task),
-                BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results)),
+                BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results), $this->builtIn($results)->remainder),
                 BuildStep::PrePushCheck => $this->prePushCheck($request, $task, $results),
                 BuildStep::Push => $this->push($request, $task, $results),
                 BuildStep::PullRequest => $this->pullRequest($request, $results),
