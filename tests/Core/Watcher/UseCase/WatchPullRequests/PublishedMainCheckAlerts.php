@@ -24,11 +24,11 @@ final class PublishedMainCheckAlerts implements MainCheckAlerts
     #[Override]
     public function publish(string $project, MainCheckAlert $alert): int
     {
-        if (null !== $this->whilePublishing) {
+        if ($this->whilePublishing instanceof Closure) {
             ($this->whilePublishing)();
         }
 
-        if (null !== $this->failure) {
+        if ($this->failure instanceof ForgeWriteFailed) {
             throw $this->failure;
         }
 
