@@ -78,6 +78,18 @@ final class ReviewerMessagesInQueueTest extends KernelTestCase
         self::assertFalse($this->messages()->holdsOneFor(self::REVIEWER));
     }
 
+    public function testAJudgingARetryDelayedIsInTheQueueAndOneAWorkerSettledIsGone(): void
+    {
+        $this->async->send(new Envelope(new DecideRound(self::REVIEWER), [new DelayStamp(60_000)]));
+        $delayed = $this->messages()->holdsJudgingOf(self::REVIEWER);
+        $this->async->send(new Envelope(new DecideRound('0192a000-0000-7000-8000-000000000003')));
+        foreach ($this->async->get() as $taken) {
+            $this->async->ack($taken);
+        }
+
+        self::assertSame([true, false, false], [$delayed, $this->messages()->holdsJudgingOf('0192a000-0000-7000-8000-000000000003'), $this->messages()->holdsOneFor(self::REVIEWER)]);
+    }
+
     public function testAMessageParkedInTheFailureTransportIsGone(): void
     {
         $this->failed->send(new Envelope(new ReviewWithReviewer(self::REVIEWER)));

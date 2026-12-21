@@ -236,6 +236,35 @@ final class RecoverReviewRoundTest extends KernelTestCase
         self::assertSame([RoundState::Complete, []], [$this->fixture->round($roundId)->state(), $this->queuedJudgings()]);
     }
 
+    public function testACompleteRoundWhoseJudgingStillWaitsInTheQueueIsNotJudgedAgainAtAnyDeadline(): void
+    {
+        $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->deliverEveryReviewer();
+        $this->waiting->send(new Envelope(new DecideRound($roundId)));
+        $this->restart();
+
+        foreach ([5, 20, 65, 125] as $minutes) {
+            $this->passAfterMinutes($minutes);
+        }
+
+        self::assertSame([RoundState::Complete, []], [$this->fixture->round($roundId)->state(), $this->queuedJudgings()]);
+    }
+
+    public function testARoundOfTheSameHeadOpenedBetweenTheReadAndTheClaimKeepsTheOlderRoundFromBeingRecovered(): void
+    {
+        $older = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->restart();
+        $this->clock->pinAt($this->after(5 * 60));
+        $newer = null;
+        $clock = new ClockThatOpensARoundWhenFirstRead($this->clock, function () use (&$newer): void {
+            $newer = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        });
+
+        $this->recovery($this->queue, 'reviewer-for-loop', $clock)->recoverFor('alpha', $this->change(SampleIdentity::HEAD));
+
+        self::assertSame([true, []], [is_string($newer) && $newer !== $older, $this->queue->queued]);
+    }
+
     public function testAReplacementHeadListedAfterTheRoundStartedKeepsTheOldRoundFromBeingRecovered(): void
     {
         $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
@@ -312,7 +341,7 @@ final class RecoverReviewRoundTest extends KernelTestCase
         $this->recovery($this->queue, $mode)->recoverFor('alpha', $this->change($head));
     }
 
-    private function recovery(MessageBusInterface $commands, string $mode = 'reviewer-for-loop'): RecoverReviewRound
+    private function recovery(MessageBusInterface $commands, string $mode = 'reviewer-for-loop', ?ClockInterface $clock = null): RecoverReviewRound
     {
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
@@ -323,7 +352,7 @@ final class RecoverReviewRoundTest extends KernelTestCase
             new FailedVerdictSteps($this->parked, $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
             new QueueVerdictStepOfCompletedRound($commands),
             new ReviewerMessagesInQueue($doctrine, 'in-memory://', new PhpSerializer(), $this->waiting),
-            $this->clock,
+            $clock ?? $this->clock,
             $commands,
         );
     }

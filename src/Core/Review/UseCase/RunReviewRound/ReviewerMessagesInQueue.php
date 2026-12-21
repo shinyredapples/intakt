@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Doctrine\Persistence\ManagerRegistry;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -14,7 +16,7 @@ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
-// Tells a reviewer whose message still waits in the async queue from one whose message is gone, so a recovery asks again only the second: a copy beside a waiting message would cycle through a closed start gate and pile up.
+// Tells a reviewer or a round's judging whose message still waits in the async queue from one whose message is gone, so a recovery queues again only the second: a reviewer's copy beside a waiting message would cycle through a closed start gate and pile up, and a judging's copy would call the judge model twice.
 final readonly class ReviewerMessagesInQueue
 {
     public function __construct(
@@ -31,23 +33,32 @@ final readonly class ReviewerMessagesInQueue
     // On the Doctrine queue every row is read, delayed or handed to a worker too, because the transport lists only the rows a worker could take now, and a reviewer the start gate sent back waits in a delayed one.
     public function holdsOneFor(string $reviewerId): bool
     {
+        return $this->holdsOneMatching($reviewerId, static fn (object $message): bool => $message instanceof ReviewWithReviewer && new ReflectionProperty($message, 'reviewerId')->isInitialized($message) && $reviewerId === $message->reviewerId);
+    }
+
+    // The round's judging, read the same way, because a judging still waiting, delayed by a retry or taken by a worker has no lease, and a copy beside it would call the judge model again.
+    public function holdsJudgingOf(string $roundId): bool
+    {
+        return $this->holdsOneMatching($roundId, static fn (object $message): bool => $message instanceof DecideRound && new ReflectionProperty($message, 'roundId')->isInitialized($message) && $roundId === $message->roundId);
+    }
+
+    /**
+     * @param Closure(object): bool $names
+     */
+    private function holdsOneMatching(string $id, Closure $names): bool
+    {
         if (!str_starts_with($this->dsn, 'doctrine://')) {
-            return array_any([...$this->queue->all()], static fn (Envelope $envelope): bool => self::names($envelope->getMessage(), $reviewerId));
+            return array_any([...$this->queue->all()], static fn (Envelope $envelope): bool => $names($envelope->getMessage()));
         }
 
-        return array_any($this->rowsMentioning($reviewerId), fn (array $row): bool => $this->rowNames($row, $reviewerId));
+        return array_any($this->rowsMentioning($id), fn (array $row): bool => $this->rowNames($row, $names));
     }
 
-    private static function names(object $message, string $reviewerId): bool
-    {
-        return $message instanceof ReviewWithReviewer && new ReflectionProperty($message, 'reviewerId')->isInitialized($message) && $reviewerId === $message->reviewerId;
-    }
-
-    // Only the rows whose body holds the reviewer's id, so a pass decodes no unrelated message; the id is a UUID, which holds no LIKE wildcard.
+    // Only the rows whose body holds the id, so a pass decodes no unrelated message; the id is a UUID, which holds no LIKE wildcard.
     /**
      * @return list<array<string, mixed>>
      */
-    private function rowsMentioning(string $reviewerId): array
+    private function rowsMentioning(string $id): array
     {
         ['connection' => $name, 'table_name' => $table, 'queue_name' => $queueName] = DoctrineQueue::buildConfiguration($this->dsn);
         $connection = $this->doctrine->getConnection(is_string($name) ? $name : null);
@@ -55,15 +66,16 @@ final readonly class ReviewerMessagesInQueue
 
         return $connection->fetchAllAssociative(
             sprintf('SELECT body, headers FROM %s WHERE queue_name = ? AND body LIKE ?', $connection->quoteSingleIdentifier($table)),
-            [$queueName, '%'.$reviewerId.'%'],
+            [$queueName, '%'.$id.'%'],
         );
     }
 
-    // A row that mentions the reviewer but does not decode counts as its message, because a doubt must wait rather than queue a second copy; the worker parks such a row, and then it is gone.
+    // A row that mentions the id but does not decode counts as its message, because a doubt must wait rather than queue a second copy; the worker parks such a row, and then it is gone.
     /**
-     * @param array<string, mixed> $row
+     * @param array<string, mixed>   $row
+     * @param Closure(object): bool $names
      */
-    private function rowNames(array $row, string $reviewerId): bool
+    private function rowNames(array $row, Closure $names): bool
     {
         $body = $row['body'] ?? null;
         $headers = self::namedHeaders($row['headers'] ?? null);
@@ -78,7 +90,7 @@ final readonly class ReviewerMessagesInQueue
             return true;
         }
 
-        return $message instanceof MessageDecodingFailedException || self::names($message, $reviewerId);
+        return $message instanceof MessageDecodingFailedException || $names($message);
     }
 
     /**
