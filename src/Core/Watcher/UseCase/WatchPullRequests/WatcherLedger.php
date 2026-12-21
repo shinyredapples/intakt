@@ -354,10 +354,12 @@ final readonly class WatcherLedger
         return 'main-check:'.strlen($project).':'.$project.':'.$run->id.':'.$run->attempt;
     }
 
-    // Without the pull request, because a run's number is the forge's own and belongs to one pull request; length-prefixed as main's.
+    // With the pull request, because the forge associates one run with every open pull request of its head, and each of them shows that check; length-prefixed, because a project name and a change address both come from outside.
     private function pullRequestCheckSubjectOf(PullRequestAttempt $attempt): string
     {
-        return 'pull-request-check:'.strlen($attempt->project).':'.$attempt->project.':'.$attempt->run->id.':'.$attempt->run->attempt;
+        $change = $attempt->change->id->value;
+
+        return 'pull-request-check:'.strlen($attempt->project).':'.$attempt->project.':'.strlen($change).':'.$change.':'.$attempt->run->id.':'.$attempt->run->attempt;
     }
 
     private function closeNamedBy(?RecordedEvent $reopened): ?string

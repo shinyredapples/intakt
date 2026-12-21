@@ -3514,7 +3514,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNotContains(LedgerEventKind::PullRequestCheckMeasured, $this->ledger->kinds());
         $this->tick();
 
-        self::assertContains('pull-request-check:5:alpha:52:1', $this->ledger->subjects());
+        self::assertContains('pull-request-check:5:alpha:1:1:52:1', $this->ledger->subjects());
     }
 
     public function testATickWhoseReadOfAPullRequestsChecksFailsStillLooksAtItsHeadsAndLogsWhy(): void

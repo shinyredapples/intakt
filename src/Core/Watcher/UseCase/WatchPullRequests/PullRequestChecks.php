@@ -45,7 +45,7 @@ final readonly class PullRequestChecks
     ) {
     }
 
-    // Over the pull requests the last listing recorded as open, so this costs no listing of its own; held through the check and the append, so two overlapping ticks of a project write one line per attempt.
+    // Over the pull requests the last listing recorded as open, so this costs no listing of its own; held through the check and the append, so two overlapping ticks of a project write one line per attempt of each pull request.
     public function recordNewOf(WatchedProject $project): void
     {
         $lock = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', $project->name));

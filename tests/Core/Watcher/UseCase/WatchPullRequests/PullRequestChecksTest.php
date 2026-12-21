@@ -81,7 +81,7 @@ final class PullRequestChecksTest extends KernelTestCase
         $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 2)]]), $ledger)->recordNewOf($this->project());
 
         self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat('a', 40), 'run' => 52, 'attempt' => 2, 'completed_at' => '2026-11-02T09:30:00+00:00', 'seconds' => 1200]], $ledger->payloads());
-        self::assertSame(['pull-request-check:5:alpha:52:2'], $ledger->subjects());
+        self::assertSame(['pull-request-check:5:alpha:1:7:52:2'], $ledger->subjects());
     }
 
     public function testAProjectWithoutOpenPullRequestsReadsNothing(): void
@@ -118,7 +118,17 @@ final class PullRequestChecksTest extends KernelTestCase
 
         $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1), new MainCiRun(52, 1)]]), $ledger)->recordNewOf($this->project());
 
-        self::assertSame([[52], ['pull-request-check:5:alpha:52:1']], [$this->reads, $ledger->subjects()]);
+        self::assertSame([[52], ['pull-request-check:5:alpha:1:7:52:1']], [$this->reads, $ledger->subjects()]);
+    }
+
+    public function testARunTheForgeAssociatesWithTwoOpenPullRequestsIsRecordedForEachOfThem(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), RecordedForge::change('8', 'a', '2026-11-02T09:00:00Z'));
+        $ledger = new InMemoryLedger();
+
+        $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1)], '8' => [new MainCiRun(52, 1)]]), $ledger)->recordNewOf($this->project());
+
+        self::assertSame([['7', '8'], ['pull-request-check:5:alpha:1:7:52:1', 'pull-request-check:5:alpha:1:8:52:1']], [array_column($ledger->payloads(), 'change'), $ledger->subjects()]);
     }
 
     public function testAnAttemptWithoutACheckJobIsRecordedWithoutADuration(): void
@@ -148,7 +158,7 @@ final class PullRequestChecksTest extends KernelTestCase
 
         $this->checks($durations, $ledger)->recordNewOf($this->project());
 
-        self::assertSame([['pull-request-check:5:alpha:53:1'], [self::WARNING, self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
+        self::assertSame([['pull-request-check:5:alpha:1:9:53:1'], [self::WARNING, self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
     }
 
     public function testAnAttemptWhoseJobsCannotBeReadStaysUnrecordedAndTheOlderAttemptsAreStillRecorded(): void
@@ -161,7 +171,7 @@ final class PullRequestChecksTest extends KernelTestCase
 
         $this->checks($durations, $ledger)->recordNewOf($this->project());
 
-        self::assertSame([['pull-request-check:5:alpha:51:1'], [self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
+        self::assertSame([['pull-request-check:5:alpha:1:7:51:1'], [self::WARNING]], [$ledger->subjects(), array_column($this->logger->logged, 0)]);
     }
 
     public function testARateLimitedListingStopsTheReadsOfTheOtherPullRequests(): void
@@ -314,7 +324,7 @@ final class PullRequestChecksTest extends KernelTestCase
 
         $this->checks($durations, $ledger)->recordNewOf($this->project());
 
-        self::assertSame([[52], ['pull-request-check:5:alpha:52:1'], [self::WARNING]], [$this->reads, $ledger->subjects(), array_column($this->logger->logged, 0)]);
+        self::assertSame([[52], ['pull-request-check:5:alpha:1:7:52:1'], [self::WARNING]], [$this->reads, $ledger->subjects(), array_column($this->logger->logged, 0)]);
         self::assertInstanceOf(LockConflictedException::class, $this->logger->logged[0][1]['exception'] ?? null);
     }
 
@@ -343,7 +353,7 @@ final class PullRequestChecksTest extends KernelTestCase
 
         $this->checks($durations, $ledger)->recordNewOf($this->project());
 
-        self::assertSame([[52, 51], ['pull-request-check:5:alpha:52:1', 'pull-request-check:5:alpha:51:1'], []], [$this->reads, $ledger->subjects(), $this->logger->logged]);
+        self::assertSame([[52, 51], ['pull-request-check:5:alpha:1:7:52:1', 'pull-request-check:5:alpha:1:7:51:1'], []], [$this->reads, $ledger->subjects(), $this->logger->logged]);
     }
 
     protected function setUp(): void
