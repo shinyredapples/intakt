@@ -17,8 +17,8 @@ use Psr\Log\LoggerInterface;
 // A check on main over the warning files or updates one issue (#5429), from the recorded durations alone, so a failed publication is tried again on the next tick without reading the jobs again; a failure leaves the rest of the tick as it was.
 final readonly class SlowMainChecks
 {
-    // Strictly over 17 minutes, so the owner hears of a slow check before CI's time limit cancels one.
-    public const int WARNING_SECONDS = 17 * 60;
+    // Strictly over this, so the owner hears of a slow check before CI's time limit cancels one.
+    private const int WARNING_MINUTES = 17;
 
     public function __construct(
         private MainCheckAlerts $alerts,
@@ -27,28 +27,26 @@ final readonly class SlowMainChecks
     ) {
     }
 
-    // Only the newest slow attempt, because the issue tells how main runs now, and an older attempt published after it would replace its text.
     /**
-     * @param list<MainCiRun> $runs
+     * @throws WatcherEventNotRecorded
      */
-    public function reportNewestOf(WatchedProject $project, array $runs): void
+    public function measured(WatchedProject $project, MainCiRun $run, ?MainCheckDuration $check): void
     {
-        foreach ($runs as $run) {
-            $check = $this->ledger->measuredMainCheck($project->name, $run);
-
-            if ($check instanceof MainCheckDuration && $check->seconds > self::WARNING_SECONDS) {
-                $this->reportOnce($project, $run, $check);
-
-                return;
-            }
+        if ($check instanceof MainCheckDuration && $check->seconds > self::WARNING_MINUTES * 60) {
+            $this->ledger->slowMainCheckMeasured($project->name, $run, $check);
         }
     }
 
-    private function reportOnce(WatchedProject $project, MainCiRun $run, MainCheckDuration $check): void
+    // Read from the ledger, not the forge's listing, so a failed publication is tried again after newer runs have pushed the attempt out of the listing.
+    public function reportNewest(WatchedProject $project): void
     {
-        if ($this->ledger->slowMainCheckReportedBefore($project->name, $run)) {
+        $slow = $this->ledger->newestSlowMainCheck($project->name);
+
+        if (null === $slow || $this->ledger->slowMainCheckReportedBefore($project->name, $slow['run'])) {
             return;
         }
+
+        ['run' => $run, 'check' => $check] = $slow;
 
         try {
             $issue = $this->alerts->publish($project->name, $this->alertOf($project, $run, $check));
@@ -65,8 +63,8 @@ final readonly class SlowMainChecks
         $finished = $check->completedAt->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM);
 
         return new MainCheckAlert(
-            sprintf('CI: the check on %s runs over 17 minutes', $branch),
-            sprintf("The `check` job of CI run %d (attempt %d) on `%s` took %s, over the 17-minute warning. It finished at %s.\n\nIntakt updates this issue while it is open, each time a newer run on `%s` takes over 17 minutes. Close it once the check is fast again; a later slow run then files a new one.", $run->id, $run->attempt, $branch, $took, $finished, $branch),
+            sprintf('CI: the check on %s runs over %d minutes', $branch, self::WARNING_MINUTES),
+            sprintf("The `check` job of CI run %d (attempt %d) on `%s` took %s, over the %d-minute warning. It finished at %s.\n\nIntakt updates this issue while it is open, each time a newer run on `%s` takes over %d minutes. Close it once the check is fast again; a later slow run then files a new one.", $run->id, $run->attempt, $branch, $took, self::WARNING_MINUTES, $finished, $branch, self::WARNING_MINUTES),
         );
     }
 }

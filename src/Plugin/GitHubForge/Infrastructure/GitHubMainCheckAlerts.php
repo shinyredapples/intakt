@@ -61,8 +61,8 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
                 return $this->numberOf($found) ?? throw new ForgeReadFailed('GitHub listed the slow-check issue without its number.');
             }
 
-            // The Link header's word, not the page's length, ends the search, because GitHub may serve a shorter page than asked for and still have more.
-            if (!$answer->hasNextPage && count($listed) < self::PAGE_SIZE) {
+            // The Link header's word, not the page's length, ends the search, because GitHub may serve a shorter page than asked for and still have more, or a full last page.
+            if (!$answer->hasNextPage) {
                 return null;
             }
         }

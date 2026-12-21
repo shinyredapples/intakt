@@ -110,6 +110,30 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertSame([], array_filter($this->tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
     }
 
+    public function testAFullTenthPageWithoutANextPageEndsTheSearchAndFilesTheAlert(): void
+    {
+        for ($number = 1; $number <= 1000; ++$number) {
+            $this->tracker->byPerson('Unrelated.');
+        }
+
+        self::assertSame(1001, $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.')));
+    }
+
+    public function testMoreOpenIssuesThanTenPagesFileNothing(): void
+    {
+        for ($number = 1; $number <= 1001; ++$number) {
+            $this->tracker->byPerson('Unrelated.');
+        }
+
+        try {
+            $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'));
+            self::fail('A search that cannot reach every open issue must fail.');
+        } catch (ForgeReadFailed) {
+        }
+
+        self::assertSame([], $this->tracker->filed());
+    }
+
     public function testAnUpdateGitHubDoesNotKeepFails(): void
     {
         $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'));

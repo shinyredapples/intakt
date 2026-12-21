@@ -37,8 +37,8 @@ final readonly class MainChecks
         }
 
         try {
-            $runs = $this->recordUnrecorded($project);
-            $this->slowChecks->reportNewestOf($project, $runs);
+            $this->recordUnrecorded($project);
+            $this->slowChecks->reportNewest($project);
         } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
             $this->leftToTheNextTick($project, $failure);
         } finally {
@@ -59,24 +59,18 @@ final readonly class MainChecks
     }
 
     /**
-     * @return list<MainCiRun>
-     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws WatcherEventNotRecorded
      */
-    private function recordUnrecorded(WatchedProject $project): array
+    private function recordUnrecorded(WatchedProject $project): void
     {
-        $runs = $this->durations->completedRunsOn($project->name, $project->source->base);
-
         // Asked of the ledger just before each read, so an attempt the listing names twice is recorded once.
-        foreach ($runs as $run) {
+        foreach ($this->durations->completedRunsOn($project->name, $project->source->base) as $run) {
             if (!$this->ledger->mainCheckRecorded($project->name, $run)) {
                 $this->recordOne($project, $run);
             }
         }
-
-        return $runs;
     }
 
     // An attempt whose jobs cannot be read stays unrecorded for the next tick and does not hold back the older attempts; a rate limit still ends the reads, because the forge refuses every further one.
@@ -94,6 +88,8 @@ final readonly class MainChecks
             return;
         }
 
+        // Before the measured line, which ends the reads of this attempt, so a stop between the two does not lose a slow check.
+        $this->slowChecks->measured($project, $run, $check);
         $this->ledger->mainCheckMeasured($project->name, $run, $check);
     }
 

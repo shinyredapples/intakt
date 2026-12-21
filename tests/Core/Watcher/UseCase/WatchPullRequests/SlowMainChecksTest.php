@@ -98,8 +98,41 @@ final class SlowMainChecksTest extends TestCase
 
         $this->tick(new MainCiRun(31, 1));
 
-        self::assertSame(['main-check:5:alpha:31:1', 'main-check:5:alpha:31:1'], $this->ledger->subjects());
-        self::assertSame(['project' => 'alpha', 'run' => 31, 'attempt' => 1, 'issue' => 7], $this->ledger->payloads()[1]);
+        self::assertSame(['slow-main-check:alpha', 'main-check:5:alpha:31:1', 'main-check:5:alpha:31:1'], $this->ledger->subjects());
+        self::assertSame(['project' => 'alpha', 'run' => 31, 'attempt' => 1, 'issue' => 7], $this->ledger->payloads()[2]);
+    }
+
+    public function testAFailedPublicationIsTriedAgainAfterTheListingDroppedItsAttempt(): void
+    {
+        $this->checkSecondsByRun = [31 => 1021, 41 => 600];
+        $this->alerts->failure = new ForgeWriteFailed('GitHub answered 502 to a write.');
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->alerts->failure = null;
+        $this->tick(new MainCiRun(41, 1));
+
+        self::assertCount(1, $this->alerts->published);
+        self::assertStringContainsString('CI run 31 (attempt 1)', $this->alerts->published[0]->body);
+    }
+
+    public function testASlowAttemptOlderThanTheNewestSlowOneNeverReplacesItsText(): void
+    {
+        $this->checkSecondsByRun = [32 => 1080, 31 => 1500];
+
+        $this->tick(new MainCiRun(32, 1));
+        $this->tick(new MainCiRun(32, 1), new MainCiRun(31, 1));
+
+        self::assertCount(1, $this->alerts->published);
+    }
+
+    public function testASlowRerunOfTheNewestSlowRunIsReported(): void
+    {
+        $this->checkSecondsByRun = [31 => 1500];
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->tick(new MainCiRun(31, 2));
+
+        self::assertCount(2, $this->alerts->published);
     }
 
     public function testASlowAttemptIsReportedOnceOverTwoTicks(): void
@@ -156,7 +189,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testAReportTheLedgerRefusesIsLoggedAndPublishedAgainOnTheNextTick(): void
     {
-        $this->ledger = new InMemoryLedger(1);
+        $this->ledger = new InMemoryLedger(2);
         $this->checkSecondsByRun = [31 => 1021];
 
         $this->tick(new MainCiRun(31, 1));
