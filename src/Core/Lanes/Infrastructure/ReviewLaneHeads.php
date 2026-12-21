@@ -640,8 +640,10 @@ final readonly class ReviewLaneHeads
         assert(is_bool($blocker));
         /** @var ?string $bootFailure */
         $bootFailure = $row['boot_failure'];
+        /** @var ?string $heldBy */
+        $heldBy = $row['held_by'];
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $this->textOrNull($row['held_by']));
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable
@@ -650,12 +652,5 @@ final readonly class ReviewLaneHeads
         assert(null === $instant || $instant instanceof DateTimeImmutable);
 
         return $instant;
-    }
-
-    private function textOrNull(mixed $stored): ?string
-    {
-        assert(null === $stored || is_string($stored));
-
-        return $stored;
     }
 }
