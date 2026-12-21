@@ -590,7 +590,9 @@ After every listing `ChangedHeads` queues each seen head that differs from it, s
 
 **Clearing the mark of a head sent back** (issue #4810, part 1 of #4751). A look marks a green head's `ci_finished_at` even when the lane lock is busy and nothing is admitted, and only a later look clears it. A head the watcher then sends back (red CI on its next read, or a green head that fails its boot) is never offered by the lane again, so its mark would hold the install-wide review cap until the next push.
 
-The watcher (in `Core/Watcher`) therefore clears that mark for every decision that goes back, before the pending row is forgotten or its failures cleared, so a failed write throws, leaves the head pending and the next tick settles it again. `Contract\ReviewLaneQueue::clearFinishedMark(project, change, head)` is the plain clear: it changes no admission rule, the queue row and its look count stay, and the due time moves a year ahead (until a push). Since issue #5418 the watcher uses only the two variants below.
+The watcher (in `Core/Watcher`) therefore clears that mark for every decision that goes back, before the pending row is forgotten or its failures cleared, so a failed write throws, leaves the head pending and the next tick settles it again.
+
+`Contract\ReviewLaneQueue::clearFinishedMark(project, change, head)` is the plain clear: it changes no admission rule, the queue row and its look count stay, and the due time moves a year ahead (until a push). Since issue #5418 the watcher uses only the two variants below.
 
 A red or cancelled head calls `clearFinishedMarkOfRedHead()` from `HeadsWithoutRound::settled()`, which leaves the entry due (one a failed boot parked becomes due now), so the lane's own look still sends it back, also after a send-back whose failed-job count could not be read or an admission that failed.
 
