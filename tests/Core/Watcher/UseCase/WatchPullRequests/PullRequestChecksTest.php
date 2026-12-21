@@ -31,7 +31,9 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Exception\LockReleasingException;
@@ -52,6 +54,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(OpenChange::class)]
 final class PullRequestChecksTest extends KernelTestCase
 {
+    private const string NOT_SCHEDULED = 'The check durations of pull request {change} of {project} are not listed in this tick, because the time of its next listing could not be saved.';
+
     private const string WARNING = 'The check durations of the open pull requests of {project} stay as recorded until the next tick, because they could not be read or recorded.';
 
     private EntityManagerInterface $entities;
@@ -67,7 +71,7 @@ final class PullRequestChecksTest extends KernelTestCase
 
     private MockClock $clock;
 
-    private ArrayAdapter $listingPool;
+    private CacheItemPoolInterface $listingPool;
 
     public function testEachOpenPullRequestsCompletedCheckIsRecordedWithItsPullRequestAndHead(): void
     {
@@ -249,6 +253,23 @@ final class PullRequestChecksTest extends KernelTestCase
         $checks->recordNewOf($this->project());
 
         self::assertSame([1, 2], [$before, $this->listings]);
+    }
+
+    public function testRepeatedTicksWithAPoolThatRefusesWritesListNothingAndLogEachSkippedListing(): void
+    {
+        $this->open(RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'));
+        $refusing = self::createStub(CacheItemPoolInterface::class);
+        $refusing->method('getItem')->willReturnCallback(static fn (): CacheItem => new CacheItem());
+        $refusing->method('save')->willReturn(false);
+        $this->listingPool = $refusing;
+        $checks = $this->checks($this->durationsOf(['7' => [new MainCiRun(52, 1)]]), $ledger = new InMemoryLedger());
+
+        for ($tick = 0; $tick < 3; ++$tick) {
+            $checks->recordNewOf($this->project());
+            $this->clock->sleep(PullRequestChecks::LISTING_SECONDS);
+        }
+
+        self::assertSame([0, 0, array_fill(0, 3, self::NOT_SCHEDULED)], [$this->listings, $ledger->count(), array_column($this->logger->logged, 0)]);
     }
 
     public function testANewHeadIsListedOnItsFirstTick(): void

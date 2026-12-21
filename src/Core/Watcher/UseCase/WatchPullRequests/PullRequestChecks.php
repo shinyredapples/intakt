@@ -31,6 +31,8 @@ final readonly class PullRequestChecks
 
     private const string LEFT_TO_THE_NEXT_TICK = 'The check durations of the open pull requests of {project} stay as recorded until the next tick, because they could not be read or recorded.';
 
+    private const string LISTING_NOT_SCHEDULED = 'The check durations of pull request {change} of {project} are not listed in this tick, because the time of its next listing could not be saved.';
+
     public function __construct(
         private MainCheckDurations $durations,
         private FindChangedPullRequests $find,
@@ -88,7 +90,12 @@ final readonly class PullRequestChecks
             return false;
         }
 
-        $this->listings->save($item->set($now + self::LISTING_SECONDS)->expiresAfter(self::LISTING_SECONDS));
+        // Skipped when the due time cannot be saved, because a pool that refuses every write would otherwise admit a listing of every open pull request on every tick and spend the installation's hour the heads need.
+        if (!$this->listings->save($item->set($now + self::LISTING_SECONDS)->expiresAfter(self::LISTING_SECONDS))) {
+            $this->logger->warning(self::LISTING_NOT_SCHEDULED, ['project' => $project->name, 'change' => $change->id->value]);
+
+            return false;
+        }
 
         return true;
     }
