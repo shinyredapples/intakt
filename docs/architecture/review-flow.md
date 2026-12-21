@@ -938,7 +938,9 @@ A judging has no lease, so a copy beside a waiting one would call the judge mode
 
 An interrupted reviewer is left to the outage poll, and a reviewer inside its hold to its worker. A reviewer delivery that comes twice is harmless: the lease decides on the locked row. A replacement head leaves the old round alone, because only the listed head's round is asked.
 
-Tests: `tests/Core/Review/UseCase/RunReviewRound/RecoverReviewRoundTest.php` (forced restarts after one reviewer, after the last result, after the completion; the 5, 15, 45, 60, 60 schedule; two passes; a refused queue entry; a held reviewer; reviewer messages still queued at every deadline, and one of two; an interrupted reviewer beside a queued peer; a recorded and a parked failed judging; a judging still queued at every deadline; a round of the same head opened between the read and the claim; a replacement head; a replay; live mode; a judged round) and `WatchPullRequestsHandlerTest`.
+Tests: `tests/Core/Review/UseCase/RunReviewRound/RecoverReviewRoundTest.php` (forced restarts after one reviewer, after the last result, after the completion; the 5, 15, 45, 60, 60 schedule; two passes; a refused queue entry; a held reviewer; reviewer messages still queued at every deadline, and one of two; an interrupted reviewer beside a queued peer; a recorded and a parked failed judging; a replacement head; a replay; live mode; a judged round) and `WatchPullRequestsHandlerTest`.
+
+`RecoverReviewRoundTest.php` also forces a judging still queued at every deadline, and a round of the same head opened between the read and the claim (`ClockThatOpensARoundWhenFirstRead`).
 
 `ReviewerMessagesInQueueTest.php` covers a ready, a delayed, a taken, a settled and a parked message, another reviewer's, another message with the same id, a delayed and a settled judging, an undecodable row and the in-memory queue.
 
