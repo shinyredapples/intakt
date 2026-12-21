@@ -6,6 +6,7 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Closure;
 use DateTimeImmutable;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // One cleanup's signals to a deploy session: built for each clean() call, so what it remembers lasts that cleanup only.
@@ -21,7 +22,7 @@ final class DeploySessionStop
     // A process that handles SIGTERM needs time to act on it before SIGKILL, which cannot be handled, ends it.
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
-    // Start time and first finding by pid, because the grace of each process outside the group runs from when it was first found.
+    // Start time and the clock's time of its SIGTERM by pid, because the grace of each process outside the group runs from when it was first found and signaled.
     /**
      * @var array<int, array{int, DateTimeImmutable}>
      */
@@ -37,10 +38,11 @@ final class DeploySessionStop
         private readonly int $group,
         private readonly DeployProcessScan $scan,
         private readonly Closure $signal,
+        private readonly ClockInterface $clock,
     ) {
     }
 
-    public function begin(DateTimeImmutable $now): void
+    public function begin(): void
     {
         $scan = $this->scan->of($this->group);
 
@@ -48,16 +50,16 @@ final class DeploySessionStop
             ($this->signal)(-$this->group, self::SIGTERM);
         }
 
-        $this->stopTheOutsiders($scan, $now);
+        $this->stopTheOutsiders($scan);
     }
 
     // SIGKILL goes to the group on every round once the grace has passed, because a member can still start while the earlier one is delivered, and at once when a scan finds no live member, to confirm it. Gone is trusted only from a scan after that SIGKILL was delivered, and a process outside the group the confirming scan finds is stopped like any other.
-    public function isGoneAfterADeliveredKill(DateTimeImmutable $started, DateTimeImmutable $now): bool
+    public function isGoneAfterADeliveredKill(DateTimeImmutable $started): bool
     {
         $scan = $this->scan->of($this->group);
-        $this->stopTheOutsiders($scan, $now);
+        $this->stopTheOutsiders($scan);
 
-        if ($scan->groupMayBeAlive && $now < $this->afterTheGrace($started)) {
+        if ($scan->groupMayBeAlive && $this->clock->now() < $this->afterTheGrace($started)) {
             return false;
         }
 
@@ -66,24 +68,24 @@ final class DeploySessionStop
         }
 
         $confirming = $this->scan->of($this->group);
-        $this->stopTheOutsiders($confirming, $now);
+        $this->stopTheOutsiders($confirming);
 
         return $confirming->showsNothing();
     }
 
-    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time gets a grace of its own, because it is a new process.
-    private function stopTheOutsiders(DeploySessionScan $scan, DateTimeImmutable $now): void
+    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time gets a grace of its own, because it is a new process. The clock is read at each process, because a slow scan or signal earlier in the round would otherwise shorten its grace.
+    private function stopTheOutsiders(DeploySessionScan $scan): void
     {
         foreach ($scan->outsiders as $pid => $start) {
             if ($start !== ($this->outsiders[$pid][0] ?? null)) {
-                $this->outsiders[$pid] = [$start, $now];
-                $this->scan->signalTheSame($pid, $start, self::SIGTERM);
+                $this->outsiders[$pid] = [$start, $this->clock->now()];
+                $this->scan->signalTheSame($pid, $this->group, $start, self::SIGTERM);
 
                 continue;
             }
 
-            if ($now >= $this->afterTheGrace($this->outsiders[$pid][1])) {
-                $this->scan->signalTheSame($pid, $start, self::SIGKILL);
+            if ($this->clock->now() >= $this->afterTheGrace($this->outsiders[$pid][1])) {
+                $this->scan->signalTheSame($pid, $this->group, $start, self::SIGKILL);
             }
         }
     }

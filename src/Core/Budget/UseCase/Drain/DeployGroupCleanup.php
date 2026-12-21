@@ -43,12 +43,12 @@ final readonly class DeployGroupCleanup
 
         $started = $this->clock->now();
         $deadline = $started->modify('+'.self::SECONDS_UNTIL_THE_DEADLINE.' seconds');
-        $stop = new DeploySessionStop($group, $this->scan, $this->signal);
-        $stop->begin($started);
+        $stop = new DeploySessionStop($group, $this->scan, $this->signal, $this->clock);
+        $stop->begin();
 
         // No round starts at or after the deadline, and a round that ends after it is not trusted, so a slow scan or a late pause cannot turn into a success past the deadline.
         while ($this->clock->now() < $deadline) {
-            $gone = $stop->isGoneAfterADeliveredKill($started, $this->clock->now());
+            $gone = $stop->isGoneAfterADeliveredKill($started);
             if ($gone && $this->clock->now() < $deadline) {
                 return true;
             }

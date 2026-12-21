@@ -181,6 +181,25 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('4241:15 4242:15 4241:9', $this->signalsTo($deploy));
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function pidsTakenWithTheSameStartTime(): iterable
+    {
+        yield 'before its SIGTERM' => ['outsiders-replaced-with-the-same-start-at-the-sigterm', '4241:15 4241:9'];
+        yield 'before its SIGKILL' => ['outsiders-replaced-with-the-same-start-at-the-sigkill', '4241:15 4242:15 4241:9'];
+    }
+
+    // The process that takes pid 4242 at the signal to 4241 has the start tick the scan recorded but another session, so a cleanup that checks only the start time before the signal reaches it.
+    #[DataProvider('pidsTakenWithTheSameStartTime')]
+    public function testAPidTakenByAProcessOfAnotherSessionWithTheSameStartTimeGetsNoFurtherSignal(string $outsiders, string $signals): void
+    {
+        $deploy = $this->fakeTable($outsiders, '--cleanup-synthetic=4241,4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame($signals, $this->signalsTo($deploy));
+    }
+
     // The process appears with the group SIGKILL that comes right before the confirming scan, so a cleanup that only checks that scan for group members ends succeeded at once.
     public function testAProcessTheConfirmingScanFindsOutsideTheGroupIsKilledAfterTheGrace(): void
     {
@@ -189,6 +208,16 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
         self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
         self::assertSame('1050', $this->clockMoved($deploy));
+    }
+
+    // The group SIGKILL that brings the process moves the clock one second before the confirming scan finds it, so a cleanup that starts its grace at the round's start sends SIGKILL in the next round, at 1100 ms, right after SIGTERM.
+    public function testAProcessFoundAfterASlowSignalInTheRoundGetsAFullGraceBeforeSigkill(): void
+    {
+        $deploy = $this->fakeTable('outsider-at-the-group-kill', '--cleanup-synthetic=4242', '--cleanup-slow-group-kill');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('2050', $this->clockMoved($deploy), 'SIGTERM should go out at 1000 ms, after the slow kill, and SIGKILL a full second later.');
     }
 
     // The deploy's group is empty, so its first SIGKILL finds no process (ESRCH), while the process outside it keeps the cleanup going for a second of rounds.

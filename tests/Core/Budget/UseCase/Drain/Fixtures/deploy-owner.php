@@ -39,7 +39,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:', 'cleanup-slow-group-kill'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -154,7 +154,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, with --cleanup-synthetic=<pid>,... those pids are never signaled for real (each signal is recorded and SIGKILL removes the pid's folder), and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
+                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, with --cleanup-synthetic=<pid>,... those pids are never signaled for real (each signal is recorded and SIGKILL removes the pid's folder), with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds, and with --cleanup-slow-group-kill each group SIGKILL moves the clock one second, as a slow signal in the middle of a round would.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -189,7 +189,12 @@ if (array_key_exists('deploy', $options)) {
                 $signalableMember = is_string($options['cleanup-member-signalable'] ?? null) ? (int) $options['cleanup-member-signalable'] : null;
                 $synthetic = is_string($options['cleanup-synthetic'] ?? null) ? array_map(intval(...), explode(',', $options['cleanup-synthetic'])) : [];
                 $sent = [];
-                $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, $refused, $refusedMember, $signalableMember, $synthetic, $table): int {
+                $slowGroupKill = array_key_exists('cleanup-slow-group-kill', $options);
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, $refused, $refusedMember, $signalableMember, $synthetic, $table, $slowGroupKill): int {
+                    if ($slowGroupKill && $target < 0 && 9 === $signal) {
+                        $clock->sleep(1);
+                    }
+
                     // A change the stand-in prepared for this signal to this target enters the table before the signal goes out, because that forces the point of the cleanup at which it happens.
                     $change = $table.'/.on-'.($target < 0 ? 'group' : $target).'-'.$signal;
                     if (is_dir($change)) {

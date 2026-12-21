@@ -39,12 +39,12 @@ final readonly class DeployProcessScan
         return $scan;
     }
 
-    // The status is read again right before the signal, so a pid another process took since the scan gets none; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
-    public function signalTheSame(int $pid, int $start, int $signal): void
+    // The status is read again right before the signal, so a pid another process took since the scan gets none; the session is checked too, because a start time counts clock ticks, so a later process can share it, and a process can leave the session with setsid() and keep it. The window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
+    public function signalTheSame(int $pid, int $session, int $start, int $signal): void
     {
         $status = $this->statusOf($pid);
 
-        if ($status instanceof DeployProcessStatus && $start === $status->start && !$status->isZombie()) {
+        if ($status instanceof DeployProcessStatus && $session === $status->session && $start === $status->start && !$status->isZombie()) {
             ($this->signal)($pid, $signal);
         }
     }

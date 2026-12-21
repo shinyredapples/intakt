@@ -242,11 +242,11 @@ A descendant that leaves the group with `setpgid()` but stays in the session is 
 
 `DeployProcessScan` reads each entry's group, session (field 6) and start time (field 22); the group's id is also the session's id.
 
-**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since then. A pid found with another start time is a new process with a grace of its own.
+**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since then. The clock is read at that process, not at the round's start, so a slow scan or signal earlier in the round does not shorten its grace. A pid found with another start time is a new process with a grace of its own.
 
 `DeploySessionStop` sends these signals and remembers, for that cleanup only, each outsider and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
 
-Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::signalTheSame()` reads its status again and signals it only if it is live with the start time the scan recorded, so a pid another process took since the scan gets no signal. An accepted limit remains: the window between that read and `kill(2)`, because PHP has no pidfd to signal a process by identity.
+Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::signalTheSame()` reads its status again and signals it only if it is live, still in the deploy's session and with the start time the scan recorded, so a pid another process took since the scan gets no signal. The session is checked too, because a start time counts clock ticks (a later process can share it) and a process that calls `setsid()` keeps it. An accepted limit remains: the window between that read and `kill(2)`, because PHP has no pidfd to signal a process by identity.
 
 The result is conservative:
 
@@ -291,6 +291,8 @@ A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, 
 A fake member in state `Z` or `X` with two threads that the user may signal ends `not_cleaned_up` at the deadline, while the same member with one thread ends `succeeded`. `DeployProcessStatusTest` covers the parsing of the stat line, also a line without a readable start time.
 
 Synthetic outsiders (`--cleanup-synthetic`) are never signaled for real; each signal is recorded, and `SIGKILL` removes the entry. A live outsider, and one in state `Z` or `X` with two threads, gets `SIGTERM` at once and `SIGKILL` after 1 second (`succeeded`); the group's first `SIGKILL` finds no process and is its last. A one-thread zombie outsider gets no signal (`succeeded`), unless the user may not signal it (`not_cleaned_up`); one without a start time gets none and ends `not_cleaned_up`.
+
+A pid that a process of another session takes right before its `SIGTERM` or `SIGKILL`, with another start time or the same one, gets neither signal. An outsider the confirming scan finds after a group `SIGKILL` that moves the mock clock one second gets `SIGKILL` a full second after its `SIGTERM`.
 
 The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4241 hands pid 4242 to a process of another session after the scan found it, and 4242 gets no `SIGTERM`, or no `SIGKILL`. An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
 
