@@ -51,10 +51,10 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
-## An answered reviewer reads Running
+## A finished reviewer reads Running
 
-- **Why:** the database was busy; Intakt stores the answer again soon, without a new model call.
-- **What to do:** nothing; if it stays busy, the reviewer reads **Blocked** and the head `error`.
+- **Why:** the database was busy; Intakt stores its verdict, failure or block again, with no model call.
+- **What to do:** nothing; if it stays busy, the reviewer reads **Blocked**, the head `error`.
 
 A watched head stays at `error` after a fix: run `php bin/console intakt:review:retry <change>` ([details](../reference/user-manual.md#retrying-a-review)).
 

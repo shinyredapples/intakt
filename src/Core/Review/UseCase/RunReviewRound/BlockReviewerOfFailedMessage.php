@@ -51,7 +51,7 @@ final readonly class BlockReviewerOfFailedMessage
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
     }
 
-    // A verdict that stayed locked names its own reason, because the reviewer answered and only the store failed; any other failure keeps the general one.
+    // A result that stayed locked names its own reason, because the reviewer finished and only the store failed; any other failure keeps the general one.
     private function reasonOf(Throwable $failure): string
     {
         $locked = $failure instanceof HandlerFailedException ? $failure->getWrappedExceptions(VerdictStoreStayedLocked::class) : [$failure];

@@ -34,7 +34,7 @@ A pull request merged or closed before its verdict is posted gets no comment or 
 
 ## When posting fails
 
-Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## Out of review cycles
 

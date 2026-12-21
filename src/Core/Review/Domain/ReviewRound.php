@@ -151,7 +151,7 @@ final class ReviewRound implements HasPlace
         $this->publication = KeptPublication::taken($at, $status, $ownerFindings);
     }
 
-    // Armed when the round is judged, beside the first publication, so a restart that loses its queue entry finds the deadline stored.
+    // Armed when the round opens and again when it is judged, beside the first publication, so a restart that loses a queue entry of either stage finds the deadline stored.
     public function armPublicationRetry(DateTimeImmutable $now): void
     {
         $this->publicationRetries = 0;

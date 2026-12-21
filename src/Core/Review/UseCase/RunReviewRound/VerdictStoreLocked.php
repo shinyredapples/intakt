@@ -13,7 +13,7 @@ final class VerdictStoreLocked extends RuntimeException
 {
     private function __construct(public readonly PendingVerdict $pending, ReviewEventNotRecorded|RetryableException $locked)
     {
-        parent::__construct('Another writer held the database while the reviewer\'s verdict was stored; the verdict is stored again later.', previous: $locked);
+        parent::__construct('Another writer held the database while the reviewer\'s result was stored; the result is stored again later.', previous: $locked);
     }
 
     // A refusal that is no lock passes unchanged, so the caller's local retries still take it.
