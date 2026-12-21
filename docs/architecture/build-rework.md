@@ -41,7 +41,9 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
    - Of the kept runs, the newest of each workflow and event counts (`CiRun::isNewerRunOf()`), and one `failed` run is red CI. Each kept run that names the pull request is compared under the listed address, so a passed rerun replaces a failed run the forge listed under another spelling of it.
 4. **Below the limit:** see Counting.
 
-Under the decision lock, before the checks of step 3 and the Counting limits, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit. A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided`, never accepted unmeasured.
+Under the decision lock, before the checks of step 3 and the Counting limits, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit.
+
+A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided`, never accepted unmeasured.
 
 `Review/Infrastructure/StoredChangeRequests` answers `ChangeRequests`: of the change's rounds, newest first (`ReviewRounds::ofEverySpelling()`), the first decided round of exactly that head whose publication is recorded (`ReviewRound::publishedAt()`, set after a forge write that took), and the verdict the loop publishes for it (`VerdictForTheLoop::of()`): a `failure` with a comment asks for changes.
 

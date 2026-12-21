@@ -158,7 +158,7 @@ final readonly class SizePushedHead implements PushedHeadSizing
         return $recorded->succeeded();
     }
 
-    // An entry of another commit means a push replaced the head, whatever it measures. An entry still handed over for a split waits for the Maintainer, also after the limit rose.
+    // Never while the entry names another commit, because a push then replaced the head, whatever it measures, nor while the head still waits for its split, because the Maintainer has it, also after the limit rose.
     private function allowed(PushedHead $pushed, PushedHeadSize $size, int $limit): PushedHeadScreening
     {
         $queued = $this->heads->queued($pushed->project, $pushed->change);

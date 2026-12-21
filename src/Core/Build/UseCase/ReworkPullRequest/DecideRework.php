@@ -172,6 +172,16 @@ final readonly class DecideRework
         return PushedHeadScreening::Unread === $screening ? throw ReworkNotDecided::sizeUnread($request) : $screening->mayProceed();
     }
 
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function refusedPastSplitTier(ReworkRequest $request, OpenChange $change): ReworkDecision
+    {
+        $this->runs->recordRefused($request, $change, ReworkRefusal::PastSplitTier);
+
+        return ReworkDecision::pastSplitTier($change);
+    }
+
     // Undecided, never accepted, because a budget that cannot be read may be the one that handed this head to the Maintainer.
     /**
      * @throws ReworkNotDecided
@@ -183,16 +193,6 @@ final readonly class DecideRework
         } catch (EscalationStillPending) {
             throw ReworkNotDecided::budgetUnread($request);
         }
-    }
-
-    /**
-     * @throws ReworkNotDecided
-     */
-    private function refusedPastSplitTier(ReworkRequest $request, OpenChange $change): ReworkDecision
-    {
-        $this->runs->recordRefused($request, $change, ReworkRefusal::PastSplitTier);
-
-        return ReworkDecision::pastSplitTier($change);
     }
 
     /**

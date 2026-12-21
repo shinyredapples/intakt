@@ -4,72 +4,103 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// Myers' greedy diff ("An O(ND) Difference Algorithm and Its Variations", 1986), which costs the number of changed words and not the size of the block, so a long block with few edits is matched exactly.
-final readonly class ShortestEdit
+// Myers' greedy diff ("An O(ND) Difference Algorithm and Its Variations", 1986), because it costs the number of changed words and not the size of the block, so a long block with few edits is matched exactly.
+final class ShortestEdit
 {
-    // Past this many edits in one search it goes on from the furthest point reached, so a block that changed whole still ends: the result is then a valid edit script that may count some kept words, never one that hides a change.
+    // Past this many edits in one search the next one starts at the furthest point reached, because a block that changed whole must end too: the script stays valid and may count some kept words, but never hides a change.
     private const int EDITS_AT_ONCE = 2000;
+
+    // For each diagonal (old words read minus new words read) the furthest old word reached, because the paths of one more edit start there.
+    /** @var array<int, int> */
+    private array $reached = [1 => 0];
+
+    /** @var array<int, int> */
+    private array $lengths = [1 => 0];
+    private int $bestOld = 0;
+    private int $bestDiagonal = 0;
 
     /**
      * @param list<string> $old
      * @param list<string> $new
      */
-    public static function matchedLength(array $old, array $new): int
+    private function __construct(
+        private readonly array $old,
+        private readonly array $new,
+        private readonly MatchingWork $work,
+    ) {
+    }
+
+    /**
+     * @param list<string> $old
+     * @param list<string> $new
+     */
+    public static function matchedLength(array $old, array $new, MatchingWork $work): int
     {
         $matched = 0;
         while ([] !== $old && [] !== $new) {
-            [$oldRead, $newRead, $length] = self::furthest($old, $new);
-            $matched += $length;
-            $old = array_slice($old, $oldRead);
-            $new = array_slice($new, $newRead);
+            $search = new self($old, $new, $work);
+            if (!$search->movesOn()) {
+                break;
+            }
+
+            $matched += $search->lengths[$search->bestDiagonal];
+            $old = array_slice($old, $search->bestOld);
+            $new = array_slice($new, $search->bestOld - $search->bestDiagonal);
         }
 
         return $matched;
     }
 
-    // For each diagonal (old words read minus new words read) the furthest old word reached and the length matched on the way there.
-    /**
-     * @param non-empty-list<string> $old
-     * @param non-empty-list<string> $new
-     *
-     * @return array{int, int, int}
-     */
-    private static function furthest(array $old, array $new): array
+    private function movesOn(): bool
     {
-        [$oldCount, $newCount] = [count($old), count($new)];
-        $reached = [1 => 0];
-        $lengths = [1 => 0];
-        $best = [0, 0, 0];
-
-        for ($edits = 0; $edits <= self::EDITS_AT_ONCE; ++$edits) {
+        for ($edits = 0; $edits <= self::EDITS_AT_ONCE && !$this->isAtTheEnd() && $this->work->allows($edits + 1); ++$edits) {
+            $this->work->spend($edits + 1);
             for ($diagonal = -$edits; $diagonal <= $edits; $diagonal += 2) {
-                $adding = $reached[$diagonal + 1] ?? -1;
-                $adding = $adding - $diagonal > $newCount ? -1 : $adding;
-                $removing = ($reached[$diagonal - 1] ?? -2) + 1;
-                $removing = $removing > $oldCount ? -1 : $removing;
-                $at = max($adding, $removing);
-                if ($at < 0) {
-                    continue;
-                }
-
-                $length = $adding >= $removing ? $lengths[$diagonal + 1] : $lengths[$diagonal - 1];
-                while ($at < $oldCount && $at - $diagonal < $newCount && $old[$at] === $new[$at - $diagonal]) {
-                    $length += mb_strlen($old[$at]);
-                    ++$at;
-                }
-
-                $reached[$diagonal] = $at;
-                $lengths[$diagonal] = $length;
-                if (2 * $at - $diagonal > $best[0] + $best[1]) {
-                    $best = [$at, $at - $diagonal, $length];
-                }
-
-                if ($oldCount === $at && $newCount === $at - $diagonal) {
-                    return $best;
-                }
+                $this->extend($diagonal);
             }
         }
 
-        return $best;
+        return $this->bestReach() > 0;
+    }
+
+    private function isAtTheEnd(): bool
+    {
+        return count($this->old) + count($this->new) === $this->bestReach();
+    }
+
+    private function bestReach(): int
+    {
+        return 2 * $this->bestOld - $this->bestDiagonal;
+    }
+
+    private function extend(int $diagonal): void
+    {
+        $adding = $this->reached[$diagonal + 1] ?? -1;
+        $adding = $adding - $diagonal > count($this->new) ? -1 : $adding;
+        $removing = ($this->reached[$diagonal - 1] ?? -2) + 1;
+        $removing = $removing > count($this->old) ? -1 : $removing;
+
+        if (max($adding, $removing) >= 0) {
+            $this->follow($diagonal, max($adding, $removing), $this->lengths[$adding >= $removing ? $diagonal + 1 : $diagonal - 1]);
+        }
+    }
+
+    private function follow(int $diagonal, int $from, int $length): void
+    {
+        $at = $from;
+        while (isset($this->old[$at], $this->new[$at - $diagonal]) && $this->old[$at] === $this->new[$at - $diagonal]) {
+            $length += mb_strlen($this->old[$at]);
+            ++$at;
+        }
+
+        $this->work->spend($at - $from);
+        $this->reached[$diagonal] = $at;
+        $this->lengths[$diagonal] = $length;
+
+        // Of two paths as far, the one that read about as many old as new words, because a rewrite mostly replaces words and the next search then finds what follows it.
+        if ([2 * $at - $diagonal, -abs($diagonal)] > [$this->bestReach(), -abs($this->bestDiagonal)]) {
+            $this->bestOld = $at;
+            $this->bestDiagonal = $diagonal;
+        }
     }
 }

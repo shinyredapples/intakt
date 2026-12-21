@@ -15,9 +15,10 @@ final readonly class PushedHeadSize
     public static function ofPatch(string $patch): self
     {
         $characters = 0;
+        $work = new MatchingWork();
         foreach (MovedLines::leftOut(PatchReader::read($patch)) as $file) {
             foreach ($file->blocks as $block) {
-                $characters += $file->isProse() ? WordDiffSize::of($block->removed, $block->added) : self::lengthOf([...$block->removed, ...$block->added]);
+                $characters += $file->isProse() ? WordDiffSize::of($block->removed, $block->added, $work) : self::lengthOf([...$block->removed, ...$block->added]);
             }
         }
 

@@ -84,15 +84,6 @@ final readonly class PatchReader
         return false === $at ? '' : substr($names, $at + 3);
     }
 
-    // Git ends a name that holds a space with a tab and writes one with unusual characters in C quotes; a tab inside a name is always quoted, so the last one is never part of it.
-    private static function named(string $line): string
-    {
-        $name = substr($line, 4);
-        $name = str_ends_with($name, "\t") ? substr($name, 0, -1) : $name;
-
-        return str_starts_with($name, '"') ? stripcslashes(substr($name, 1, -1)) : $name;
-    }
-
     /**
      * @param list<string> $header
      */
@@ -111,5 +102,14 @@ final readonly class PatchReader
         }
 
         return $path;
+    }
+
+    // Git ends a name that holds a space with a tab and writes one with unusual characters in C quotes; a tab inside a name is always quoted, so the last one is never part of it.
+    private static function named(string $line): string
+    {
+        $name = substr($line, 4);
+        $name = str_ends_with($name, "\t") ? substr($name, 0, -1) : $name;
+
+        return str_starts_with($name, '"') ? stripcslashes(substr($name, 1, -1)) : $name;
     }
 }

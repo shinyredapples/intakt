@@ -14,15 +14,13 @@ final readonly class WordDiffSize
      * @param list<string> $removed
      * @param list<string> $added
      */
-    public static function of(array $removed, array $added): int
+    public static function of(array $removed, array $added, MatchingWork $work): int
     {
         $old = self::wordsOf($removed);
         $new = self::wordsOf($added);
         [$old, $new] = self::withoutCommonEnds($old, $new);
 
-        $matched = count($old) * count($new) > self::MATCHING_CELLS ? ShortestEdit::matchedLength($old, $new) : self::matchedLength($old, $new);
-
-        return self::lengthOf($old) + self::lengthOf($new) - 2 * $matched;
+        return self::lengthOf($old) + self::lengthOf($new) - 2 * self::matchedLength($old, $new, $work);
     }
 
     /**
@@ -71,7 +69,23 @@ final readonly class WordDiffSize
      * @param list<string> $old
      * @param list<string> $new
      */
-    private static function matchedLength(array $old, array $new): int
+    private static function matchedLength(array $old, array $new, MatchingWork $work): int
+    {
+        $cells = count($old) * count($new);
+        if ($cells > self::MATCHING_CELLS || !$work->allows($cells)) {
+            return ShortestEdit::matchedLength($old, $new, $work);
+        }
+
+        $work->spend($cells);
+
+        return self::longestMatch($old, $new);
+    }
+
+    /**
+     * @param list<string> $old
+     * @param list<string> $new
+     */
+    private static function longestMatch(array $old, array $new): int
     {
         $previous = array_fill(0, count($new) + 1, 0);
         foreach ($old as $word) {

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Domain;
 
 use Intakt\Core\Lanes\Domain\ChangeBlock;
+use Intakt\Core\Lanes\Domain\MatchingWork;
+use Intakt\Core\Lanes\Domain\MovedLineBudget;
+use Intakt\Core\Lanes\Domain\MovedLineMatch;
 use Intakt\Core\Lanes\Domain\MovedLines;
 use Intakt\Core\Lanes\Domain\PatchedFile;
 use Intakt\Core\Lanes\Domain\PatchReader;
@@ -20,6 +23,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(PatchedFile::class)]
 #[CoversClass(ChangeBlock::class)]
 #[CoversClass(MovedLines::class)]
+#[CoversClass(MovedLineMatch::class)]
+#[CoversClass(MovedLineBudget::class)]
+#[CoversClass(MatchingWork::class)]
 #[CoversClass(WordDiffSize::class)]
 #[CoversClass(ShortestEdit::class)]
 final class PushedHeadSizeTest extends TestCase
@@ -194,6 +200,14 @@ final class PushedHeadSizeTest extends TestCase
         $steady = str_repeat(' steady', 3000);
 
         self::assertSame(2 * 1500 * 5 + 2, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', [$words('o', 1500).$steady.' b'], [$words('n', 1500).$steady.' c']))->characters);
+    }
+
+    public function testWordsLeftAfterTheAllowanceIsUsedUpCountAsChanged(): void
+    {
+        $work = new MatchingWork();
+        $work->spend(60_000_000);
+
+        self::assertSame(2 * 4 + 4, WordDiffSize::of(['a same b'], ['c same d'], $work));
     }
 
     /**

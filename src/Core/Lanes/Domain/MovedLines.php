@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-use Closure;
-
 // One to one, because each match consumes one removed and one added occurrence (docs/design/05-architecture/07-reviews.md): a removed line that reappears among the added lines leaves the measure with its partner.
 final class MovedLines
 {
@@ -16,78 +14,45 @@ final class MovedLines
      */
     public static function leftOut(array $files): array
     {
-        $unmatched = self::withoutPairs($files, static fn (string $line): string => $line, inPlace: true);
-
-        // Only between pages, because a move rewrites a link to point at the text's new page, and a target edited where the line stands moved nothing.
-        return self::withoutPairs($unmatched, static fn (string $line): string => preg_replace('/\]\([^)]*\)/', '](#)', $line) ?? $line, inPlace: false);
+        return self::withoutPairs(self::withoutPairs($files, MovedLineMatch::Identical), MovedLineMatch::RewrittenLink);
     }
 
     /**
-     * @param list<PatchedFile>       $files
-     * @param Closure(string): string $keyOf
+     * @param list<PatchedFile> $files
      *
      * @return list<PatchedFile>
      */
-    private static function withoutPairs(array $files, Closure $keyOf, bool $inPlace): array
+    private static function withoutPairs(array $files, MovedLineMatch $match): array
     {
-        $removed = $added = [];
+        $counts = array_map(static fn (PatchedFile $file): array => self::countsIn($file, $match), $files);
+        [$removed, $added] = [array_column($counts, 0), array_column($counts, 1)];
+        $shared = self::shared(self::totalOf($removed), self::totalOf($added));
+        [$removedBudget, $addedBudget] = [new MovedLineBudget($match, $removed, $shared), new MovedLineBudget($match, $added, $shared)];
+
+        $left = [];
         foreach ($files as $at => $file) {
-            [$removed[$at], $added[$at]] = self::countsIn($file, $keyOf);
-            if (!$inPlace) {
-                [$removed[$at], $added[$at]] = [self::beyond($removed[$at], $added[$at]), self::beyond($added[$at], $removed[$at])];
-            }
+            $left[] = $file->withBlocks(array_map(
+                static fn (ChangeBlock $block): ChangeBlock => new ChangeBlock($removedBudget->leftOf($at, $block->removed), $addedBudget->leftOf($at, $block->added)),
+                $file->blocks,
+            ));
         }
 
-        // One budget per side for the whole change, spent across every file and block, so no copy finds a partner another copy already used.
-        $removedBudget = $addedBudget = self::shared(self::totalOf($removed), self::totalOf($added));
-        foreach ($files as $at => $file) {
-            $blocks = [];
-            foreach ($file->blocks as $block) {
-                $blocks[] = new ChangeBlock(
-                    self::remaining($block->removed, $keyOf, $removed[$at], $removedBudget),
-                    self::remaining($block->added, $keyOf, $added[$at], $addedBudget),
-                );
-            }
-            $files[$at] = $file->withBlocks($blocks);
-        }
-
-        return $files;
+        return $left;
     }
 
     /**
-     * @param Closure(string): string $keyOf
-     *
      * @return array{array<string, int>, array<string, int>}
      */
-    private static function countsIn(PatchedFile $file, Closure $keyOf): array
+    private static function countsIn(PatchedFile $file, MovedLineMatch $match): array
     {
-        $removed = $added = [];
-        foreach ($file->canHoldMovedText() ? $file->blocks : [] as $block) {
-            $removed = [...$removed, ...$block->removed];
-            $added = [...$added, ...$block->added];
+        if (!$file->canHoldMovedText()) {
+            return [[], []];
         }
 
-        return [self::counted($removed, $keyOf), self::counted($added, $keyOf)];
-    }
+        $removed = $match->countsOf(array_merge(...array_map(static fn (ChangeBlock $block): array => $block->removed, $file->blocks)));
+        $added = $match->countsOf(array_merge(...array_map(static fn (ChangeBlock $block): array => $block->added, $file->blocks)));
 
-    // Under a prefixed key, because PHP turns a numeric string key into an integer.
-    /**
-     * @param list<string>            $lines
-     * @param Closure(string): string $keyOf
-     *
-     * @return array<string, int>
-     */
-    private static function counted(array $lines, Closure $keyOf): array
-    {
-        $counts = [];
-        foreach ($lines as $line) {
-            if ('' !== trim($line)) {
-                $key = '='.$keyOf($line);
-                $counts[$key] = ($counts[$key] ?? 0) + 1;
-            }
-        }
-
-        return $counts;
+        return MovedLineMatch::Identical === $match ? [$removed, $added] : [self::beyond($removed, $added), self::beyond($added, $removed)];
     }
 
     /**
@@ -136,31 +101,5 @@ final class MovedLines
         }
 
         return $shared;
-    }
-
-    /**
-     * @param list<string>            $lines
-     * @param Closure(string): string $keyOf
-     * @param array<string, int>      $inFile
-     * @param array<string, int>      $budget
-     *
-     * @return list<string>
-     */
-    private static function remaining(array $lines, Closure $keyOf, array &$inFile, array &$budget): array
-    {
-        $kept = [];
-        foreach ($lines as $line) {
-            $key = '='.$keyOf($line);
-            if (($inFile[$key] ?? 0) > 0 && ($budget[$key] ?? 0) > 0) {
-                --$inFile[$key];
-                --$budget[$key];
-
-                continue;
-            }
-
-            $kept[] = $line;
-        }
-
-        return $kept;
     }
 }
