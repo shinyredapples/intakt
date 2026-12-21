@@ -37,6 +37,7 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
     private const string HANDED_OVER = 'https://github.com/acme/widgets/pull/7';
     private const string QUEUED = 'https://github.com/acme/widgets/pull/8';
     private const int CYCLE_LIMIT = 3;
+    private const string BOOT_FAILURE = 'The server did not start.';
 
     private int $completedCycles = 0;
     private MockClock $clock;
@@ -52,6 +53,41 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         self::assertStringContainsString(str_repeat('1', 40), $printed);
         self::assertStringContainsString('2026-12-07T10:20:00+00:00', $printed);
         self::assertStringNotContainsString(self::QUEUED, $printed);
+    }
+
+    public function testAHeadHandedBackAfterAFailedBootIsListedWithItsFullHeadReasonAndFixBesideTheHandedOverOnes(): void
+    {
+        $this->handBackTheQueuedHead();
+
+        $exit = $this->command();
+
+        $printed = (string) preg_replace('/\s+/', ' ', $this->output->fetch());
+        self::assertSame(Command::SUCCESS, $exit);
+        self::assertStringContainsString(self::HANDED_OVER, $printed);
+        self::assertStringContainsString(sprintf('%s %s %s',self::QUEUED, str_repeat('2', 40), self::BOOT_FAILURE), $printed);
+        self::assertStringContainsString('push a fix to the change', $printed);
+    }
+
+    public function testAnInstallWithOnlyAFailedBootsHandBackListsIt(): void
+    {
+        $this->heads()->returnHandedOver('alpha', new ChangeId(self::HANDED_OVER), $this->clock->now());
+        $this->handBackTheQueuedHead();
+
+        $exit = $this->command();
+
+        $printed = $this->output->fetch();
+        self::assertSame([Command::SUCCESS, false, true], [$exit, str_contains($printed, 'No head is handed over.'), str_contains($printed, self::QUEUED)]);
+    }
+
+    public function testAHeadHandedBackAfterAFailedBootIsNotPutBackAndStaysParked(): void
+    {
+        $this->handBackTheQueuedHead();
+
+        $exit = $this->command('alpha', self::QUEUED);
+
+        self::assertSame(Command::FAILURE, $exit);
+        self::assertStringContainsString('push a fix to the change instead', (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+        self::assertSame([self::BOOT_FAILURE, '2027'], [$this->heads()->queued('alpha', new ChangeId(self::QUEUED))?->bootFailure, $this->heads()->queued('alpha', new ChangeId(self::QUEUED))?->lookAgainAt->format('Y')]);
     }
 
     public function testAnInstallWithoutHandedOverHeadsSaysSo(): void
@@ -159,6 +195,11 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         $command = new HandedOverHeadsCommand($this->heads(), $requests, $this->clock, self::CYCLE_LIMIT);
 
         return $command(new SymfonyStyle(new ArrayInput([]), $this->output), $project, $change);
+    }
+
+    private function handBackTheQueuedHead(): void
+    {
+        $this->heads()->handBackFailedBoot(new PushedHead('alpha', new ChangeId(self::QUEUED), new CommitId(str_repeat('2', 40))), $this->clock->now()->modify('+1 year'), self::BOOT_FAILURE);
     }
 
     private function heads(): ReviewLaneHeads
