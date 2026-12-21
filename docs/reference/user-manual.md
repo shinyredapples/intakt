@@ -1297,7 +1297,9 @@ The gate builds the kernel in a new temporary cache folder on each run, so a war
 
 The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files.
 
-Command checks and controller verification judge only classes in the `Intakt\` namespace, so they never refuse a vendor class set up in config. The replacement check below still refuses a route it serves, and such a route gets the replacement message only when no other rule already refused it.
+Command checks judge only classes in the `Intakt\` namespace. Controller verification judges those and every class with a parent class there, so a subclass of your controller outside `Intakt\` is checked like the controller. Neither refuses a vendor class set up in config. The replacement check below still refuses a route it serves, and such a route gets the replacement message only when no other rule already refused it.
+
+Routes that only another environment registers (`when@dev`) are not checked, since the gate boots `prod` alone. A factory that returns a subclass of your controller fails even when the routed method comes from the parent's `#[Route]`: register the subclass itself with `#[Route]`.
 
 A controller verification finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
