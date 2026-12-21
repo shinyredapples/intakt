@@ -242,7 +242,9 @@ A descendant that leaves the group with `setpgid()` but stays in the session is 
 
 `DeployProcessScan` reads each entry's group, session (field 6) and start time (field 22); the group's id is also the session's id.
 
-**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since then. The grace starts only when that `SIGTERM` went out: if the status read right before it fails, the next scan that finds the process tries `SIGTERM` again, so `SIGKILL` is never its first signal. The clock is read at that process, not at the round's start, so a slow scan or signal earlier in the round does not shorten its grace. A pid found with another start time is a new process with a grace of its own.
+**Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since then. The clock is read at that process, not at the round's start, so a slow scan or signal earlier in the round does not shorten its grace. A pid found with another start time is a new process with a grace of its own.
+
+The grace starts only when that `SIGTERM` went out. If the status read right before it fails, the next scan that finds the process tries `SIGTERM` again, so `SIGKILL` is never its first signal.
 
 `DeploySessionStop` sends these signals and remembers, for that cleanup only, each outsider and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
 

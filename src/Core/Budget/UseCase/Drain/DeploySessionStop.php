@@ -77,11 +77,7 @@ final class DeploySessionStop
         foreach ($scan->outsiders as $pid => $found) {
             $known = $this->outsiders[$pid][0] ?? null;
             if (null === $known || !$known->isTheSameProcessAs($found)) {
-                unset($this->outsiders[$pid]);
-                $now = $this->clock->now();
-                if ($this->scan->signalTheSame($pid, $found, self::SIGTERM)) {
-                    $this->outsiders[$pid] = [$found, $now];
-                }
+                $this->terminate($pid, $found);
 
                 continue;
             }
@@ -89,6 +85,16 @@ final class DeploySessionStop
             if ($this->clock->now() >= $this->afterTheGrace($this->outsiders[$pid][1])) {
                 $this->scan->signalTheSame($pid, $known, self::SIGKILL);
             }
+        }
+    }
+
+    private function terminate(int $pid, DeployProcessStatus $found): void
+    {
+        unset($this->outsiders[$pid]);
+        $now = $this->clock->now();
+
+        if ($this->scan->signalTheSame($pid, $found, self::SIGTERM)) {
+            $this->outsiders[$pid] = [$found, $now];
         }
     }
 
