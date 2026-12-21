@@ -44,11 +44,26 @@ final class BuildRemainderTest extends TestCase
         BuildRemainder::fromHandedBack($text);
     }
 
-    public function testATitleOnTwoLinesIsRefused(): void
+    #[TestWith(['\n'])]
+    #[TestWith(['\r'])]
+    #[TestWith(['\r\n'])]
+    #[TestWith(['\u000b'])]
+    #[TestWith(['\f'])]
+    #[TestWith(['\u0085'])]
+    #[TestWith([' '])]
+    #[TestWith([' '])]
+    public function testATitleOnTwoLinesIsRefusedWhateverBreaksTheLine(string $break): void
     {
         $this->expectExceptionObject(RemainderRefused::titleNotOneLine());
 
-        BuildRemainder::fromHandedBack('{"title":"a\nb","body":"c"}');
+        BuildRemainder::fromHandedBack('{"title":"a'.$break.'b","body":"c"}');
+    }
+
+    public function testATitleWithLettersBeyondAsciiAndABodyWithUnicodeLineBreaksAreAccepted(): void
+    {
+        $remainder = BuildRemainder::fromHandedBack('{"title":"Añadir … à la liste 一覧","body":"a b"}');
+
+        self::assertSame(['Añadir … à la liste 一覧', "a\u{2028}b"], [$remainder->title, $remainder->body]);
     }
 
     public function testAFieldAtItsLimitIsAcceptedAndOneByteOverItIsRefused(): void

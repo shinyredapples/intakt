@@ -40,7 +40,8 @@ final readonly class BuildRemainder
         $title = self::fieldOf($data, 'title', self::MAX_TITLE_BYTES);
         $body = self::fieldOf($data, 'body', self::MAX_BODY_BYTES);
 
-        return str_contains($title, "\n") || str_contains($title, "\r") ? throw RemainderRefused::titleNotOneLine() : new self($title, $body);
+        // \R in Unicode mode, because U+0085, U+2028 and U+2029 break a line as well as CR and LF do.
+        return 0 === preg_match('/\R/u', $title) ? new self($title, $body) : throw RemainderRefused::titleNotOneLine();
     }
 
     /**
