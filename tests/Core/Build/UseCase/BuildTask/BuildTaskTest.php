@@ -54,8 +54,8 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
-use Intakt\Core\Build\UseCase\BuildTask\FileBuildRemainder;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Build\UseCase\BuildTask\FileBuildRemainder;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
@@ -405,6 +405,8 @@ final class BuildTaskTest extends TestCase
 
     // Because CI runs as a user without a git identity, and git refuses a commit without one.
     private const array IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
+
+    private const string REMAINDER = '{"title":"Add the export","body":"Build the export screen. Done when it lists every row."}';
 
     private string $scanner = 'gitleaks';
 
@@ -853,8 +855,6 @@ final class BuildTaskTest extends TestCase
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
         self::assertSame([], array_filter($ledger->kinds(), static fn (LedgerEventKind $kind): bool => str_starts_with($kind->value, 'pull_request_text_')));
     }
-
-    private const string REMAINDER = '{"title":"Add the export","body":"Build the export screen. Done when it lists every row."}';
 
     public function testABuildThatLeftWorkOutFilesOneReadyIssueForItBeforeThePushAndOpensOnePullRequest(): void
     {
