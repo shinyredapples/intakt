@@ -32,7 +32,7 @@ use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use NoDiscard;
 use Psr\Log\LoggerInterface;
 
-// Ends the hold of a red head once the blocker that held it merged: its red runs tested a main without the fix, so it takes one merge of main instead of a rework, and the merged head brings the fix into every later run by construction (docs/design/05-architecture/08-merge.md#blockers).
+// Ends the hold of a red head once the blocker that held it merged, because its red runs tested a main without the fix (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class MergeMainAfterBlocker
 {
     public function __construct(
@@ -108,7 +108,7 @@ final readonly class MergeMainAfterBlocker
         return ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
     }
 
-    // The pull request opened by a build of this install and this very head pushed by one, because a commit someone else pushed onto Intakt's branch is no head Intakt's builder may take over.
+    // This very head too, because a commit someone else pushed onto Intakt's branch is no head its builder may take over.
     private function isPushedHere(ReviewLaneHead $red, BlockerMerge $merge): bool
     {
         if (null === $this->issues->issueOf($red->project, $merge->change)) {

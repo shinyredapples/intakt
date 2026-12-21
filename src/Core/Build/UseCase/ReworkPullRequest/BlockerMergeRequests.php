@@ -19,7 +19,7 @@ use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Override;
 
-// A hand-over is one blocker_merge_handed_over row of exactly one head under the pull request's rework subject, and an accepted rework that names its id in `release` spends it, as a released hold is spent, so two requests start one merge of main (docs/design/05-architecture/08-merge.md#blockers).
+// A hand-over is one blocker_merge_handed_over row of exactly one head under the pull request's rework subject, and an accepted rework that names its id in `release` spends it, so two requests start one merge of main.
 final readonly class BlockerMergeRequests implements BlockerMerges
 {
     public function __construct(
@@ -58,7 +58,7 @@ final readonly class BlockerMergeRequests implements BlockerMerges
         return $this->unspentOf($project, $change) instanceof RecordedEvent;
     }
 
-    // The newest merge of main for this head that no accepted rework spent yet, read under the decision lock, so only the one run it lets through merges main.
+    // Read under the decision lock, so only the one run it lets through merges main.
     public function unspentOf(string $project, OpenChange $change): ?RecordedEvent
     {
         $merge = array_last(array_values(array_filter(

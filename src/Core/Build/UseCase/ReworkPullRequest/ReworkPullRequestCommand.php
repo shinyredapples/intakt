@@ -96,7 +96,7 @@ final readonly class ReworkPullRequestCommand
         return Command::SUCCESS !== $status && $decision->blockerMerge instanceof CommitId ? $this->afterFailedBlockerMerge($io, $request, $decision) : $status;
     }
 
-    // Whatever stopped the run, its input too, because its accepted row spent the hand-over and no later run merges main for it again (docs/design/05-architecture/08-merge.md#blockers).
+    // Whatever stopped the run, its input too, because its accepted row spent the hand-over and no later run merges main for it again.
     private function afterFailedBlockerMerge(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): int
     {
         $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
