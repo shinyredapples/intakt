@@ -28,6 +28,12 @@ final readonly class DeployProcessStatus
         return new self((int) $fields[2], (int) $fields[3], isset($fields[5]) ? (int) $fields[5] : null, $fields[1], (int) $fields[4]);
     }
 
+    // The session is compared too, because a start time counts clock ticks, so a later process can share it, and a process can leave the session with setsid() and keep it. The group is not, because a process may still move between the session's groups.
+    public function isTheSameProcessAs(self $found): bool
+    {
+        return null !== $this->start && $found->start === $this->start && $found->session === $this->session;
+    }
+
     // State Z or X also shows a process whose main thread exited with pthread_exit while other threads still run, so only one with no thread left but that one runs nothing and holds no memory.
     public function isZombie(): bool
     {

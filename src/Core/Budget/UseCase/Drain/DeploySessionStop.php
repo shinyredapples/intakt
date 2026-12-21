@@ -22,9 +22,9 @@ final class DeploySessionStop
     // A process that handles SIGTERM needs time to act on it before SIGKILL, which cannot be handled, ends it.
     private const int SECONDS_BEFORE_SIGKILL = 1;
 
-    // Start time and the clock's time of its SIGTERM by pid, because the grace of each process outside the group runs from when it was first found and signaled.
+    // Status and the clock's time of its SIGTERM by pid, because the grace of each process outside the group runs from when it was first found and signaled.
     /**
-     * @var array<int, array{int, DateTimeImmutable}>
+     * @var array<int, array{DeployProcessStatus, DateTimeImmutable}>
      */
     private array $outsiders = [];
 
@@ -73,19 +73,20 @@ final class DeploySessionStop
         return $confirming->showsNothing();
     }
 
-    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time gets a grace of its own, because it is a new process. The clock is read at each process, because a slow scan or signal earlier in the round would otherwise shorten its grace.
+    // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The clock is read at each process, because a slow scan or signal earlier in the round would otherwise shorten its grace.
     private function stopTheOutsiders(DeploySessionScan $scan): void
     {
-        foreach ($scan->outsiders as $pid => $start) {
-            if ($start !== ($this->outsiders[$pid][0] ?? null)) {
-                $this->outsiders[$pid] = [$start, $this->clock->now()];
-                $this->scan->signalTheSame($pid, $this->group, $start, self::SIGTERM);
+        foreach ($scan->outsiders as $pid => $found) {
+            $known = $this->outsiders[$pid][0] ?? null;
+            if (null === $known || !$known->isTheSameProcessAs($found)) {
+                $this->outsiders[$pid] = [$found, $this->clock->now()];
+                $this->scan->signalTheSame($pid, $found, self::SIGTERM);
 
                 continue;
             }
 
             if ($this->clock->now() >= $this->afterTheGrace($this->outsiders[$pid][1])) {
-                $this->scan->signalTheSame($pid, $this->group, $start, self::SIGKILL);
+                $this->scan->signalTheSame($pid, $known, self::SIGKILL);
             }
         }
     }

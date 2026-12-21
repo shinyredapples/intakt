@@ -94,6 +94,37 @@ final class DeployProcessStatusTest extends TestCase
         self::assertNull(DeployProcessStatus::ofStatLine("4242 (php) Z 1 77 77 0 -1 0 0 0 0 0 0 0 0 0 20 0 two 0\n"));
     }
 
+    public function testAProcessInTheSameSessionWithTheSameStartTimeIsTheSameProcessAlsoInAnotherGroup(): void
+    {
+        $found = DeployProcessStatus::ofStatLine("4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n");
+        $now = DeployProcessStatus::ofStatLine("4242 (php) S 1 79 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n");
+        self::assertInstanceOf(DeployProcessStatus::class, $found);
+        self::assertInstanceOf(DeployProcessStatus::class, $now);
+
+        self::assertTrue($now->isTheSameProcessAs($found));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function otherProcesses(): iterable
+    {
+        yield 'the same start time in another session' => ["4242 (php) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n"];
+        yield 'another start time in the same session' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4712 0\n"];
+        yield 'no start time in the same session' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1\n"];
+    }
+
+    #[DataProvider('otherProcesses')]
+    public function testAProcessWithAnotherSessionOrStartTimeIsAnotherProcess(string $line): void
+    {
+        $found = DeployProcessStatus::ofStatLine($this->statLine('php', 'S', 1));
+        $now = DeployProcessStatus::ofStatLine($line);
+        self::assertInstanceOf(DeployProcessStatus::class, $found);
+        self::assertInstanceOf(DeployProcessStatus::class, $now);
+
+        self::assertFalse($now->isTheSameProcessAs($found));
+    }
+
     private function statLine(string $command, string $state, int $threads): string
     {
         return sprintf("4242 (%s) %s 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 4711 0\n", $command, $state, $threads);

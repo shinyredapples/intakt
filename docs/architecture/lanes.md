@@ -246,7 +246,9 @@ A descendant that leaves the group with `setpgid()` but stays in the session is 
 
 `DeploySessionStop` sends these signals and remembers, for that cleanup only, each outsider and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
 
-Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::signalTheSame()` reads its status again and signals it only if it is live, still in the deploy's session and with the start time the scan recorded, so a pid another process took since the scan gets no signal. The session is checked too, because a start time counts clock ticks (a later process can share it) and a process that calls `setsid()` keeps it. An accepted limit remains: the window between that read and `kill(2)`, because PHP has no pidfd to signal a process by identity.
+Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::signalTheSame()` reads its status again and signals it only if it is live, still in the deploy's session and with the start time the scan recorded, so a pid another process took since the scan gets no signal.
+
+`DeployProcessStatus::isTheSameProcessAs()` compares the session too, because a start time counts clock ticks (a later process can share it) and a process that calls `setsid()` keeps it. An accepted limit remains: the window between that read and `kill(2)`, because PHP has no pidfd to signal a process by identity.
 
 The result is conservative:
 
