@@ -23,11 +23,11 @@ interface LandingQueue
      */
     public function release(string $project, ChangeId $change, LandingRelease $why): bool;
 
-    // One decision under the slot lock, so a merge the landing turn records meanwhile is never both reviewed and kept. The exact commit the change's current turn recorded as its clean merge of main keeps the approved head's verdicts, approval and place, so $review does not run and nothing is released. Any other commit, even one with the same parents, runs $review, and then another commit of the change gives its place up; the same commit still has its approval. True when a place was given up.
+    // One decision under the slot lock, so a merge the landing turn records meanwhile is never both reviewed and kept. The exact commit the change's current turn recorded as its clean merge of main keeps the approved head's verdicts, approval and place, so $review does not run and nothing is released. Any other commit, even one with the same parents, runs $review, and then another commit of the change gives its place up; the same commit still has its approval. True when a place was given up. A failing $review fails the call too, so nothing is released for a push the review lane did not take.
     /**
      * @param Closure(): void $review
      *
-     * @throws LandingNotChanged also when $review fails, so nothing is released for a push the review lane did not take
+     * @throws LandingNotChanged
      */
     public function receivePush(PushedCommit $pushed, Closure $review): bool;
 

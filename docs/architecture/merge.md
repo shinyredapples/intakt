@@ -12,7 +12,8 @@ The oldest ready head takes the next turn. The holder gives way after landing, f
 
 Migration `Version20261219200000` maps two tables.
 
-- `landing_slot` (`Domain\LandingSlot`) has one row per project, opened on first use. A free row has no `change_id`, `head`, `taken_at`, `job_started_at` or `merged`. Its `turn` increases on every take. `merged` (migration `Version20261221110000`) holds the clean merge of main a turn prepared, and `merged_turn` the turn that prepared it; every take and release clears `merged`.
+- `landing_slot` (`Domain\LandingSlot`) has one row per project, opened on first use. A free row has no `change_id`, `head`, `taken_at`, `job_started_at` or `merged`. Its `turn` increases on every take.
+  `merged` (migration `Version20261221110000`) holds the clean merge of main a turn prepared, and `merged_turn` the turn that prepared it; every take and release clears `merged`.
   `LandingSlot::mergeOfThisTurn()` reads `merged` only while `merged_turn` equals `turn`, so a merge an older release left behind after a rollback (it takes and frees without clearing `merged`) never counts for a later turn.
 - `landing_head` (`Domain\ReadyHead`) keeps one row per project and change, including the holder. Waiters sort by `ready_at` in UTC, then by change ID within a second.
 

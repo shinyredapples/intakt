@@ -51,7 +51,9 @@ final class LandingSlotMergedMigrationTest extends TestCase
         $connection->executeStatement("UPDATE landing_slot SET change_id = NULL, head = NULL WHERE project = 'alpha' AND change_id = 7");
         $connection->executeStatement("UPDATE landing_slot SET change_id = 7, head = 'abc123', turn = turn + 1 WHERE project = 'alpha' AND change_id IS NULL");
 
-        [$turn, $merged, $mergedTurn] = $connection->fetchNumeric('SELECT turn, merged, merged_turn FROM landing_slot') ?: [null, null, null];
+        $row = $connection->fetchNumeric('SELECT turn, merged, merged_turn FROM landing_slot');
+        self::assertIsArray($row);
+        [$turn, $merged, $mergedTurn] = $row;
         self::assertIsInt($turn);
         self::assertIsString($merged);
         self::assertIsInt($mergedTurn);
