@@ -16,10 +16,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
-use PDO;
-use PDOException;
-use SQLite3;
-use SQLite3Exception;
+use Intakt\Core\Platform\Contract\RefusedCommit;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -196,7 +193,7 @@ final readonly class BuildSlots
         try {
             $this->connection->commit();
         } catch (Exception $refused) {
-            $this->rollBackWhatTheRefusedCommitLeftOpen($outer);
+            RefusedCommit::rollBackWhatItLeftOpen($this->connection, $outer);
 
             throw $refused;
         }
@@ -247,25 +244,4 @@ final readonly class BuildSlots
         }
     }
 
-    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the slot and the write lock for every later call on the connection. A failing rollback is not reported, so the caller gets the refused commit it retries on.
-    private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
-    {
-        if (0 !== $outer) {
-            return;
-        }
-
-        $native = $this->connection->getNativeConnection();
-        try {
-            if ($native instanceof PDO && $native->inTransaction()) {
-                $native->rollBack();
-            }
-
-            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after a refused commit only.
-            if ($native instanceof SQLite3) {
-                $native->exec('ROLLBACK');
-            }
-        } catch (PDOException|SQLite3Exception) {
-            return;
-        }
-    }
 }

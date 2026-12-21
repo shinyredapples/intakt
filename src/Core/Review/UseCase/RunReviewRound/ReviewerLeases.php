@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Platform\Contract\RefusedCommit;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;

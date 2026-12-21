@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\NoActiveTransaction;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
@@ -66,7 +67,9 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
         self::assertSame(0, $this->connection()->getTransactionNestingLevel());
         self::assertFalse($this->native()->inTransaction());
         self::assertSame(1, $this->reader->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewer->id()->toBinary()]));
-        self::assertNotSame(ReviewerState::Running, $this->fixture->reviewer($reviewer->id()->toRfc4122())->state());
+        self::assertSame('the vendor failed', $this->fixture->reviewer($reviewer->id()->toRfc4122())->failure());
+        self::assertSame(1, $this->reader->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::ReviewerFailed->value]) + 0);
+        self::assertSame('the vendor failed', $this->reader->fetchOne('SELECT failure FROM round_reviewer WHERE id = ?', [$reviewer->id()->toBinary()]));
     }
 
     public function testANestedLeaseFailureLeavesTheCallersTransactionAndWorkIntact(): void
