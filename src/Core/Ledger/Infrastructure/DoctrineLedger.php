@@ -7,6 +7,7 @@ namespace Intakt\Core\Ledger\Infrastructure;
 use Closure;
 use DateTimeZone;
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\Exception\NotSupported;
@@ -65,7 +66,9 @@ final readonly class DoctrineLedger implements Ledger
             $this->registry->resetManager();
 
             // The failure may not be this event's, because the flush may also have written another holder's pending change.
-            return AppendResult::failed('the event was not stored: '.$failure::class);
+            $reason = 'the event was not stored: '.$failure::class;
+
+            return $failure instanceof RetryableException ? AppendResult::lockedOut($reason) : AppendResult::failed($reason);
         }
 
         return AppendResult::appended($record->id());

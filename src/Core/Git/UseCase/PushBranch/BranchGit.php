@@ -187,13 +187,27 @@ final readonly class BranchGit
      */
     public function mergeTree(string $repository, string $main, string $head): ?array
     {
+        $merged = $this->mergedTree($repository, $main, $head);
+
+        return is_string($merged) ? null : $merged;
+    }
+
+    // Both, because a landing writes its merge from the tree and reports the paths of a conflict; the first commit is the merge's "ours" side.
+    /**
+     * @return string|list<string>
+     *
+     * @throws BranchNotPushed
+     */
+    public function mergedTree(string $repository, string $first, string $second): string|array
+    {
         // Ended by NUL (-z), because git otherwise prints a path that holds a byte outside ASCII, a quote or a line break as a quoted string, and the builder needs the file's name.
-        $arguments = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', $main, $head];
+        $arguments = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', $first, $second];
         $process = $this->finished($this->process($repository, $arguments, []), $arguments);
+        $fields = explode("\0", $process->getOutput());
 
         return match ($process->getExitCode()) {
-            0 => null,
-            1 => array_values(array_filter(array_slice(explode("\0", $process->getOutput()), 1), static fn (string $path): bool => '' !== $path)),
+            0 => trim($fields[0]),
+            1 => array_values(array_filter(array_slice($fields, 1), static fn (string $path): bool => '' !== $path)),
             default => throw BranchNotPushed::because('git merge-tree could not test the merge with main'),
         };
     }

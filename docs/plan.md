@@ -115,7 +115,7 @@ Status: approved by the owner on 2026-10-27. The tasks are issues #5 to #35, #60
 - **Symfony:** the Workflow component is the state machine of the round and of each reviewer, with its Graphviz diagram in `docs/architecture/`. A Semaphore per vendor account caps its parallel calls. Retries and failures:
   - a rate-limited reviewer message is retried after the provider's reset: the exception implements `RecoverableExceptionInterface` and `getRetryDelay()` returns `getRetryAfter()`;
   - a demo reviewer is not retried: it fails as busy when every provider is limited, else it is blocked (#4438);
-  - a message that reaches the failure transport blocks its reviewer, except when it names no reviewer id (a body written by an older release) or `ReviewerLeases::recordBlocked()` throws: then `BlockReviewerOfFailedMessage` only logs, the message stays in the failure transport, and this path neither blocks the reviewer nor completes the round.
+  - a message that reaches the failure transport blocks its reviewer, except when it names no reviewer id (a body written by an older release) or `ReviewerLeases::recordBlocked()` throws: then `BlockReviewerOfFailedMessage` only logs, the message stays in the failure transport, and this path neither blocks the reviewer nor completes the round. A message carrying a verdict to store again (#5372) blocks it only while the attempt that answered still runs.
 - **Waits for:** T8. **Size:** L. **Labels:** `class:core`, `priority:high`, `plan:required`.
 
 ### T10 Persistent finding ids across rounds
