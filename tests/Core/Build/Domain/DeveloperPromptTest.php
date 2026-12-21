@@ -218,8 +218,19 @@ final class DeveloperPromptTest extends TestCase
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
             $prompt = $this->promptFor($brief);
 
-            self::assertStringContainsString('Aim for a change of at most 120000 characters of diff against the base branch, measured as the review measures its size.', $prompt);
-            self::assertStringContainsString('The review size limit (200000 characters unless the project sets another) stays the hard ceiling; the target is advice below it, and a lower project limit still applies.', $prompt);
+            self::assertStringContainsString('Keep the change at or below 120000 characters of diff against the base branch, measured as the review measures its size.', $prompt);
+            self::assertStringContainsString('The review size limit (200000 characters unless the project sets another) stays the hard ceiling above it, and a lower project limit still applies.', $prompt);
+        }
+    }
+
+    public function testAFirstBuildAndAReworkAreToldThatAHeadAboveTheTargetIsNotPushedAndToStopAtIt(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+
+            self::assertStringContainsString('Intakt measures the head you hand back the same way, against main, with the commits of earlier builds of this branch included, and pushes nothing above the target.', $prompt);
+            self::assertStringContainsString('When your change grows past the target anyway, stop adding to it and finish the part you have within the target.', $prompt);
+            self::assertStringNotContainsString('the target is advice', $prompt);
         }
     }
 

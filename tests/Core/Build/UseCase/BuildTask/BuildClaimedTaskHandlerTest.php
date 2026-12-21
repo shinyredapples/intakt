@@ -45,6 +45,7 @@ use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
+use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\IssueRevisionChanged;
 use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
@@ -156,6 +157,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[UsesClass(EarlierBuildJobs::class)]
 #[UsesClass(BuildStepNotRecorded::class)]
 #[UsesClass(HandBackCheck::class)]
+#[UsesClass(BuildChangeSize::class)]
 #[UsesClass(HandBackFile::class)]
 #[UsesClass(PrePushCheck::class)]
 #[UsesClass(PullRequestTextCheck::class)]
@@ -729,7 +731,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $issues->method('readOpen')->willReturnCallback(fn (): ListedIssue => 1 === ++$this->reads && $this->firstReadFails ? throw new RuntimeException('Transient local read failure') : Issues::task(7));
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps));
     }
 
     private function recordingCheckout(): BuildCheckout

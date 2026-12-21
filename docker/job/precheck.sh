@@ -5,6 +5,7 @@
 # Every line is fixed text, the reason the orchestrator would give (PrecheckScriptTest pins each to its case), and nothing read from the clone, because the output goes back to the model.
 # Advice only: the orchestrator's hand-back check reads the bundle itself and decides, so nothing reads this script's result.
 # With "size <target characters>" it measures the change instead (see review_size below), also before a commit or PR.md exists.
+# With "size <target characters> <commit>" it measures that commit in the repository git finds (GIT_DIR), with no checkout: the orchestrator's hand-back check runs it on the accepted head in the project's mirror, so the builder and the check count alike.
 set -u
 
 # The review size of everything the checkout holds against main, so the builder sees while it works whether its change stays within the size target.
@@ -12,6 +13,7 @@ set -u
 # The index is a copy, so staged additions survive (an ignored file added with -f too) and the checkout's own index and files stay as they are.
 review_size() {
     target="${1:-}"
+    head="${2:-}"
     case "$target" in
         '' | *[!0-9]* | 0*) echo 'review size: the target is not a positive whole number of characters, so nothing was measured'; exit 2 ;;
     esac
@@ -19,12 +21,24 @@ review_size() {
         echo 'review size: main'"'"'s commit is not set, so nothing was measured'
         exit 2
     fi
-    if ! top="$(git rev-parse --show-toplevel 2> /dev/null)" || ! cd "$top"; then
+    export GIT_NO_REPLACE_OBJECTS=1
+    if [ -n "$head" ]; then
+        # Only an object ID, because anything else could read as an option of git.
+        case "$head" in
+            *[!0-9a-f]*) echo 'review size: the commit is no object ID, so nothing was measured'; exit 2 ;;
+        esac
+        if ! git rev-parse --verify --quiet "$head^{commit}" > /dev/null 2>&1; then
+            echo 'review size: the commit is not in the repository, so nothing was measured'
+            exit 2
+        fi
+        tip="$head"
+    elif ! top="$(git rev-parse --show-toplevel 2> /dev/null)" || ! cd "$top"; then
         echo 'review size: run it inside the checkout, so nothing was measured'
         exit 2
+    else
+        tip=HEAD
     fi
-    export GIT_NO_REPLACE_OBJECTS=1
-    if ! fork="$(git merge-base "$INTAKT_BUILD_MAIN" HEAD 2> /dev/null)"; then
+    if ! fork="$(git merge-base "$INTAKT_BUILD_MAIN" "$tip" 2> /dev/null)"; then
         echo 'review size: the checkout shares no commit with main, so nothing was measured'
         exit 2
     fi
@@ -33,19 +47,26 @@ review_size() {
         exit 2
     fi
     trap 'rm -rf "$scratch"' EXIT
-    if ! real="$(git rev-parse --path-format=absolute --git-path index 2> /dev/null)"; then
-        echo 'review size: git could not read the change, so nothing was measured'
-        exit 2
-    fi
-    export GIT_INDEX_FILE="$scratch/index"
     # --text, because an attribute that marks a path binary would hide its lines; -M, because the review renders a moved file as a rename; the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
     # The object IDs keep the clone's default abbreviation, because the review reads them at the width of its own repository, so the count can differ by a few characters between clones.
-    flags='--cached --text --no-color --no-ext-diff --no-textconv -M --no-relative --src-prefix=a/ --dst-prefix=b/'
-    if ! { if [ -f "$real" ]; then cp "$real" "$scratch/index"; else git read-tree HEAD > /dev/null 2>&1; fi; } \
-        || ! git add --all -- . > /dev/null 2>&1 \
-        || ! git diff $flags "$fork" -- . ':(exclude)*.md' > "$scratch/code" 2> /dev/null \
-        || ! git diff $flags --word-diff=plain --word-diff-regex='[^[:space:]]+' "$fork" -- '*.md' > "$scratch/prose.raw" 2> /dev/null \
-        || ! git -c core.quotePath=false diff $flags --name-status "$fork" -- '*.md' > "$scratch/names" 2> /dev/null \
+    flags='--text --no-color --no-ext-diff --no-textconv -M --no-relative --src-prefix=a/ --dst-prefix=b/'
+    if [ -n "$head" ]; then
+        set -- "$fork" "$head"
+    elif ! real="$(git rev-parse --path-format=absolute --git-path index 2> /dev/null)"; then
+        echo 'review size: git could not read the change, so nothing was measured'
+        exit 2
+    else
+        export GIT_INDEX_FILE="$scratch/index"
+        if ! { if [ -f "$real" ]; then cp "$real" "$scratch/index"; else git read-tree HEAD > /dev/null 2>&1; fi; } \
+            || ! git add --all -- . > /dev/null 2>&1; then
+            echo 'review size: git could not read the change, so nothing was measured'
+            exit 2
+        fi
+        set -- --cached "$fork"
+    fi
+    if ! git diff $flags "$@" -- ':(exclude)*.md' > "$scratch/code" 2> /dev/null \
+        || ! git diff $flags --word-diff=plain --word-diff-regex='[^[:space:]]+' "$@" -- '*.md' > "$scratch/prose.raw" 2> /dev/null \
+        || ! git -c core.quotePath=false diff $flags --name-status "$@" -- '*.md' > "$scratch/names" 2> /dev/null \
         || ! trimmed_prose "$scratch/prose.raw" "$scratch/names" > "$scratch/prose" \
         || ! code="$(characters "$scratch/code")" \
         || ! prose="$(characters "$scratch/prose")"; then
@@ -99,7 +120,7 @@ characters() {
 }
 
 if [ "${1:-}" = size ]; then
-    review_size "${2:-}"
+    review_size "${2:-}" "${3:-}"
 fi
 
 branch="${INTAKT_BUILD_BRANCH:-}"
