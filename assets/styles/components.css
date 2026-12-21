@@ -882,6 +882,8 @@ details.ev > summary time { margin-left: auto; color: var(--muted); font-size: v
 .status-line .go { transform: rotate(-90deg); }
 /* The check times wrap below the summary on a narrow screen instead of being cut off by its ellipsis, because a slow check is what they warn of. */
 .status-line:has(.check-times) { flex-wrap: wrap; padding-block: var(--s8); }
+/* A real basis, because with a zero basis the line wraps only once the summary has shrunk to nothing beside the times. */
+.status-line:has(.check-times) .grow { flex: 1 1 14rem; }
 .status-line .check-times { flex: 1 1 20rem; display: flex; flex-wrap: wrap; gap: var(--s4) var(--s12); min-width: 0; font-size: var(--t13); }
 .status-line .check-times-label { color: var(--ink); }
 .status-line .check-time { overflow-wrap: anywhere; }

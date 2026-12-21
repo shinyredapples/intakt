@@ -15,7 +15,23 @@ use Symfony\Component\Process\Process;
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 $root = dirname(__DIR__, 2);
+$instanceUrl = getenv('INTAKT_INSTANCE_URL');
+$database = getenv('DATABASE_URL');
+
+// Checked before .env loads and before any migration, so running this file outside bin/instance never touches the developer's configured database.
+if (!is_string($instanceUrl) || '' === $instanceUrl) {
+    throw new RuntimeException('INTAKT_INSTANCE_URL is not set: run this through bin/instance.');
+}
+if (!is_string($database) || !str_starts_with($database, 'sqlite:///')) {
+    throw new RuntimeException('DATABASE_URL is not the scratch SQLite database of bin/instance.');
+}
+
 new Dotenv()->bootEnv($root.'/.env');
+$port = $_SERVER['DASHBOARD_PORT'] ?? null;
+
+if (!is_string($port) || '' === $port) {
+    throw new RuntimeException('DASHBOARD_PORT is not set.');
+}
 
 $migrated = new Process([PHP_BINARY, 'bin/console', 'doctrine:migrations:migrate', '--no-interaction', '--quiet'], $root);
 $migrated->mustRun();
@@ -23,11 +39,6 @@ $migrated->mustRun();
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $ledger = $kernel->getContainer()->get('test.service_container')->get(Ledger::class);
-$port = $_SERVER['DASHBOARD_PORT'] ?? null;
-
-if (!is_string($port)) {
-    throw new RuntimeException('DASHBOARD_PORT is not set.');
-}
 
 $measured = [
     [LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 11, 'completed_at' => '2026-12-21T08:00:00+00:00', 'seconds' => 1104]],
@@ -43,7 +54,7 @@ foreach ($measured as [$kind, $payload]) {
     echo 'recorded '.$kind->value.' '.json_encode($payload).PHP_EOL;
 }
 
-$response = HttpClient::create()->request('GET', getenv('INTAKT_INSTANCE_URL').'/', ['headers' => ['Host' => 'localhost:'.$port]]);
+$response = HttpClient::create()->request('GET', $instanceUrl.'/', ['headers' => ['Host' => 'localhost:'.$port]]);
 $line = new Crawler($response->getContent(false))->filter('#status-line');
 
 echo 'GET / '.$response->getStatusCode().PHP_EOL;
