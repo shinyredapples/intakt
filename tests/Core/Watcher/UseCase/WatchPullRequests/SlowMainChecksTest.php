@@ -47,7 +47,8 @@ final class SlowMainChecksTest extends TestCase
 
     private InMemoryLedger $ledger;
 
-    /** @var array<int, ?int> seconds of each run's check, by run id */
+    // The seconds of each run's check, by run id.
+    /** @var array<int, ?int> */
     private array $seconds = [];
 
     /** @var list<int> */

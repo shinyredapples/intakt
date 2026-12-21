@@ -125,11 +125,6 @@ final class GitHubMainCheckAlertsTest extends TestCase
         $this->tracker = new ScriptedIssueTracker();
     }
 
-    private static function markerOf(string $project): string
-    {
-        return '<!-- intakt:slow-main-check:'.hash('sha256', $project).' -->';
-    }
-
     private function alerts(): GitHubMainCheckAlerts
     {
         return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), ScriptedIssueTracker::APP_ID);
@@ -138,6 +133,11 @@ final class GitHubMainCheckAlertsTest extends TestCase
     private function alert(string $body): MainCheckAlert
     {
         return new MainCheckAlert(self::TITLE, $body);
+    }
+
+    private static function markerOf(string $project): string
+    {
+        return '<!-- intakt:slow-main-check:'.hash('sha256', $project).' -->';
     }
 
     /**

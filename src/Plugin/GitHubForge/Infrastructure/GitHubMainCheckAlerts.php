@@ -38,7 +38,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $fields = ['title' => $alert->title, 'body' => $alert->body."\n\n".$marker];
         $standing = $this->standingIssue($path, $marker);
 
-        return null === $standing ? $this->filed($path, $fields, $marker) : $this->updated($path.'/'.$standing, $standing, $fields, $marker);
+        return null === $standing ? $this->filed($path, $fields, $marker) : $this->updated($path.'/'.$standing, $standing, $fields);
     }
 
     // Hashed, because two projects may share a repository and a name could close the HTML comment.
@@ -138,11 +138,10 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
      */
-    private function updated(string $url, int $standing, array $fields, string $marker): int
+    private function updated(string $url, int $standing, array $fields): int
     {
         $issue = $this->calls->written('PATCH', $url, $fields);
-        $body = $issue['body'] ?? null;
 
-        return $this->numberOf($issue) === $standing && is_string($body) && str_contains($body, $marker) ? $standing : throw new ForgeWriteFailed(sprintf('GitHub did not keep the update of slow-check issue #%d.', $standing));
+        return $this->numberOf($issue) === $standing && ($issue['body'] ?? null) === $fields['body'] ? $standing : throw new ForgeWriteFailed(sprintf('GitHub did not keep the update of slow-check issue #%d.', $standing));
     }
 }

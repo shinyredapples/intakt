@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -226,7 +227,7 @@ final readonly class WatcherLedger
         $fields = $line instanceof RecordedEvent ? PayloadFields::of($line) : null;
         $seconds = $fields?->number('seconds');
         $completed = $fields?->text('completed_at');
-        $moment = null === $completed ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $completed);
+        $moment = null === $completed ? false : DateTimeImmutable::createFromFormat(DATE_ATOM, $completed, new DateTimeZone('UTC'));
 
         return null === $seconds || false === $moment ? null : new MainCheckDuration($moment, $seconds);
     }

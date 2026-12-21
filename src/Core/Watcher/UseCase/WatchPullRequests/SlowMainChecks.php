@@ -29,7 +29,7 @@ final readonly class SlowMainChecks
 
     // Only the newest slow attempt, because the issue tells how main runs now, and an older attempt published after it would replace its text.
     /**
-     * @param list<MainCiRun> $runs newest first
+     * @param list<MainCiRun> $runs
      */
     public function reportNewestOf(WatchedProject $project, array $runs): void
     {
