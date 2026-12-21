@@ -6,14 +6,20 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\DecideRound\QueueVerdictStepOfCompletedRound;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\RecoverReviewRound;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMessagesInQueue;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
@@ -29,8 +35,10 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
 // Over the real stored rounds with the container's clock pinned, so every deadline is a moment the test names; a crash is forced by withholding the next delivery, which is what a restart leaves behind.
 #[Group('persistence')]
@@ -38,6 +46,8 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewRound::class)]
 #[UsesClass(QueueVerdictStepOfCompletedRound::class)]
+#[UsesClass(FailedVerdictSteps::class)]
+#[UsesClass(ReviewerMessagesInQueue::class)]
 #[UsesClass(ConfiguredProjectModes::class)]
 #[UsesClass(FlagProjectAsReplayHandler::class)]
 #[UsesClass(FlagProjectAsReplay::class)]
@@ -51,6 +61,8 @@ final class RecoverReviewRoundTest extends KernelTestCase
     private RecordingRecoveryQueue $queue;
     private VerdictPerRole $vendor;
     private DateTimeImmutable $start;
+    private InMemoryTransport $waiting;
+    private InMemoryTransport $parked;
 
     public function testARestartAfterOneReviewerFinishedResumesOnlyTheMissingReviewerAndTheRoundIsJudged(): void
     {
@@ -163,6 +175,67 @@ final class RecoverReviewRoundTest extends KernelTestCase
         self::assertSame([$reviewers[0]->reviewerId, $reviewers[1]->reviewerId], $this->queuedReviewers());
     }
 
+    public function testReviewersWhoseMessagesStillWaitInTheQueueAreNotQueuedAgainAtAnyDeadline(): void
+    {
+        $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        foreach ($this->fixture->bus->messages as $message) {
+            $this->waiting->send(new Envelope($message));
+        }
+
+        foreach ([5, 20, 65, 125] as $minutes) {
+            $this->passAfterMinutes($minutes);
+        }
+
+        self::assertSame([], $this->queue->queued);
+    }
+
+    public function testOnlyTheReviewerWhoseMessageIsGoneIsQueuedAgainBesideOneStillWaiting(): void
+    {
+        $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $reviewers = $this->fixture->bus->messages;
+        $this->waiting->send(new Envelope($reviewers[0]));
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([$reviewers[1]->reviewerId], $this->queuedReviewers());
+    }
+
+    public function testAnInterruptedReviewerIsLeftToTheOutagePollAndOnlyItsQueuedPeerIsQueuedAgain(): void
+    {
+        $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $reviewers = $this->fixture->bus->messages;
+        $this->interrupt($reviewers[0]->reviewerId);
+        $this->restart();
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([$reviewers[1]->reviewerId], $this->queuedReviewers());
+    }
+
+    public function testACompleteRoundWhoseJudgingFailureIsRecordedIsNotJudgedAgain(): void
+    {
+        $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->deliverEveryReviewer();
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgingFailed, '{"round":"'.$roundId.'"}'))->succeeded());
+        $this->restart();
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([RoundState::Complete, []], [$this->fixture->round($roundId)->state(), $this->queuedJudgings()]);
+    }
+
+    public function testACompleteRoundWhoseJudgingIsParkedInTheFailureTransportIsNotJudgedAgain(): void
+    {
+        $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->deliverEveryReviewer();
+        $this->parked->send(new Envelope(new DecideRound($roundId)));
+        $this->restart();
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([RoundState::Complete, []], [$this->fixture->round($roundId)->state(), $this->queuedJudgings()]);
+    }
+
     public function testAReplacementHeadListedAfterTheRoundStartedKeepsTheOldRoundFromBeingRecovered(): void
     {
         $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
@@ -213,6 +286,8 @@ final class RecoverReviewRoundTest extends KernelTestCase
         $this->fixture->clock->modify(self::START);
         $this->queue = new RecordingRecoveryQueue();
         $this->vendor = new VerdictPerRole();
+        $this->waiting = new InMemoryTransport();
+        $this->parked = new InMemoryTransport();
     }
 
     // Fresh state over the same database, because a restarted worker holds no entity from before.
@@ -239,7 +314,28 @@ final class RecoverReviewRoundTest extends KernelTestCase
 
     private function recovery(MessageBusInterface $commands, string $mode = 'reviewer-for-loop'): RecoverReviewRound
     {
-        return new RecoverReviewRound(new ConfiguredProjectModes(['alpha' => $mode]), $this->fixture->transactions(), $this->fixture->noFailedJudgings(), new QueueVerdictStepOfCompletedRound($commands), $this->clock, $commands);
+        $doctrine = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+
+        return new RecoverReviewRound(
+            new ConfiguredProjectModes(['alpha' => $mode]),
+            $this->fixture->transactions(),
+            new FailedVerdictSteps($this->parked, $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
+            new QueueVerdictStepOfCompletedRound($commands),
+            new ReviewerMessagesInQueue($doctrine,'in-memory://', new PhpSerializer(), $this->waiting),
+            $this->clock,
+            $commands,
+        );
+    }
+
+    // The agent stores its session and the network goes while it runs, as in InterruptedReviewersTest, so the reviewer ends interrupted.
+    private function interrupt(string $reviewerId): void
+    {
+        $this->fixture->deliver(new ReviewWithReviewer($reviewerId), new EndsMidStep(function () use ($reviewerId): void {
+            $this->fixture->reviewer($reviewerId)->recordAgentSession('session-1', 'claude_code.default');
+            $this->fixture->entities->flush();
+            $this->fixture->connectivity->answer = Reachability::Offline;
+        }));
     }
 
     private function change(string $head): OpenChange

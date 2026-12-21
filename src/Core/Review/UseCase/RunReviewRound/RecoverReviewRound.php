@@ -27,6 +27,7 @@ final readonly class RecoverReviewRound implements ReviewRoundRecovery
         private ReviewRounds $rounds,
         private FailedVerdictSteps $failedJudgings,
         private QueueVerdictStepOfCompletedRound $judgings,
+        private ReviewerMessagesInQueue $queued,
         private ClockInterface $clock,
         private MessageBusInterface $commands,
     ) {
@@ -95,14 +96,16 @@ final readonly class RecoverReviewRound implements ReviewRoundRecovery
         }
     }
 
-    // Not an interrupted reviewer, whose resume the outage poll sends, and not a running one inside its hold, because a worker is reviewing it.
+    // Not an interrupted reviewer, whose resume the outage poll sends, not a running one inside its hold, because a worker is reviewing it, and not one whose message still waits in the queue, because a worker or the start gate will take it.
     private function isLost(RoundReviewer $reviewer): bool
     {
-        return match ($reviewer->state()) {
+        $unfinished = match ($reviewer->state()) {
             ReviewerState::Queued => true,
             ReviewerState::Running => $reviewer->holdHasEnded() || !$this->isHeld($reviewer),
             ReviewerState::Interrupted, ReviewerState::Verdict, ReviewerState::Failed, ReviewerState::Blocked => false,
         };
+
+        return $unfinished && !$this->queued->holdsOneFor($reviewer->id()->toRfc4122());
     }
 
     private function isHeld(RoundReviewer $reviewer): bool
