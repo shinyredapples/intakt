@@ -176,6 +176,34 @@ final class MergedActEntryPageTest extends WebTestCase
         self::assertSame([['P1', 'F1', 'The class VerdictStepDone does not exist.', 'Fix now']], $this->pageRows($page->filter('.finding-card')));
     }
 
+    public function testAReplayedRoundApprovesWhenItsOnlyFindingClaimsAFileTheHeadHoldsIsMissing(): void
+    {
+        $this->checkOutHead(null, ['config/services.yaml' => "services: ~\n"]);
+
+        $this->assertRefuted($this->claimingMissing('The file `config/services.yaml` does not exist.', 'config/services.yaml', SearchTargetKind::File), 'the head contains the file `config/services.yaml` that the finding says is missing');
+    }
+
+    public function testAReplayedRoundStillRequestsChangesWhenTheClaimedFileIsGenuinelyMissing(): void
+    {
+        $this->checkOutHead(null);
+
+        $this->assertStillCounts($this->claimingMissing('The file `config/services.yaml` does not exist.', 'config/services.yaml', SearchTargetKind::File), 'The file config/services.yaml does not exist.');
+    }
+
+    public function testAReplayedRoundApprovesWhenItsOnlyFindingClaimsATestTheHeadDeclaresIsMissing(): void
+    {
+        $this->checkOutHead(null, ['tests/ThingTest.php' => "<?php\n\nnamespace Shop\\Tests;\n\nfinal class ThingTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testGuards(): void\n    {\n    }\n}\n"]);
+
+        $this->assertRefuted($this->claimingMissing('The test `ThingTest::testGuards` is missing.', 'ThingTest::testGuards', SearchTargetKind::Test), 'the head declares the test `ThingTest::testGuards` that the finding says is missing');
+    }
+
+    public function testAReplayedRoundStillRequestsChangesWhenTheClaimedTestIsGenuinelyMissing(): void
+    {
+        $this->checkOutHead(null);
+
+        $this->assertStillCounts($this->claimingMissing('The test `ThingTest::testGuards` is missing.', 'ThingTest::testGuards', SearchTargetKind::Test), 'The test ThingTest::testGuards is missing.');
+    }
+
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
@@ -190,12 +218,19 @@ final class MergedActEntryPageTest extends WebTestCase
     }
 
     // The changed file always uses the class, because a head that only references the name must not count as declaring it.
-    private function checkOutHead(?string $declaration): void
+    /**
+     * @param array<string, string> $files
+     */
+    private function checkOutHead(?string $declaration, array $files = []): void
     {
         $this->checkout = new TemporaryRepository();
         $this->checkout->commitFile('src/Thing.php', "<?php\n\nnamespace Shop;\n\nfinal class Thing\n{\n    public function done(): VerdictStepDone\n    {\n        return new VerdictStepDone();\n    }\n}\n");
         if (null !== $declaration) {
             $this->checkout->commitFile('src/VerdictStepDone.php', $declaration);
+        }
+
+        foreach ($files as $path => $content) {
+            $this->checkout->commitFile($path, $content);
         }
 
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
@@ -204,6 +239,33 @@ final class MergedActEntryPageTest extends WebTestCase
     private function claimingVerdictStepDoneIsMissing(): Finding
     {
         return new Finding('A', Severity::P1, 'src/Thing.php', 7, null, 'The class `VerdictStepDone` does not exist.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'VerdictStepDone'));
+    }
+
+    private function claimingMissing(string $text, string $target, SearchTargetKind $kind): Finding
+    {
+        return new Finding('A', Severity::P1, 'src/Thing.php', 7, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget($kind, $target));
+    }
+
+    private function assertRefuted(Finding $finding, string $reason): void
+    {
+        $review = $this->reviewed([$finding]);
+        $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(Decision::Approve, $review->decision);
+        self::assertSame([['P1', 'F1', str_replace('`', '', $finding->text), "Refuted by the head's code"]], $this->pageRows($page->filter('[data-dropped]')));
+        self::assertSame('Dropped before the verdict step: '.$reason, $page->filter('[data-dropped] .fc-reason')->text());
+    }
+
+    private function assertStillCounts(Finding $finding, string $shownText): void
+    {
+        $review = $this->reviewed([$finding]);
+        $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(Decision::Changes, $review->decision);
+        self::assertCount(0, $page->filter('[data-dropped]'));
+        self::assertSame([['P1', 'F1', $shownText, 'Fix now']], $this->pageRows($page->filter('.finding-card')));
     }
 
     private function judgeDoneOf(ChangeReview $review): ?VerdictStepDone

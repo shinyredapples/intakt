@@ -11,7 +11,7 @@ Worth knowing:
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
-- A finding whose `search_target` has the kind `name` skips the quote check, because its quote is the name it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
+- A finding whose `search_target` is set (kind `name`, `file` or `test`) skips the quote check, because its quote is the target it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
 - `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code (a moved claim still `defer`, see [A repeated claim on a new head](#a-repeated-claim-on-a-new-head)), with no model call, and the round records `judge_done` with `path` set to `plain_code`.
@@ -47,7 +47,7 @@ flowchart TD
     verdicts --> complete{"Every reviewer in?"}
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
-    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, and the declaration check drops a claim that a name is missing when the head declares it, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
+    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, and the declaration check drops a claim that a name, file or test is missing when the head holds it, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
     verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are neither a gate gap nor an owner's proposal), follow-ups (the P3s marked defer, and a gate-gap P3 or an owner's proposal marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
@@ -110,9 +110,9 @@ Any other `changes` verdict counts as `changes` when one of its findings is on t
 
 A refutation sets a finding aside only for the reviewer whose finding it is: the reviewer's finding must carry the same text, the same search target (kind and value) and the same file as the reported finding, and the refuted finding's text and file must match too, because the file's namespace and imports decide which name the target resolves to. Another reviewer repeating the id with a different claim, or citing another file, still counts.
 
-`Verdict::mayCountAsApproval()` treats a `changes` verdict whose findings are each a P3 or a `name` search target as one that may become approval, so the guards that refuse an approval (such as the required read guard) refuse it before it is stored.
+`Verdict::mayCountAsApproval()` treats a `changes` verdict whose findings are each a P3 or a search target (`name`, `file` or `test`) as one that may become approval, so the guards that refuse an approval (such as the required read guard) refuse it before it is stored.
 
-It does so for every `name` finding, of any severity and also one the declaration check will keep, because the guards run before that check: such an unread `changes` is then shown as `unread-approval` rather than as `changes`, which still never approves.
+It does so for every finding with a search target, of any severity and also one the declaration check will keep, because the guards run before that check: such an unread `changes` is then shown as `unread-approval` rather than as `changes`, which still never approves.
 
 That rule decides only the vote. Deferred findings, and gate gaps or owner proposals marked `act`, become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
@@ -130,7 +130,7 @@ Another reviewer's finding of the same text that differs in any of those fields 
 
 Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M Code reviewers approve`) counts such a reviewer as approving.
 
-Because a `changes` verdict of only P3 and `name` search target findings can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
+Because a `changes` verdict of only P3 and search target findings can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
 
 A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. There are two exceptions, both only when the cut input is the diff alone.
 
@@ -265,7 +265,7 @@ For `claude_code` that means the CLI's stream reports the server `connected` in 
 
 ## The proof of an approval
 
-The check that lets an approval (or a changes verdict of only P3 and `name` search target findings) count also names its proof (#3402): `Contract\ApprovalProof`, `checkout-read` ("read the checkout") or `change-cited` ("cited the change").
+The check that lets an approval (or a changes verdict of only P3 and search target findings) count also names its proof (#3402): `Contract\ApprovalProof`, `checkout-read` ("read the checkout") or `change-cited` ("cited the change").
 
 - A `claude_code` job's confirmed read and a confirmed read through the review server in Intakt's own process (`claude_code`, `codex`) give `CheckoutRead`; a `codex` job's cited changed line gives `ChangeCited` (`JobVerdict::counted()`, `SymfonyAiVendor::readOrRefused()`).
 - A provider that reads the checkout through its own tools (an API-key reviewer) passes no check, so its verdict has no proof.
@@ -301,7 +301,7 @@ For a `claude_code` or `codex` reviewer whose diff the prompt cuts, it first wri
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 
-**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 and `name` search target findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
+**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 and search target findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
 
 `ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole; for a `codex` job it uses `ReviewJobAnswer::showsAWholeDiffRead()`, a completed `read_diff` call, logged before the answering message, whose result is exactly the file's text. That untracked diff file does not replace this check: a `claude_code` approval also needs a read of a regular file of the head, and a `codex` approval its cited line.
 
@@ -334,6 +334,30 @@ The check runs on the accepted head, and the push signs it into another commit, 
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
+
+## A scoped re-review
+
+A reviewer's later review of a change is shown only the delta from the head it last reviewed (#5319, [Reviews](../design/05-architecture/07-reviews.md)). `ReviewWithReviewerHandler` asks `ScopedReReviews::scopeOf()` for the diff of the reviewer's lane; the result is a `Domain/ReReviewScope` with the diff and, when it is a delta, a `Contract/ScopedReReview` (the reviewed head and the reviewer's earlier `Verdict`) that goes into `ReviewBrief::$since`.
+
+`ScopedReReviews` reads the change's stored rounds (`ReviewRounds::ofChange()`) and keeps the newest one before this round, with a recorded head, in which a reviewer of the same role name stored a verdict that is not one of Intakt's failure verdicts (`Verdict::isFailedReview()`). So a reviewer that missed a round, or failed in it, is scoped from its own last reviewed head, and a stored verdict only chooses what is shown: it is never a vote on the new head.
+
+`Infrastructure/DeltaSinceReview::of(checkout, reviewed, commits)` makes the delta in the round's checkout through `HardenedGit`, each call bounded to 60 seconds. It returns `null`, and the reviewer gets the whole diff, when:
+
+- the reviewed head is not an ancestor of the head under review (`merge-base --is-ancestor`), as after a rebase;
+- the round's base and head share no history (`merge-base <base> <head>`); otherwise that merge base is the part of the base the head holds, so what main gained without a merge into the branch stays out of the delta;
+- merging the reviewed head with that merge base conflicts (`merge-tree --write-tree --no-messages`); that merged tree is the delta's old side, so what a merge of main brought in drops out;
+- a changed path is generated, vendored or a lock file (`Domain/FullReviewPaths`);
+- any git call fails, a lost commit included, or the round's identity cannot be read.
+
+`ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
+
+A delta shorter than the whole diff stays scoped, even when it is close in size. The delta has no size limit of its own: `ReviewerPrompt` cuts whichever diff the reviewer is shown with the same `PromptCut`.
+
+`ReviewerPrompt`, through `ReReviewMessages`, then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
+
+After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line is not a line the delta adds (`Infrastructure/DiffAddedLines`) as a P3; a hunk's context lines count as untouched. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
+
+Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedReReviewTest.php` (`persistence` group, real git repositories), `tests/Core/Review/Infrastructure/DeltaSinceReviewTest.php`, `UntouchedAfterApprovalTest.php`, `ReviewerPromptReReviewTest.php`, `tests/Core/Review/Domain/ReReviewScopeTest.php` and `FullReviewPathsTest.php`.
 
 ## A caller in a later split part
 
@@ -490,7 +514,29 @@ A refuted finding is recorded as `DroppedFinding::refuted()`: no `nearest` lines
 
 The review page shows a refuted finding's card as "Refuted by the head's code" with its reason, without the **Quoted code** disclosure (`RoundFinding::isRefuted()`).
 
-Tests: `tests/Core/Review/UseCase/DecideRound/RefutedFindingTest.php` (a refuted class, its reviewer's approve vote, and an uncertain lookup, a quoted error, a text saying the name exists, a missing call and an undeclared name each staying for the verdict step), `tests/Core/Review/Domain/CountedVoteTest.php`, `tests/Core/Review/Contract/VerdictTest.php`, `RoundLedgerPayloadsTest` (the kind round trip and an older row) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round that approves on a declared class and one that still requests changes on a class the head only references).
+For a `file` or `test` target (#4805), `refutedByTargetOf()` reads the claim with `Domain\MissingFileOrTestClaim::of()`: only the bare statement that the exact target is absent counts, so any added cause, consequence, diagnostic, question or another target gives no claim. 
+
+`DecidedRounds::targetOf()` then asks `CheckedOutFile::existenceOf()` for a file (`Declared` for a regular file at exactly that path, `NotFound` when nothing is there, `Uncertain` for a folder, a link or a path under one, or a path outside the checkout).
+
+For a test it asks `DeclaredTests::find()` (`Declared` for one certain declaration of a class named `…Test`, `…Tests` or `…TestCase` whose `extends` names a parent ending in `TestCase`, such as PHPUnit's `TestCase` or `KernelTestCase`, or of a public, non-abstract method of such a class whose name starts with a lowercase `test`).
+
+An abstract test class counts for a class target; only its abstract methods do not. A reference, a comment, a helper, an interface or trait of that name or its method, or a name declared twice is no declaration.
+
+A class of a test name with no parent or another parent (a production `SpeedTest` with a `testConnection()` helper, or a test under a base class not named `…TestCase`) is `Uncertain`, so the finding stays (`TestCaseParents::lackedByAnyOf()`).
+
+A bare target starting with a lowercase `test` is read as a method, any other bare target as a class; a bare target shaped like both, or one with an empty part around `::`, is `Uncertain`. When the finding's words name the kind (`test class` or `test method`, kept as `MissingFileOrTestClaim::$testKind`), a target read as the other kind is `Uncertain`, and wording that names both gives no claim.
+
+A method counts only when a class of its own file declares it, and its class is declared as a class-like only once across the files that mention the class: a class of the same name in another file, or a trait of that name, leaves it `NotFound` or `Uncertain`.
+
+A short class name in the target (`CartTest::testSaves`) must name one class-like in any namespace, so a second `CartTest` elsewhere leaves it `Uncertain` even when only one declares the method; a qualified name (`B\CartTest::testSaves`) is matched whole.
+
+For a bare method target the files are found by the method's name, so the class found is searched again by its own name (`DeclaredNames::declarationsMentioning()`). Each file is read into its declarations before the next one is read (`DeclaredNames::readSourcesMentioning()`), so a common name does not keep the checkout's text in memory.
+
+A test target starting with `\` names a global class. Any private, protected or abstract method of that name in a file read leaves the test `Uncertain`, because a declaration carries no visibility. 
+
+Only `Declared` refutes, with a reason such as ``the head contains the file `config/services.yaml` that the finding says is missing`` or ``the head declares the test `ThingTest::testGuards` that the finding says is missing``, and the same `declared_name` kind, votes and card as a name. The head's code is only read, never run. A file or test that is genuinely missing reaches the verdict step, and skips the quote check too.
+
+Tests: `tests/Core/Review/UseCase/DecideRound/RefutedFindingTest.php` (a refuted class and its reviewer's approve vote; an uncertain lookup, a quoted error, a text saying the name exists, a missing call and an undeclared name each stay), `tests/Core/Review/Domain/CountedVoteTest.php`, `tests/Core/Review/Contract/VerdictTest.php`, `RoundLedgerPayloadsTest` (the kind round trip and an older row) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round that approves on a declared class and one that still requests changes on a class the head only references; the same pair for a file and a test), `MissingFileOrTestClaimTest` and `DeclaredTestsTest`.
 
 ## P1 keys
 
@@ -854,6 +900,28 @@ The round stays unjudged. `DecidedRounds` asks the model nothing for a round who
 
 The success path is unchanged: the `judge` transition queues `PublishVerdict` (`QueuePublicationOfDecidedRound`). `ChainStamp` was not used: it dispatches the next message once the handler has returned, outside the verdict step's transaction, so a worker stopping in between would lose the publication, while the `judge` transition queues it with the verdict step's record.
 
+**Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
+
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the hand-over recovery, so one failure stops none of the others).
+
+`RecoverVerdictPublication` acts only in `reviewer-for-loop` mode. It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and a round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
+
+Two passes at one deadline therefore queue one retry, and a crash leaves either both the entry and the next deadline or neither.
+
+`PublishVerdictHandler` drops a retry (a command with a retry number, `PublishVerdict::isRetry()`) under the change's publication lock when the round's publication is recorded or `ListedHeads::headOf()` no longer names the round's head, besides the `judgedAfter()` guard every publication has.
+
+The check runs once, on entry: the re-publication that follows a stale mark committed during the write skips it, because it would see the publication that write just recorded and leave the approval on the forge.
+
+`isRetry()` first asks `ReflectionProperty::isInitialized()` whether the number was set, so a `PublishVerdict` the release before queued (unserialized without its constructor, so without the property) counts as a first publication.
+
+Only a recorded publication counts: a refused write, or the `error` status of an unreviewable head, leaves a live round retried. A replay round is never retried, although its publication stays unrecorded too.
+
+Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.php` (a refused status after the comment, a restart after judgment, the 5, 15, 45, 60, 60 minute schedule on a pinned clock, a replacement head, a retry after another worker's record, a stale mark during a retried approval, a message from the release before, an accepted `error` status, the queue entry inside the claim's transaction and a refused one, two passes, an unjudged round, a replay, live mode).
+
+The same file builds the application's Doctrine transport (`doctrine://default`) and shows the queue entry and the claim stored together, and both rolled back by a failure after the entry was queued.
+
+Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`. Rounds stranded before judgment stay with #5193 part 2.
+
 On its next poll `review()` finds the failure through `Review/UseCase/DecideRound/FailedVerdictSteps`: the ledger event, or a parked verdict step in the failure transport. It ends at once as `blocked` with the reason `the judging failed` and an empty act list, so `intakt:review` exits with 11 instead of waiting for its upper wait (see [No outcome in time](#no-outcome-in-time) and the review command in [Forge contract](forge-contract.md)).
 
 The poll lists at most `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) parked messages with `all(500)`, which the Doctrine transport reads in no set order. They are read in a bound rather than filtered by class because `PhpSerializer` stores no message type a query could select on, so a parked verdict step past the bound leaves its round to the upper wait, which ends it as `no outcome in time`.
@@ -896,7 +964,7 @@ A project whose rounds are a recording played back is flagged as a replay (issue
 
 ## A round marked stale
 
-`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) only when the round was not stale yet, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
+`Review/Contract/MarkVerdictsStale(roundId, cause)`, handled on the command bus by `MarkVerdictsStaleHandler`, marks a round whose head was refused after the round started (a failed boot, or red or cancelled CI), or whose pull request text changed on the same head (`WithdrawalCause::TextRewritten`, [Forge contract](forge-contract.md#open-pull-request-listing)): it sets the round's `verdicts_stale` column (migration `Version20261113110000`), and `stale_cause` (`WithdrawalCause`, migration `Version20261215161000`) only when the round was not stale yet, under the round's row lock, because a reviewer's worker may store a verdict on the same row.
 
 So a round marked before that migration keeps the failed check its null cause reads as.
 
@@ -904,7 +972,9 @@ It then dispatches `PublishVerdict` again after every mark, also one already mad
 
 `ReviewRound::standingAt()` then answers `stale` on `head` whatever identity it is asked about, so `VerdictsOfRoundHandler` counts none of the round's verdicts.
 
-`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, or for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+`VerdictForTheLoop` checks the mark before any vote, after the replay mark, and publishes `Failure` on the round's head with no comment and the description `Intakt withdrew its review: this head failed a check after its round started (boot or CI).`, for `WithdrawalCause::CiCancelled` `Intakt withdrew its review: the CI run was cancelled and no newer run replaced it.`; a replay round keeps the replay `Error` ([A replay](#a-replay)).
+
+For `WithdrawalCause::TextRewritten` the description is `Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.`
 
 `PublishVerdictHandler` serializes the publications of one project and change through `ChangePublications`, a lock keyed by both (hashed from a JSON list, so no name can end where another begins) and held from the read of the round's state through the forge write; it is tried without waiting, and a busy change throws `PublicationBusy`, a `RecoverableMessageHandlingException` that Messenger always brings back, so a later publication reads the round only after the holder's write.
 
@@ -948,7 +1018,7 @@ The watcher's `RoundStarts` calls the same `ClosedPullRequestStop::readOpen()` b
 
 An `Open` read dispatches `StartReviewAtHead::afterAnOpenRead()` (`readOpen` true), and the handler then does not read again; a local branch leaves the read to the handler. A `PullRequestClosed` the handler still throws is caught like `StartRefused`.
 
-**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::pullAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is by `PullRequestAddress::stateIn()`; a hand-over also compares the head in that answer, #5294).
 
 The state is the last read before the first post, so a merge during the read of the comments still stops the verdict; a merge after the state read and before the posts is not caught.
 
@@ -956,7 +1026,7 @@ A state other than `Open` logs `The pull request {change} is {state}, so the ver
 
 Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line; a failed read fails before the head is fetched; a start read open by its caller is not read again), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing).
 
-`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
+`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
 `RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
 

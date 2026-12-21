@@ -56,6 +56,12 @@ Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forg
 
 Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison. The hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
 
+Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
+
+An answer whose head is missing or no full commit hash is no sign of a move: it fails the delivery as `ForgeWriteFailed`, with no write, for Messenger to retry.
+
+`PublishedAnswers::arePublished()` (implemented by `GitHubPublishedAnswers`, through the same `PostedComments` and `PublishedStatuses` reads the publication makes) answers whether the comment and the status are shown without writing, so the watcher's catch-up schedules nothing for a head that shows both ([Lanes](lanes.md#catching-up-a-missing-publication)).
+
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
 `PublishedStatuses` decodes keeping objects: a non-JSON answer, a missing `statuses` list, an object in its place, a row that is no object or more than 30 pages throw `ForgeReadFailed` before any write.
@@ -97,7 +103,9 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 `Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
 
-`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it; `stateAt(PullRequestAddress)` reads the same way without the check against the project's repository, for the read before a verdict.
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it.
+
+`pullAt(PullRequestAddress)` reads the same way without the check against the project's repository and returns the decoded pull request, for the read before a verdict, which checks it with `stateIn()` and takes the head from the same answer.
 
 ### The state of a pull request under review
 
@@ -253,7 +261,7 @@ For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null
 - **`checkOf(project, MainCiRun)`:** the job named exactly `check` of that one attempt (`GET .../actions/runs/<id>/attempts/<attempt>/jobs`, `GitHubCiJobs::jobsOfAttempt()`), as `MainCheckDuration`: its `completed_at` and the whole seconds from `started_at` to `completed_at`. A job that timed out or failed is measured too. It is null when the attempt has no `check` job or the job was skipped (main reuses a pull request's pass), never a zero.
 - **Its failures:** an answer that is not a list of runs or jobs, a run without a positive `id` or `run_attempt`, a job of another run or attempt, a job without a nonempty text `name`, a jobs listing GitHub pages, more than one `check` job, an unfinished `check` job, an unreadable moment and an end before the start are `ForgeReadFailed`.
 
-The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), after the connectivity check and before it looks at the heads, also with no open pull request; an offline tick reads nothing.
+The caller is the watcher's tick (`Watcher/UseCase/WatchPullRequests/MainChecks`), after the connectivity check and before it looks at the heads, also with no open pull request; an offline tick reads nothing. Right after it, the tick calls `Build\Contract\ReworkHolds::releaseWhereMainMoved(<project>)`, which reads main only while a rework hold of the project stands ([Holds](build-rework.md#holds)).
 
 Under a per-project lock tried without waiting, it asks the ledger about each listed attempt just before reading it, reads the jobs of an attempt without a `main_check_measured` line and appends one (see [Ledger](ledger.md)), also for an attempt without a duration, so that attempt is not read again, and an attempt the listing names twice is recorded once.
 
@@ -351,6 +359,10 @@ A failed read of the title and description fails the start like any other forge 
 `RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title, description and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
 
 A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
+
+An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
+
+When `IdentityField::TaskRevision` is among the changed fields, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
 
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
 

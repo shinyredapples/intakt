@@ -226,7 +226,9 @@ It also kills a forked process that places an owner's drain after the drain land
 
 ### A deploy runs its command in a process group of its own
 
-Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970), and the scan that cleans up what a deploy left behind is part 2 of #5184.
+Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started, and `not_cleaned_up` when the group could not be shown to be gone), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
+
+Part 2 of #5184 adds the scan for marked processes beyond the group.
 
 **Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
 
@@ -234,7 +236,37 @@ Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployPr
 
 **The known limit.** A descendant that leaves the process group (by starting a session of its own, or by `setpgid()` while staying in the same session) and also clears its environment leaves the group and drops the marker, so the drain cannot find it. Nothing in Intakt can close this: a deploy command must not detach a process that way. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
 
-`DeployProcessesOnTheInstallTest` (also a leader ended by a signal) runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`. It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the child is still in the recorded group), a program named `--version`, a command that cannot be started and one that exits with 3.
+**Group cleanup** (issue #5335, part B of #5232). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms for members of the group, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded. The result is conservative:
+
+- A group with no member, or with only zombies (state `Z` or `X`: the process runs nothing and only its parent has not reaped it) that the deploy's user may signal, counts as gone. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
+- A member that is alive keeps the scan going. So does a member whose status line cannot be read or parsed while its `/proc` entry still exists, because its liveness is unknown. A listed entry with no folder left is gone only if a signal-zero `kill()` to its pid finds no such process (`ESRCH`), since a folder whose metadata cannot be read looks the same.
+- A process table that cannot be listed shows nothing to be gone, so the scan keeps going too.
+- If the scan has not shown the group to be gone at the deadline, the end is `not_cleaned_up`, whatever the leader's end was.
+- A null group, or one of 1 or less, is never signaled.
+
+The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Gone is therefore trusted only from a scan that starts after a `SIGKILL` to the whole group, sent at once when an earlier scan finds no live member. Linux delivers a group signal also to a child forked while it is sent, and a killed member forks no more.
+
+The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted.
+
+`kill()` succeeds when it reaches any member, so a member of another user can survive it, fork after the listing and exit before its read. A zombie therefore counts as gone only if a signal-zero `kill()` to it succeeds or finds no such process; one the user may not signal keeps the scan going.
+
+No round starts at or after the deadline, and a round that ends after it is not trusted. Each pause is 50 ms, or the time left if that is shorter.
+
+A limit: a member of another user that forks, exits and is reaped by its parent within a single scan leaves no entry to check, so its child escapes.
+
+The documented limit: the scan covers only the tracked group, and a marked descendant outside it is part 2 of #5184. The scan sees only the entries the process table lists. A `/proc` mounted with `hidepid` leaves out other users' processes, and a listing without them looks like a group that is gone, so a member of another user is not seen. This differs from a listed entry whose status cannot be read, which keeps the scan going.
+
+`DeployProcessesOnTheInstallTest` runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`.
+
+It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the cleanup stops the child, also after a failed or signaled leader) and a group whose only member is a zombie held unreaped by a parent outside the group (`succeeded`), and a child that records `SIGTERM`, keeps running and is killed before the result.
+
+It also covers a live, an unreadable and a zombie-plus-live member in a fake process table, and a table that cannot be listed (`not_cleaned_up` once a mock clock passes the deadline), a program named `--version`, a command that cannot be started and one that exits with 3.
+
+A live child missing from an empty fake table stands for a member the listing missed: the result is `succeeded`, and the test then sees the child gone within 5 seconds. A listed entry without a folder whose signal-zero `kill()` is refused ends `not_cleaned_up`.
+
+An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings that alternate between empty and a live member end `not_cleaned_up` at the deadline with no two `SIGKILL`s at one clock time.
+
+A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
 
 ### A long drain is an owner notice
 
@@ -460,9 +492,9 @@ After the standing is confirmed, the last check that can roll the claim back, th
 
 A refused append holds the task (`Claim::Held`, logged as a warning), and a later fill starts it once the ledger takes the record. After the commit the fill logs at `info` "Task {task} of project {project} starts in build slot {slot} on expiring room, ..."; a claim rolled back logs nothing.
 
-A claim whose write fails after the append (the task transition's flush, the slot mark, a duplicate key or the commit) is rolled back, and the fill forgets the lift's record before it passes the failure on or, for a duplicate key, loses the claim.
+A claim whose write fails after the append (the task transition's flush, the slot mark, a duplicate key or the commit) is rolled back, and the fill forgets what the claim flushed before it passes the failure on or, for a duplicate key, loses the claim.
 
-`RolledBackClaim` clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does. Otherwise the lift's record would stay in Doctrine's identity map and collide with the next ledger record, to which SQLite gives the same position.
+`RolledBackClaim` clears an open entity manager and resets a closed one through the manager registry, as `DoctrineLedger` does after a failed flush. Otherwise Doctrine's identity map would still hold the rolled-back task transition as stored. The lift's ledger record is already gone from it, because `DoctrineLedger` releases every record it stores or reads ([Ledger](ledger.md)).
 
 `LedgerOpenPullRequestCounts::of()` (behind `Contract\OpenPullRequestCounts`) returns `Contract\OpenPullRequests`: the limit configured now with the newest recorded count, so the project page shows "N of M open pull requests" (": new tasks wait" when held, then ", expiring room let a new task start past the limit" while the notice above holds) without a forge read, "not counted yet" before a fill counted, and "no limit" at 0.
 
@@ -528,7 +560,13 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands every seen head that differs from its `queued_head` to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
-`UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown.
+Before commit, `ChangedHeads` calls `ReviewLaneQueue::releaseClosed()` for closed and replaced heads. A failure rolls back the listing and skips push queuing until the next successful tick.
+
+`UseCase\QueuePushedHead\QueuePushedHead` queues the push for now (`ClockInterface`), then calls `LandingQueue::releaseOnPush(project, change, head)`. A repeated commit keeps its place. A replaced one loses it (`no_longer_ready`). The oldest ready head takes a freed slot (#5313, see [Merge](merge.md)).
+
+On `Doctrine\DBAL\Exception` (including a rethrown unique violation) or `Merge\Contract\LandingNotChanged` the queue logs the project, change and head as an error and rethrows. `ChangedHeads` retries that push next tick and continues with later heads.
+
+**Handing a head to landing.** `UseCase\HandToLanding\HandToLandingCommand` (`intakt:lanes:land <project> <change> <head>`) calls `LandingQueue::handReadyHead()` after manual checks. It exits 1 for an unknown project, empty change or a head other than a full lowercase hash. Automatic checks follow in #344. Lane waits still exclude `ForLanding`. See `tests/Core/Lanes/UseCase/HandToLanding/HandToLandingCommandTest.php` (#5313).
 
 Built in issue #4854 (part 1 of #4752). `ReviewLaneQueue::requeueUnlessSuperseded(project, change, head)` is the re-queue for a head the watcher read green, a stale round's head included.
 
@@ -757,13 +795,13 @@ It is routed to the `async` transport (`config/packages/messenger.yaml`), so it 
 
 `Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverHandler` publishes only where a verdict would be published (`PublishedReviews::arePublishedFor()`: a `reviewer-for-loop` project or a pull request handed to Intakt). It holds the change's publication lock (`ChangePublications::whileHeld()`, refused for Messenger to retry while busy).
 
-**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::limitToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
+**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::claimToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
 
 A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
 
 A row from before #5292 has no `limit`: it publishes the limit an operator confirmed for its ledger event id in the container parameter `intakt.review.verified_cycle_limits` (`ReviewServices::VERIFIED_CYCLE_LIMITS`, empty by default). Without one, or with a confirmed value that is not an integer of at least 1 (a quoted `'4'` included), it writes nothing and logs a warning naming the event id and hand-over time to confirm.
 
-A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, and the warning says so: a limit confirmed afterwards is used only by a later delivery for the head, and none is sent by itself. Finding such a skipped hand-over again on a later pass is issue #5294.
+A recorded limit below 1 writes nothing too, with its own warning, since a recorded limit is never replaced by a confirmed one. The skipped message is handled, not retried, and the warning says so: a limit confirmed afterwards is published by the next pass over the open change ([below](#catching-up-a-missing-publication)).
 
 It publishes through `ForgeWrites::publishVerdict()`: the `intakt/review` status `error` with the description `Review cycles used up (4 of 4); handed over to the Maintainer` (the claim's limit in both places), and one comment, `**Review by Intakt** (head <first 12 hex of the head>) ` followed by the same text, after which the forge appends only its marker.
 
@@ -777,7 +815,25 @@ So a retry at 5 finds that comment and writes nothing, or only the missing statu
 
 Since #5291 the verdict does not repeat its status (`withoutRepeatingItsStatus()`): the forge reads the head's statuses first and posts the status only when no `intakt/review` status with the same state and description stands there ([Forge contract](forge-contract.md#forge-writes)). A redelivery that finds both writes nothing; one cut off after the comment writes only the status; one that overlaps a running delivery is refused by the publication lock for Messenger to retry. An unreadable status list fails the delivery (`ForgeReadFailed`) with no write.
 
-A change that names no pull request (`ChangeNotFound`) is logged and dropped. No round is stored or recorded as published. A head handed over after a missed CI start publishes nothing, as before. Recovery of heads handed over before this was built is part 2 of #5230.
+A change that names no pull request (`ChangeNotFound`) is logged and dropped. No round is stored or recorded as published. A head handed over after a missed CI start publishes nothing, as before.
+
+#### Catching up a missing publication
+
+Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls `Review/Contract/ReviewCycleRecovery::recoverFor()` for each open change, also on an unchanged listing and also for a change with no round (`StatusMirrors`, a failure of its own that stops no other change and is rethrown at the end of the pass). `RecoverReviewCyclesHandOver` acts only in `reviewer-for-loop` mode.
+
+The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published (see [Review flow](review-flow.md)).
+
+It asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
+
+That decision reads the newest `review_cycles_handed_over` or `ci_start_handed_over` row of the change's current head. It returns nothing when that row is a missed CI start, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
+
+Otherwise it builds the answer (`ReviewCycleAnswer`, the same wording and token the delivery uses). The token hashes the project, the head and the change as the hand-over row spells it, so a listing that spells the pull request otherwise still finds the comment.
+
+It asks the forge whether the answer is shown (`Plugin/Forge/Contract/PublishedAnswers::arePublished()`: the comment through the marker and its text, the status through the head's statuses; no write, and true for a forge that publishes nothing). Only when either is missing it dispatches `PublishReviewCyclesHandOver` with the claim's limit.
+
+A head that shows both costs reads and queues nothing, so a later pass writes no second comment and no second status; a publication cut off after the comment gets only the missing status on the next pass; a head handed over before the limit was recorded is caught up once its confirmed limit is configured.
+
+The pass reads without the publication lock, so the delivery decides again under it: it reads the newest claim, skips a head with a later verdict, and the forge reads the pull request once more just before the first write (`PublishedVerdict::onlyWhileCurrent()`), posting nothing for a closed or merged change or a head the change no longer stands at ([Forge contract](forge-contract.md#forge-writes)).
 
 ### Sending red CI back
 
@@ -1009,6 +1065,12 @@ Tests, on SQLite:
 - Also there (issue #5291): a redelivery posts no second comment and no second status; one after a refused status posts only the status; a head already showing the status gets only the comment; an overlapping delivery, forced during the first one's pull request read, is refused (`PublicationBusy`) and its retry leaves one comment and one status; a `null` status row fails the delivery with no write.
 - Also there (issue #5292), with every claim recorded before the first delivery: a command queued at 4 publishes 7 once a newer cycle claim of the head recorded 7, and the second command adds nothing; a newer missed-CI claim of the head (also in another spelling of the pull request) suppresses the answer, one of another head, project or change does not; a cycle claim after a missed-CI one publishes its own limit.
 - Also there (issue #5292): a row without `limit` publishes its verified limit (4 of 4 though 6 cycles were completed), and without one, or with a recorded limit of 0, writes nothing and logs a warning naming the event; no claim writes nothing; the claim is read while the publication lock is held.
+- Also there (issue #5294): a head that moved, a change closed after the hand-over was found, and a verdict published after the hand-over each get neither comment nor status.
+- `tests/Core/Review/UseCase/PublishVerdict/RecoverReviewCyclesHandOverTest.php` (issue #5294), counting comments and status writes apart: a hand-over with nothing published gets one comment and one status on the first pass and nothing on the second; six cycles under 4 with the setting at 7 publish `4 of 4`; a publication cut off after its comment gets only the status.
+- Also there: a row without `limit` uses its verified limit, and one without schedules and writes nothing and logs the event to confirm; a missed CI start, another head, a live project and a later verdict schedule nothing; a head moved, a change closed or a verdict published between the pass and the delivery gets nothing; a second claim at 7 gets its own comment and status, then nothing more.
+- Also there: a listing or a redelivery that spells the pull request otherwise than the hand-over schedules or posts no second comment.
+- `GitHubPublishedAnswersTest.php` covers the read, `WatchPullRequestsHandlerTest::testEveryOpenPullRequestIsAskedForItsReviewCycleHandOverWhetherOrNotItHasARound` and `testWhenTheHandOverReadOfTheFirstOfTwoPullRequestsFailsTheSecondIsStillAskedAndTheTickReportsTheFailure` the watcher's call, and `AdmitToReviewLaneTest.php` the catch-up after 4, 7 and 5 (comment, status and record at 5, nothing scheduled).
+- Also in `AdmitToReviewLaneTest.php`, on the install's SQLite ledger: a hand-over whose publication never ran gets one comment and one status from the next pass and nothing from the pass after it.
 - In the watcher's tick, `WatchPullRequestsHandlerTest::testAVerdictPublishedAfterTheAdmissionHandsTheHeadOverWhenItUsesTheLastCycle` forces that order: no round is queued or stored; `testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound` and `testAnAdmittedHeadWhoseVerdictIsBeingPublishedWaitsAndStartsOnALaterTick` cover the other two sides.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
 - Also in `AdmitToReviewLaneTest.php`, through `Contract\ReviewLaneAdmission` (recorded GitHub runs, a `MockClock`): a project's admission reads only its own heads' CI and leaves another project's due head unlooked; an admission of some changes leaves another change's due head unread and unchosen; a project without a due head reads no CI; a finished head comes before an aged pending one in the same call.
@@ -1020,7 +1082,8 @@ Tests, on SQLite:
 - Also there, on every driver without a skip: `testARollbackBehindDbalLeavesTheHeadQueuedUntilTheRoundRetryCommits` rolls the transaction back behind DBAL through the driver's own connection (`PDO::rollBack()` on PDO, `pg_query($native, 'ROLLBACK')` on native `pgsql`; any other native connection fails the test with the driver's name), so the take is refused and the head stays queued with no round, then a retry through `StartedRounds::takingAfterStart()` takes it and stores one round.
 - That case runs on SQLite in `bin/check` and in every one of CI's `persistence-engine` jobs, one per engine. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first; `dueIn()` reads 501 held changes in two batches and keeps the earliest first across them, and no held change gives no head.
-- `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, a red head a failed boot parked is due at the clock's now while a due red head keeps its time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
+- `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, a failed boot's parked red head is due now while a due red head keeps its time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
+- `QueuePushedHeadTest.php` also checks release of a replaced commit as `no_longer_ready` (#5313) and failure logging with the head before rethrowing.
 - Also there, the conditional re-queue: it fills an empty queue, keeps a due entry of the same commit as it is, makes a parked one due and keeps a hand-over, leaves a newer head, and inserts for the same change number in another project without touching the first project's entry. A re-queue that meets a newer head's open insert on a second connection fails and is logged, and its retry leaves the newer head.
 - `tests/Core/Lanes/UseCase/ForgetClosedHeads/ForgetClosedHeadsTest.php`: a closed pull request's entry leaves the queue while an open one stays, and a store that cannot delete is logged as an error and fails the caller; `WatchPullRequestsHandlerTest::testAFailedRemovalOfClosedEntriesBringsTheListingBackAndTheNextTickRemovesThemAgain` shows the rollback and the retry.
 - `tests/Core/Lanes/Infrastructure/ClosedChangeHeadsTest.php`: forgetting closed pull requests keeps the open ones and other projects' rows, a listing longer than one batch is forgotten whole, and a listing with no open pull request removes only its own project's rows, and forgetting again changes nothing.

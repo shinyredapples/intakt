@@ -99,15 +99,17 @@ Every setting, option and rule is in the [complete reference](../reference/user-
 
 The `left-undone` check refuses a new TODO, FIXME or XXX comment in PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
-Strings, lines indented under a YAML `run: |` and shell here-document bodies do not count; a comment after such a body does.
+Strings, YAML `run: |` blocks and shell here-documents do not count; a comment after one does.
 
-A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
+A `TODO(#123): <reason>` comment naming an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
 `intakt:build:task` runs these steps, stopping at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks this install's sent-back pull request, three times at most, never a head the reviewed-head budget handed over (`review_budget_reached`, even approved). It builds on its branch with the task, findings, failed checks and reviews, and pushes signed, never forced; a question keeps its head ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
+The pre-push check refuses commits linking other projects ([reword them](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
+
+`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, never a head the reviewed-head budget handed over (`review_budget_reached`, even approved) or one held until main moves (`held`). It builds on its branch with the task, findings, failed checks and reviews, and pushes signed, unforced ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 

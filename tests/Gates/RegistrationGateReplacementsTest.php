@@ -143,7 +143,7 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
     {
         $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n".$change);
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     /**
@@ -163,15 +163,16 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertCount(1, $findings);
+        self::assertCount(2, $findings);
         self::assertStringStartsWith('Route "probe_show_probe" is served by a closure, an object of an anonymous class, one set at run time or a controller that names no class and method', $findings[0]);
+        self::assertSame(sprintf(self::CHANGED, '"probe_show_probe"'), $findings[1]);
     }
 
     public function testAConfigRouteOnlyTheBootsFirstLoadRegistersWithAVendorControllerFailsTheGate(): void
     {
         $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testAnExactRepeatOfAnAttributeRouteOnlyTheBootsFirstLoadRegistersPassesTheGate(): void
@@ -203,7 +204,30 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "        if (!\$this->routesLoaded) {\n", "        if (\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/later-load/*.yaml', 'glob');\n        }\n        if (!\$this->routesLoaded) {\n");
         $sandbox->write('config/later-load/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults: {source: config}\n");
 
-        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+        self::assertSame([self::REPLACEMENT, sprintf(self::CHANGED, '"probe_show_probe"')], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAPrefixOnlyTheBootsFirstLoadAppliesCannotHideEqualConfigRoutesThatReplaceItsAttributeRoutes(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', '');
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix(\$this->routesLoaded ? '' : 'p_');");
+        $this->addControllerlessPrefixedRoutesAfterTheImports($sandbox);
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $findings);
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe_raw'), $findings);
+    }
+
+    public function testAPrefixedImportOnlyTheBootsFirstLoadAddsBesideTheBareOneCannotHideEqualConfigRoutesThatReplaceItsRoutes(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute')->namePrefix('p_');\n};\n");
+        $this->addControllerlessPrefixedRoutesAfterTheImports($sandbox);
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $findings);
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe_raw'), $findings);
     }
 
     public function testAClassOnlyTheBootsFirstLoadImportsFailsTheGateAsUnobserved(): void
@@ -231,6 +255,17 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         $sandbox = $this->routeSandbox();
         $this->importThroughOwnLoader($sandbox, "\$routes->remove('probe_show_probe_raw');\n\n        ");
         $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([self::UNOBSERVED], $result->findings);
+    }
+
+    public function testControllerlessReplacementsOfEveryRouteAnAttributeImportPastTheWrappedLoadersLoadedFailTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importThroughOwnLoader($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
@@ -310,6 +345,12 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         $sandbox->write('config/first-load/'.$file, $firstLoadRoutes);
 
         return $sandbox;
+    }
+
+    // Because these routes come after every import on both loads, each replaces the attribute route the boot's first load serves under its name, while the reload serves both apart.
+    private function addControllerlessPrefixedRoutesAfterTheImports(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "/../config/first-load/*.{php,yaml}', 'glob');\n        }\n", "/../config/first-load/*.{php,yaml}', 'glob');\n        }\n        \$routes->add('p_probe_show_probe', '/replaced');\n        \$routes->add('p_probe_show_probe_raw', '/replaced/raw');\n");
     }
 
     private function importThroughOwnLoader(Sandbox $sandbox, string $beforeReturn): void

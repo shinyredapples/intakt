@@ -19,7 +19,7 @@ final readonly class MarkdownCodeBlocks
      */
     public function blanked(array $lines): array
     {
-        $position = new MarkdownFencePosition([], null, MarkdownLineKind::Blank);
+        $position = $this->start();
 
         foreach ($lines as $index => $line) {
             $position = $this->after($line, $position);
@@ -29,7 +29,12 @@ final readonly class MarkdownCodeBlocks
         return $lines;
     }
 
-    private function after(string $line, MarkdownFencePosition $before): MarkdownFencePosition
+    public function start(): MarkdownFencePosition
+    {
+        return new MarkdownFencePosition([], null, MarkdownLineKind::Blank);
+    }
+
+    public function after(string $line, MarkdownFencePosition $before): MarkdownFencePosition
     {
         $open = '' === trim($line) ? $before->lists : $this->indents->within($before->lists, $this->indents->indent($line));
 

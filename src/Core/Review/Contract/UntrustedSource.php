@@ -22,4 +22,5 @@ enum UntrustedSource: string
     case CheckResult = 'check result';
     case OtherReviews = 'other reviews';
     case CheckNames = 'check names';
+    case EarlierVerdict = 'earlier verdict';
 }

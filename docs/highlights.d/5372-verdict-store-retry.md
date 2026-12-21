@@ -1,0 +1,3 @@
+## Symfony components
+
+| Messenger middleware and stamps for a locked verdict store | a reviewer's finished verdict whose store met a database lock goes back to the queue with the answer on the message, so the model is not called again: `RetryVerdictStore`, an `#[AsMessageMiddleware]` of `command.bus`, puts a `PendingVerdict` stamp on the failed envelope and bounds the stores with the `async` transport's own retry strategy (`forceRetry` on `VerdictStoreRetried`, an `UnrecoverableMessageHandlingException` after the retries); the handler takes the stamp as a handler argument | done | #5372 (part 1 of #5369), `src/Core/Review/UseCase/RunReviewRound/RetryVerdictStore.php` |

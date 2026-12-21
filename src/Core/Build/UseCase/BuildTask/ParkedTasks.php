@@ -56,7 +56,7 @@ final readonly class ParkedTasks
         }
 
         $this->rollBackWhatTheRefusedCommitLeftOpen();
-        // Reset after every failed parking, because the manager still holds the asked record the rollback took back, and a worker keeps the manager.
+        // Reset after every failed parking, so nothing the rollback took back stays managed in a manager the worker keeps (the ledger already releases the asked record itself).
         $this->doctrine->resetManager();
 
         throw TaskNotParked::for($run->project, $run->task);

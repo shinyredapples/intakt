@@ -11,6 +11,7 @@ enum ReworkRefusal: string
     case NothingToRework = 'nothing_to_rework';
     case RunLimitReached = 'run_limit_reached';
     case ReviewBudgetReached = 'review_budget_reached';
+    case Held = 'held';
 
     public function inWords(int $number, int $limit): string
     {
@@ -20,6 +21,7 @@ enum ReworkRefusal: string
             self::NothingToRework => sprintf('the current head of pull request %d has no red CI run and no review asking for changes', $number),
             self::RunLimitReached => sprintf('pull request %d had its %d rework runs, so the task needs a person', $number, $limit),
             self::ReviewBudgetReached => sprintf('the head of pull request %d used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer', $number),
+            self::Held => sprintf('the head of pull request %d is on hold, because its last rework left it unchanged waiting for a change outside it; a move of main releases it', $number),
         };
     }
 }

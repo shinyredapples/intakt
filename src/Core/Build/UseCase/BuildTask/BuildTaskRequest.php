@@ -8,7 +8,9 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\ObjectIdMalformed;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
+#[Exclude]
 final readonly class BuildTaskRequest
 {
     public function __construct(
@@ -22,6 +24,8 @@ final readonly class BuildTaskRequest
         public ?PullRequestHead $pullRequest = null,
         // Only from a lane's claim: the update time of the issue revision the claim check vouched for, so admission refuses any other.
         public ?DateTimeImmutable $revision = null,
+        // Only in a rework a move of main released from its hold, because only that run is asked to merge main, and both hand-back checks must allow exactly that merge.
+        public bool $mergeMain = false,
     ) {
     }
 

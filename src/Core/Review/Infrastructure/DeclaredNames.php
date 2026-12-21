@@ -24,7 +24,7 @@ final readonly class DeclaredNames
             return DeclarationSearch::Uncertain;
         }
 
-        $declarations = self::declarationsNamed($checkout, $candidates);
+        $declarations = self::declarationsMentioning($checkout, $candidates);
 
         if (null === $declarations) {
             return DeclarationSearch::Uncertain;
@@ -40,26 +40,16 @@ final readonly class DeclaredNames
         };
     }
 
-    private static function scopeOf(Checkout $checkout, string $path): PhpNameScope
-    {
-        $source = self::isPhp($path) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $path) : null;
-
-        return null === $source ? PhpNameScope::unknown() : PhpDeclarations::in($source)->scope();
-    }
-
-    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
-    private static function isPhp(string $path): bool
-    {
-        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
-    }
-
-    // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
+    // Null when a directory or a PHP file cannot be read, because the unread file may hold the declaration. Each source is read into what the caller keeps of it before the next one is read, so a common name never holds the checkout's text in memory.
     /**
-     * @param list<string> $candidates
+     * @template T
      *
-     * @return list<array{kind: string, name: string, certain: bool}>|null
+     * @param list<string>        $candidates
+     * @param callable(string): T $read
+     *
+     * @return list<T>|null
      */
-    private static function declarationsNamed(Checkout $checkout, array $candidates): ?array
+    public static function readSourcesMentioning(Checkout $checkout, array $candidates, callable $read): ?array
     {
         $fileNames = CheckoutFileNames::in($checkout->root());
 
@@ -77,11 +67,37 @@ final readonly class DeclaredNames
             }
 
             if (self::mentionsAny($source, $candidates)) {
-                array_push($found, ...PhpDeclarations::in($source)->all());
+                $found[] = $read($source);
             }
         }
 
         return $found;
+    }
+
+    // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
+    /**
+     * @param list<string> $candidates
+     *
+     * @return list<array{kind: string, name: string, certain: bool}>|null
+     */
+    public static function declarationsMentioning(Checkout $checkout, array $candidates): ?array
+    {
+        $perSource = self::readSourcesMentioning($checkout, $candidates, static fn (string $source): array => PhpDeclarations::in($source)->all());
+
+        return null === $perSource ? null : array_merge(...$perSource);
+    }
+
+    private static function scopeOf(Checkout $checkout, string $path): PhpNameScope
+    {
+        $source = self::isPhp($path) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $path) : null;
+
+        return null === $source ? PhpNameScope::unknown() : PhpDeclarations::in($source)->scope();
+    }
+
+    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
+    private static function isPhp(string $path): bool
+    {
+        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
     }
 
     /**

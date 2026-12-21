@@ -269,7 +269,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         self::assertInstanceOf(DeveloperPrompt::class, $prompts);
         $decision = $decide->decide($request);
         self::assertInstanceOf(OpenChange::class, $decision->change);
-        $brief = $assemble->assemble($request, $decision->change, $decision->failedChecks)->brief();
+        $brief = $assemble->assemble($request, $decision->change, $decision)->brief();
 
         $folder = sys_get_temp_dir().'/intakt-rework-job-'.bin2hex(random_bytes(6));
         $files = new Filesystem();

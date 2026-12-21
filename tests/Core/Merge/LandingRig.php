@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Merge;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\LandingTurns;
+use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
+use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
+use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
+use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Tests\Application\EmptyDatabase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\MessageBusInterface;
+
+// Real database and ledger, so tests see rows and lines; captured jobs and local locks let a test choose the worker order.
+final class LandingRig implements MessageBusInterface
+{
+    public const string FIRST = '1111111111111111111111111111111111111111';
+    public const string SECOND = '2222222222222222222222222222222222222222';
+    public const string THIRD = '3333333333333333333333333333333333333333';
+
+    /** @var list<Land> */
+    public array $queued = [];
+
+    // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
+    public ?string $refusingJobsOf = null;
+
+    public readonly MockClock $clock;
+
+    public readonly LockFactory $lockFactory;
+
+    public readonly Ledger $ledger;
+
+    public readonly LandingWorld $world;
+
+    private readonly Connection $connection;
+
+    public function __construct(TestContainer $container)
+    {
+        EmptyDatabase::in($container);
+        $manager = $container->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        $this->connection = $manager->getConnection();
+        $this->ledger = $container->get(Ledger::class);
+        $this->clock = new MockClock('2026-12-19 10:00:00', 'UTC');
+        $this->lockFactory = new LockFactory(new InMemoryStore());
+        $this->world = new LandingWorld();
+    }
+
+    public function dispatch(object $message, array $stamps = []): Envelope
+    {
+        if ($message instanceof Land && $message->project === $this->refusingJobsOf) {
+            throw new TransportException('the queue refused the job');
+        }
+
+        if ($message instanceof Land) {
+            $this->queued[] = $message;
+        }
+
+        return new Envelope($message);
+    }
+
+    public function slots(): LandingSlots
+    {
+        return new LandingSlots($this->connection);
+    }
+
+    public function turns(?Ledger $ledger = null): LandingTurns
+    {
+        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock);
+    }
+
+    public function queue(): HandReadyHead
+    {
+        return new HandReadyHead($this->slots(), $this->turns(), $this->clock);
+    }
+
+    public function land(?StartGuard $guard = null): LandHandler
+    {
+        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness());
+    }
+
+    public function readiness(): LandingReadiness
+    {
+        return new LandingReadiness($this->world, $this->world, $this->world);
+    }
+
+    public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler
+    {
+        return new CheckLandingSlotsHandler($this->slots(), $this->turns($ledger), new LandingJobLocks($locks ?? $this->lockFactory), $this->clock, $logger);
+    }
+
+    public function boards(): StoredLandingBoards
+    {
+        return new StoredLandingBoards($this->slots());
+    }
+
+    // Otherwise the re-read sees a moved head, because the checks were confirmed on the handed one.
+    public function hand(string $project, string $change, string $head): void
+    {
+        $this->world->pullHeads[$change] = $head;
+        $this->queue()->handReadyHead($project, new ChangeId($change), new CommitId($head));
+    }
+
+    // A hand-off dispatches another job. Drain those jobs too so the test observes the whole queue.
+    public function runQueuedJobs(): void
+    {
+        while ([] !== $this->queued) {
+            $job = array_shift($this->queued);
+            $this->land()($job);
+        }
+    }
+
+    public function holderOf(string $project): ?string
+    {
+        return $this->slots()->holderOf($project)?->change;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function waitingIn(string $project): array
+    {
+        return array_map(static fn (ReadyHead $ready): string => $ready->change, $this->slots()->waiting($project));
+    }
+
+    // In append order, so tests verify the full slot history.
+    /**
+     * @return list<string>
+     */
+    public function lines(): array
+    {
+        $lines = [];
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingSlotReleased) as $recorded) {
+            $lines[] = $this->lineOf($recorded);
+        }
+
+        return $lines;
+    }
+
+    private function lineOf(RecordedEvent $recorded): string
+    {
+        $fields = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+        assert(is_array($fields));
+
+        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true])));
+    }
+}

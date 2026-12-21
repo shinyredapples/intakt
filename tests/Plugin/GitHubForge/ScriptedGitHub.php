@@ -14,6 +14,9 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLandingReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestStates;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
@@ -79,8 +82,15 @@ final class ScriptedGitHub
 
     public bool $pullMerged = false;
 
+    // The head every read of one pull request names, so a test can push between two steps; null names none, as before.
+    public ?string $pullHead = null;
+
     // What the forges it builds logged, so a test sees why a publication posted nothing.
     public readonly BufferingLogger $log;
+
+    // Answers recorded by path, checked before every other read, so a test replays GitHub's own response bodies.
+    /** @var array<string, string> */
+    public array $recorded = [];
 
     // Listed on every head before the statuses its writes stored, so a test can stand a status there or fill the first pages with other contexts.
     /** @var list<array<string, string>> */
@@ -149,12 +159,26 @@ final class ScriptedGitHub
         return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
     }
 
+    public function publishedAnswers(GitHubForges $forges = new GitHubForges()): GitHubPublishedAnswers
+    {
+        [$calls, $checked] = $this->stack();
+
+        return $forges->answersOver($calls, $checked);
+    }
+
     // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.
     public function pullRequestStates(string $project = 'alpha', string $repository = 'acme/widgets'): GitHubPullRequestStates
     {
         [$calls, $checked] = $this->stack();
 
         return new GitHubPullRequestStates(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([$project => ['github' => $repository]])));
+    }
+
+    public function landingReads(string $repository = 'acme/widgets'): GitHubLandingReads
+    {
+        [$calls, $checked] = $this->stack();
+
+        return new GitHubLandingReads(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories(['alpha' => ['github' => $repository]]), new GitHubMoments());
     }
 
     public function openFindings(): PullRequestOpenFindings
@@ -215,6 +239,10 @@ final class ScriptedGitHub
     {
         $path = (string) parse_url($url, PHP_URL_PATH);
 
+        if (isset($this->recorded[$path])) {
+            return new MockResponse($this->recorded[$path], ['http_code' => 200]);
+        }
+
         if ('/app' === $path) {
             return null === $this->appSlug ? new MockResponse('{"message":"Refused"}', ['http_code' => 401]) : new MockResponse(json_encode(['slug' => $this->appSlug], JSON_THROW_ON_ERROR), ['http_code' => 200]);
         }
@@ -272,6 +300,8 @@ final class ScriptedGitHub
         if ($this->duringPullRead instanceof Closure) {
             ($this->duringPullRead)();
         }
+
+        $pull += null === $this->pullHead ? [] : ['head' => ['sha' => $this->pullHead]];
 
         return new MockResponse(json_encode($pull, JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }

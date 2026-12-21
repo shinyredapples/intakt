@@ -78,6 +78,8 @@ enum LedgerEventKind: string
     case ReworkRefused = 'rework_refused';
     case TaskNeedsPerson = 'task_needs_person';
     case ReworkInputAssembled = 'rework_input_assembled';
+    case ReworkHeld = 'rework_held';
+    case ReworkHoldReleased = 'rework_hold_released';
     case TaskHandedOver = 'task_handed_over';
     case HandOverCompleted = 'hand_over_completed';
     case HeadsInFlightCounted = 'heads_in_flight_counted';
@@ -93,5 +95,9 @@ enum LedgerEventKind: string
     case HeadReopened = 'head_reopened';
     case OwnerFindingsPublished = 'owner_findings_published';
     case OwnerApprovedHead = 'owner_approved_head';
+    case LandingSlotTaken = 'landing_slot_taken';
+    case LandingHandedOff = 'landing_handed_off';
+    case LandingSlotReleased = 'landing_slot_released';
     case MainCheckMeasured = 'main_check_measured';
+    case LandingRefused = 'landing_refused';
 }

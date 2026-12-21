@@ -86,6 +86,10 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Under the counts, one line (`p.open-pulls`) shows the project's open pull requests against its in-flight limit from `ProjectCard::$openPullRequests`, which `ProjectCards` takes from the Lanes contract `OpenPullRequestCounts::of()`: the newest `heads_in_flight_counted` a fill recorded and the limit configured now, with no forge read (#4460, see [The build lane](lanes.md#in-flight-limit)). A new count shows on the next load or push, because a count publishes nothing itself.
 
+  Under it, one line (`p.landing`) shows the project's landing slot from `ProjectCard::$landing`, which `ProjectCards` takes from the Merge contract `LandingBoards::of()` with no forge read: `Landing: #<change> at <first 12 characters of the head>, since <HH:MM> UTC` while a head holds the slot, else `Landing: nothing`, followed by `; waiting to land: #<change>, ...` for the heads in the queue, oldest ready first (#5313, see [Merge](merge.md)).
+
+  A change in the slot shows on the next load or push, because a hand-off publishes nothing itself.
+
   Not built, because the data does not exist yet (decision D4): pause, build limits other than the in-flight limit and memory limit, boot gate, sandbox, forge budget and reserve, tasks; not shown yet: the weekly share, which the project file's `weekly_share` sets (see [The build lane](lanes.md)); the page has no form (D5). Tests `ShowProjectControllerTest`, `ShowProjectOverviewControllerTest`, `ProjectDetailLiveUpdatesTest`.
 - `Infrastructure/LedgerReviewPages::reviewOf(round)` reads the review page without reading the whole ledger (#2418). It feeds the `review_started` rows (`Ledger::readOfKind()`) to a fresh `Infrastructure/LedgerRounds`, which names the rounds of the review (`roundsOfTheReviewOf()`, `null` when there are none).
 
@@ -1663,7 +1667,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Each card shows the severity chip and the text, autoescaped through `_finding_card_text.html.twig` as on a judged card: the headline as the title, the whole text below it when it goes on. Then come the place, `p.fc-call` "Quote not found in the code" and a closed `details.fc-quotes` ("Quoted code").
 
-  A finding the declaration check refuted (#4848) is the exception: `LedgerRounds` passes the entry's `DroppedFinding::$kind` into `RoundFinding` as its `dropKind`, and when `RoundFinding::isRefuted()` holds (kind `declared_name`), the card shows `p.fc-call` "Refuted by the head's code" and `p.fc-reason` `Dropped before the verdict step: <reason>` instead of the `details`. A row written before the kind existed reads as a quote drop.
+  A finding the declaration check refuted (#4848; a missing file or test too, #4805) is the exception: `LedgerRounds` passes the entry's `DroppedFinding::$kind` into `RoundFinding` as its `dropKind`, and when `RoundFinding::isRefuted()` holds (kind `declared_name`), the card shows `p.fc-call` "Refuted by the head's code" and `p.fc-reason` `Dropped before the verdict step: <reason>` instead of the `details`. A row written before the kind existed reads as a quote drop.
 
   The `details` holds `ul.fc-quote-list` with one `<code>` per counted quote. Under each quote, `ul.fc-near-lines` lists the changed lines the row recorded for it: one item per line, `span.fc-near-place` `<file>:<line>` in mono and the line's text in `<code>`, autoescaped. The list is styled as an indented list taking the whole row.
 

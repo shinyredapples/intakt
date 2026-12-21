@@ -194,7 +194,7 @@ final readonly class BuildTask
             $this->record($run, $ended);
 
             if (null !== $ended->failure) {
-                return new BuildTaskOutcome($step, $ended->failure, $task);
+                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result));
             }
         }
 
@@ -244,9 +244,9 @@ final readonly class BuildTask
             return $outcome;
         }
 
-        // What the job hands back stays untrusted until the hand-back check, so only its verdict, its stop cause and the usage its isolated reader checked reach the ledger.
+        // The outcome itself, because a rework that left the head unchanged is held on its text; endOf() records only its verdict, stop cause and usage.
         if (!$outcome->built()) {
-            return EndedStep::ofBuildJob($outcome->verdict->reason(), $outcome);
+            return $outcome;
         }
 
         $notCleared = $this->unpark($run);
@@ -379,7 +379,8 @@ final readonly class BuildTask
         return match (true) {
             $result instanceof EndedStep => $result,
             $result instanceof PushedBranch => EndedStep::ofPush($request->branch, $result->head),
-            $result instanceof BuildJobOutcome => EndedStep::ofBuildJob(null, $result),
+            // What the job hands back stays untrusted until the hand-back check, so only its verdict, its stop cause and the usage its isolated reader checked reach the ledger.
+            $result instanceof BuildJobOutcome => EndedStep::ofBuildJob($result->failure(), $result),
             $result instanceof PrePushResult => EndedStep::ofPrePushCheck($result),
             default => EndedStep::of($step, is_string($result) ? $result : null),
         };

@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Merge\UseCase\Land;
+
+use DateTimeImmutable;
+use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\BranchTip;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\LandingReads;
+
+// The re-reads right before a merge (docs/design/05-architecture/08-merge.md, steps 1 and 2): a head that fails one is no longer ready, and an answer that cannot be read fails it too.
+final readonly class LandingReadiness
+{
+    // A person drives the item, so nothing of Intakt's may merge it (docs/design/05-architecture/04-labels.md).
+    private const string HANDS_OFF = 'hands-off';
+
+    public function __construct(
+        private LandingReads $forge,
+        private IssueOfChange $issues,
+        private HeadChecks $checks,
+    ) {
+    }
+
+    // CI is read before the task and the pull request so an edit made during the slow CI read is still seen, and main is read first and last so a push to main meanwhile rejects the head (test_fixpass_git.py); a rate limit is no answer about the head, so it reaches the caller.
+    /**
+     * @throws ForgeRateLimited
+     */
+    public function refusalOf(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
+    {
+        try {
+            $main = $this->forge->mainOf($land->project);
+
+            return $this->ciRefusal($land)
+                ?? $this->taskRefusal($land, $readyAt)
+                ?? $this->pullRequestRefusal($land, $readyAt, $main)
+                ?? $this->mainRefusal($land, $main);
+        } catch (ChangeNotFound|ForgeReadFailed) {
+            return LandingRefusal::Unreadable;
+        }
+    }
+
+    // Green on exactly this head, never a settled or earlier green result, because a rerun that failed or still runs decides for the head now.
+    private function ciRefusal(Land $land): ?LandingRefusal
+    {
+        $ci = $this->checks->ciStateOf($land->project, new CommitId($land->head));
+
+        return $ci->head->hash === $land->head && CiRunState::Succeeded === $ci->decidingState() ? null : LandingRefusal::CiNotGreen;
+    }
+
+    // Only the task Intakt's own build record names, because a pull request's text is untrusted; a pull request no build opened has no task to read.
+    private function taskRefusal(Land $land, DateTimeImmutable $readyAt): ?LandingRefusal
+    {
+        $number = $this->issues->issueOf($land->project, new ChangeId($land->change));
+        if (null === $number) {
+            return null;
+        }
+
+        $task = $this->forge->taskOf($land->project, $number);
+
+        return match (true) {
+            !$task->open => LandingRefusal::TaskClosed,
+            $task->labels->contains(self::HANDS_OFF) => LandingRefusal::TaskHandsOff,
+            $task->updatedAt > $readyAt => LandingRefusal::TaskEdited,
+            default => null,
+        };
+    }
+
+    private function pullRequestRefusal(Land $land, DateTimeImmutable $readyAt, BranchTip $main): ?LandingRefusal
+    {
+        $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
+
+        return match (true) {
+            BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
+            $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
+            $pull->head->hash !== $land->head => LandingRefusal::HeadMoved,
+            $pull->base !== $main->name => LandingRefusal::BaseNotMain,
+            $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
+            default => null,
+        };
+    }
+
+    private function mainRefusal(Land $land, BranchTip $before): ?LandingRefusal
+    {
+        $after = $this->forge->mainOf($land->project);
+
+        return $after->name === $before->name && $after->head->hash === $before->head->hash ? null : LandingRefusal::MainMoved;
+    }
+}
