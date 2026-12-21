@@ -196,7 +196,7 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
-        $released = $this->rig->queue()->releaseOnPush('alpha', new ChangeId($change), new CommitId($pushed));
+        $released = $this->rig->queue()->receivePush('alpha', new ChangeId($change), new CommitId($pushed), static function (): void {});
 
         self::assertSame($after, [$released, $this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
     }
@@ -217,14 +217,14 @@ final class HandReadyHeadTest extends KernelTestCase
     {
         $this->prepareTheMergeOfSeven();
 
-        self::assertSame($prepared, $this->rig->queue()->isPreparedMerge('alpha', new ChangeId($change), new CommitId($head)));
+        self::assertSame(!$prepared, $this->reviews($change, $head));
     }
 
-    public function testAPushOfThePreparedMergeKeepsTheHoldersTurnAndReadyTime(): void
+    public function testAPushOfThePreparedMergeKeepsTheHoldersTurnAndReadyTimeWithoutAReview(): void
     {
         $readyAt = $this->prepareTheMergeOfSeven();
 
-        $released = $this->rig->queue()->releaseOnPush('alpha', new ChangeId('7'), new CommitId(self::MERGED));
+        $released = $this->rig->queue()->receivePush('alpha', new ChangeId('7'), new CommitId(self::MERGED), static fn (): never => self::fail('The prepared merge is no new head to review.'));
 
         self::assertSame([false, 1, LandingRig::FIRST, ['8']], [$released, $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->queuedHeadOf('alpha', '7'), $this->rig->waitingIn('alpha')]);
         self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST));
@@ -271,7 +271,21 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->turns()->releaseTurn($this->rig->slots()->holderOf('alpha') ?? self::fail('held'), LandingRelease::WaitCeiling);
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
 
-        self::assertSame([2, false], [$this->rig->slots()->holderOf('alpha')?->turn, $this->rig->queue()->isPreparedMerge('alpha', new ChangeId('7'), new CommitId(self::MERGED))]);
+        self::assertSame([2, true], [$this->rig->slots()->holderOf('alpha')?->turn, $this->reviews('7', self::MERGED)]);
+    }
+
+    // The release before knows no merge column, so after a rollback its free and take leave the merge of turn 1 in the row of turn 2.
+    public function testAMergeTheReleaseBeforeLeftInTheRowIsNotTheNextTurnsMerge(): void
+    {
+        $this->prepareTheMergeOfSeven();
+        $this->rig->slots()->inTurnOf('alpha', function (): void {
+            $this->rig->connection()->executeStatement("UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = 'alpha'");
+            $this->rig->connection()->executeStatement("UPDATE landing_slot SET change_id = '7', head = ?, turn = turn + 1 WHERE project = 'alpha' AND change_id IS NULL", [LandingRig::FIRST]);
+        });
+
+        $holder = $this->rig->slots()->holderOf('alpha') ?? self::fail('held');
+
+        self::assertSame([2, self::MERGED, null, true, true], [$holder->turn, $holder->merged, $holder->mergeOfThisTurn(), $this->rig->slots()->keepPreparedMerge('alpha', 2, LandingRig::THIRD), $this->reviews('7', self::MERGED)]);
     }
 
     public function testANewerHeadOfTheHoldingChangeGivesTheSlotBackAsNoLongerReady(): void
@@ -322,5 +336,15 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
 
         return $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST) ?? self::fail('The approved head is ready.');
+    }
+
+    private function reviews(string $change, string $pushed): bool
+    {
+        $reviewed = false;
+        $this->rig->queue()->receivePush('alpha', new ChangeId($change), new CommitId($pushed), static function () use (&$reviewed): void {
+            $reviewed = true;
+        });
+
+        return $reviewed;
     }
 }

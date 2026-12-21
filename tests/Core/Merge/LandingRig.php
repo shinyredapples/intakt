@@ -82,6 +82,12 @@ final class LandingRig implements MessageBusInterface
         return new Envelope($message);
     }
 
+    // For a test that writes rows as another release of Intakt would.
+    public function connection(): Connection
+    {
+        return $this->connection;
+    }
+
     public function slots(): LandingSlots
     {
         return new LandingSlots($this->connection);

@@ -9,6 +9,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Name\OptionallyQualifiedName;
 use DoctrineMigrations\Version20261221110000;
+use Intakt\Core\Merge\Domain\LandingSlot;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +27,7 @@ final class LandingSlotMergedMigrationTest extends TestCase
 
         $this->migrate($connection, 'up');
 
-        self::assertSame([['change_id' => 7, 'head' => 'abc123', 'turn' => 3, 'merged' => null]], $connection->fetchAllAssociative('SELECT change_id, head, turn, merged FROM landing_slot'));
+        self::assertSame([['change_id' => 7, 'head' => 'abc123', 'turn' => 3, 'merged' => null, 'merged_turn' => null]], $connection->fetchAllAssociative('SELECT change_id, head, turn, merged, merged_turn FROM landing_slot'));
     }
 
     // A rollback swaps the image and keeps the database, so the release before must still store its slots on the new schema.
@@ -37,14 +38,30 @@ final class LandingSlotMergedMigrationTest extends TestCase
 
         $connection->executeStatement("INSERT INTO landing_slot (project, change_id, head, turn) VALUES ('beta', 8, 'def456', 1)");
 
-        self::assertSame([null], $connection->fetchFirstColumn('SELECT merged FROM landing_slot'));
+        self::assertSame([['merged' => null, 'merged_turn' => null]], $connection->fetchAllAssociative('SELECT merged, merged_turn FROM landing_slot'));
+    }
+
+    // The release before frees and takes slots without knowing the merge, so its turn 4 finds the merge of turn 3 in the row.
+    public function testAMergeTheReleaseBeforeLeavesInATakenSlotDoesNotSpeakForTheNewTurn(): void
+    {
+        $connection = $this->slotsOnSqlite();
+        $this->migrate($connection, 'up');
+        $connection->executeStatement("INSERT INTO landing_slot (project, change_id, head, turn, merged, merged_turn) VALUES ('alpha', 7, 'abc123', 3, 'fed987', 3)");
+
+        $connection->executeStatement("UPDATE landing_slot SET change_id = NULL, head = NULL WHERE project = 'alpha' AND change_id = 7");
+        $connection->executeStatement("UPDATE landing_slot SET change_id = 7, head = 'abc123', turn = turn + 1 WHERE project = 'alpha' AND change_id IS NULL");
+
+        $row = $connection->fetchAssociative('SELECT turn, merged, merged_turn FROM landing_slot') ?: self::fail('The slot is stored.');
+        $slot = new LandingSlot('alpha', '7', 'abc123', turn: (int) $row['turn'], merged: (string) $row['merged'], mergedTurn: (int) $row['merged_turn']);
+
+        self::assertSame([4, 'fed987', null, false], [$slot->turn, $slot->merged, $slot->mergeOfThisTurn(), $slot->isPreparedMerge('7', 'fed987')]);
     }
 
     public function testTheWayBackDropsThePreparedMergeAndKeepsTheHolder(): void
     {
         $connection = $this->slotsOnSqlite();
         $this->migrate($connection, 'up');
-        $connection->executeStatement("INSERT INTO landing_slot (project, change_id, head, turn, merged) VALUES ('alpha', 7, 'abc123', 3, 'fed987')");
+        $connection->executeStatement("INSERT INTO landing_slot (project, change_id, head, turn, merged, merged_turn) VALUES ('alpha', 7, 'abc123', 3, 'fed987', 3)");
 
         $this->migrate($connection, 'down');
 

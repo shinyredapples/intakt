@@ -31,16 +31,11 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
     ) {
     }
 
-    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place, and the landing turn's own clean merge of main is no new head to review.
+    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place, and the landing turn's own clean merge of main is no new head to review. Landing decides both under its slot lock, so a merge recorded meanwhile is either kept or reviewed, never both.
     public function queue(string $project, ChangeId $change, CommitId $head): void
     {
         try {
-            if ($this->landing->isPreparedMerge($project, $change, $head)) {
-                return;
-            }
-
-            $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now());
-            $this->landing->releaseOnPush($project, $change, $head);
+            $this->landing->receivePush($project, $change, $head, fn () => $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now()));
         } catch (Exception|LandingNotChanged $failure) {
             $this->logger->error('Could not queue a pushed head in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
 

@@ -167,7 +167,7 @@ final readonly class LandingSlots
     public function keepPreparedMerge(string $project, int $turn, string $merged): bool
     {
         return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET merged = ?, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL AND merged IS NULL',
+            'UPDATE landing_slot SET merged = ?, merged_turn = turn, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL AND (merged_turn IS NULL OR merged_turn <> turn)',
             [$merged, $project, $turn],
             [Types::STRING, Types::STRING, Types::INTEGER],
         );
@@ -175,7 +175,7 @@ final readonly class LandingSlots
 
     public function holderOf(string $project): ?LandingSlot
     {
-        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
+        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged, merged_turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
     }
 
     /**
@@ -183,7 +183,7 @@ final readonly class LandingSlots
      */
     public function held(): array
     {
-        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
+        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged, merged_turn FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
     }
 
     // One snapshot keeps a promotion from showing the same head both waiting and landing, or losing its ready time.
@@ -193,7 +193,7 @@ final readonly class LandingSlots
     public function boardOf(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, s.merged, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
+            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, s.merged, s.merged_turn, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
             [$project],
         );
         $first = array_first($rows);
@@ -253,6 +253,7 @@ final readonly class LandingSlots
             $this->instant($row['job_started_at']),
             is_numeric($row['turn']) ? (int) $row['turn'] : 0,
             is_string($row['merged']) ? $row['merged'] : null,
+            is_numeric($row['merged_turn']) ? (int) $row['merged_turn'] : null,
         ), $rows);
     }
 

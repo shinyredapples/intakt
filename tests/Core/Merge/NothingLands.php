@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Merge;
 
+use Closure;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -21,13 +22,10 @@ final class NothingLands implements LandingQueue
         return false;
     }
 
-    public function releaseOnPush(string $project, ChangeId $change, CommitId $pushed): bool
+    public function receivePush(string $project, ChangeId $change, CommitId $pushed, Closure $review): bool
     {
-        return false;
-    }
+        $review();
 
-    public function isPreparedMerge(string $project, ChangeId $change, CommitId $head): bool
-    {
         return false;
     }
 

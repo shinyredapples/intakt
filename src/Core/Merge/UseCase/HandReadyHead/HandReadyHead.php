@@ -36,7 +36,7 @@ final readonly class HandReadyHead implements LandingQueue
     public function handReadyHead(string $project, ChangeId $change, CommitId $head): void
     {
         $this->inTurnOf($project, function () use ($project, $change, $head): void {
-            if ($this->preparedMergeOf($project, $change->value) === $head->hash) {
+            if ($this->isPreparedMerge($project, $change->value, $head->hash)) {
                 return;
             }
 
@@ -51,18 +51,18 @@ final readonly class HandReadyHead implements LandingQueue
         return $this->inTurnOf($project, fn (): bool => $this->turns->release(new ChangeHead($project, $change->value), $why));
     }
 
-    public function releaseOnPush(string $project, ChangeId $change, CommitId $pushed): bool
+    public function receivePush(string $project, ChangeId $change, CommitId $pushed, Closure $review): bool
     {
-        return $this->inTurnOf($project, function () use ($project, $change, $pushed): bool {
+        return $this->inTurnOf($project, function () use ($project, $change, $pushed, $review): bool {
+            if ($this->isPreparedMerge($project, $change->value, $pushed->hash)) {
+                return false;
+            }
+
+            $review();
             $queued = $this->slots->queuedHeadOf($project, $change->value);
 
-            return null !== $queued && $queued !== $pushed->hash && $this->preparedMergeOf($project, $change->value) !== $pushed->hash && $this->turns->release(new ChangeHead($project, $change->value, $queued), LandingRelease::NoLongerReady);
+            return null !== $queued && $queued !== $pushed->hash && $this->turns->release(new ChangeHead($project, $change->value, $queued), LandingRelease::NoLongerReady);
         });
-    }
-
-    public function isPreparedMerge(string $project, ChangeId $change, CommitId $head): bool
-    {
-        return $this->inTurnOf($project, fn (): bool => $this->preparedMergeOf($project, $change->value) === $head->hash);
     }
 
     // Waiting heads first, so the holder's release cannot hand the slot to a closed or replaced head.
@@ -74,26 +74,19 @@ final readonly class HandReadyHead implements LandingQueue
             $queued = array_map(static fn (ReadyHead $ready): array => [$ready->change, $ready->head], $this->slots->waiting($project));
             $holder = $this->slots->holderOf($project);
             foreach ([...$queued, [$holder?->change, $holder?->head]] as [$change, $head]) {
-                if (null !== $change && ($listed[$change] ?? null) !== $head && !self::isTheMergeOf($holder, $change, $listed[$change] ?? null)) {
+                if (null !== $change && ($listed[$change] ?? null) !== $head && true !== $holder?->isPreparedMerge($change, $listed[$change] ?? null)) {
                     $this->turns->release(new ChangeHead($project, $change, $head), LandingRelease::NoLongerReady);
                 }
             }
 
-            return array_values(array_filter($open, static fn (OpenChange $change): bool => self::isTheMergeOf($holder, $change->id->value, $change->head->hash)));
+            return array_values(array_filter($open, static fn (OpenChange $change): bool => true === $holder?->isPreparedMerge($change->id->value, $change->head->hash)));
         });
     }
 
-    // Null unless the change holds the slot, because only the holder's turn prepares a merge.
-    private function preparedMergeOf(string $project, string $change): ?string
+    // False unless the change holds the slot, because only the holder's turn prepares a merge.
+    private function isPreparedMerge(string $project, string $change, string $commit): bool
     {
-        $holder = $this->slots->holderOf($project);
-
-        return $holder?->change === $change ? $holder->merged : null;
-    }
-
-    private static function isTheMergeOf(?LandingSlot $holder, string $change, ?string $listed): bool
-    {
-        return null !== $listed && $holder?->change === $change && $holder->merged === $listed;
+        return true === $this->slots->holderOf($project)?->isPreparedMerge($change, $commit);
     }
 
     // A new commit invalidates the holder's approval, so the slot goes to older waiters first.

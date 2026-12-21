@@ -77,7 +77,7 @@ final readonly class LandHandler
     {
         $holder = $this->slots->holderOf($land->project);
 
-        return $holder?->turn === $land->turn && null === $holder->merged;
+        return $holder?->turn === $land->turn && null === $holder->mergeOfThisTurn();
     }
 
     // Before the job counts as started, so the timed check never takes a held job for a dead one.
