@@ -166,7 +166,12 @@ if ('fake-members' === $mode) {
             $write($arguments[2].'/'.$pid, $line);
         }
 
-        $replacement = str_replace(' 100', ' 200', $format(4242, 'S', group: 4242, session: 4242));
+        $replacement = str_replace(' 100', ' 200', $format(
+            4242,
+            'S',
+            group: 4242,
+            session: 4242,
+        ));
         match ($arguments[3]) {
             'outsiders-replaced-at-the-sigterm' => $write($arguments[2].'/.on-4241-15/4242', $replacement),
             'outsiders-replaced-at-the-sigkill' => $write($arguments[2].'/.on-4241-9/4242', $replacement),
