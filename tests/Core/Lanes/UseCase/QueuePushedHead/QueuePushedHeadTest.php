@@ -20,6 +20,7 @@ use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Support\KernelTestCase;
@@ -42,6 +43,7 @@ final class QueuePushedHeadTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
     private const string NEXT = '2222222222222222222222222222222222222222';
+    private const string REASON = 'The kernel does not boot: broken-kernel.php has a syntax error.';
 
     private MockClock $clock;
 
@@ -146,6 +148,67 @@ final class QueuePushedHeadTest extends KernelTestCase
         $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame('10:00:00', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
+    }
+
+    public function testAFailedBootHandedBackParksTheHeadForAYearWithItsReasonAndNoFinishedMark(): void
+    {
+        $queue = $this->pushedHeads();
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->markFinished();
+
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame([self::REASON, '2027-12-07 10:00:00', null], [$queued?->bootFailure, $queued?->lookAgainAt->format('Y-m-d H:i:s'), $queued?->ciFinishedAt]);
+        self::assertSame([self::HEAD], array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->handedBackAfterFailedBoot()));
+    }
+
+    public function testAHandBackOfAnOlderCommitLeavesTheHeadPushedSinceDueWithoutAReason(): void
+    {
+        $queue = $this->pushedHeads();
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame([null, '2026-12-07 10:00:00'], [$queued?->bootFailure, $queued?->lookAgainAt->format('Y-m-d H:i:s')]);
+        self::assertSame([], $this->heads()->handedBackAfterFailedBoot());
+    }
+
+    public function testAPushAfterAFailedBootsHandBackReplacesTheHeadAndItsReason(): void
+    {
+        $queue = $this->pushedHeads();
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+        $this->clock->sleep(90);
+
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame([self::NEXT, null, '10:01:30'], [$queued?->head, $queued?->bootFailure, $queued?->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testARedHeadAFailedBootHandedBackLosesItsReasonAndIsDueAtTheClocksNow(): void
+    {
+        $queue = $this->pushedHeads();
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+        $this->clock->sleep(90);
+
+        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame([null, '10:01:30'], [$queued?->bootFailure, $queued?->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testAHandBackTheQueueCannotWriteFailsTheCallerSoItCanTryAgain(): void
+    {
+        $unwritable = self::createStub(EntityManagerInterface::class);
+        $unwritable->method('getConnection')->willReturn(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
+
+        $this->expectException(TableNotFoundException::class);
+
+        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, new NullLogger(), new NothingLands())->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
     }
 
     public function testAHeadRequeuedWhileItsEntryIsHandedOverStaysHandedOverAndParked(): void
@@ -270,6 +333,18 @@ final class QueuePushedHeadTest extends KernelTestCase
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+    }
+
+    private function markFinished(): void
+    {
+        $queued = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
+        $look = $this->heads()->startLook($queued) ?? self::fail('look');
+        self::assertTrue($this->heads()->recordFinished($queued, $this->clock->now(), $look));
+    }
+
+    private function change(string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId('7'), new CommitId($head), $this->clock->now());
     }
 
     private function managerOn(Connection $connection): EntityManagerInterface

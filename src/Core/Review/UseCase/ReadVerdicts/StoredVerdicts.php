@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\ReadVerdicts;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
@@ -50,5 +52,19 @@ final readonly class StoredVerdicts
 
         // Read as the reviewer's answer format, because a stored round holds the JSON that format defines.
         return null === $json ? null : $this->serializer->deserialize($json, ReviewerAnswer::class, JsonEncoder::FORMAT)->toVerdict();
+    }
+
+    // Blocked and failed are named apart, so the line says what the dashboard's chip says for the same reviewer; one home, because the review command and the loop's publication must name a reviewer's blockage alike.
+    public function reasonOf(RoundReviewer $reviewer): ?string
+    {
+        $failure = $reviewer->failure();
+
+        if (null !== $failure) {
+            return $reviewer->roleName().' reviewer '.(ReviewerState::Blocked === $reviewer->state() ? 'blocked, ' : 'failed, ').new FailureInWords()->of($failure);
+        }
+
+        $blocked = $this->ofReviewer($reviewer)?->blockedReason();
+
+        return null === $blocked ? null : $reviewer->roleName().' reviewer blocked, '.$blocked;
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -51,7 +52,12 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpKernel\KernelInterface;
 
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
 #[CoversClass(BootGate::class)]
@@ -105,6 +111,22 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame($this->head, $red[0]['head'] ?? null);
         self::assertSame('boot_failed', $red[0]['cause'] ?? null);
         self::assertSame(self::HEAD_FAILURE, $red[0]['reason'] ?? null);
+    }
+
+    // Through the installed Maintainer's command on the same SQLite database, so what counts is what the owner receives, not only the head_red line.
+    public function testAFailedBootWithoutARoundReachesTheMaintainerWithItsHeadAndReasonAndStaysParkedWithoutARetry(): void
+    {
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $lane = $this->laneRow();
+        $this->exportHandBack($received, $lane);
+        self::assertStringContainsString(sprintf('widgets 12 %s %s', $this->head, self::HEAD_FAILURE), (string) preg_replace('/\s+/', ' ', $received));
+        self::assertStringContainsString('push a fix to the change', $received);
+        self::assertSame([self::HEAD_FAILURE, null, null], array_map(static fn (string $column): mixed => $lane[$column], ['boot_failure', 'ci_finished_at', 'handed_over_at']));
+        self::assertGreaterThan($this->now()->modify('+364 days')->format('Y-m-d H:i:s'), $lane['look_again_at'] ?? '');
+        self::assertCount(2, $this->jobs->specs);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
     public function testAFailedBootInTheTickQueuesNoRound(): void
@@ -291,6 +313,52 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         new Filesystem()->dumpFile($folder.'/stored-task.txt', $task);
         new Filesystem()->dumpFile($folder.'/reviewer-input.txt', $input);
+    }
+
+    private function handedOverHeads(): string
+    {
+        $kernel = self::$kernel;
+        self::assertInstanceOf(KernelInterface::class, $kernel);
+        $tester = new CommandTester(new Application($kernel)->find('intakt:lanes:handed-over'));
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+
+        return $tester->getDisplay();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function laneRow(): array
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $row = $entities->getConnection()->fetchAssociative('SELECT project, change_id, head, look_again_at, ci_finished_at, handed_over_at, boot_failure FROM review_lane_head');
+
+        return false === $row ? self::fail('The head has no lane entry.') : $row;
+    }
+
+    // Opt-in like exportEvidence(), so the pull request's evidence shows what the Maintainer received and how the lane parked the head.
+    /**
+     * @param array<string, mixed> $lane
+     */
+    private function exportHandBack(string $received, array $lane): void
+    {
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (!is_string($folder) || '' === $folder) {
+            return;
+        }
+
+        $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
+        new Filesystem()->dumpFile($folder.'/hand-back.txt', sprintf("$ bin/console intakt:lanes:handed-over\n%s\nreview_lane_head after the tick:\n%s\nboot jobs run: %d\nround_queued lines: %d\nhead_red lines: %d\n", $received, $parked, count($this->jobs->specs), count($this->payloadsOf(LedgerEventKind::RoundQueued)), count($this->payloadsOf(LedgerEventKind::HeadRed))));
+    }
+
+    private function now(): DateTimeImmutable
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+
+        return $clock->now();
     }
 
     private function tick(): void

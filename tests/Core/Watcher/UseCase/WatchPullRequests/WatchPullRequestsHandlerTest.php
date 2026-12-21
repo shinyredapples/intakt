@@ -2552,6 +2552,49 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertGreaterThan($this->clock->now()->modify('+30 days'), $this->queuedInTheReviewLane('7')->lookAgainAt);
     }
 
+    public function testAHeadThatFailsToBootBeforeAnyRoundIsHandedBackWithItsReasonAndParked(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+
+        $this->tick();
+
+        $queued = $this->queuedInTheReviewLane('7');
+        self::assertSame([str_repeat(self::GREEN, 40), 'The server did not start.'], [$queued->head, $queued->bootFailure]);
+        self::assertGreaterThan($this->clock->now()->modify('+364 days'), $queued->lookAgainAt);
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    public function testAHeadWithARoundThatFailsToBootIsParkedWithoutTheHandBackOfAnUnreviewedHead(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        $queued = $this->queuedInTheReviewLane('7');
+        self::assertNull($queued->bootFailure);
+        self::assertGreaterThan($this->clock->now()->modify('+364 days'), $queued->lookAgainAt);
+        self::assertSame(['round-1'], $this->commands->markedStale);
+    }
+
+    public function testAHandBackTheLaneRefusesLeavesTheHeadPendingAndTheNextTickHandsItBack(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->rejectReviewLaneWrites();
+
+        $this->tick();
+
+        self::assertSame([1, null], [$this->entities->getRepository(PendingHead::class)->count([]), $this->queuedInTheReviewLane('7')->bootFailure]);
+        $this->entities->getConnection()->executeStatement('DROP TRIGGER reject_queue');
+        $this->clock->modify('+1 hour');
+        $this->tick();
+        self::assertSame('The server did not start.', $this->queuedInTheReviewLane('7')->bootFailure);
+    }
+
     public function testAHeadThatFailsToBootBeforeAnyLaneLookIsNotMarkedFinishedByALaterLaneTurn(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();
@@ -2841,6 +2884,59 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
 
         self::assertSame([1, str_repeat(self::GREEN, 40), 1, false], [count($this->commands->started), $this->queuedInTheReviewLane('8')->head, $this->entities->getRepository(PendingHead::class)->count([]), $this->hasStartedRound('8')]);
+    }
+
+    public function testAFreshGreenHeadWaitingTenTicksForASlotIsBootedOnceAtItsAdmissionAndQueuedOnce(): void
+    {
+        $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
+        $this->tickEvery('+61 seconds', 10);
+        self::assertCount(1, $this->queries->bootedHeads, 'Only the slot holder was booted while the head waited.');
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame([2, 2], [count($this->queries->bootedHeads), count($this->commands->started)]);
+        self::assertSame(str_repeat(self::GREEN, 40), $this->queries->bootedHeads[1]->head->commit->hash);
+    }
+
+    public function testATickThatAdmitsAnotherChangeLeavesAFreshGreenHeadUnbootedAndDue(): void
+    {
+        $this->reviewSlots = 1;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:05:00Z'));
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertCount(1, $this->queries->bootedHeads, 'Only the admitted head was booted.');
+        self::assertSame([true, false], [$this->hasStartedRound('7'), $this->hasStartedRound('8')]);
+    }
+
+    public function testAPendingHeadTheLaneAdmitsByAgeIsBootedOnceBeforeItsRoundStarts(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('8', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+31 minutes');
+
+        $this->tick();
+
+        self::assertCount(1, $this->queries->bootedHeads);
+        self::assertCount(1, $this->commands->started);
+    }
+
+    public function testAFreshGreenHeadWhoseBootFailsAtItsAdmissionStartsNoRound(): void
+    {
+        $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertFalse($this->hasStartedRound('8'));
+        self::assertContains(LedgerEventKind::HeadRed, $this->ledger->kinds());
     }
 
     public function testAfterTheRoundInTheOnlyReviewSlotRecordsItsVerdictTheNextTickAdmitsTheQueuedHead(): void
