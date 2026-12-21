@@ -35,12 +35,14 @@ final class VerdictPerRole implements Vendor
     public array $jobs = [];
 
     /**
-     * @param array<string, Verdict> $verdicts
+     * @param array<string, Verdict>    $verdicts
+     * @param array<string, Throwable> $failures by role prompt, so one reviewer of a round can fail beside another that answers
      */
     public function __construct(
         private readonly array $verdicts = [],
         private readonly ?Throwable $failure = null,
         private readonly Verdict $otherwise = new Verdict(Decision::Approve, [], [], []),
+        private readonly array $failures = [],
     ) {
     }
 
@@ -53,7 +55,9 @@ final class VerdictPerRole implements Vendor
         $this->jobs[] = $request->job;
         $this->briefs[$request->conversation->rolePrompt] = $request->brief;
 
-        return $this->failure instanceof Throwable ? throw $this->failure : new VendorReview($this->verdicts[$request->conversation->rolePrompt] ?? $this->otherwise);
+        $failure = $this->failures[$request->conversation->rolePrompt] ?? $this->failure;
+
+        return $failure instanceof Throwable ? throw $failure : new VendorReview($this->verdicts[$request->conversation->rolePrompt] ?? $this->otherwise);
     }
 
     #[Override]
