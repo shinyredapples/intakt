@@ -60,7 +60,7 @@ Intakt sees main failing in main's own CI, or in two other pull requests that le
 
 While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure.
 
-Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks run with the fix. If the fix closes unmerged, or anything besides the audit fails, it goes back as usual.
+Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
 When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
 
