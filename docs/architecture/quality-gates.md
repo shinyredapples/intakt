@@ -12,7 +12,9 @@ Worth knowing:
 - With `--reuse`, a run that stands on an earlier pass prints only the `audit` line, when that gate is selected, and the result line.
 - With `INTAKT_CHECK_FAILURES_ONLY=1`, which a build job sets for its builder, `bin/check` prints only the lines and stderr of the gates that fail, then the result line. A passing gate, a passing `audit` of a `--reuse` run included, still runs and is in the report, but prints no line.
 - The `journeys` gate is not part of a normal run; it runs only with `bin/check --journeys`.
-- The gates that run the change's code (`tests`, `container`, `routes`, `registration` and `phpstan`, and `journeys` in its own run) start only once every static gate has ended.
+- `INTAKT_PHPSTAN_WORKERS` caps PHPStan's own analysis workers, which `INTAKT_GATE_SLOTS` does not count (each gets PHPStan's 2 GiB limit). `ContainerDumpingGate`, which wraps the phpstan gate, reads it through `PhpStanWorkers` before it dumps the container: a value that is not a whole number from 1 to 9999 fails the gate with `INTAKT_PHPSTAN_WORKERS names no number of PHPStan analysis workers: expected a positive whole number from 1 to 9999`. `config/gates/phpstan-workers.php`, included by `phpstan.neon`, then sets `parameters.parallel.maximumNumberOfProcesses` for that run only; unset, it adds nothing and PHPStan's automatic choice stays. The number is a ceiling: PHPStan's scheduler plans workers from the file count (20 files a job, 2 jobs a worker) and the processors, and uses the lower of that and the cap.
+
+The gates that run the change's code (`tests`, `container`, `routes`, `registration` and `phpstan`, and `journeys` in its own run) start only once every static gate has ended.
 - No gate can be weakened inline: the `comments` gate refuses suppression directives such as `@phpstan-ignore*`.
 - Before any gate runs, `bin/check` looks up the tools the selected gates need and names the missing ones.
 
