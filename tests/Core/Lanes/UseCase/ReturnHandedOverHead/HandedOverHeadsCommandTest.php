@@ -64,7 +64,7 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         $printed = (string) preg_replace('/\s+/', ' ', $this->output->fetch());
         self::assertSame(Command::SUCCESS, $exit);
         self::assertStringContainsString(self::HANDED_OVER, $printed);
-        self::assertStringContainsString(sprintf('%s %s %s',self::QUEUED, str_repeat('2', 40), self::BOOT_FAILURE), $printed);
+        self::assertStringContainsString(sprintf('%s %s %s', self::QUEUED, str_repeat('2', 40), self::BOOT_FAILURE), $printed);
         self::assertStringContainsString('push a fix to the change', $printed);
     }
 

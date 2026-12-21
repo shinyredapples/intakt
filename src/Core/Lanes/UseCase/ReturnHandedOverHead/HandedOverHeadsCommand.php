@@ -106,7 +106,7 @@ final readonly class HandedOverHeadsCommand
     private function putBack(SymfonyStyle $io, string $project, string $change): int
     {
         $queued = $this->heads->queued($project, new ChangeId($change));
-        if (null !== $queued?->bootFailure && null === $queued->handedOverAt) {
+        if (null !== $queued?->bootFailure && !$queued->handedOverAt instanceof DateTimeImmutable) {
             $io->error(sprintf('The head of change %s of project %s failed to boot, so putting it back would boot it again; push a fix to the change instead.', $change, $project));
 
             return Command::FAILURE;
