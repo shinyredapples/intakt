@@ -920,7 +920,29 @@ Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.p
 
 The same file builds the application's Doctrine transport (`doctrine://default`) and shows the queue entry and the claim stored together, and both rolled back by a failure after the entry was queued.
 
-Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`. Rounds stranded before judgment stay with #5193 part 2.
+Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`.
+
+**Recovering a round stranded before judgment** (issue #5352, part 2 of #5193). `ReviewRounds::open()` arms the same deadline (`armPublicationRetry()`) when the round opens, and the judging arms it again, so one deadline and one counter serve a round until its verdict is published. Every watcher pass also calls `Review/Contract/ReviewRoundRecovery::recoverFor()` for each open change (`StatusMirrors`, a failure of its own).
+
+`RecoverReviewRound` acts only in `reviewer-for-loop` mode. It takes the newest round of the listed head (`ofEverySpelling()`), skips a replay and a judged round (the publication recovery's), and when the deadline has passed claims it under the round's row lock and its change's lock (`withLockedRoundAndChange()`, a judging's order), checks again that it is due and still the newest round of the head, and queues in the same transaction.
+
+A round opening holds the change's lock until it commits, so a round of the same head opened after the first read is seen there and the older round is left alone.
+
+A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
+
+On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
+
+A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
+
+A judging has no lease, so a copy beside a waiting one would call the judge model twice.
+
+An interrupted reviewer is left to the outage poll, and a reviewer inside its hold to its worker. A reviewer delivery that comes twice is harmless: the lease decides on the locked row. A replacement head leaves the old round alone, because only the listed head's round is asked.
+
+Tests: `tests/Core/Review/UseCase/RunReviewRound/RecoverReviewRoundTest.php` (forced restarts after one reviewer, after the last result, after the completion; the 5, 15, 45, 60, 60 schedule; two passes; a refused queue entry; a held reviewer; reviewer messages still queued at every deadline, and one of two; an interrupted reviewer beside a queued peer; a recorded and a parked failed judging; a replacement head; a replay; live mode; a judged round) and `WatchPullRequestsHandlerTest`.
+
+`RecoverReviewRoundTest.php` also forces a judging still queued at every deadline, and a round of the same head opened between the read and the claim (`ClockThatOpensARoundWhenFirstRead`).
+
+`ReviewerMessagesInQueueTest.php` covers a ready, a delayed, a taken, a settled and a parked message, another reviewer's, another message with the same id, a delayed and a settled judging, an undecodable row and the in-memory queue.
 
 On its next poll `review()` finds the failure through `Review/UseCase/DecideRound/FailedVerdictSteps`: the ledger event, or a parked verdict step in the failure transport. It ends at once as `blocked` with the reason `the judging failed` and an empty act list, so `intakt:review` exits with 11 instead of waiting for its upper wait (see [No outcome in time](#no-outcome-in-time) and the review command in [Forge contract](forge-contract.md)).
 
