@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -15,13 +18,26 @@ use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
 use Symfony\Component\Uid\Uuid;
 
-// Refuses the first stores of a verdict, because that is how a ledger answers while another reviewer's commit holds the lock.
+// Refuses the first stores of a verdict in one of two ways, because the leases send only a lock back to the queue and retry any other refusal themselves.
 final class RefusingVerdictsFirst implements Ledger
 {
     public private(set) int $refused = 0;
 
-    public function __construct(private readonly Ledger $inner, private readonly int $times)
+    /**
+     * @param Closure(): AppendResult $refusal
+     */
+    private function __construct(private readonly Ledger $inner, private readonly int $times, private readonly Closure $refusal)
     {
+    }
+
+    public static function refused(Ledger $inner, int $times): self
+    {
+        return new self($inner, $times, static fn (): AppendResult => AppendResult::failed('the event was not stored: '.UniqueConstraintViolationException::class));
+    }
+
+    public static function lockedOut(Ledger $inner, int $times): self
+    {
+        return new self($inner, $times, static fn (): AppendResult => AppendResult::lockedOut('the event was not stored: '.LockWaitTimeoutException::class));
     }
 
     #[Override]
@@ -30,7 +46,7 @@ final class RefusingVerdictsFirst implements Ledger
         if (LedgerEventKind::VerdictReceived === $event->kind && $this->refused < $this->times) {
             ++$this->refused;
 
-            return AppendResult::failed('the event was not stored: LockWaitTimeoutException');
+            return ($this->refusal)();
         }
 
         return $this->inner->append($event);

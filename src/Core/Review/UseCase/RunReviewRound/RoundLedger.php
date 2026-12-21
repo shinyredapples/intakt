@@ -342,7 +342,7 @@ final readonly class RoundLedger
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 
         if (!$result->succeeded()) {
-            throw ReviewEventNotRecorded::for($kind->value, (string) $result->failure);
+            throw ReviewEventNotRecorded::for($kind->value, $result);
         }
     }
 }
