@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
@@ -21,7 +22,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Symfony\Component\Clock\ClockInterface;
 
-// Re-reads, merges main into the branch and records the hand-off, because part 4 of #5315 adds the publication of that merge and the fast-forward.
+// Re-reads, merges main into the branch and records the hand-off or the prepared merge, because part 4 of #5315 adds the publication of that merge and the fast-forward.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {
@@ -67,13 +68,16 @@ final readonly class LandHandler
             return;
         }
 
-        $refusal = $merge instanceof BranchMerge ? $this->refusalOfTheMainMerge($merge) : $merge;
-        $this->slots->inTurnOf($land->project, fn () => $this->recordTheOutcomeAndGiveTheSlotBack($land, $refusal));
+        $outcome = $merge instanceof BranchMerge ? $this->mergeMainIn($merge) : $merge;
+        $this->slots->inTurnOf($land->project, fn () => $outcome instanceof PreparedMerge ? $this->keepTheTurnForTheMerge($land, $outcome) : $this->recordTheOutcomeAndGiveTheSlotBack($land, $outcome));
     }
 
+    // A turn that already prepared its merge of main waits for that merge, so a redelivered job neither merges again nor counts as started.
     private function holdsTheTurn(Land $land): bool
     {
-        return $this->slots->holderOf($land->project)?->turn === $land->turn;
+        $holder = $this->slots->holderOf($land->project);
+
+        return $holder?->turn === $land->turn && null === $holder->merged;
     }
 
     // Before the job counts as started, so the timed check never takes a held job for a dead one.
@@ -97,8 +101,8 @@ final readonly class LandHandler
         }
     }
 
-    // Only a head that already holds main is handed off, because publishing a merged head, CI on it and the fast-forward come with part 4 of #5315; no registry list is configured yet, so every conflict is refused.
-    private function refusalOfTheMainMerge(BranchMerge $merge): ?LandingRefusal
+    // Null when the head already holds main, so it is handed off as it is; no registry list is configured yet, so every conflict is refused.
+    private function mergeMainIn(BranchMerge $merge): PreparedMerge|LandingRefusal|null
     {
         try {
             $prepared = $this->branches->prepareMerge($merge);
@@ -108,9 +112,19 @@ final readonly class LandHandler
 
         return match (true) {
             $prepared instanceof MainConflicts => LandingRefusal::MainConflicts,
-            $prepared->isNeeded() => LandingRefusal::MergeNeedsPublication,
+            $prepared->isNeeded() => $prepared,
             default => null,
         };
+    }
+
+    // The head keeps the slot for its clean merge, because publishing it, CI on it and the fast-forward come with part 4 of #5315; recorded against this turn before anything is pushed, so the forge showing that commit keeps the verdicts, approval and place.
+    private function keepTheTurnForTheMerge(Land $land, PreparedMerge $prepared): void
+    {
+        if (!$this->slots->keepPreparedMerge($land->project, $land->turn, $prepared->merged)) {
+            return;
+        }
+
+        $this->turns->record(LedgerEventKind::LandingMergePrepared, $land->project, ['change' => $land->change, 'head' => $land->head, 'merged' => $prepared->merged]);
     }
 
     // Commit the record and release together so a retry after a crash cannot record the outcome twice.

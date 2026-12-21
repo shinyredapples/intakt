@@ -20,6 +20,7 @@ use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Support\KernelTestCase;
@@ -72,6 +73,26 @@ final class QueuePushedHeadTest extends KernelTestCase
         $landing->expects($this->once())->method('releaseOnPush')->with('alpha', new ChangeId('7'), new CommitId(self::NEXT))->willReturn(true);
 
         new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+    }
+
+    public function testALandingTurnsPreparedMergeIsNotQueuedForReviewAndReleasesNothing(): void
+    {
+        $landing = $this->createMock(LandingQueue::class);
+        $landing->expects($this->once())->method('isPreparedMerge')->with('alpha', new ChangeId('7'), new CommitId(self::NEXT))->willReturn(true);
+        $landing->expects($this->never())->method('releaseOnPush');
+
+        new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+
+        self::assertNull($this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
+    public function testAListingPassesOnTheHeadsLandingKeptAsPreparedMerges(): void
+    {
+        $merge = new OpenChange(new ChangeId('7'), new CommitId(self::NEXT), $this->clock->now());
+        $landing = self::createStub(LandingQueue::class);
+        $landing->method('releaseClosed')->willReturn([$merge]);
+
+        self::assertSame([$merge], new QueuePushedHead($this->heads(), $this->clock, new NullLogger(), $landing)->releaseClosed('alpha', [$merge]));
     }
 
     public function testALandingReleaseThatFailsIsLoggedWithTheHeadAndFailsTheCallerSoItCanTryAgain(): void

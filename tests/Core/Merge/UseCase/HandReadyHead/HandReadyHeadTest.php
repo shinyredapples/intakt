@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Merge\UseCase\HandReadyHead;
 
+use DateTimeImmutable;
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
@@ -41,8 +44,12 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(ChangeHead::class)]
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(LandingRelease::class)]
+#[UsesClass(BranchMerge::class)]
+#[UsesClass(PreparedMerge::class)]
 final class HandReadyHeadTest extends KernelTestCase
 {
+    private const string MERGED = '4444444444444444444444444444444444444444';
+
     private LandingRig $rig;
 
     public function testAReadyHeadTakesTheFreeLandingSlotAndQueuesItsLandingJob(): void
@@ -194,6 +201,79 @@ final class HandReadyHeadTest extends KernelTestCase
         self::assertSame($after, [$released, $this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
     }
 
+    /**
+     * @return iterable<string, array{string, string, bool}>
+     */
+    public static function preparedMergeLookups(): iterable
+    {
+        yield 'the prepared merge' => ['7', self::MERGED, true];
+        yield 'the approved head itself' => ['7', LandingRig::FIRST, false];
+        yield 'another commit of the holder' => ['7', LandingRig::THIRD, false];
+        yield 'the same commit named for a waiting change' => ['8', self::MERGED, false];
+    }
+
+    #[DataProvider('preparedMergeLookups')]
+    public function testOnlyTheExactCommitTheHoldersTurnPreparedIsItsPreparedMerge(string $change, string $head, bool $prepared): void
+    {
+        $this->prepareTheMergeOfSeven();
+
+        self::assertSame($prepared, $this->rig->queue()->isPreparedMerge('alpha', new ChangeId($change), new CommitId($head)));
+    }
+
+    public function testAPushOfThePreparedMergeKeepsTheHoldersTurnAndReadyTime(): void
+    {
+        $readyAt = $this->prepareTheMergeOfSeven();
+
+        $released = $this->rig->queue()->releaseOnPush('alpha', new ChangeId('7'), new CommitId(self::MERGED));
+
+        self::assertSame([false, 1, LandingRig::FIRST, ['8']], [$released, $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->queuedHeadOf('alpha', '7'), $this->rig->waitingIn('alpha')]);
+        self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST));
+    }
+
+    public function testThePreparedMergeHandedAgainKeepsTheHoldersTurnAndReadyTime(): void
+    {
+        $readyAt = $this->prepareTheMergeOfSeven();
+        $this->rig->clock->sleep(1);
+
+        $this->rig->queue()->handReadyHead('alpha', new ChangeId('7'), new CommitId(self::MERGED));
+
+        self::assertSame([1, LandingRig::FIRST, ['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7']], [$this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->queuedHeadOf('alpha', '7'), $this->rig->lines()]);
+        self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST));
+    }
+
+    public function testAListingOfThePreparedMergeKeepsTheHolderAndNamesTheMerge(): void
+    {
+        $this->prepareTheMergeOfSeven();
+        $merge = new OpenChange(new ChangeId('7'), new CommitId(self::MERGED), $this->rig->clock->now());
+        $waiting = new OpenChange(new ChangeId('8'), new CommitId(LandingRig::SECOND), $this->rig->clock->now());
+
+        $kept = $this->rig->queue()->releaseClosed('alpha', [$merge, $waiting]);
+
+        self::assertSame([[$merge], 1, ['8']], [$kept, $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->waitingIn('alpha')]);
+    }
+
+    public function testAListingOfAnotherCommitOfTheHolderReleasesItAndNamesNoMerge(): void
+    {
+        $this->prepareTheMergeOfSeven();
+        $replacement = new OpenChange(new ChangeId('7'), new CommitId(LandingRig::THIRD), $this->rig->clock->now());
+        $waiting = new OpenChange(new ChangeId('8'), new CommitId(LandingRig::SECOND), $this->rig->clock->now());
+
+        $kept = $this->rig->queue()->releaseClosed('alpha', [$replacement, $waiting]);
+
+        self::assertSame([[], '8', null], [$kept, $this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->merged]);
+        self::assertSame('landing_slot_released alpha 7 no_longer_ready', $this->rig->lines()[2]);
+    }
+
+    public function testAMergeAnEarlierTurnPreparedIsNotTheNextTurnsMerge(): void
+    {
+        $this->prepareTheMergeOfSeven();
+        $this->rig->queue()->release('alpha', new ChangeId('8'), LandingRelease::NoLongerReady);
+        $this->rig->turns()->releaseTurn($this->rig->slots()->holderOf('alpha') ?? self::fail('held'), LandingRelease::WaitCeiling);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+
+        self::assertSame([2, false], [$this->rig->slots()->holderOf('alpha')?->turn, $this->rig->queue()->isPreparedMerge('alpha', new ChangeId('7'), new CommitId(self::MERGED))]);
+    }
+
     public function testANewerHeadOfTheHoldingChangeGivesTheSlotBackAsNoLongerReady(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
@@ -231,5 +311,16 @@ final class HandReadyHeadTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
+    }
+
+    // Through the landing step itself, so the turn records its merge as production does; change 8 waits behind it.
+    private function prepareTheMergeOfSeven(): DateTimeImmutable
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, self::MERGED);
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        return $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST) ?? self::fail('The approved head is ready.');
     }
 }

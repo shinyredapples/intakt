@@ -88,7 +88,7 @@ final readonly class LandingSlots
     public function take(ReadyHead $ready, DateTimeImmutable $at): ?int
     {
         $taken = $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL, turn = turn + 1 WHERE project = ? AND change_id IS NULL',
+            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL, merged = NULL, turn = turn + 1 WHERE project = ? AND change_id IS NULL',
             [$ready->change, $ready->head, $at, $ready->project],
             [Types::STRING, Types::STRING, self::UTC_INSTANT, Types::STRING],
         );
@@ -100,7 +100,7 @@ final readonly class LandingSlots
     public function freeTurn(string $project, int $turn): bool
     {
         return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
+            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL, merged = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
             [$project, $turn],
             [Types::STRING, Types::INTEGER],
         );
@@ -110,7 +110,7 @@ final readonly class LandingSlots
     public function free(string $project, string $change, ?string $head = null): bool
     {
         return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = ? AND change_id = ? AND head = COALESCE(?, head)',
+            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL, merged = NULL WHERE project = ? AND change_id = ? AND head = COALESCE(?, head)',
             [$project, $change, $head],
         );
     }
@@ -163,9 +163,19 @@ final readonly class LandingSlots
         );
     }
 
+    // Only once per turn, so a redelivered job cannot record a second merge; the start mark goes, because the turn now waits without a running job and the timed check would take it for a dead one.
+    public function keepPreparedMerge(string $project, int $turn, string $merged): bool
+    {
+        return 1 === $this->connection->executeStatement(
+            'UPDATE landing_slot SET merged = ?, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL AND merged IS NULL',
+            [$merged, $project, $turn],
+            [Types::STRING, Types::STRING, Types::INTEGER],
+        );
+    }
+
     public function holderOf(string $project): ?LandingSlot
     {
-        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
+        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
     }
 
     /**
@@ -173,7 +183,7 @@ final readonly class LandingSlots
      */
     public function held(): array
     {
-        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
+        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
     }
 
     // One snapshot keeps a promotion from showing the same head both waiting and landing, or losing its ready time.
@@ -183,7 +193,7 @@ final readonly class LandingSlots
     public function boardOf(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
+            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, s.merged, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
             [$project],
         );
         $first = array_first($rows);
@@ -242,6 +252,7 @@ final readonly class LandingSlots
             $this->instant($row['taken_at']),
             $this->instant($row['job_started_at']),
             is_numeric($row['turn']) ? (int) $row['turn'] : 0,
+            is_string($row['merged']) ? $row['merged'] : null,
         ), $rows);
     }
 

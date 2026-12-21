@@ -28,6 +28,9 @@ final readonly class LandingSlot
         // Raised on every take, so two takes of the same head stay apart.
         #[ORM\Column(options: ['default' => 0])]
         public int $turn = 0,
+        // The clean merge of main prepared in this turn, because only that exact commit keeps the approved head's verdicts, approval and place when the forge shows it.
+        #[ORM\Column(length: 64, nullable: true)]
+        public ?string $merged = null,
     ) {
     }
 }

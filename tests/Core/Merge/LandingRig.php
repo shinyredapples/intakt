@@ -153,7 +153,7 @@ final class LandingRig implements MessageBusInterface
     public function lines(): array
     {
         $lines = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingSlotReleased) as $recorded) {
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingMergePrepared, LedgerEventKind::LandingSlotReleased) as $recorded) {
             $lines[] = $this->lineOf($recorded);
         }
 
@@ -165,6 +165,6 @@ final class LandingRig implements MessageBusInterface
         $fields = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
         assert(is_array($fields));
 
-        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true])));
+        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true, 'merged' => true])));
     }
 }

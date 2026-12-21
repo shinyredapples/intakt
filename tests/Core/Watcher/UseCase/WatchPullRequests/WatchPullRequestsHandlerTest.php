@@ -64,6 +64,9 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\LandingTurns;
+use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -209,6 +212,7 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\MessageBus;
 
 #[Group('persistence')]
 #[CoversClass(WatchPullRequestsHandler::class)]
@@ -2257,6 +2261,54 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['2'], $seen());
     }
 
+    // Listed twice, because a repeated listing of the recognized commit must leave the same holder in place.
+    public function testAListingOfTheLandingTurnsPreparedMergeKeepsTheRoundWithoutAStaleVerdictOrAnotherRound(): void
+    {
+        $this->startRoundOnGreenHead();
+        $slots = $this->greenHeadOfSevenHoldingTheLandingSlot();
+        self::assertTrue($slots->keepPreparedMerge('alpha', 1, str_repeat(self::PENDING, 40)));
+        $this->queries->move = new HeadMove(HeadMoveKind::Rewritten, new Paths());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+        self::assertSame([0, false], [$this->entities->getRepository(PendingHead::class)->count([]), $this->storedStale(self::GREEN)]);
+        self::assertNotSame(str_repeat(self::PENDING, 40), $this->reviewLaneHeads()->queued('alpha', new ChangeId('7'))?->head);
+        self::assertSame(['7', 1], [$slots->holderOf('alpha')?->change, $slots->holderOf('alpha')?->turn]);
+    }
+
+    // Forced before the landing records its merge, because a commit the turn has not recorded is a new head even when it later turns out to be that merge.
+    public function testAListingOfTheMergeBeforeTheLandingRecordsItEndsTheTurnAndQueuesTheHeadForReview(): void
+    {
+        $this->startRoundOnGreenHead();
+        $slots = $this->greenHeadOfSevenHoldingTheLandingSlot();
+        $this->queries->move = new HeadMove(HeadMoveKind::Rewritten, new Paths());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertFalse($slots->keepPreparedMerge('alpha', 1, str_repeat(self::PENDING, 40)));
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertSame([1, null], [$this->entities->getRepository(PendingHead::class)->count([]), $slots->holderOf('alpha')]);
+    }
+
+    public function testAListingOfAnotherCommitThanThePreparedMergeEndsTheTurnAndReviewsTheHeadAsUsual(): void
+    {
+        $this->startRoundOnGreenHead();
+        $slots = $this->greenHeadOfSevenHoldingTheLandingSlot();
+        self::assertTrue($slots->keepPreparedMerge('alpha', 1, str_repeat(self::PENDING, 40)));
+        $this->queries->move = new HeadMove(HeadMoveKind::Rewritten, new Paths());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadRed, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertNull($slots->holderOf('alpha'));
+    }
+
     public function testAFailedRemovalOfClosedEntriesBringsTheListingBackAndTheNextTickRemovesThemAgain(): void
     {
         $this->pushedHeads()->queue('alpha', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
@@ -4024,6 +4076,19 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead
     {
         return new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, $landing);
+    }
+
+    // The production landing queue on the watcher's database, wired into the tick, with change 7's reviewed green head holding the slot in turn 1.
+    private function greenHeadOfSevenHoldingTheLandingSlot(): LandingSlots
+    {
+        $slots = new LandingSlots($this->entities->getConnection());
+        // A bus without handlers, because the landing job itself is not under test here.
+        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock), $this->clock);
+        $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->reviewLane = $this->pushedHeads($landing);
+        $this->handler = $this->handler();
+
+        return $slots;
     }
 
     /**

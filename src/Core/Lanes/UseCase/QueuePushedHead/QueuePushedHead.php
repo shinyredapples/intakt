@@ -29,10 +29,14 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
     ) {
     }
 
-    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place.
+    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place, and the landing turn's own clean merge of main is no new head to review.
     public function queue(string $project, ChangeId $change, CommitId $head): void
     {
         try {
+            if ($this->landing->isPreparedMerge($project, $change, $head)) {
+                return;
+            }
+
             $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now());
             $this->landing->releaseOnPush($project, $change, $head);
         } catch (Exception|LandingNotChanged $failure) {
@@ -42,10 +46,10 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         }
     }
 
-    public function releaseClosed(string $project, array $open): void
+    public function releaseClosed(string $project, array $open): array
     {
         try {
-            $this->landing->releaseClosed($project, $open);
+            return $this->landing->releaseClosed($project, $open);
         } catch (LandingNotChanged $failure) {
             $this->logger->error('Could not release closed pull requests from landing.', ['project' => $project, 'exception' => $failure]);
 

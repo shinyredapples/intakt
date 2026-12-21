@@ -9,7 +9,7 @@ use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
-// For a lane under test whose heads never reach landing, so the push's release of a landing head finds none.
+// For a lane under test whose heads never reach landing, so the push's release of a landing head finds none and no head is a prepared merge.
 final class NothingLands implements LandingQueue
 {
     public function handReadyHead(string $project, ChangeId $change, CommitId $head): void
@@ -26,7 +26,13 @@ final class NothingLands implements LandingQueue
         return false;
     }
 
-    public function releaseClosed(string $project, array $open): void
+    public function isPreparedMerge(string $project, ChangeId $change, CommitId $head): bool
     {
+        return false;
+    }
+
+    public function releaseClosed(string $project, array $open): array
+    {
+        return [];
     }
 }
