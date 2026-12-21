@@ -28,10 +28,12 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerMainChecks;
+use Intakt\Core\Dashboard\Infrastructure\LedgerPullRequestChecks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
+use Intakt\Core\Dashboard\Infrastructure\MeasuredCheckFields;
 use Intakt\Core\Dashboard\Infrastructure\MessageQueues;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
@@ -51,9 +53,13 @@ use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Support\ReplayMarkBus;
@@ -83,6 +89,12 @@ use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 #[UsesClass(LedgerFailingHeads::class)]
 #[UsesClass(LedgerHandedOverTasks::class)]
 #[UsesClass(LedgerMainChecks::class)]
+#[UsesClass(LedgerPullRequestChecks::class)]
+#[UsesClass(MeasuredCheckFields::class)]
+#[UsesClass(PullRequestAttempt::class)]
+#[UsesClass(OpenChange::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
 #[UsesClass(WatcherLedger::class)]
 #[UsesClass(MainCiRun::class)]
 #[UsesClass(MainCheckDuration::class)]
@@ -663,7 +675,7 @@ final class StatusReadModelTest extends TestCase
     {
         $project = $this->projectOf($this->read(), 'beta');
 
-        self::assertSame(['name' => 'beta', 'mark' => 'live', 'lanes' => ['review' => [], 'build' => []], 'guard_decisions' => [], 'waiting_for_owner' => [], 'needs_you' => [], 'last_outcomes' => [], 'main_checks' => []], $project);
+        self::assertSame(['name' => 'beta', 'mark' => 'live', 'lanes' => ['review' => [], 'build' => []], 'guard_decisions' => [], 'waiting_for_owner' => [], 'needs_you' => [], 'last_outcomes' => [], 'main_checks' => [], 'pull_request_checks' => []], $project);
     }
 
     // Evidence of #5287, because the issue asks for tests of the reported values: the durations the watcher recorded for main reach the status of their own project only, newest first, without a skipped check.
@@ -679,6 +691,25 @@ final class StatusReadModelTest extends TestCase
 
         self::assertSame([['run' => 42, 'attempt' => 2, 'completed_at' => '2026-10-28T11:05:00+00:00', 'seconds' => 1475], ['run' => 41, 'attempt' => 1, 'completed_at' => '2026-10-28T09:20:00+00:00', 'seconds' => 1140]], $this->projectOf($status, 'alpha')['main_checks']);
         self::assertSame([600], array_column($this->projectOf($status, 'beta')['main_checks'], 'seconds'));
+        self::assertSame([], $this->schemaErrorsOf($this->readModel()->json()));
+    }
+
+    // Evidence of #5288, because the issue asks for tests of the reported values: each open pull request's recorded checks reach its project's status beside main's, and a closed pull request's are left out.
+    public function testTheRecordedCheckDurationsOfOpenPullRequestsAreReportedBesideMainsAndValidateAgainstTheSchema(): void
+    {
+        $watcher = new WatcherLedger($this->ledger);
+        $watcher->mainCheckMeasured('alpha', new MainCiRun(41, 1), new MainCheckDuration(new DateTimeImmutable('2026-10-28T09:20:00+00:00'), 1140));
+        $open = new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-10-28T08:00:00+00:00'));
+        $closed = new OpenChange(new ChangeId('8'), new CommitId(str_repeat('b', 40)), new DateTimeImmutable('2026-10-28T08:00:00+00:00'));
+        $watcher->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $open, new MainCiRun(51, 1)), new MainCheckDuration(new DateTimeImmutable('2026-10-28T10:10:00+00:00'), 1190));
+        $watcher->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $open, new MainCiRun(51, 2)), new MainCheckDuration(new DateTimeImmutable('2026-10-28T10:40:00+00:00'), 1210));
+        $watcher->pullRequestCheckMeasured(new PullRequestAttempt('alpha', $closed, new MainCiRun(52, 1)), new MainCheckDuration(new DateTimeImmutable('2026-10-28T10:50:00+00:00'), 900));
+        $watcher->headForgotten('alpha', $closed);
+
+        $status = $this->read();
+
+        self::assertSame([['change' => '7', 'checks' => [['run' => 51, 'attempt' => 2, 'completed_at' => '2026-10-28T10:40:00+00:00', 'seconds' => 1210], ['run' => 51, 'attempt' => 1, 'completed_at' => '2026-10-28T10:10:00+00:00', 'seconds' => 1190]]]], $this->projectOf($status, 'alpha')['pull_request_checks']);
+        self::assertSame([1140], array_column($this->projectOf($status, 'alpha')['main_checks'], 'seconds'));
         self::assertSame([], $this->schemaErrorsOf($this->readModel()->json()));
     }
 
@@ -792,20 +823,20 @@ final class StatusReadModelTest extends TestCase
     }
 
     /**
-     * @return array{generated_at: string, holds: list<string>, queues: list<array<string, mixed>>, projects: list<array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>}>}
+     * @return array{generated_at: string, holds: list<string>, queues: list<array<string, mixed>>, projects: list<array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>, pull_request_checks: list<array<string, mixed>>}>}
      */
     private function read(): array
     {
-        /** @var array{generated_at: string, holds: list<string>, queues: list<array<string, mixed>>, projects: list<array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>}>} $status */
+        /** @var array{generated_at: string, holds: list<string>, queues: list<array<string, mixed>>, projects: list<array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>, pull_request_checks: list<array<string, mixed>>}>} $status */
         $status = json_decode($this->readModel()->json(), true, flags: JSON_THROW_ON_ERROR);
 
         return $status;
     }
 
     /**
-     * @param array{projects: list<array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>}>} $status
+     * @param array{projects: list<array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>, pull_request_checks: list<array<string, mixed>>}>} $status
      *
-     * @return array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>}
+     * @return array{name: string, mark: string, lanes: array{review: list<array<string, mixed>>, build: list<array<string, mixed>>}, guard_decisions: list<array<string, mixed>>, waiting_for_owner: list<array<string, mixed>>, needs_you: list<array<string, mixed>>, last_outcomes: list<array<string, mixed>>, main_checks: list<array<string, mixed>>, pull_request_checks: list<array<string, mixed>>}
      */
     private function projectOf(array $status, string $name): array
     {
@@ -840,7 +871,7 @@ final class StatusReadModelTest extends TestCase
         $pages = new LedgerReviewPages(new MockClock('2026-10-28T12:30:00+00:00'), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, $marks);
         $questions = self::createStub(ParkedQuestions::class);
         $questions->method('of')->willReturnCallback(fn (string $project, int $task): ?ParkedQuestion => 'alpha' === $project && 12 === $task ? $this->parked : null);
-        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), new LedgerMainChecks(), ['alpha' => [], 'beta' => []]);
+        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), new LedgerMainChecks(), new LedgerPullRequestChecks(), ['alpha' => [], 'beta' => []]);
 
         return new StatusReadModel(new MockClock('2026-10-28T12:30:00+00:00'), $holds, new MessageQueues($this->receivers), $projects);
     }

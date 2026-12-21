@@ -16,6 +16,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerMainChecks;
+use Intakt\Core\Dashboard\Infrastructure\LedgerPullRequestChecks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
@@ -46,6 +47,7 @@ final readonly class ProjectStatuses
         private ReplayMarks $marks,
         private LedgerHandedOverTasks $handOvers,
         private LedgerMainChecks $mainChecks,
+        private LedgerPullRequestChecks $pullRequestChecks,
         #[Autowire(param: WatcherServices::PROJECTS)]
         private array $watched,
     ) {
@@ -68,6 +70,7 @@ final readonly class ProjectStatuses
             'needs_you' => $this->needsYou($failing, $events),
             'last_outcomes' => $this->lastOutcomes($board),
             'main_checks' => $this->mainChecks->in($events),
+            'pull_request_checks' => $this->pullRequestChecks->in($events),
         ];
 
         return array_map(fn (string $name): array => [
@@ -79,6 +82,7 @@ final readonly class ProjectStatuses
             'needs_you' => $sections['needs_you'][$name] ?? [],
             'last_outcomes' => $sections['last_outcomes'][$name] ?? [],
             'main_checks' => $sections['main_checks'][$name] ?? [],
+            'pull_request_checks' => $sections['pull_request_checks'][$name] ?? [],
         ], $this->projectNames($sections));
     }
 

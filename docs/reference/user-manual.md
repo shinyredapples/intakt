@@ -609,6 +609,9 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each has `run` (GitHub's run id), `attempt`, `completed_at` and `seconds` (whole seconds from the job's start to its end, also for a job that failed or hit its time limit).
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
+  - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
+    - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
+    - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
 
 The status carries no secret: a failure cause is redacted like a log line, so a configured key or a token in it shows as `[redacted]`, and holds and back-offs carry no end time.
 
@@ -2683,7 +2686,9 @@ Both builds are told, before the task, to aim for a change of at most 120000 cha
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
-Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff).
+Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
+
+Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
 
 It prints `review size: <n> characters against main (code <n>, prose <n>)` and then `at or below the target of 120000` (exit 0) or `above the target of 120000` (exit 1); when it cannot measure, it says `so nothing was measured` (exit 2). It changes nothing, stops nothing, and does not take moved documentation text out as the review's move check does (see [The builder's size measure](../architecture/build-job.md#the-builders-size-measure)).
 
@@ -3604,7 +3609,9 @@ Before the landing step hands a head off, it reads main, CI on exactly that head
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
 
-Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head. The step still merges nothing.
+A head that passes has main merged into its branch, in the project's mirror only. It is handed off only when it already holds main. A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), a head that would need the merged commit pushed (`merge_needs_publication`) and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. Pushing the merged head and moving main come later.
+
+Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.

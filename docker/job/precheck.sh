@@ -38,13 +38,15 @@ review_size() {
         exit 2
     fi
     export GIT_INDEX_FILE="$scratch/index"
-    # --text, because an attribute that marks a path binary would hide its lines; --abbrev, the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
-    flags='--cached --text --no-color --no-ext-diff --no-textconv --no-renames --no-relative --abbrev=7 --src-prefix=a/ --dst-prefix=b/'
+    # --text, because an attribute that marks a path binary would hide its lines; -M, because the review renders a moved file as a rename; the prefixes and the word pattern are given, because the checkout's configuration and attributes could set others.
+    # The object IDs keep the clone's default abbreviation, because the review reads them at the width of its own repository, so the count can differ by a few characters between clones.
+    flags='--cached --text --no-color --no-ext-diff --no-textconv -M --no-relative --src-prefix=a/ --dst-prefix=b/'
     if ! { if [ -f "$real" ]; then cp "$real" "$scratch/index"; else git read-tree HEAD > /dev/null 2>&1; fi; } \
         || ! git add --all -- . > /dev/null 2>&1 \
         || ! git diff $flags "$fork" -- . ':(exclude)*.md' > "$scratch/code" 2> /dev/null \
         || ! git diff $flags --word-diff=plain --word-diff-regex='[^[:space:]]+' "$fork" -- '*.md' > "$scratch/prose.raw" 2> /dev/null \
-        || ! trimmed_prose "$scratch/prose.raw" > "$scratch/prose" \
+        || ! git -c core.quotePath=false diff $flags --name-status "$fork" -- '*.md' > "$scratch/names" 2> /dev/null \
+        || ! trimmed_prose "$scratch/prose.raw" "$scratch/names" > "$scratch/prose" \
         || ! code="$(characters "$scratch/code")" \
         || ! prose="$(characters "$scratch/prose")"; then
         echo 'review size: git could not read the change, so nothing was measured'
@@ -59,12 +61,30 @@ review_size() {
     exit 0
 }
 
-# An unchanged line of a word diff longer than 403 characters counts as 403, the way the review trims it; headers and changed lines stay whole.
+# An unchanged line of a word diff longer than 400 characters counts as 403, the way the review trims it; headers, hunk headers and lines holding a word diff mark stay whole.
+# Characters are counted as bytes that do not continue a UTF-8 sequence, because awks differ in whether length() counts characters or bytes.
 trimmed_prose() {
-    LC_ALL=C.UTF-8 awk '
-        /^diff --git / { hunk = 0 }
-        { if (hunk && index($0, "[-") == 0 && index($0, "{+") == 0 && length($0) > 403) { line = sprintf("%403s", ""); gsub(/ /, "x", line); print line } else { print } }
-        /^@@/ { hunk = 1 }
+    # A "diff --git" line opens a file only when it names a path the diff changed (from the name-status list): a word diff prints unchanged text with no marker, so the same words inside a document are content.
+    LC_ALL=C awk -v names="$2" '
+        BEGIN {
+            short = sprintf("%403s", ""); gsub(/ /, "x", short)
+            while ((getline entry < names) > 0) {
+                parts = split(entry, field, "\t")
+                if (parts == 2) { header["diff --git a/" field[2] " b/" field[2]] = 1 }
+                else if (parts == 3) { header["diff --git a/" field[2] " b/" field[3]] = 1 }
+            }
+        }
+        { line[NR] = $0 }
+        END {
+            for (n = 1; n <= NR; n++) {
+                text = line[n]
+                if (text in header) { hunk = 0; print text; continue }
+                if (text ~ /^@@/) { hunk = 1; print text; continue }
+                if (!hunk || index(text, "[-") || index(text, "-]") || index(text, "{+") || index(text, "+}")) { print text; continue }
+                rest = text; continued = gsub(/[\200-\277]/, "", rest)
+                if (length(text) - continued > 400) { print short } else { print text }
+            }
+        }
     ' "$1"
 }
 

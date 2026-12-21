@@ -23,6 +23,7 @@ final readonly class WatchPullRequestsHandler
         private StatusMirrors $statuses,
         private Connectivity $connectivity,
         private MainChecks $mainChecks,
+        private PullRequestChecks $pullRequestChecks,
         private ReworkHolds $holds,
     ) {
     }
@@ -39,8 +40,9 @@ final readonly class WatchPullRequestsHandler
         }
 
         $project = $this->projects->named($tick->project);
-        // Before the heads, so a tick whose head work fails still records main's durations; a failure of its own only logs.
+        // Before the heads, so a tick whose head work fails still records the durations; a failure of their own only logs.
         $this->mainChecks->recordNewOf($project);
+        $this->pullRequestChecks->recordNewOf($project);
         // Every tick, not only one whose listing changed, because a move of main changes no pull request; never into a review of the unchanged head, which can only change through a build.
         $this->holds->releaseWhereMainMoved($project->name);
 

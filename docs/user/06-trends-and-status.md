@@ -95,20 +95,22 @@ Open **Projects** in the menu: every project you configured or that has had a re
 1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
 2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
-4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
+4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
 6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
+
+   A branch lacking main loses the slot.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
    The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed from here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link, as browsers drop such segments from addresses; its card still links to its reviews.
 
-The cards and the project page update by themselves as reviews and pull requests change. If the live connection is down, reload.
+The cards and the project page update as reviews and pull requests change. If the live connection is down, reload.
 
 ## Status for scripts
 
 Scripts can read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
 
-It lists the reviews in progress, each change's last outcome, the jobs waiting in each queue and `main_checks`: the seconds the `check` job of main's last ten CI runs took, newest first, to compare with your CI time limit. It reads only Intakt's database, so it answers without a worker. It holds no secret. Fields: [status.schema.json](status.schema.json).
+It lists the reviews in progress, each change's last outcome, the jobs waiting in each queue and the seconds CI's `check` job took, newest first, to compare with CI's time limit: `main_checks` for main's last ten runs, `pull_request_checks` for each open pull request's last five. It reads only Intakt's database and holds no secret. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)
