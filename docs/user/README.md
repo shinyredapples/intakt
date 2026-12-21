@@ -37,7 +37,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-Better, split it as you write it: a build above 120,000 characters is not pushed.
+Better, split it as you write it: a build above 120,000 characters is not pushed. A build that sees its change growing past that finishes a smaller part that works on its own and leaves the rest in a new issue marked `ready`, which Intakt files before it pushes.
 
 Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a task estimated at 700 changed lines or more (or the project's number; at most one AI account caps that at 400, a lower number stays).
 

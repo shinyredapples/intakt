@@ -124,7 +124,7 @@ Planned: when the Tech lead sizes a task, it also checks each evidence item agai
 
 Small tasks are cheaper, reviewed more thoroughly and go wrong less often.
 - **One outcome per task.** "And" between two features usually means two tasks.
-- **At most 120,000 characters of change.** Counted as the review counts it; the review's 200,000 stays the hard limit. Split a bigger task while you write it, into issues with their own outcomes. Intakt pushes no bigger change. Intakt may still size a too-big task into parts. Planned: a Developer that runs out of steps gets its task sized again; a second unfinished try goes to you or the Maintainer.
+- **At most 120,000 characters of change.** Counted as the review counts it; the review's 200,000 stays the hard limit. Split a bigger task while you write it, into issues with their own outcomes. Intakt pushes no bigger change: a Developer whose change grows past it finishes a smaller part and hands the rest to a new issue marked `ready`. Intakt may still size a too-big task into parts. Planned: a Developer that runs out of steps gets its task sized again; a second unfinished try goes to you or the Maintainer.
 - **Very small tasks** in the same area may be built together, to save a review.
 
 ## Steering with labels

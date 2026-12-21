@@ -2694,6 +2694,8 @@ Intakt measures the head a build hands back itself, the same way, against main a
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
+A build that finds its change growing past the target finishes a smaller part and writes the rest to `REMAINDER.json` in the checkout, a JSON object with a one-line `title` (at most 200 bytes) and a `body` (at most 8192 bytes). After the smaller head passes the hand-back check, the pre-push check and the text check, and before the push, Intakt files one issue with that title and body, marked `ready`, and says in it which issue it is the remainder of. If the issue cannot be filed, the `push` step fails with `the remainder was not filed as a follow-up issue, so nothing is pushed` and nothing is pushed; the next run finds an issue it already filed by its marker and files no second one. A `REMAINDER.json` that breaks these rules fails the `build_job` step (`the build handed back a remainder that breaks the remainder rule`). A head that fails a check files nothing. A rework hands off its remainder the same way and updates the open pull request.
+
 Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
 
 Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
