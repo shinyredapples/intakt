@@ -7,14 +7,20 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\RunReviewRound\PendingReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreLocked;
+use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use RuntimeException;
+use Throwable;
 
 // Two connections rather than two threads, because only a commit forced between the first worker's read of its row and its write reproduces the order in which two reviewers of the demo met on SQLite.
 #[Group('persistence')]
@@ -31,7 +37,7 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
 
     public function testTwoVerdictsStoredAtOnceAreBothStoredWithOneCallToEachReviewer(): void
     {
-        $round = $this->storeBothVerdictsAtOnce();
+        $round = $this->storeBothResultsAtOnce();
 
         self::assertSame([1, 1], [$this->first->calls, $this->second->calls]);
         self::assertSame([ReviewerState::Verdict, ReviewerState::Verdict], [$this->stateOf(0), $this->stateOf(1)]);
@@ -46,11 +52,39 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
             self::markTestSkipped('Only SQLite refuses a write after a snapshot another connection made stale.');
         }
 
-        $this->storeBothVerdictsAtOnce();
+        $this->storeBothResultsAtOnce();
 
         self::assertSame(['the event was not stored: '.LockWaitTimeoutException::class], $this->ledger->failures);
         self::assertSame(1, $this->locked?->pending->stores);
         self::assertSame(1, $this->first->calls);
+    }
+
+    #[DataProvider('endsOfTheFirstReviewer')]
+    public function testOnSqliteAFailureOrBlockWhoseStoreMeetsALockTimeoutIsRecordedOnceOnItsRedeliveryWithOneCall(Throwable $ended, PendingReviewerEnd $end): void
+    {
+        if (!$this->fixture->entities->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite refuses a write after a snapshot another connection made stale.');
+        }
+
+        [$kind, $state] = $end->isBlocked() ? [LedgerEventKind::ReviewerBlocked, ReviewerState::Blocked] : [LedgerEventKind::ReviewerFailed, ReviewerState::Failed];
+        $this->first = new VerdictPerRole(failure: $ended);
+        $round = $this->storeBothResultsAtOnce($kind);
+
+        self::assertSame(['the event was not stored: '.LockWaitTimeoutException::class], $this->ledger->failures);
+        self::assertEquals($end, $this->locked?->pending->review);
+        self::assertSame([1, 1], [$this->first->calls, $this->second->calls]);
+        self::assertSame([$state, ReviewerState::Verdict], [$this->stateOf(0), $this->stateOf(1)]);
+        self::assertCount(1, array_filter($this->fixture->ledgerKinds(), static fn (LedgerEventKind $recorded): bool => $kind === $recorded));
+        self::assertSame(RoundState::Complete, $this->fixture->round($round)->state());
+    }
+
+    /**
+     * @return iterable<string, array{Throwable, PendingReviewerEnd}>
+     */
+    public static function endsOfTheFirstReviewer(): iterable
+    {
+        yield 'a failure' => [VerdictUnreadable::becauseKeySafe('the answer named no decision.'), PendingReviewerEnd::failed(VerdictUnreadable::IN_WORDS.': the answer named no decision.')];
+        yield 'a block' => [new NoProviderLeft('Every provider of the tier is out: anthropic for 300 s.', new RuntimeException('every provider answered 529')), PendingReviewerEnd::blocked('Every provider of the tier is out: anthropic for 300 s.')];
     }
 
     protected function setUp(): void
@@ -61,12 +95,12 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
         $this->second = new VerdictPerRole();
     }
 
-    private function storeBothVerdictsAtOnce(): string
+    private function storeBothResultsAtOnce(LedgerEventKind $firstEnd = LedgerEventKind::VerdictReceived): string
     {
         $round = $this->fixture->start(2)->id()->toRfc4122();
         [$mine, $theirs] = $this->fixture->bus->messages;
         $this->other = $this->fixture->secondWorker($this->second);
-        $this->ledger = new BeforeFirstAppendOf($this->fixture->ledger(), LedgerEventKind::VerdictReceived, fn () => ($this->other->handler)($theirs));
+        $this->ledger = new BeforeFirstAppendOf($this->fixture->ledger(), $firstEnd, fn () => ($this->other->handler)($theirs));
 
         try {
             $this->fixture->worker($this->fixture->entities, $this->first, $this->ledger)($mine);

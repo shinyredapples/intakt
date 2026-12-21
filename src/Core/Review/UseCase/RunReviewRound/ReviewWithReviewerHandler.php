@@ -71,7 +71,7 @@ final readonly class ReviewWithReviewerHandler
     // The Doctrine stamp is passed by Messenger from the received envelope, so the hold knows the queue row a startup recovery may prove abandoned; a direct call and other transports have none. The pending verdict comes only with a message RetryVerdictStore sent back.
     public function __invoke(ReviewWithReviewer $command, ?DoctrineReceivedStamp $delivery = null, ?PendingVerdict $pending = null): void
     {
-        // Before the start gate and the lease, because the reviewer already answered: storing its answer calls no model and starts no attempt.
+        // Before the start gate and the lease, because the reviewer already finished: storing its verdict, failure or block calls no model and starts no attempt.
         if ($pending instanceof PendingVerdict) {
             $this->verdicts->storeAgain($command->reviewerId, $pending);
 
@@ -95,7 +95,7 @@ final readonly class ReviewWithReviewerHandler
 
             try {
                 $this->review($reviewer);
-                // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict and left the reviewer running.
+                // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
             } catch (Throwable $handedBack) {
                 $this->progress->publishLatest($roundId);
 
