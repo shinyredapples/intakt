@@ -33,7 +33,7 @@ interface ReviewLaneQueue
      */
     public function requeueUnlessSuperseded(string $project, ChangeId $change, CommitId $head): void;
 
-    // For a head the watcher sent back (red CI or a failed boot): the lane never offers it again, so its finished mark would hold the install-wide review cap until the next push. Only the entry of exactly this commit, so a newer head keeps its mark; a failed write throws and the watcher settles the head again.
+    // The plain clear for a head sent back, which the watcher reaches only through the two variants below since issue #5418: the lane never offers such a head again, so its finished mark would hold the install-wide review cap until the next push. Only the entry of exactly this commit, so a newer head keeps its mark; a failed write throws and the watcher settles the head again.
     /**
      * @throws Exception
      */

@@ -43,8 +43,6 @@ final readonly class HeadsWithoutRound
         // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red head stays due in the lane, whose own look sends it back; a failed boot was already parked by its hand-back, because a lane look would mark its green CI finished again.
         if (in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
             $this->reviewLane->clearFinishedMarkOfRedHead($project, $decision->change->id, $decision->change->head);
-        } elseif ($decision->goesBack() && !$decision->failedBoot instanceof FailedBoot) {
-            $this->reviewLane->clearFinishedMark($project, $decision->change->id, $decision->change->head);
         }
 
         if ($decision->goesBack() && !$decision->isReadAgain()) {
