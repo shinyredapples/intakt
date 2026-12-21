@@ -1,0 +1,3 @@
+## Symfony components
+
+| Messenger stamps for a locked failure or block store | a reviewer's failed or blocked end whose store met a database lock goes back to the queue the way a finished verdict does: its `PendingVerdict` stamp carries a `PendingReviewerEnd` (failed or blocked, with its reason) instead of the vendor's review, so the redelivery records the original `reviewer_failed` or `reviewer_blocked` without calling the model again, bounded by the same `RetryVerdictStore` middleware and `async` retry strategy | done | #5373 (part 2 of #5369), `src/Core/Review/UseCase/RunReviewRound/PendingReviewerEnd.php` |

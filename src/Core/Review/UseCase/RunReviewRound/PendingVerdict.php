@@ -9,19 +9,20 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\Messenger\Stamp\StampInterface;
 
-// The reviewer's finished answer travels with its redelivered message, so the worker that takes it next stores that answer instead of calling the model again; the conversation names the attempt that answered, because only that attempt may store it.
+// The reviewer's finished answer, or its failed or blocked end, travels with its redelivered message, so the worker that takes it next stores that outcome instead of calling the model again; the conversation names the attempt that answered, because only that attempt may store it.
 final readonly class PendingVerdict implements StampInterface
 {
+    // Still named review, because a stamp a worker of the earlier release queued is unserialized into this class by its property names.
     public function __construct(
-        public VendorReview $review,
+        public VendorReview|PendingReviewerEnd $review,
         public string $conversationId,
         public int $stores = 1,
     ) {
     }
 
-    public static function of(RoundReviewer $reviewer, VendorReview $review): self
+    public static function of(RoundReviewer $reviewer, VendorReview|PendingReviewerEnd $outcome): self
     {
-        return new self($review, $reviewer->conversationId()->toRfc4122());
+        return new self($outcome, $reviewer->conversationId()->toRfc4122());
     }
 
     public function afterAnotherStore(): self

@@ -10,6 +10,11 @@ use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingRefusal;
@@ -60,6 +65,11 @@ use Symfony\Component\Clock\ClockInterface;
 #[UsesClass(ChangeHead::class)]
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(LandingRelease::class)]
+#[UsesClass(BranchMerge::class)]
+#[UsesClass(PreparedMerge::class)]
+#[UsesClass(MainConflicts::class)]
+#[UsesClass(Paths::class)]
+#[UsesClass(BranchNotPushed::class)]
 final class LandHandlerTest extends KernelTestCase
 {
     private LandingRig $rig;
@@ -179,6 +189,17 @@ final class LandHandlerTest extends KernelTestCase
         yield 'a failed rerun after green CI' => [static function (LandingWorld $world): void { $world->ci = [CiRunState::Succeeded, CiRunState::Failed]; }, 'ci_not_green'];
         yield 'green CI of another head' => [static function (LandingWorld $world): void { $world->ciHead = LandingRig::THIRD; }, 'ci_not_green'];
         yield 'an unreadable forge answer' => [static function (LandingWorld $world): void { $world->unreachable = true; }, 'unreadable'];
+        yield 'a pull request from another repository' => [static function (LandingWorld $world): void { $world->pullBranch = null; }, 'branch_unavailable'];
+    }
+
+    /**
+     * @return iterable<string, array{Closure(BranchMerge): (PreparedMerge|MainConflicts), string}>
+     */
+    public static function refusedMerges(): iterable
+    {
+        yield 'a conflict with main' => [static fn (BranchMerge $merge): MainConflicts => new MainConflicts(new Paths('a.txt')), 'main_conflicts'];
+        yield 'a failed preparation' => [static fn (BranchMerge $merge): never => throw BranchNotPushed::because('the remote main is not at the commit the landing read'), 'merge_not_prepared'];
+        yield 'a merge that still needs publishing' => [static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, LandingRig::THIRD), 'merge_needs_publication'];
     }
 
     /**
@@ -283,6 +304,60 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
+    /**
+     * @param Closure(LandingWorld): void $change
+     */
+    #[DataProvider('failedRereads')]
+    public function testAHeadThatFailsAReReadNeverHasMainMergedIn(Closure $change, string $cause): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $change($this->rig->world);
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame([], $this->rig->world->prepared);
+    }
+
+    public function testAHeadThatPassesTheReReadsHasMainMergedIntoExactlyTheBranchAndCommitsRead(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertEquals([new BranchMerge('alpha', 'task', LandingRig::FIRST, 'main', LandingWorld::MAIN)], $this->rig->world->prepared);
+    }
+
+    /**
+     * @param Closure(BranchMerge): (PreparedMerge|MainConflicts) $preparing
+     */
+    #[DataProvider('refusedMerges')]
+    public function testAHeadWhoseMergeOfMainIsRefusedGivesTheSlotToTheNextHead(Closure $preparing, string $cause): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->preparing = $preparing;
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame('8', $this->rig->holderOf('alpha'));
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    // Forced while CI is read, because only a turn lost after the re-reads began shows that the merge waits for the turn check.
+    public function testATurnThatEndsWhileTheForgeIsReadNeverHasMainMergedIn(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->duringCiRead = function (): void {
+            $this->rig->clock->sleep(20 * 60);
+            $this->rig->check()();
+        };
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame([], $this->rig->world->prepared);
+    }
+
     // Because the forge reports whole seconds, an edit in the second of the hand-off cannot be told apart from it.
     public function testATaskAndPullRequestLastEditedWhenTheHeadWasHandedStillLand(): void
     {
@@ -383,7 +458,7 @@ final class LandHandlerTest extends KernelTestCase
         $this->rig->land($container->get(StartGuard::class))(new Land('alpha', '7', LandingRig::FIRST, 1));
 
         self::assertContains(SharedHold::BudgetBackOff, $holds->sharedInEffect());
-        self::assertSame('landing_slot_released alpha 7 merged', array_last($this->rig->lines()));
+        self::assertSame([1, 'landing_slot_released alpha 7 merged'], [count($this->rig->world->prepared), array_last($this->rig->lines())]);
     }
 
     #[DataProvider('mergeHolds')]
