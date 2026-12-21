@@ -57,6 +57,7 @@ final readonly class ReviewWithReviewerHandler
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
         private ScopedReReviews $reReviews,
+        private ReviewerVerdicts $verdicts,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -67,9 +68,16 @@ final readonly class ReviewWithReviewerHandler
     ) {
     }
 
-    // The Doctrine stamp is passed by Messenger from the received envelope, so the hold knows the queue row a startup recovery may prove abandoned; a direct call and other transports have none.
-    public function __invoke(ReviewWithReviewer $command, ?DoctrineReceivedStamp $delivery = null): void
+    // The Doctrine stamp is passed by Messenger from the received envelope, so the hold knows the queue row a startup recovery may prove abandoned; a direct call and other transports have none. The pending verdict comes only with a message RetryVerdictStore sent back.
+    public function __invoke(ReviewWithReviewer $command, ?DoctrineReceivedStamp $delivery = null, ?PendingVerdict $pending = null): void
     {
+        // Before the start gate and the lease, because the reviewer already finished: storing its verdict, failure or block calls no model and starts no attempt.
+        if ($pending instanceof PendingVerdict) {
+            $this->verdicts->storeAgain($command->reviewerId, $pending);
+
+            return;
+        }
+
         // Asked before the lease is taken, so a refused delivery touches only an interrupted reviewer's row and a reviewer another worker runs keeps running.
         $decision = $this->guard->decideRound();
         if (!$decision->admits()) {
@@ -87,7 +95,7 @@ final readonly class ReviewWithReviewerHandler
 
             try {
                 $this->review($reviewer);
-                // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict and left the reviewer running.
+                // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
             } catch (Throwable $handedBack) {
                 $this->progress->publishLatest($roundId);
 
@@ -267,9 +275,7 @@ final readonly class ReviewWithReviewerHandler
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
         $verdict = $this->ownerRouting->keptOn($counted, $brief->open);
-        if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor))) {
-            $this->progress->publishStopOf($reviewer);
-        }
+        $this->verdicts->store($reviewer, PendingVerdict::of($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor)));
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

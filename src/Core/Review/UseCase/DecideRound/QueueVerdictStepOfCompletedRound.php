@@ -30,7 +30,8 @@ final readonly class QueueVerdictStepOfCompletedRound
         }
     }
 
-    private function verdictStepOf(string $roundId): Envelope
+    // Public because the recovery of a stranded round queues the same stamped message.
+    public function verdictStepOf(string $roundId): Envelope
     {
         return new Envelope(new DecideRound($roundId), [RecordFailedVerdictStep::onFailureOf($roundId)]);
     }

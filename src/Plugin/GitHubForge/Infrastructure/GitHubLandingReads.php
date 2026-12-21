@@ -33,13 +33,14 @@ final readonly class GitHubLandingReads implements LandingReads
     public function pullRequestOf(string $project, ChangeId $change): LandingPullRequest
     {
         $address = PullRequestAddress::of($change);
-        if (!$address->isIn($this->repositories->addressOf($project))) {
+        $repository = $this->repositories->addressOf($project);
+        if (!$address->isIn($repository)) {
             throw ChangeNotFound::named($change);
         }
 
         $pull = $this->objectAt($address->pullRequestPath());
 
-        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull));
+        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository));
     }
 
     // GitHub answers a pull request on the issues path too, so an answer that is one is not the task asked for.
@@ -127,5 +128,18 @@ final readonly class GitHubLandingReads implements LandingReads
         }
 
         return new Labels(...array_map(fn (mixed $label): string => $label instanceof stdClass ? $this->textIn($label, 'name') : throw new ForgeReadFailed('GitHub answered a landing read with a label that has no name.'), $labels));
+    }
+
+    // Null for a head in a fork or in a deleted repository, because GitHub answers `head.repo` as that repository or null, and only a branch of the project itself is Intakt's to push to.
+    private function branchIn(stdClass $pull, RepositoryAddress $repository): ?string
+    {
+        $branch = $this->textIn($pull, 'head', 'ref');
+        $head = $pull->head ?? null;
+        $source = $head instanceof stdClass ? ($head->repo ?? null) : null;
+        if (!$source instanceof stdClass) {
+            return null;
+        }
+
+        return 0 === strcasecmp($repository->owner().'/'.$repository->name(), $this->textIn($source, 'full_name')) ? $branch : null;
     }
 }

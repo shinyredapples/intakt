@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessStatus;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -18,6 +19,7 @@ use Symfony\Component\Process\Process;
 // The supervisor runs in a separate process of a migrated SQLite install, after the deploy's claim and idle check, as the deploy command will run it; each stand-in reports before it exits, so the test reads what it saw instead of racing it.
 #[CoversClass(DeployProcesses::class)]
 #[CoversClass(DeployGroupCleanup::class)]
+#[CoversClass(DeployProcessStatus::class)]
 #[CoversClass(DeployRun::class)]
 #[CoversClass(DeployEnd::class)]
 final class DeployProcessesOnTheInstallTest extends TestCase
@@ -158,6 +160,40 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function membersWhoseMainThreadExitedWhileAnotherRuns(): iterable
+    {
+        yield 'state Z with two threads' => ['zombie-with-two-threads'];
+        yield 'state X with two threads' => ['dead-with-two-threads'];
+    }
+
+    // The member may be signaled and the group SIGKILL is delivered, because that forces the order in which a cleanup that trusts every Z or X ends succeeded at once, while a process whose main thread exited with pthread_exit still runs its other threads.
+    #[DataProvider('membersWhoseMainThreadExitedWhileAnotherRuns')]
+    public function testAMemberInStateZOrXWithASecondThreadKeepsTheGroupPresentUntilNotCleanedUp(string $members): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', $members],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-member-signalable=4242'],
+        );
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertGreaterThanOrEqual(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
+    // The same table and signals as the test above with one thread, so the two-thread member is told apart by its thread count and not by a status line the cleanup cannot parse.
+    public function testAMemberInStateZWithOneThreadThatMayBeSignaledCountsAsGone(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'fake-members', $this->directory.'/proc', 'zombie'],
+            ownerArguments: ['--cleanup-proc='.$this->directory.'/proc', '--cleanup-member-signalable=4242'],
+        );
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertLessThan(10, (int) $this->matched('/^cleanup clock moved (\d+) seconds$/m', $deploy)[1]);
+    }
+
     // The listed member has no folder to read while a signal-zero kill to it is refused, which forces the order of a live process whose metadata cannot be read next to a group kill that skipped it; a cleanup that takes a missing folder for a gone process ends succeeded.
     public function testAListedMemberWithoutAReadableFolderIsNotTrustedAndEndsAsNotCleanedUp(): void
     {
@@ -295,10 +331,16 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         return array_values($matches);
     }
 
-    // The one rule for what alive means in these tests, because the zombie case depends on it: a process that is gone or a zombie is not alive.
+    // The one rule for what alive means in these tests, because the zombie case depends on it: a process that is gone, or in state Z or X with no thread left but its last (num_threads, field 20 of proc_pid_stat(5)), is not alive.
     private function isLive(int $pid): bool
     {
-        return !in_array($this->stateOf($pid), [null, 'Z', 'X'], true);
+        $stat = @file_get_contents('/proc/'.$pid.'/stat');
+
+        if (false === $stat || 1 !== preg_match('/^\d+ \(.*\) (\S) (?:-?\d+ ){16}(\d+)\s/s', $stat, $fields)) {
+            return false;
+        }
+
+        return !in_array($fields[1], ['Z', 'X'], true) || '1' !== $fields[2];
     }
 
     private function stateOf(int $pid): ?string

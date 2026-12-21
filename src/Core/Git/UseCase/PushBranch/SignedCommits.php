@@ -23,16 +23,25 @@ final readonly class SignedCommits
      */
     public function of(string $repository, AcceptedHandBack $accepted, string $main): string
     {
-        $header = $this->signatureHeader($repository);
         $replaced = [];
 
         foreach ($this->newCommits($repository, $accepted->head, null === $accepted->base ? [$main] : [$accepted->base, $main]) as $commit) {
-            $unsigned = CommitObject::of($this->git->output($repository, ['cat-file', 'commit', $commit]))->reparented($replaced)->withoutSignature();
-            $signed = $unsigned->signedWith($this->key->sign($unsigned->text()), $header);
-            $replaced[$commit] = trim($this->git->output($repository, ['hash-object', '-t', 'commit', '-w', '--stdin'], $signed->text()));
+            $replaced[$commit] = $this->written($repository, CommitObject::of($this->git->output($repository, ['cat-file', 'commit', $commit]))->reparented($replaced));
         }
 
         return $replaced[$accepted->head] ?? $accepted->head;
+    }
+
+    // Signed and written to the object store only, never to a ref, so nothing reaches a branch until it is pushed.
+    /**
+     * @throws BranchNotPushed
+     */
+    public function written(string $repository, CommitObject $commit): string
+    {
+        $unsigned = $commit->withoutSignature();
+        $signed = $unsigned->signedWith($this->key->sign($unsigned->text()), $this->signatureHeader($repository));
+
+        return trim($this->git->output($repository, ['hash-object', '-t', 'commit', '-w', '--stdin'], $signed->text()));
     }
 
     /**

@@ -56,7 +56,30 @@ final class GitHubLandingReadsTest extends TestCase
 
         $pull = $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
 
-        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off')), $pull);
+        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null), $pull);
+    }
+
+    public function testTheBranchOfAPullRequestFromTheProjectsOwnRepositoryIsRead(): void
+    {
+        $this->recordPull(['head' => ['ref' => 'feature/widget', 'sha' => self::HEAD, 'repo' => ['full_name' => 'Acme/Widgets']]]);
+
+        self::assertSame('feature/widget', $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->branch);
+    }
+
+    public function testAPullRequestFromAnotherRepositoryHasNoBranchIntaktMayPushTo(): void
+    {
+        $this->recordPull(['head' => ['ref' => 'feature/widget', 'sha' => self::HEAD, 'repo' => ['full_name' => 'someone/widgets']]]);
+
+        self::assertNull($this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->branch);
+    }
+
+    public function testAPullRequestWhoseSourceRepositoryNamesNothingFailsTheRead(): void
+    {
+        $this->recordPull(['head' => ['ref' => 'feature/widget', 'sha' => self::HEAD, 'repo' => ['id' => 1]]]);
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
 
     public function testAMergedPullRequestIsReadAsMerged(): void
