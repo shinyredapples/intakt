@@ -555,6 +555,9 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 - `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first, leaving out heads handed over (`handed_over_at` set).
 - `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit, not handed over, in one statement; an entry with another commit keeps its mark. Marked or not, it moves `look_again_at` a year ahead, so no lane turn marks the head finished until a push replaces the entry or a green read by the watcher re-queues it. It sets `ci_mark_look` to the look count, so an earlier look cannot write its result back.
 - For a red head (`ReviewLaneQueue::clearFinishedMarkOfRedHead()`), `clearFinishedMarkDueBy()` does the same but keeps a due `look_again_at` and moves a later one (a failed boot's year) back to now, in the same statement.
+- The same statement empties `boot_failure`, because the red head's own send-back replaces a failed boot's hand-back of that commit.
+- For a head that failed to boot before any round (`ReviewLaneQueue::handBackFailedBoot()`), `handBackFailedBoot(head, lookAgainAt, reason)` does what `clearFinishedMark()` does and also sets `boot_failure` (text, migration `Version20261221100000`) to the redacted reason, in one statement, for exactly that commit and not handed over. A push replaces the entry with `boot_failure` empty, so a newer head never carries an old reason.
+- `handedBackAfterFailedBoot()` gives the entries with `boot_failure` set and `handed_over_at` empty, earliest due first.
 - `waits()` gives the `HeadWait` of every queued head not handed over, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
@@ -590,6 +593,8 @@ After every listing `ChangedHeads` queues each seen head that differs from it, s
 `HeadsWithoutRound::settled()` (in `Core/Watcher`) therefore calls `Contract\ReviewLaneQueue::clearFinishedMark(project, change, head)` for every decision that goes back, before the pending row is forgotten or its failures cleared, so a failed write throws, leaves the head pending and the next tick settles it again. `QueuePushedHead` passes it to `ReviewLaneHeads::clearFinishedMark()`. It changes no admission rule: the queue row and its look count stay, and the clear moves the due time a year ahead (until a push), whether or not a look had marked the head.
 
 A red or cancelled head calls `clearFinishedMarkOfRedHead()` instead, which leaves the entry due (one a failed boot parked becomes due now), so the lane's own look still sends it back, also after a send-back whose failed-job count could not be read or an admission that failed.
+
+A failed boot on a head without a review round calls `handBackFailedBoot()` instead, at the same point and with the same failure handling: the same clear and year, plus the boot's reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 `WatchPullRequestsHandlerTest::testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap`, `testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed`, `testAHeadThatFailsToBootBeforeAnyLaneLookIsNotMarkedFinishedByALaterLaneTurn`, `testAClearAfterALookStartedKeepsThatLookFromMarkingTheHeadFinished` and `testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone` cover it.
 
@@ -708,6 +713,8 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 ### Admission in the watcher's tick
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes, freeSlots)` once with the changes it holds and the install's free review slots. A tick that holds no head asks nothing.
+
+A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed) is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
 
 Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
 
@@ -981,6 +988,10 @@ The step runs inside the admission step's looks, which the watcher's tick calls 
 
 **Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start or the [review cycle limit](#the-review-cycle-limit)); the cause is in the ledger row.
 
+Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
+
+The reason goes through `OutputFormatter::escape()`, so a tag such as `<info>` in it prints as written. It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error saying to push a fix, and the head stays parked, because the same commit would fail again.
+
 With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
 
 A turn that read the entry before the hand-over gets no look number at the new id, so it never hands the head over again. A head not handed over, or a project without a change, fails with an error and changes nothing.
@@ -1003,9 +1014,11 @@ Also by forced order: a newer `Pending` look during the pull request's read stop
 
 Also there: a turn that died after claiming the read leaves nothing nudged, and the read is taken again once its claim lapsed; a newer look that also found no runs during the read does not stop the nudge; an entry read before a hand-over does not hand the returned head over again.
 
-The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Only handed-over heads are listed, an empty list says so, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
+The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Handed-over heads are listed without the queued ones, heads handed back after a failed boot with full head and reason (alone, beside them, or holding a console tag), an empty list says so, a failed boot's head is refused a put-back and stays parked, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
 
 A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over.
+
+A head handed back after a failed boot is listed with its full commit, reason and fix beside the handed-over ones, and also alone; it is not put back.
 
 Tests, on SQLite:
 
@@ -1067,6 +1080,7 @@ Tests, on SQLite:
 - That case runs on SQLite in `bin/check` and in every one of CI's `persistence-engine` jobs, one per engine. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first; `dueIn()` reads 501 held changes in two batches and keeps the earliest first across them, and no held change gives no head.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, a failed boot's parked red head is due now while a due red head keeps its time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
+- `QueuePushedHeadTest.php` also covers the failed boot's hand-back: parked a year with its reason and no finished mark, a hand-back of an older commit leaving the newer head due without a reason, a push or a red read dropping the reason, and a hand-back the store cannot write failing the caller.
 - `QueuePushedHeadTest.php` also checks release of a replaced commit as `no_longer_ready` (#5313), that a landing turn's prepared merge is not queued and the listing passes on the prepared merges landing kept (#5376), and failure logging with the head before rethrowing.
 - Also there, the conditional re-queue: it fills an empty queue, keeps a due entry of the same commit as it is, makes a parked one due and keeps a hand-over, leaves a newer head, and inserts for the same change number in another project without touching the first project's entry. A re-queue that meets a newer head's open insert on a second connection fails and is logged, and its retry leaves the newer head.
 - `tests/Core/Lanes/UseCase/ForgetClosedHeads/ForgetClosedHeadsTest.php`: a closed pull request's entry leaves the queue while an open one stays, and a store that cannot delete is logged as an error and fails the caller; `WatchPullRequestsHandlerTest::testAFailedRemovalOfClosedEntriesBringsTheListingBackAndTheNextTickRemovesThemAgain` shows the rollback and the retry.

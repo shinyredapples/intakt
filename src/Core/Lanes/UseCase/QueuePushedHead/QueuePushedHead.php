@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\QueuePushedHead;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -12,6 +13,7 @@ use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -70,11 +72,21 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
 
     public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void
     {
-        $this->heads->clearFinishedMark(new PushedHead($project, $change, $head), $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SENT_BACK_SECONDS)));
+        $this->heads->clearFinishedMark(new PushedHead($project, $change, $head), $this->sentBackUntil());
     }
 
     public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void
     {
         $this->heads->clearFinishedMarkDueBy(new PushedHead($project, $change, $head), $this->clock->now());
+    }
+
+    public function handBackFailedBoot(string $project, OpenChange $head, string $reason): void
+    {
+        $this->heads->handBackFailedBoot(new PushedHead($project, $head->id, $head->head), $this->sentBackUntil(), $reason);
+    }
+
+    private function sentBackUntil(): DateTimeImmutable
+    {
+        return $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SENT_BACK_SECONDS));
     }
 }

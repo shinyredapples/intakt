@@ -42,7 +42,7 @@ final readonly class ReviewLaneHeads
     private const string DUE_ORDER = 'look_again_at, id';
     // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
     private const int BATCH = 500;
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -274,6 +274,17 @@ final readonly class ReviewLaneHeads
         return array_map($this->headOf(...), $rows);
     }
 
+    // Earliest hand-back first: every one parks its head for the same interval, so the due time orders them like their hand-back time.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function handedBackAfterFailedBoot(): array
+    {
+        $rows = $this->connection()->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM review_lane_head WHERE boot_failure IS NOT NULL AND handed_over_at IS NULL ORDER BY look_again_at, id');
+
+        return array_map($this->headOf(...), $rows);
+    }
+
     // Empties the missed-start times with the hand-over, so the returned head gets a fresh ten minutes, one read and one nudge, and is due at once; a new id, as a replacement gets, so a turn that read the entry before the hand-over starts no look at it and never hands it over again from its old nudge time.
     public function returnHandedOver(string $project, ChangeId $change, DateTimeImmutable $at): bool
     {
@@ -362,13 +373,19 @@ final readonly class ReviewLaneHeads
     // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
     public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
     {
-        $this->clearMark($sentBack, 'look_again_at = ?', [$lookAgainAt]);
+        $this->clearMark($sentBack, 'look_again_at = ?', [[$lookAgainAt, self::UTC_INSTANT]]);
     }
 
-    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count.
+    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count; that send-back replaces a failed boot's hand-back, so the reason goes with the parking.
     public function clearFinishedMarkDueBy(PushedHead $red, DateTimeImmutable $by): void
     {
-        $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END', [$by, $by]);
+        $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END, boot_failure = NULL', [[$by, self::UTC_INSTANT], [$by, self::UTC_INSTANT]]);
+    }
+
+    // Parks the head like clearFinishedMark() and keeps the reason in the same statement, so the Maintainer never finds a parked head without its reason; only the entry of exactly this commit, so a head pushed since keeps its own due time and gets no old reason.
+    public function handBackFailedBoot(PushedHead $failed, DateTimeImmutable $lookAgainAt, string $reason): void
+    {
+        $this->clearMark($failed, 'look_again_at = ?, boot_failure = ?', [[$lookAgainAt, self::UTC_INSTANT], [$reason, Types::TEXT]]);
     }
 
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
@@ -503,14 +520,14 @@ final readonly class ReviewLaneHeads
     }
 
     /**
-     * @param list<DateTimeImmutable> $dueTimes
+     * @param list<array{DateTimeImmutable|string, string}> $bound
      */
-    private function clearMark(PushedHead $head, string $dueTime, array $dueTimes): void
+    private function clearMark(PushedHead $head, string $assignments, array $bound): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, '.$dueTime.' WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
-            [...$dueTimes, $head->project, $head->change->value, $head->head->hash],
-            [...array_fill(0, count($dueTimes), self::UTC_INSTANT), Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, '.$assignments.' WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
+            [...array_column($bound, 0), $head->project, $head->change->value, $head->head->hash],
+            [...array_column($bound, 1), Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
@@ -600,8 +617,10 @@ final readonly class ReviewLaneHeads
         assert(is_string($row['project']) && is_string($row['change_id']) && is_string($row['head']) && is_numeric($row['run_seen_look']));
         $blocker = $connection->convertToPHPValue($row['blocker'], Types::BOOLEAN);
         assert(is_bool($blocker));
+        /** @var ?string $bootFailure */
+        $bootFailure = $row['boot_failure'];
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable

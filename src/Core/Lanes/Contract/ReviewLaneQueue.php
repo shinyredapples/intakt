@@ -46,4 +46,10 @@ interface ReviewLaneQueue
      * @throws Exception
      */
     public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void;
+
+    // For a head that failed to boot before any review round: like clearFinishedMark(), and the same write hands the head back to the Maintainer with the boot's redacted reason (`intakt:lanes:handed-over` lists it), so it never waits parked without an owner. A push replaces the entry and its reason; a failed write throws and the watcher settles the head again.
+    /**
+     * @throws Exception
+     */
+    public function handBackFailedBoot(string $project, OpenChange $head, string $reason): void;
 }
