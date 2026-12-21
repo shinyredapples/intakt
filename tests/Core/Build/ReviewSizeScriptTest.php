@@ -393,7 +393,7 @@ final class ReviewSizeScriptTest extends TestCase
         return $run;
     }
 
-    // As the hand-back check runs it: in the bare mirror, which GIT_DIR names, with no checkout.
+    // In the bare mirror GIT_DIR names, with no checkout, because the hand-back check runs it there.
     private function whenTheHeadIsMeasured(string $target, string $head): Process
     {
         $run = new Process(['/bin/sh', self::SCRIPT, 'size', $target, $head], $this->history->mirror, [...$this->environment(), 'GIT_DIR' => $this->history->mirror], timeout: 20);

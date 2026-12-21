@@ -134,7 +134,7 @@ final class HandBackCheckTest extends TestCase
         return new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), self::PRECHECK));
     }
 
-    // A file of that many characters plus its line end, pushed to the mirror on the task's branch, as the hand-back leaves an accepted head there.
+    // Pushed to the mirror, because the hand-back leaves an accepted head there and the measure reads it from there.
     private function headInTheMirror(int $characters): string
     {
         $this->history = new BuildHistory();

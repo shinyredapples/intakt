@@ -135,7 +135,9 @@ It prints one line, `review size: <total> characters against main (code <n>, pro
 
 A target that is no positive whole number, an unset `INTAKT_BUILD_MAIN`, a folder outside a checkout, a base git cannot find, a scratch folder that cannot be made, or a git or count that fails prints a fixed line ending `so nothing was measured` and exits with 2, never a count.
 
-`sh precheck.sh size <target> <commit>` (#5410) measures a committed head instead, in the repository `GIT_DIR` names, with no checkout and no index: the base is `git merge-base $INTAKT_BUILD_MAIN <commit>` and the diffs are `git diff --text -M <base> <commit>` with the same rules. A commit that is not hex digits, or not a commit of the repository, prints a fixed line ending `so nothing was measured` and exits with 2. `ReviewSizeScriptTest` runs every `loopCounts` fixture both ways and gets the same line.
+`sh precheck.sh size <target> <commit>` (#5410) measures a committed head instead, in the repository `GIT_DIR` names, with no checkout and no index: the base is `git merge-base $INTAKT_BUILD_MAIN <commit>` and the diffs are `git diff --text -M <base> <commit>` with the same rules.
+
+A commit that is not hex digits, or not a commit of the repository, prints a fixed line ending `so nothing was measured` and exits with 2. `ReviewSizeScriptTest` runs every `loopCounts` fixture both ways and gets the same line.
 
 The builder's run of it is advice. The orchestrator runs the committed-head form itself on the accepted head ([Build task](build-task.md#the-steps), hand-back check), and that run decides. The precheck without `size` is unchanged, and the review size limit stays the hard ceiling.
 
