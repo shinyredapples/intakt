@@ -5,17 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\PhpStanWorkers;
+use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\ScopeFailure;
 use Intakt\Gates\StaticAnalysisGate;
 use Override;
-use PHPStan\Parallel\Scheduler;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(PhpStanWorkers::class)]
 #[CoversClass(StaticAnalysisGate::class)]
-final class PhpStanWorkersTest extends TestCase
+#[UsesClass(ProcessRunner::class)]
+final class PhpStanWorkersTest extends SandboxTestCase
 {
     private const string INCLUDE = __DIR__.'/../../config/gates/phpstan-workers.php';
 
@@ -35,38 +36,30 @@ final class PhpStanWorkersTest extends TestCase
         yield 'overflowing' => ['99999999999999999999'];
     }
 
-    public function testACapOfOneSchedulesExactlyOneWorkerForManyFilesAndProcessors(): void
+    public function testACapOfOneStartsExactlyOneWorkerForManyFilesAndProcessors(): void
     {
-        putenv(PhpStanWorkers::VARIABLE.'=1');
-
-        self::assertSame(1, $this->workersFor(200, 8));
+        self::assertSame(1, $this->workersStartedFor(200, '0-7', '1'));
     }
 
-    public function testACapOfTwoSchedulesExactlyTwoWorkersForManyFilesAndProcessors(): void
+    public function testACapOfTwoStartsExactlyTwoWorkersForManyFilesAndProcessors(): void
     {
-        putenv(PhpStanWorkers::VARIABLE.'=2');
-
-        self::assertSame(2, $this->workersFor(200, 8));
+        self::assertSame(2, $this->workersStartedFor(200, '0-7', '2'));
     }
 
     public function testACapOfTwoForcesNothingOnOneProcessor(): void
     {
-        putenv(PhpStanWorkers::VARIABLE.'=2');
-
-        self::assertSame(1, $this->workersFor(200, 1));
+        self::assertSame(1, $this->workersStartedFor(200, '0', '2'));
     }
 
     public function testACapOfTwoForcesNothingForASmallFileSet(): void
     {
-        putenv(PhpStanWorkers::VARIABLE.'=2');
-
-        self::assertSame(1, $this->workersFor(5, 8));
+        self::assertSame(1, $this->workersStartedFor(5, '0-7', '2'));
     }
 
     public function testWithoutACapPhpstanChoosesItsWorkersItself(): void
     {
         self::assertSame([], require self::INCLUDE);
-        self::assertGreaterThan(2, $this->workersFor(400, 8));
+        self::assertGreaterThan(2, $this->workersStartedFor(200, '0-7', null));
     }
 
     #[DataProvider('invalidValues')]
@@ -75,7 +68,7 @@ final class PhpStanWorkersTest extends TestCase
         putenv(PhpStanWorkers::VARIABLE.'='.$value);
 
         $this->expectException(ScopeFailure::class);
-        $this->expectExceptionMessage(PhpStanWorkers::VARIABLE.' names no number of PHPStan analysis workers');
+        $this->expectExceptionMessageMatches('/^'.PhpStanWorkers::VARIABLE.' names no number of PHPStan analysis workers/');
 
         PhpStanWorkers::fromEnvironment();
     }
@@ -114,6 +107,7 @@ final class PhpStanWorkersTest extends TestCase
     #[Override]
     protected function setUp(): void
     {
+        parent::setUp();
         $this->before = getenv(PhpStanWorkers::VARIABLE);
         putenv(PhpStanWorkers::VARIABLE);
     }
@@ -122,15 +116,25 @@ final class PhpStanWorkersTest extends TestCase
     protected function tearDown(): void
     {
         putenv(false === $this->before ? PhpStanWorkers::VARIABLE : PhpStanWorkers::VARIABLE.'='.$this->before);
+        parent::tearDown();
     }
 
-    // the scheduler is PHPStan's own, built with its defaults (20 files a job, 2 jobs a process) and the ceiling the include sets
-    private function workersFor(int $files, int $processors): int
+    // Because PHPStan prints what its own scheduler decided, the real binary runs with this repository's include on a tree of trivial files, pinned to the given processors.
+    private function workersStartedFor(int $files, string $processors, ?string $cap): int
     {
-        $configuration = require self::INCLUDE;
-        $ceiling = $configuration['parameters']['parallel']['maximumNumberOfProcesses'] ?? Scheduler::AUTO;
-        $schedule = new Scheduler(20, $ceiling, 2)->scheduleWork($processors, array_map(static fn (int $n): string => 'File'.$n.'.php', range(1, $files)), static fn (): int => 1);
+        $tree = $this->emptySandbox();
+        $configuration = "includes:\n    - ".realpath(self::INCLUDE)."\nparameters:\n    level: 0\n    tmpDir: ".$tree->root."/cache\n    paths:\n        - src\n";
+        $tree->write('phpstan.neon', $configuration);
 
-        return $schedule->getNumberOfProcesses();
+        foreach (range(1, $files) as $number) {
+            $tree->write('src/File'.$number.'.php', "<?php\n");
+        }
+
+        $command = ['taskset', '--cpu-list', $processors, PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/phpstan', 'analyse', '-vvv', '--no-progress', '--no-interaction', '--memory-limit=1G', '--configuration=phpstan.neon'];
+        $result = new ProcessRunner()->run($command, $tree->root, null === $cap ? [] : [PhpStanWorkers::VARIABLE => $cap]);
+
+        self::assertSame(1, preg_match('/# of spawned processes:\s+(\d+)/', $result->errors, $matches), $result->errors);
+
+        return (int) $matches[1];
     }
 }
