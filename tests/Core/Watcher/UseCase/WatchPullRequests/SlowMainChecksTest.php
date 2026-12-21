@@ -47,16 +47,15 @@ final class SlowMainChecksTest extends TestCase
 
     private InMemoryLedger $ledger;
 
-    // The seconds of each run's check, by run id.
     /** @var array<int, ?int> */
-    private array $seconds = [];
+    private array $checkSecondsByRun = [];
 
     /** @var list<int> */
     private array $reads = [];
 
     public function testAMainCheckOfSeventeenMinutesAndOneSecondFilesAnIssueNamingItsRunAndDuration(): void
     {
-        $this->seconds = [31 => 1021];
+        $this->checkSecondsByRun = [31 => 1021];
 
         $this->tick(new MainCiRun(31, 2));
 
@@ -68,7 +67,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testAMainCheckOfSixteenMinutesAndFiftyNineSecondsFilesNothing(): void
     {
-        $this->seconds = [31 => 1019];
+        $this->checkSecondsByRun = [31 => 1019];
 
         $this->tick(new MainCiRun(31, 1));
 
@@ -77,7 +76,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testAMainCheckOfExactlySeventeenMinutesFilesNothing(): void
     {
-        $this->seconds = [31 => 1020];
+        $this->checkSecondsByRun = [31 => 1020];
 
         $this->tick(new MainCiRun(31, 1));
 
@@ -86,7 +85,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testAnAttemptThatRanNoCheckJobFilesNothing(): void
     {
-        $this->seconds = [31 => null];
+        $this->checkSecondsByRun = [31 => null];
 
         $this->tick(new MainCiRun(31, 1));
 
@@ -95,7 +94,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testThePublishedReportIsRecordedWithTheIssueNumberUnderTheAttemptsSubject(): void
     {
-        $this->seconds = [31 => 1021];
+        $this->checkSecondsByRun = [31 => 1021];
 
         $this->tick(new MainCiRun(31, 1));
 
@@ -105,7 +104,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testASlowAttemptIsReportedOnceOverTwoTicks(): void
     {
-        $this->seconds = [31 => 1500];
+        $this->checkSecondsByRun = [31 => 1500];
 
         $this->tick(new MainCiRun(31, 1));
         $this->tick(new MainCiRun(31, 1));
@@ -115,7 +114,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testANewerSlowRunOnMainIsReportedAgainWithItsOwnRunAndDuration(): void
     {
-        $this->seconds = [31 => 1500, 32 => 1080];
+        $this->checkSecondsByRun = [31 => 1500, 32 => 1080];
 
         $this->tick(new MainCiRun(31, 1));
         $this->tick(new MainCiRun(32, 1), new MainCiRun(31, 1));
@@ -126,7 +125,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testOnlyTheNewestSlowAttemptOfTheListingIsReported(): void
     {
-        $this->seconds = [33 => 600, 32 => 1080, 31 => 1500];
+        $this->checkSecondsByRun = [33 => 600, 32 => 1080, 31 => 1500];
 
         $this->tick(new MainCiRun(33, 1), new MainCiRun(32, 1), new MainCiRun(31, 1));
 
@@ -136,7 +135,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testTheWarningNamesTheProjectsBaseBranch(): void
     {
-        $this->seconds = [31 => 1021];
+        $this->checkSecondsByRun = [31 => 1021];
 
         $this->tickOn('trunk', new MainCiRun(31, 1));
 
@@ -145,7 +144,7 @@ final class SlowMainChecksTest extends TestCase
 
     public function testAFailedPublicationIsLoggedAndTriedAgainOnTheNextTickWithoutReadingTheJobsAgain(): void
     {
-        $this->seconds = [31 => 1021];
+        $this->checkSecondsByRun = [31 => 1021];
         $this->alerts->failure = new ForgeWriteFailed('GitHub answered 502 to a write.');
 
         $this->tick(new MainCiRun(31, 1));
@@ -158,7 +157,7 @@ final class SlowMainChecksTest extends TestCase
     public function testAReportTheLedgerRefusesIsLoggedAndPublishedAgainOnTheNextTick(): void
     {
         $this->ledger = new InMemoryLedger(1);
-        $this->seconds = [31 => 1021];
+        $this->checkSecondsByRun = [31 => 1021];
 
         $this->tick(new MainCiRun(31, 1));
         $this->tick(new MainCiRun(31, 1));
@@ -169,7 +168,7 @@ final class SlowMainChecksTest extends TestCase
     // Forced in the order that would file twice without the lock: the second tick runs while the first is publishing.
     public function testATickThatOverlapsAPublicationPublishesNothing(): void
     {
-        $this->seconds = [31 => 1021];
+        $this->checkSecondsByRun = [31 => 1021];
         $overlapped = false;
         $this->alerts->whilePublishing = function () use (&$overlapped): void {
             if (!$overlapped) {
@@ -202,7 +201,7 @@ final class SlowMainChecksTest extends TestCase
         $durations->method('completedRunsOn')->willReturn(array_values($runs));
         $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): ?MainCheckDuration {
             $this->reads[] = $run->id;
-            $seconds = $this->seconds[$run->id] ?? null;
+            $seconds = $this->checkSecondsByRun[$run->id] ?? null;
 
             return null === $seconds ? null : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), $seconds);
         });
