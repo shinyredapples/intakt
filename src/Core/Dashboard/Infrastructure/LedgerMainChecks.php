@@ -13,6 +13,9 @@ final readonly class LedgerMainChecks
 {
     public const int LAST = 10;
 
+    // The kinds in() reads, so a caller that reads the ledger by kind reads them all.
+    public const array KINDS = [LedgerEventKind::MainCheckMeasured];
+
     public function __construct(
         private MeasuredCheckFields $measured = new MeasuredCheckFields(),
     ) {

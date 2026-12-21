@@ -108,7 +108,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.
-- **Why:** the server is busy, GitHub answers slowly (about once a minute the board checks the GitHub App connection, waiting up to 15 seconds), or the review or watcher history is long.
+- **Why:** the server is busy, GitHub answers slowly (each minute the board checks the GitHub App connection, waiting up to 15 seconds), or review or watcher history is long.
 - **What to do:** look at the server figures under the board. In the container, `php bin/console intakt:server:status` shows them; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
 ## A check before a push stops with one error line
@@ -119,9 +119,9 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** no review; `intakt:lanes:handed-over` lists the head and reason.
-- **Why:** it failed to start while main started; no retry.
-- **What to do:** fix that and push.
+- **What you see:** no review, or approval withdrawn (retried if refused); `intakt:lanes:handed-over` lists head and reason.
+- **Why:** failed to start while main started; no retry.
+- **What to do:** fix and push.
 
 ## Main does not boot: "Operation not permitted"
 
