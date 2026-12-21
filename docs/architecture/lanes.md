@@ -986,7 +986,9 @@ The step runs inside the admission step's looks, which the watcher's tick calls 
 
 **Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start or the [review cycle limit](#the-review-cycle-limit)); the cause is in the ledger row.
 
-Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)). It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error saying to push a fix, and the head stays parked, because the same commit would fail again.
+Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
+
+The reason goes through `OutputFormatter::escape()`, so a tag such as `<info>` in it prints as written. It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error saying to push a fix, and the head stays parked, because the same commit would fail again.
 
 With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
 
@@ -1010,7 +1012,7 @@ Also by forced order: a newer `Pending` look during the pull request's read stop
 
 Also there: a turn that died after claiming the read leaves nothing nudged, and the read is taken again once its claim lapsed; a newer look that also found no runs during the read does not stop the nudge; an entry read before a hand-over does not hand the returned head over again.
 
-The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Handed-over heads are listed without the queued ones, heads handed back after a failed boot with full head and reason (alone or beside them), an empty list says so, a failed boot's head is refused a put-back and stays parked, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
+The command's tests, on SQLite: `tests/Core/Lanes/UseCase/ReturnHandedOverHead/HandedOverHeadsCommandTest.php`. Handed-over heads are listed without the queued ones, heads handed back after a failed boot with full head and reason (alone, beside them, or holding a console tag), an empty list says so, a failed boot's head is refused a put-back and stays parked, a head put back is due at once with empty missed-start times, and a queued head, another project's change, an unknown change or a missing change is refused.
 
 A change at or past the review cycle limit is refused and stays handed over; one a cycle below it is put back. A queued or unknown change out of cycles is told that no head of it is handed over.
 
