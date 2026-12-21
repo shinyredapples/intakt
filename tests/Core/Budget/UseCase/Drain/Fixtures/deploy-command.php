@@ -141,8 +141,7 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    // Through the start time (field 22 of proc_pid_stat(5)), because the cleanup tells a process outside the group apart by it.
-    // One formatter for every synthetic status line, because the scan reads group (5), session (6), threads (20) and start time (22) by position and the cases must not drift apart.
+    // One formatter for every synthetic status line of proc_pid_stat(5), because the scan reads group (5), session (6), threads (20) and start time (22) by position, tells a process outside the group apart by the start time, and the cases must not drift apart.
     $statLine = static fn (int $pid, string $state, int ...$groupSessionThreadsStart): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 %d\n", $pid, $state, ...$groupSessionThreadsStart);
     $format = static fn (int $pid, string $state, int $threads = 1): string => $statLine($pid, $state, (int) getmypid(), (int) getmypid(), $threads, 100);
     // In a group of its own and the leader's session, because that is what a process that left the group with setpgid() shows.
