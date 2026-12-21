@@ -3,7 +3,7 @@
 # Usage: sh /input/precheck.sh, in the clone itself (not a linked worktree, where PR.md is looked up elsewhere); build.sh exports INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE (the branch's commit before the session) for it.
 # Prints one line per refusal and exits with 1, or prints "precheck clean" and exits with 0; exits with 2 when it cannot check.
 # Every line is fixed text, the reason the orchestrator would give (PrecheckScriptTest pins each to its case), and nothing read from the clone, because the output goes back to the model.
-# Advice only: the orchestrator's hand-back check reads the bundle itself and decides, so nothing reads this script's result.
+# Advice only in the builder's own runs: the orchestrator's hand-back check reads the bundle itself and decides, so nothing reads the result of a run in the clone (the committed-head size form below is the one the orchestrator reads).
 # With "size <target characters>" it measures the change instead (see review_size below), also before a commit or PR.md exists.
 # With "size <target characters> <commit>" it measures that commit in the repository git finds (GIT_DIR), with no checkout: the orchestrator's hand-back check runs it on the accepted head in the project's mirror, so the builder and the check count alike.
 set -u

@@ -19,9 +19,9 @@ final readonly class BuildChangeSize
     private const int SECONDS = 60;
 
     // Only the numbers are read, because the line is the trusted script's own text about an untrusted change.
-    private const string ABOVE = '/^review size: (\d+) characters against main \(code \d+, prose \d+\), above the target of \d+\n$/D';
+    private const string ABOVE = '/^review size: (\d+) characters against main \(code \d+, prose \d+\), above the target of (\d+)\n$/D';
 
-    private const string WITHIN = '/^review size: \d+ characters against main \(code \d+, prose \d+\), at or below the target of \d+\n$/D';
+    private const string WITHIN = '/^review size: (\d+) characters against main \(code \d+, prose \d+\), at or below the target of (\d+)\n$/D';
 
     public function __construct(
         private HardenedGit $git,
@@ -41,11 +41,14 @@ final readonly class BuildChangeSize
         $measure->run();
         $output = $measure->getOutput();
 
-        if (0 === $measure->getExitCode() && 1 === preg_match(self::WITHIN, $output)) {
+        $target = (string) DeveloperPrompt::TARGET_CHARACTERS;
+
+        // The total and the target are checked against this build's own target, so a line that contradicts its exit status or names another target is no measurement.
+        if (0 === $measure->getExitCode() && 1 === preg_match(self::WITHIN, $output, $within) && $within[2] === $target && (int) $within[1] <= DeveloperPrompt::TARGET_CHARACTERS) {
             return null;
         }
 
-        if (1 === $measure->getExitCode() && 1 === preg_match(self::ABOVE, $output, $size)) {
+        if (1 === $measure->getExitCode() && 1 === preg_match(self::ABOVE, $output, $size) && $size[2] === $target && (int) $size[1] > DeveloperPrompt::TARGET_CHARACTERS) {
             return EndedStep::ofFailedChecks(BuildStep::HandBackCheck, sprintf('the change is %s characters of diff against main, above the build size target of %d, so nothing is pushed', $size[1], DeveloperPrompt::TARGET_CHARACTERS));
         }
 

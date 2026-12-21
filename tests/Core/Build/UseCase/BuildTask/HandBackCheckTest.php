@@ -22,6 +22,7 @@ use Intakt\Core\HandBack\Contract\HandBackChecks;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -113,6 +114,31 @@ final class HandBackCheckTest extends TestCase
         $result = $this->measuredCheck($checkout, str_repeat('0', 40))->check($this->request(), 'BUNDLE');
 
         self::assertSame('the size of the change could not be measured, so nothing is pushed', $result);
+    }
+
+    #[DataProvider('contradictoryMeasures')]
+    public function testAMeasurementThatContradictsItsExitStatusOrTheTargetStopsBeforeTheCloneTakesIt(string $script): void
+    {
+        $head = $this->headInTheMirror(10);
+        $checkout = $this->mirrorCheckout();
+        $checkout->expects(self::never())->method('takeCheckedHead');
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new AcceptedHandBack(null, $head, 0));
+        $handBack = new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/'.$script));
+
+        $result = $handBack->check($this->request(), 'BUNDLE');
+
+        self::assertSame('the size of the change could not be measured, so nothing is pushed', $result);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function contradictoryMeasures(): iterable
+    {
+        yield 'within the target by exit status, above it by total' => ['size-within-but-above.sh'];
+        yield 'above the target by exit status, within it by total' => ['size-above-but-within.sh'];
+        yield 'another target than the build target' => ['size-other-target.sh'];
     }
 
     protected function setUp(): void
