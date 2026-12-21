@@ -23,7 +23,7 @@ final class PushedHeadSizeTest extends TestCase
 {
     public function testCodeCountsTheCharactersOfItsRemovedAndAddedLinesAndNothingElse(): void
     {
-        $patch = self::fileDiff('src/Thing.php', ['old line'], ['new line here'], ['an unchanged line that is long and never counted']);
+        $patch = str_replace("@@ -1,1 +1,1 @@\n", "@@ -1,2 +1,2 @@\n an unchanged line that is long and never counted\n", self::fileDiff('src/Thing.php', ['old line'], ['new line here']));
 
         self::assertSame(8 + 13, PushedHeadSize::ofPatch($patch)->characters);
     }
@@ -134,12 +134,10 @@ final class PushedHeadSizeTest extends TestCase
     /**
      * @param list<string> $removed
      * @param list<string> $added
-     * @param list<string> $context
      */
-    private static function fileDiff(string $path, array $removed, array $added, array $context = []): string
+    private static function fileDiff(string $path, array $removed, array $added): string
     {
-        $lines = array_map(static fn (string $line): string => ' '.$line, $context);
-        $lines = [...$lines, ...array_map(static fn (string $line): string => '-'.$line, $removed), ...array_map(static fn (string $line): string => '+'.$line, $added)];
+        $lines = [...array_map(static fn (string $line): string => '-'.$line, $removed), ...array_map(static fn (string $line): string => '+'.$line, $added)];
 
         return sprintf("diff --git a/%1\$s b/%1\$s\nindex 1111111..2222222 100644\n--- a/%1\$s\n+++ b/%1\$s\n@@ -1,%2\$d +1,%3\$d @@\n%4\$s\n", $path, count($removed), count($added), implode("\n", $lines));
     }
