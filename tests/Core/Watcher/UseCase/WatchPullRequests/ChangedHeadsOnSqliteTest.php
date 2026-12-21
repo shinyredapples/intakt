@@ -126,6 +126,7 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
             new QueuePushedHead(new ReviewLaneHeads($entities), $clock, $logger, new NothingLands()),
             new ForgetClosedHeads(new ClosedChangeHeads($entities), $logger),
             new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
+            $clock,
         );
     }
 }

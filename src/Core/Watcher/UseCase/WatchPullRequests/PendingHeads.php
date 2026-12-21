@@ -48,6 +48,19 @@ final readonly class PendingHeads
         $this->entities->flush();
     }
 
+    // Due at once and only when no row exists, so a wait or a back-off the row holds is never reset; true when the row was stored.
+    public function restoreMissing(string $project, OpenChange $open): bool
+    {
+        if ($this->stored($project, $open) instanceof PendingHead) {
+            return false;
+        }
+
+        $this->entities->persist(new PendingHead($project, $open, $this->clock->now()));
+        $this->entities->flush();
+
+        return true;
+    }
+
     /**
      * @return list<OpenChange>
      */

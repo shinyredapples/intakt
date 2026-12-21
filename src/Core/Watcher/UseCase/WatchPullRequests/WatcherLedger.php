@@ -75,6 +75,24 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value], $this->subjectOf($project, $head->id->value));
     }
 
+    // True when the head's newest state line is a pending line for this commit that waits for CI and whose read-again time has passed; a later line of any state kind, or one recorded at the same moment, settles the wait, so a tie never revives a head. Four indexed reads per head, none over the ledger's history.
+    public function waitsForItsCi(string $project, OpenChange $head, DateTimeImmutable $now): bool
+    {
+        $subject = $this->subjectOf($project, $head->id->value);
+        $pending = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadPending, $subject);
+
+        if (!$pending instanceof RecordedEvent) {
+            return false;
+        }
+
+        $fields = PayloadFields::of($pending);
+
+        return $head->head->hash === $fields->text('head')
+            && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause')
+            && $this->isDue($fields->text('read_again_at'), $now)
+            && !array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadPending !== $kind && $this->recordedSince($pending, $kind, $subject));
+    }
+
     public function roundQueued(StartedRound $round): void
     {
         $this->append(LedgerEventKind::RoundQueued, ['project' => $round->project(), 'change' => $round->change(), 'head' => $round->head(), 'round' => $round->roundId()], $this->subjectOf($round->project(), $round->change()));
@@ -360,6 +378,18 @@ final readonly class WatcherLedger
         $change = $attempt->change->id->value;
 
         return 'pull-request-check:'.strlen($attempt->project).':'.$attempt->project.':'.strlen($change).':'.$change.':'.$attempt->run->id.':'.$attempt->run->attempt;
+    }
+
+    // A line without a readable time counts as due, because a wait that names no time must not be stuck for good.
+    private function isDue(?string $readAgainAt, DateTimeImmutable $now): bool
+    {
+        if (null === $readAgainAt) {
+            return true;
+        }
+
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $readAgainAt);
+
+        return false === $moment || $moment <= $now;
     }
 
     private function closeNamedBy(?RecordedEvent $reopened): ?string

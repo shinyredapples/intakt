@@ -198,6 +198,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private string $firstHeadRuns = 'runs_in_progress.json';
 
+    private bool $listingUnchanged = false;
+
+    private MockClock $tickClock;
+
+    private RecordingLogger $tickLog;
+
     private string $listing = 'pulls_open.json';
 
     private ?ChangeLabels $steering = null;
@@ -512,6 +518,39 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         yield 'owner floor finding under a request for changes' => [HeadStatus::Failure, BoardColumn::InReview];
     }
 
+    // Evidence E1 of #5195 over recorded GitHub answers and the SQLite ledger: the pull request listing answers 304, the pending head's scheduled row is gone, and its finished CI is read again.
+    #[DataProvider('finishedCiOfAPendingHead')]
+    public function testAPendingHeadWhoseCiFinishesIsReadAgainOnAnUnchangedListingAndRecordsItsOutcome(string $runs, string $line, int $rounds): void
+    {
+        $commands = new RecordingCommandBus();
+        $handler = $this->handler($commands);
+        $handler(new WatchPullRequests('alpha'));
+        $this->entities->getConnection()->executeStatement('DELETE FROM watcher_pending_head');
+        $this->entities->clear();
+        $this->listingUnchanged = true;
+        $this->firstHeadRuns = $runs;
+        $this->tickClock->modify('+61 seconds');
+
+        $handler(new WatchPullRequests('alpha'));
+
+        $events = $this->recordedEvents();
+        self::assertSame(1, preg_match_all('/ head_pending \{[^}]*pull\\\\\/7/', $events));
+        self::assertSame(1, preg_match_all('/ '.$line.' \{[^}]*pull\\\\\/7/', $events));
+        self::assertCount(1 + $rounds, $commands->started);
+        $logged = array_find($this->tickLog->logged, static fn (array $record): bool => 'A head waited for its CI without a pending row, so it is read again.' === $record[0]);
+        self::assertIsArray($logged);
+        self::assertSame(['pending_row_missing', 'unchanged'], [$logged[1]['cause'], $logged[1]['listing']]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, int}>
+     */
+    public static function finishedCiOfAPendingHead(): iterable
+    {
+        yield 'green' => ['runs_green.json', 'round_queued', 1];
+        yield 'red' => ['runs_failed.json', 'head_red', 0];
+    }
+
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void
     {
         $commands = new RecordingCommandBus();
@@ -786,9 +825,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private function handler(RecordingCommandBus $commands): WatchPullRequestsHandler
     {
-        $clock = new MockClock('2026-11-02T10:00:00+00:00');
+        $clock = $this->tickClock = new MockClock('2026-11-02T10:00:00+00:00');
         $locks = new LockFactory(new InMemoryStore());
-        $logger = new RecordingLogger();
+        $logger = $this->tickLog = new RecordingLogger();
         $ledgerStore = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledgerStore);
         $ledger = new WatcherLedger($ledgerStore);
@@ -833,7 +872,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
@@ -920,6 +959,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/actions/workflows/ci.yml/runs?') => new MockResponse($this->fixture($this->mainRuns)),
             1 === preg_match('#/actions/runs/(\d+)/attempts/(\d+)/jobs\?#', $url, $attempt) => new MockResponse($this->fixture(sprintf('%s_ci_jobs_%d_%d.json', $this->jobsOf, $attempt[1], $attempt[2]))),
+            str_contains($url, '/pulls') && $this->listingUnchanged => new MockResponse('', ['http_code' => 304]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture($this->greenHeadRuns)),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
