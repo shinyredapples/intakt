@@ -2857,6 +2857,31 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(str_repeat(self::GREEN, 40), $this->queries->bootedHeads[1]->head->commit->hash);
     }
 
+    public function testATickThatAdmitsAnotherChangeLeavesAFreshGreenHeadUnbootedAndDue(): void
+    {
+        $this->reviewSlots = 1;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:05:00Z'));
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertCount(1, $this->queries->bootedHeads, 'Only the admitted head was booted.');
+        self::assertSame([true, false], [$this->hasStartedRound('7'), $this->hasStartedRound('8')]);
+    }
+
+    public function testAPendingHeadTheLaneAdmitsByAgeIsBootedOnceBeforeItsRoundStarts(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('8', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+31 minutes');
+
+        $this->tick();
+
+        self::assertCount(1, $this->queries->bootedHeads);
+        self::assertCount(1, $this->commands->started);
+    }
+
     public function testAFreshGreenHeadWhoseBootFailsAtItsAdmissionStartsNoRound(): void
     {
         $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
