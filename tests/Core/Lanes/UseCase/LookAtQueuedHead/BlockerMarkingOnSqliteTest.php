@@ -1152,7 +1152,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
      */
     private function otherRun(string $head, int $number, ?array $base = self::MAIN_BASE): array
     {
-        $entry = null === $base ? ['number' => $number] : ['number' => $number, 'base' => $base];
+        $entry = array_filter(['number' => $number, 'base' => $base], static fn (mixed $value): bool => null !== $value);
 
         return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry]];
     }

@@ -494,17 +494,6 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         return $this->labelsAdded((int) $issue[1], $body);
     }
 
-    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted, so no other read can answer for it.
-    private function blockerPull(string $method, string $url): ?MockResponse
-    {
-        if ('GET' !== $method || '/repos/acme/widget/pulls/4871' !== new Uri($url)->getPath()) {
-            return null;
-        }
-        $this->reads[] = 'pull 4871';
-
-        return new MockResponse(json_encode(['number' => 4871, ...$this->blocker], JSON_THROW_ON_ERROR));
-    }
-
     private function labelsAdded(int $number, string $body): MockResponse
     {
         $current = $this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number);
@@ -541,6 +530,17 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $events = array_key_exists((int) $issue[1], $this->events) ? $this->events[(int) $issue[1]] : [$this->labeled(self::APP)];
 
         return new MockResponse(null === $events ? '{"message":"not a list"}' : json_encode($events, JSON_THROW_ON_ERROR));
+    }
+
+    // Only the blocker #4871's own read, as GitHub answers it with the state the test scripted, so no other read can answer for it.
+    private function blockerPull(string $method, string $url): ?MockResponse
+    {
+        if ('GET' !== $method || '/repos/acme/widget/pulls/4871' !== new Uri($url)->getPath()) {
+            return null;
+        }
+        $this->reads[] = 'pull 4871';
+
+        return new MockResponse(json_encode(['number' => 4871, ...$this->blocker], JSON_THROW_ON_ERROR));
     }
 
     /**
