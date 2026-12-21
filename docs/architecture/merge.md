@@ -1,6 +1,6 @@
 # Merge and the landing slot
 
-Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. `Core/Merge` re-reads the forge before a hand-off (#5361). It still merges nothing: the merge of main and the signed fast-forward with read-back come in parts 3 and 4.
+Each project can land one head at a time (#344, decision 4). Reviews, CI and other projects continue. `Core/Merge` re-reads the forge before a hand-off (#5361) and then merges main into the branch in the project's mirror (#5375). It still pushes nothing: only a head that already holds main is handed off, and publishing the merged head, CI on it and the signed fast-forward with read-back come in part 4 of #5315.
 
 ## The owner's rule
 
@@ -39,17 +39,23 @@ The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlo
 
 `UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
 
-`UseCase\Land\LandingReadiness::refusalOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, and main again. CI comes first so a task or pull request edit made while it is read is still seen. Refusals are `LandingRefusal` causes.
+`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, and main again. CI comes first so a task or pull request edit made while it is read is still seen.
 
-A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads run outside the database transaction, and the release is checked against the turn. A budget back-off does not refuse an approved head.
+It returns a `LandingRefusal` cause, or a `Git\Contract\BranchMerge` of the pull request's branch, the handed head, main's name and the main commit it read; a pull request whose `LandingPullRequest::$branch` is null (a head in another repository) is `branch_unavailable`.
 
-The worker marks the start only for the current turn. It then frees that turn, records `landing_handed_off`, releases as `merged` and passes the slot on. Finally it releases the lock. The step writes no forge state.
+The handler then checks again that its turn still holds the slot, because the reads are slow, and calls `Forge\Contract\LandingBranches::prepareMerge()` with that `BranchMerge` (see [Merging main into the branch](#merging-main-into-the-branch)).
+
+`MainConflicts` is `main_conflicts`: no registry-file list is configured yet, so every conflict is refused. `ForgeWriteFailed` (a tip that moved since the reads, also forward to an ancestor of the head or during the fetch, or a check the merge refuses) is `merge_not_prepared`. A `PreparedMerge` with `isNeeded()` is `merge_needs_publication`, because the merged commit is not pushed yet. Only a head that already holds main goes on to the hand-off. `publishMerge()` is never called.
+
+A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads and the merge run outside the database transaction, and the release is checked against the turn, so a turn that ends during the merge records nothing. A budget back-off does not refuse an approved head.
+
+The worker marks the start only for the current turn. It then frees that turn, records `landing_handed_off`, releases as `merged` and passes the slot on. Finally it releases the lock. The step writes no forge state: the merge's objects stay unreachable in the mirror.
 
 Redelivery after commit finds a different or free turn and records nothing. A crash inside the transaction rolls it back. A retry in the same second can match without changing MySQL's row count, so `markJobStarted` rechecks ownership.
 
 ## Merging main into the branch
 
-Part 3 of #344 builds the merge in two steps; the landing step does not call it yet. `Git\Contract\MainMerge::prepare()` checks that the remote branch and main are still at the commits the landing read, fetches both into the project's mirror without writing a ref, checks both tips again (a tip that moved forward during the fetch still brings the read commit along), and returns a `PreparedMerge`.
+Part 3 of #344 builds the merge in two steps; the landing step calls only the first. `Git\Contract\MainMerge::prepare()` checks that the remote branch and main are still at the commits the landing read, fetches both into the project's mirror without writing a ref, checks both tips again (a tip that moved forward during the fetch still brings the read commit along), and returns a `PreparedMerge`.
 
 When the head already holds main, its merged commit is the head and nothing is pushed. Otherwise it writes a merge signed with the push key, with the approved head as first parent, or returns `MainConflicts` with the paths and pushes nothing.
 
@@ -76,4 +82,6 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 ## Tests
 
-Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `LandingTurnsInterleavingTest` forces a competing connection to act before commit. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling and recovery.
+Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `LandingTurnsInterleavingTest` forces a competing connection to act before commit.
+
+`LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a clean merge that would need publishing, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling and recovery.

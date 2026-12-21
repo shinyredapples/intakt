@@ -12,7 +12,7 @@ final class VerdictStoreRetried extends RecoverableMessageHandlingException
     public static function in(int $milliseconds): self
     {
         return new self(
-            'Another writer held the database while the reviewer\'s verdict was stored; the verdict is stored again.',
+            'Another writer held the database while the reviewer\'s result was stored; the result is stored again.',
             retryDelay: $milliseconds,
             forceRetry: true,
         );

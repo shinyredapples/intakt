@@ -8,14 +8,17 @@ use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
+use Intakt\Core\Review\UseCase\RunReviewRound\PendingReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\RetryVerdictStore;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -23,9 +26,13 @@ use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreLocked;
 use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreRetried;
 use Intakt\Core\Review\UseCase\RunReviewRound\VerdictStoreStayedLocked;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use RuntimeException;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Messenger\Envelope;
@@ -41,22 +48,29 @@ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Worker;
+use Throwable;
 
 // A real worker over a serializing in-memory queue on the fixture's clock, so the retry stamps, the delays and the failure listeners run as messenger:consume runs them.
 #[Group('persistence')]
 #[CoversClass(RetryVerdictStore::class)]
 #[CoversClass(PendingVerdict::class)]
+#[CoversClass(PendingReviewerEnd::class)]
 #[CoversClass(VerdictStoreLocked::class)]
 #[CoversClass(VerdictStoreRetried::class)]
 #[CoversClass(VerdictStoreStayedLocked::class)]
 #[CoversClass(ReviewerLeases::class)]
+#[CoversClass(ReviewerMoves::class)]
 #[CoversClass(ReviewerVerdicts::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
 final class VerdictStoreRetryTest extends KernelTestCase
 {
+    use AssertsLoggedErrors;
+
     // The async transport's max_retries in config/packages/messenger.yaml, because a delivery that already came back that often has no ordinary retry left.
     private const int MAX_RETRIES = 2;
+    private const string FIRST_ROLE = 'Look at part 1.';
+    private const string OUTAGE = 'Every provider of the tier is out: anthropic for 300 s.';
     private RoundFixture $fixture;
     private VerdictPerRole $reviewers;
     private InMemoryTransport $queue;
@@ -107,7 +121,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertSame(VerdictStoreStayedLocked::REASON, $this->payloadOf(LedgerEventKind::ReviewerBlocked)['reason']);
         $this->judged($round);
         self::assertSame(HeadStatus::Error, $this->publication($round));
-        $this->fixture->log->cleanLogs();
+        self::assertSame([], $this->fixture->log->cleanLogs());
     }
 
     public function testARedeliveredVerdictForAnAttemptThatIsNoLongerRunningLeavesTheReviewerAlone(): void
@@ -196,6 +210,79 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertCount(1, $this->queue->getSent());
     }
 
+    public function testAFailureWhoseStoreMeetsALockBesideAnApprovalUnderQuorumAllIsRecordedOnRedeliveryWithoutAnotherCall(): void
+    {
+        $this->reviewers = new VerdictPerRole(failures: [self::FIRST_ROLE => VerdictUnreadable::becauseKeySafe('the answer named no decision.')]);
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $ledger = RefusingVerdictsFirst::lockedOut($this->fixture->ledger(), 1, LedgerEventKind::ReviewerFailed);
+
+        $this->consume($ledger);
+
+        $this->assertPendingAfterTheFirstStore($round, PendingReviewerEnd::failed(VerdictUnreadable::IN_WORDS.': the answer named no decision.'));
+
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($ledger);
+
+        self::assertSame([2, 1], [$this->reviewers->calls, $ledger->refused]);
+        self::assertSame([ReviewerState::Failed, ReviewerState::Verdict], $this->states());
+        self::assertSame(VerdictUnreadable::IN_WORDS.': the answer named no decision.', $this->payloadOf(LedgerEventKind::ReviewerFailed)['failure']);
+        self::assertSame([], $this->failed->getSent());
+        $this->assertJudgedAsWithoutTheLock($round);
+    }
+
+    public function testABlockWhoseStoreMeetsALockIsRecordedOnRedeliveryWithItsOriginalReasonWithoutAnotherCall(): void
+    {
+        $this->reviewers = new VerdictPerRole(failures: [self::FIRST_ROLE => new NoProviderLeft(self::OUTAGE, new RuntimeException('every provider answered 529'))]);
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $ledger = RefusingVerdictsFirst::lockedOut($this->fixture->ledger(), 1, LedgerEventKind::ReviewerBlocked);
+
+        $this->consume($ledger);
+
+        $this->assertPendingAfterTheFirstStore($round, PendingReviewerEnd::blocked(self::OUTAGE));
+
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($ledger);
+
+        self::assertSame([2, 1], [$this->reviewers->calls, $ledger->refused]);
+        self::assertSame([ReviewerState::Blocked, ReviewerState::Verdict], $this->states());
+        self::assertSame(self::OUTAGE, $this->payloadOf(LedgerEventKind::ReviewerBlocked)['reason']);
+        self::assertSame([], $this->failed->getSent());
+        $this->assertJudgedAsWithoutTheLock($round);
+    }
+
+    #[DataProvider('endsOfAReviewer')]
+    public function testAFailureOrBlockWhoseStoreStaysLockedPastTheRetriesBlocksTheReviewerWithTheStoreReasonAndPublishesError(Throwable $ended, LedgerEventKind $kind): void
+    {
+        $this->reviewers = new VerdictPerRole(failure: $ended);
+        $round = $this->fixture->start(1)->id()->toRfc4122();
+        $ledger = RefusingVerdictsFirst::lockedOut($this->fixture->ledger(), 3, $kind);
+
+        $this->consume($ledger);
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($ledger);
+        $this->fixture->clock->sleep(2.5);
+        $this->consume($ledger);
+
+        self::assertSame([1, 3], [$this->reviewers->calls, $ledger->refused]);
+        self::assertSame([ReviewerState::Blocked], $this->states());
+        self::assertCount(1, $this->failed->getSent());
+        self::assertSame(VerdictStoreStayedLocked::REASON, $this->payloadOf(LedgerEventKind::ReviewerBlocked)['reason']);
+        self::assertSame(0, iterator_count($this->fixture->ledger()->readOfKind(LedgerEventKind::ReviewerFailed)));
+        $this->judged($round);
+        self::assertSame(HeadStatus::Error, $this->publication($round));
+        // The listener blocked the reviewer, so it logged no failure of its own.
+        self::assertSame([], $this->fixture->log->cleanLogs());
+    }
+
+    /**
+     * @return iterable<string, array{Throwable, LedgerEventKind}>
+     */
+    public static function endsOfAReviewer(): iterable
+    {
+        yield 'a failure' => [VerdictUnreadable::becauseKeySafe('the answer named no decision.'), LedgerEventKind::ReviewerFailed];
+        yield 'a block' => [new NoProviderLeft(self::OUTAGE, new RuntimeException('every provider answered 529')), LedgerEventKind::ReviewerBlocked];
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -212,6 +299,29 @@ final class VerdictStoreRetryTest extends KernelTestCase
         }
 
         $this->consume($ledger);
+    }
+
+    // Sent back with the original end and the first delay, while the round keeps collecting, so no judging can publish error before the end is stored.
+    private function assertPendingAfterTheFirstStore(string $round, PendingReviewerEnd $end): void
+    {
+        $sentBack = $this->queue->getSent()[2];
+        self::assertEquals($end, $sentBack->last(PendingVerdict::class)?->review);
+        self::assertSame([1, 1], [$sentBack->last(PendingVerdict::class)?->stores, $sentBack->last(RedeliveryStamp::class)?->getRetryCount()]);
+        // Within a tenth of the transport's first delay, because the strategy adds up to that much jitter.
+        self::assertEqualsWithDelta(1000, $sentBack->last(DelayStamp::class)?->getDelay(), 100);
+        self::assertSame([ReviewerState::Running, ReviewerState::Verdict], $this->states());
+        self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
+        self::assertSame([], $this->fixture->judgings());
+        self::assertSame(2, $this->reviewers->calls);
+    }
+
+    // The approval alone is counted and the head reads error under quorum all, as for a reviewer that ended so with no lock.
+    private function assertJudgedAsWithoutTheLock(string $round): void
+    {
+        $votes = $this->judged($round)['votes'];
+        self::assertIsArray($votes);
+        self::assertCount(1, $votes);
+        self::assertSame(HeadStatus::Error, $this->publication($round));
     }
 
     private function assertStoredAfterTwoOwnDelays(): void
