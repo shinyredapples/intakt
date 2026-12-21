@@ -1038,7 +1038,7 @@ It also refuses a folder that holds an `index.md` at its root, left from the old
 
 A rerun with the same inputs changes nothing and prints `site is current`. It never deletes a file: a drawing removed from `docs/journey/` stays in the folder's `journey/` when you build into the same folder again, so build into a fresh folder to leave it out. Apart from the folder, it changes only what the two commands regenerate under `docs/`.
 
-It copies every other page beside the front page the same way, such as the team page `docs/pages/team.html`.
+It copies every other page beside the front page the same way, such as the team page `docs/pages/team.html`. The top bar of both pages keeps all its links on a phone: Team (or Home), Journey and GitHub move to a second row below the logo, beside the theme button.
 
 The files under `assets/` arrive unchanged. In the copied pages, each stylesheet and script link to one of them, written as a quoted `assets/<file>`, gets a short hash of the file's content, such as `assets/site.css?v=1a2b3c4d`, so after a release a browser loads the new file instead of a copy it cached. A bare value, a leading `./`, a query or a fragment stays as written.
 
