@@ -372,7 +372,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read, and of them only those an attribute import loaded, which Symfony's AttributeClassLoader records as a resource of the route collection, so a config route that copies an attribute nobody imports is told from it, and an abstract class, which no import loads, is answered with no routes; the kernel class comes first in the list, then the classes imports loaded, an empty name and the names to read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is; the router lists each path with its container parameters resolved, so Symfony's own router resolves a path that holds a percent sign, with the parameters of a kernel booted for it, and one it cannot resolve is answered with no path.
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to; a subclass outside the namespace serves the methods of its application parents, so a class counts as an application class when it or a parent at any depth is in the Intakt\ namespace (decision of issue #4366), and that is answered too; only application classes have their attributes read, and of them only those an attribute import loaded, which Symfony's AttributeClassLoader records as a resource of the route collection, so a config route that copies an attribute nobody imports is told from it, and an abstract class, which no import loads, is answered with no routes; the kernel class comes first in the list, then the classes imports loaded, an empty name and the names to read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is; the router lists each path with its container parameters resolved, so Symfony's own router resolves a path that holds a percent sign, with the parameters of a kernel booted for it, and one it cannot resolve is answered with no path.
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
 
@@ -421,12 +421,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $spelled) {
                 $class = new ReflectionClass($spelled)->getName();
                 $routes = [];
-                if (0 === strncasecmp($class, 'Intakt\\', 7) && in_array($class, $imported, true)) {
+                $own = array_any([$class, ...class_parents($class)], static fn (string $name): bool => 0 === strncasecmp($name, 'Intakt\\', 7));
+                if ($own && in_array($class, $imported, true)) {
                     foreach ($loader->load($class)->all() as $name => $route) {
                         $routes[] = ['name' => (string) $name, 'path' => $listedPath($route->getPath()), 'controller' => $route->getDefault('_controller')];
                     }
                 }
-                $read['routes'][$spelled] = ['class' => $class, 'routes' => $routes];
+                $read['routes'][$spelled] = ['class' => $class, 'own' => $own, 'routes' => $routes];
             }
             file_put_contents(%2$s, json_encode($read, JSON_THROW_ON_ERROR));
         });
