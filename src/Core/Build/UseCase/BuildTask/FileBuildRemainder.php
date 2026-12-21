@@ -24,7 +24,7 @@ final readonly class FileBuildRemainder
     {
     }
 
-    // The failure's text, or null once the issue exists: a retry of a create whose answer was lost finds the issue by its marker and files no second one.
+    // The failure's text, or null once the issue exists, because a create whose answer was lost is found again by its marker on the retry and filed no second time.
     public function filed(string $project, ListedIssue $task, BuildRemainder $remainder): ?string
     {
         $body = sprintf("Remainder of #%d, handed over by its build because the whole change would have crossed the build size target.\n\n%s", $task->number, $remainder->body);

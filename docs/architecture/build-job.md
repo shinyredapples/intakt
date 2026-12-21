@@ -147,9 +147,13 @@ The [builder prompt](builder-prompt.md) tells the builder to write `QUESTION.jso
 
 ## The remainder
 
-The [builder prompt](builder-prompt.md) tells a builder that finishes a smaller change to write `REMAINDER.json` (`Domain/BuildRemainder::FILE`) in the checkout root. `build.sh` hands it back as `remainder.json` exactly as it does `QUESTION.json`: only a regular file, never a link, never one planted in the output folder (the output is cleared of it before the session's files are written, and a folder that cannot be cleared exits with 3), and only when the session wrote it or changed its bytes (a `sha256sum` baseline taken before the session; one that cannot be taken is logged as `REMAINDER.json is not handed back: it could not be hashed before the session`, or `after the session`).
+The [builder prompt](builder-prompt.md) tells a builder that finishes a smaller change to write `REMAINDER.json` (`Domain/BuildRemainder::FILE`) in the checkout root. `build.sh` hands it back as `remainder.json` exactly as it does `QUESTION.json`: only a regular file, never a link, never one planted in the output folder (a folder that cannot be cleared exits with 3).
 
-`BuildRemainder::fromHandedBack(string)` is the rule, plain code that throws `Domain/RemainderRefused` with a fixed message: more than 16384 bytes in all; not a JSON object (decoded to objects, depth 8); `title` or `body` missing, not a text or blank after trimming; a `title` on more than one line; a `title` over `MAX_TITLE_BYTES` (200) or a `body` over `MAX_BODY_BYTES` (8192). The accepted fields are trimmed. The file is read only next to a bundle and text; the question wins over it, as over everything else. `BuildTask` files it before the push ([Build task](build-task.md#the-push-step)).
+It is handed back only when the session wrote it or changed its bytes, against a `sha256sum` baseline taken before the session. A baseline that cannot be taken is logged as `REMAINDER.json is not handed back: it could not be hashed before the session` (or `after the session`).
+
+`BuildRemainder::fromHandedBack(string)` is the rule, plain code that throws `Domain/RemainderRefused` with a fixed message: more than 16384 bytes in all; not a JSON object (decoded to objects, depth 8); `title` or `body` missing, not a text or blank after trimming; a `title` on more than one line; a `title` over `MAX_TITLE_BYTES` (200) or a `body` over `MAX_BODY_BYTES` (8192). Accepted fields are trimmed.
+
+The file is read only next to a bundle and text; a question wins over it. `BuildTask` files it before the push ([Build task](build-task.md#the-push-step)).
 
 ## The console door
 

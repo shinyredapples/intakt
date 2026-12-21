@@ -448,7 +448,7 @@ final class BuildTaskTest extends TestCase
 
     private ?LockFactory $textLocks = null;
 
-    // The issues the builds filed for the work they left out, kept across the runs of one test.
+    // Kept across the runs of one test, because a retry must find the issue an earlier run filed.
     private ?FiledParts $filedParts = null;
 
     private ?DiskSpace $disk = null;
