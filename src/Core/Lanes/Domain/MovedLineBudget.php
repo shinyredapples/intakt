@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // One per side for the whole change, spent across every file and block, because a copy whose partner another copy already used counts.
+#[Exclude]
 final class MovedLineBudget
 {
     /**

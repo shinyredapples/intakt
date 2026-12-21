@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // Myers' greedy diff ("An O(ND) Difference Algorithm and Its Variations", 1986), because it costs the number of changed words and not the size of the block, so a long block with few edits is matched exactly.
+#[Exclude]
 final class ShortestEdit
 {
     // Past this many edits in one search the next one starts at the furthest point reached, because a block that changed whole must end too: the script stays valid and may count some kept words, but never hides a change.
