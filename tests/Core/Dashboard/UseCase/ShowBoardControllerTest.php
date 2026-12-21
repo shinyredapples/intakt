@@ -18,6 +18,7 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\Character;
+use Intakt\Core\Dashboard\Domain\CheckDurations;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
 use Intakt\Core\Dashboard\Domain\Headline;
@@ -34,6 +35,8 @@ use Intakt\Core\Dashboard\Domain\WorkingCard;
 use Intakt\Core\Dashboard\Domain\WorkStep;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
+use Intakt\Core\Dashboard\Infrastructure\LedgerMainChecks;
+use Intakt\Core\Dashboard\Infrastructure\LedgerPullRequestChecks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\RefuseForeignHost;
@@ -42,6 +45,8 @@ use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -73,6 +78,9 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
+#[UsesClass(CheckDurations::class)]
+#[UsesClass(LedgerMainChecks::class)]
+#[UsesClass(LedgerPullRequestChecks::class)]
 #[UsesClass(BoardColumn::class)]
 #[UsesClass(BoardColumnPage::class)]
 #[UsesClass(Character::class)]
@@ -112,6 +120,8 @@ use Symfony\Component\HttpFoundation\Response;
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
     use RemovedTeamNames;
+
+    private const string SEVEN = 'https://github.com/acme/widget/pull/7';
 
     /**
      * @var list<OutageNotice|DrainNotice>
@@ -1280,6 +1290,48 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Quiet · nobody working', $this->browser->request('GET', '/')->filter('a.status-line')->text());
     }
 
+    public function testTheStatusLineShowsMainsRecentCheckDurationsNewestFirst(): void
+    {
+        $this->checkMeasured(LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 1150]);
+        $this->checkMeasured(LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 1, 'completed_at' => '2026-10-28T11:00:00+00:00', 'seconds' => 64]);
+
+        self::assertSame(['alpha main: 1m 04s, 19m 10s'], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testTheStatusLineShowsEachOpenPullRequestsDurationsUnderItsProject(): void
+    {
+        $this->checkMeasured(LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 600]);
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'alpha', 'change' => self::SEVEN, 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 700]);
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'beta', 'change' => 'https://github.com/acme/gadget/pull/8', 'run' => 3, 'completed_at' => '2026-10-28T11:00:00+00:00', 'seconds' => 0]);
+
+        self::assertSame(['alpha main: 10m 00s', 'alpha #7: 11m 40s', 'beta #8: 0s'], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testAClosedPullRequestLeavesTheStatusLine(): void
+    {
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'alpha', 'change' => self::SEVEN, 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 700]);
+        $this->checkMeasured(LedgerEventKind::HeadForgotten, ['project' => 'alpha', 'change' => self::SEVEN]);
+
+        self::assertSame([], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testAReopenedPullRequestComesBackToTheStatusLineWithItsRecordedDurations(): void
+    {
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'alpha', 'change' => self::SEVEN, 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 700]);
+        $this->checkMeasured(LedgerEventKind::HeadForgotten, ['project' => 'alpha', 'change' => self::SEVEN]);
+        $this->checkMeasured(LedgerEventKind::HeadReopened, ['project' => 'alpha', 'change' => self::SEVEN]);
+
+        self::assertSame(['alpha #7: 11m 40s'], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testWithoutRecordedChecksTheStatusLineKeepsItsSummaryAndLink(): void
+    {
+        $line = $this->browser->request('GET', '/')->filter('a.status-line');
+
+        self::assertCount(0, $line->filter('.check-times'));
+        self::assertSame(['Quiet · nobody working', '/lanes'], [$line->text(), $line->attr('href')]);
+    }
+
     public function testABoardWithoutFailingHeadsShowsNoBanner(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
@@ -1615,6 +1667,24 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $forge = self::createStub(ForgeConnection::class);
         $forge->method('run')->willReturnCallback(fn (): ForgeConnectionVerdict => $this->forge ?? ForgeConnectionVerdict::passed());
         self::getContainer()->set(ForgeConnection::class, $forge);
+    }
+
+    /**
+     * @param array<string, int|string> $payload
+     */
+    private function checkMeasured(LedgerEventKind $kind, array $payload): void
+    {
+        $measured = LedgerEventKind::HeadForgotten === $kind || LedgerEventKind::HeadReopened === $kind ? [] : ['attempt' => 1, 'head' => str_repeat('a', 40)];
+
+        self::assertTrue($this->ledger->append(new LedgerEvent($kind, (string) json_encode($payload + $measured)))->succeeded());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function checkTimesIn(Crawler $page): array
+    {
+        return $page->filter('a.status-line .check-times .check-time')->each(static fn (Crawler $time): string => $time->text());
     }
 
     private function column(Crawler $page, string $name): Crawler

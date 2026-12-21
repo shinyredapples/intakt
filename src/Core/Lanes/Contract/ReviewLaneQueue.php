@@ -35,19 +35,13 @@ interface ReviewLaneQueue
      */
     public function requeueUnlessSuperseded(string $project, ChangeId $change, CommitId $head): void;
 
-    // For a head the watcher sent back (red CI or a failed boot): the lane never offers it again, so its finished mark would hold the install-wide review cap until the next push. Only the entry of exactly this commit, so a newer head keeps its mark; a failed write throws and the watcher settles the head again.
-    /**
-     * @throws Exception
-     */
-    public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void;
-
-    // Like clearFinishedMark(), but the entry stays due (one a failed boot parked is due now), because the lane's own look at red CI sends the head back with its failed-job count, and one whose count could not be read stays queued for the next look.
+    // For a red or cancelled head sent back: clears the finished mark, which would otherwise hold the install-wide review cap, of exactly this commit, so a newer head keeps its mark. The entry stays due (one a failed boot parked is due now), because the lane's own look at red CI sends the head back with its failed-job count, and one whose count could not be read stays queued for the next look. A failed write throws and the watcher settles the head again.
     /**
      * @throws Exception
      */
     public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void;
 
-    // For a head that failed to boot before any review round: like clearFinishedMark(), and the same write hands the head back to the Maintainer with the boot's redacted reason (`intakt:lanes:handed-over` lists it), so it never waits parked without an owner. A push replaces the entry and its reason; a failed write throws and the watcher settles the head again.
+    // For a head that failed to boot, before any review round or after one started (whose approval the watcher withdraws as well): clears the finished mark of exactly this commit and parks the entry a year (until a push), and the same write hands the head back to the Maintainer with the boot's redacted reason (`intakt:lanes:handed-over` lists it), so it never waits parked without an owner. A push replaces the entry and its reason; a failed write throws and the watcher settles the head again.
     /**
      * @throws Exception
      */

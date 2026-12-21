@@ -15,6 +15,9 @@ final readonly class LedgerPullRequestChecks
     // Fewer than main's, because every open pull request has its own list.
     public const int LAST = 5;
 
+    // The kinds in() reads, so a caller that reads the ledger by kind reads them all.
+    public const array KINDS = [LedgerEventKind::PullRequestCheckMeasured, LedgerEventKind::HeadForgotten, LedgerEventKind::HeadReopened];
+
     public function __construct(
         private MeasuredCheckFields $measured = new MeasuredCheckFields(),
     ) {

@@ -61,22 +61,14 @@ final readonly class StaleVerdicts
         $this->withdrawOwed($project, $open);
     }
 
-    // Only the round on the refused head itself, because no identity tells Review that a head stopped booting or that its CI turned red (a round started by age, or a rerun); the rounds of earlier heads booted, so the moved-head check judges them. It reads no repository, because it runs before that check and must owe the withdrawal even when that check then fails. The round is returned, so the settling tells a refused head nobody reviewed from one that lost its round.
-    public function noteRefusedHead(WatchedProject $project, HeadDecision $decision): ?StartedRound
+    // Only the round on the refused head itself, because no identity tells Review that a head stopped booting or that its CI turned red (a round started by age, or a rerun); the rounds of earlier heads booted, so the moved-head check judges them. It reads no repository, because it runs before that check and must owe the withdrawal even when that check then fails. It only owes the withdrawal, so the settling can send it and still hand a failed boot back when Review refuses it.
+    public function noteRefusedHead(WatchedProject $project, HeadDecision $decision): void
     {
         $round = $decision->goesBack() ? $this->rounds->roundAt($project->name, $decision->change) : null;
 
-        if (!$round instanceof StartedRound) {
-            return null;
-        }
-
-        if (!$round->withdrawalWasRequested()) {
+        if ($round instanceof StartedRound && !$round->withdrawalWasRequested()) {
             $this->rounds->oweWithdrawalOnce($round, $this->causeOf($decision), $this->ledger->verdictsStale(...));
         }
-
-        $this->withdrawOwed($project, $decision->change);
-
-        return $round;
     }
 
     // Sent on every settling of the pull request until Review takes it, whatever the head's next boot says, because only Review withdraws an approval already on the forge; a refusal throws, so the head stays due.
