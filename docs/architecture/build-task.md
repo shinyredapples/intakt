@@ -57,6 +57,12 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    An `AcceptedHandBack` leaves its objects in the mirror, named by no ref, and then `BuildCheckout::takeCheckedHead(<project>, BranchHead(<branch>, <head>), <folder>)` moves the clone's branch to the accepted head, because the job committed in a clone of its own in the container, so `<folder>` holds the checked build only after this.
 
+   Before the clone takes it, `UseCase/BuildTask/BuildChangeSize::checkedSize(<mirror>, <head>)` measures the accepted head against the size target (#5410). It runs `docker/job/precheck.sh size 120000 <head>` (`DeveloperPrompt::TARGET_CHARACTERS`) with `/bin/sh`, in the mirror, with `HardenedGit::callInBareRepository()`'s environment, `GIT_DIR` set to the mirror and `INTAKT_BUILD_MAIN=HEAD`, and a 60-second timeout ([The builder's size measure](build-job.md#the-builders-size-measure)). So the base is where the branch left main, and a rework counts the commits of earlier builds too.
+
+   - **At or below:** exit 0 and the script's `at or below the target` line; the clone takes the head and the step goes on.
+   - **Above:** exit 1 and its `above the target` line. The step fails with `failed_checks` and the fixed text `the change is <n> characters of diff against main, above the build size target of 120000, so nothing is pushed`. The clone keeps its branch, and no later step runs, so nothing is pushed and no pull request opens.
+   - **Unmeasured:** any other exit or line fails the step with `the size of the change could not be measured, so nothing is pushed`; a timeout or a killed script fails it as the other process failures of the step do.
+
    The step passes once the clone took the head, and `HandBackCheck::check()` then returns the `AcceptedHandBack` (its `base` and `head`) for the push step instead of a failure text. A `RefusedHandBack` fails it with the refusal's fixed text (`HandBackRefusal::reason()`, for example `the bundle cannot be read as a git bundle`), so no text of the bundle reaches the ledger.
 
    These fail it with their message:
