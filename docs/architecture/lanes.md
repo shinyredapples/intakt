@@ -596,7 +596,7 @@ The watcher (in `Core/Watcher`) therefore clears that mark for every decision th
 
 `Contract\ReviewLaneQueue` has two such clears; neither changes an admission rule, and the queue row and its look count stay. A red or cancelled head calls `clearFinishedMarkOfRedHead()` from `HeadsWithoutRound::settled()`, which leaves the entry due (one a failed boot parked becomes due now), so the lane's own look still sends it back, also after a send-back whose failed-job count could not be read or an admission that failed.
 
-A failed boot calls `handBackFailedBoot()`, with or without a review round on the head (issue #5418), through `HeadsWithoutRound::handBackFailedBoot()` right after the round's withdrawal is sent (in a `finally`, so a refused withdrawal does not skip it) and before the pending row changes, with the same failure handling: it clears the mark, moves the due time a year ahead (until a push) and keeps the boot's reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
+A failed boot that is not [retried](boot-step.md#the-one-retry) calls `handBackFailedBoot()`, with or without a review round on the head (issue #5418), through `HeadsWithoutRound::handBackFailedBoot()` right after the round's withdrawal is sent (in a `finally`, so a refused withdrawal does not skip it) and before the pending row changes, with the same failure handling: it clears the mark, moves the due time a year ahead (until a push) and keeps the boot's reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 It runs inside `PendingHeads::whileStillPending()`, because it creates a missing entry: a listing that closed the pull request or moved it to a newer head during the boot must not find the old head queued.
 
@@ -718,7 +718,7 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes, freeSlots)` once with the changes it holds and the install's free review slots. A tick that holds no head asks nothing.
 
-A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed) is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
+A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed), or one owed a boot retry, is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
 
 Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
 
@@ -935,7 +935,7 @@ The memory holds 1,000 heads; past that it forgets only the head looked at longe
 - Otherwise the latest look's `Notice` asks its author to merge main (`blocker-merged-<head>`), under a lock of the head it does not wait for. A failed comment keeps the hold.
 - In one transaction `ReviewLaneHeads::claimBlockerMerge()` clears `held_by` if `looks` and the blocker still match and the head was not handed over, and `BlockerMerges::record()` appends `blocker_merge_handed_over`. A lost claim or failed write rolls both back; the answer is true either way.
 
-**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain` (`SentBackHeads::owesMergeOfMain()`). As in `DecideRework`, a failure beyond the audit goes before it and a change request [after it](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix.
+**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain` (`OwedRework::MergeOfMain` from `SentBackHeads::reworkOwedOn()`). As in `DecideRework`, a failure beyond the audit goes before it and a change request [after it](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix.
 
 Operators run `intakt:build:rework` until the build lane runs reworks. If nothing is pushed, the task goes to the Maintainer once.
 

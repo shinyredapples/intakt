@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Doctrine\DBAL\Exception\RetryableException;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Budget\Contract\StartGuard;
@@ -32,6 +33,7 @@ use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -95,6 +97,9 @@ final readonly class ReviewWithReviewerHandler
 
             try {
                 $this->review($reviewer);
+            } catch (BriefLocked $locked) {
+                // Not republished here, because the read could meet the same lock, and its exception would hide the one that sends the message back with its count; the next start publishes the progress again.
+                throw $locked;
                 // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
             } catch (Throwable $handedBack) {
                 $this->progress->publishLatest($roundId);
@@ -107,6 +112,9 @@ final readonly class ReviewWithReviewerHandler
         $this->progress->publishLatest($roundId);
     }
 
+    /**
+     * @throws BriefLocked
+     */
     private function review(RoundReviewer $reviewer): void
     {
         $round = $reviewer->round();
@@ -122,7 +130,10 @@ final readonly class ReviewWithReviewerHandler
         try {
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
-        } catch (ProviderRateLimited $limited) {
+        } catch (LockedBeforeTheCall $locked) {
+            // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
+            throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
+        } catch (ProviderRateLimited|NoProviderLeft $limited) {
             $this->limits->end($this->leases, $reviewer, $limited);
 
             return;
@@ -130,10 +141,6 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->handBack($reviewer);
 
             throw ReviewerRateLimited::after(null);
-        } catch (NoProviderLeft $outage) {
-            $this->limits->end($this->leases, $reviewer, $outage);
-
-            return;
         } catch (VendorAccountOut) {
             $this->leases->handBack($reviewer);
 
@@ -157,11 +164,16 @@ final readonly class ReviewWithReviewerHandler
         $this->recordAnswer($reviewer, $brief, $review);
     }
 
-    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
+    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage; only a lock starts the reviewer again, because it passes and no model was asked yet.
+    /**
+     * @throws BriefLocked
+     */
     private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
     {
         try {
             return $this->requestFor($reviewer, $lane);
+        } catch (RetryableException $lock) {
+            throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $lock);
             // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
         } catch (Throwable $unbuilt) {
             $this->leases->recordFailure($reviewer, $unbuilt::class);

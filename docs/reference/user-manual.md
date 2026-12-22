@@ -614,7 +614,7 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
-    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
+    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
     - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
@@ -909,6 +909,12 @@ Earlier waits of the message (a held or rate-limited reviewer) do not use up the
 
 When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's result was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
+A reviewer that meets such a lock before its model is asked goes back to the queue too, while Intakt still gathers what it will be told or prepares the call. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
+
+A lock once the model call has started does not repeat that call: the reviewer fails, or its result is stored again as above.
+
+When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry before its model call". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
+
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 
 A message that names no reviewer (one written by an older release) blocks no one either, and its error names no reviewer. In both cases the reviewer stays as it was and this step does not complete the round; the message still lands in the `failed` queue, and `php bin/console messenger:failed:retry` runs it again.
@@ -955,7 +961,7 @@ Every project boots in the Docker Engine at `/var/run/docker.sock` whatever `INT
 
 The result is booted, failed or crashed. Failed carries the reason `bin/instance` or Composer gave, or Intakt's own reason naming the step and the limit when `composer install` passes its limit of 600 seconds or `bin/instance` its limit of 180 seconds, or the job itself runs past its limit or out of memory, because a head that hangs counts as a head that does not boot.
 
-Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review. Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change. A crashed boot is kept only for 5 minutes: within them main's crash is answered without booting again, and after them main is booted again.
+Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on the second try below. Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change. A crashed boot is kept only for 5 minutes: within them main's crash is answered without booting again, and after them main is booted again.
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
@@ -967,15 +973,17 @@ A head from a fork is never booted, also when a trusted author opened it and als
 
 For a trusted author's head, a head goes back, like red CI, only when it fails while main boots: no review starts, the ledger records `head_red` with the cause `boot_failed` and the reason, and a review already made on that same head is withdrawn (its status on the forge becomes `failure`, see below), so an approved head that does not boot keeps no approval.
 
-A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+One failure gets a second try first: when the CI is green and the boot's reason is exactly `no answer within 30 seconds: the server log is empty`, the head boots once more, after about 60 seconds and once a review slot is free. If that boot passes, the review starts without a push. If it fails, crashes or cannot run, the head goes to the Maintainer with both reasons.
+
+Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
 
-The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
+The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
 
-When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
+When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on the second try above. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
 When the ledger cannot write the alert, or Intakt stops before it is written, it tries again the next time main's result is asked for, before a green head is reviewed. A main whose failure was already kept before the alert existed gets it the next time main's result is asked for after `doctrine:migrations:migrate`.
 
@@ -1038,7 +1046,44 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 ## Regenerating the journey page
 
-`bin/journey` rewrites the "At a glance" table, the milestone table and the charts of `docs/journey.md` (the page that tells how Intakt was built) and leaves every other line of the page as it was. It draws five charts as SVG files in `docs/journey/` (tokens per day by lane and by account, tokens per merged pull request, issues created and closed per day, open issues per day) and puts each on the page with a table of the same numbers below it, folded away under the chart. Every figure it writes is followed by its kind, like the review report: the token figures `measured` (the providers' usage answers, the `tokens` field of `usage.jsonl`), the merges and issues `counted` (from the GitHub API), and the tokens reserved for steps that were killed before they reported usage `estimated` (the `reserved` field of `usage.jsonl`). Each chart names its kind in its title, in the picture's description and in the columns of its table, and a line under the drawing says where its numbers come from; the "At a glance" table and the milestone table (whose done and open issues are `counted`) end with such a line too. Tokens per merged pull request shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any. The charts and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams. Accounts appear only as Claude account 1, Claude account 2, Claude API key and GPT subscription. It reads the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` (`<owner>/<name>`) through `gh`, and the token counts in `docs/journey/usage.jsonl`, where every line holds both `tokens` and `reserved`. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`. `bin/journey --recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from that folder instead, with no network and no token. It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0. The token charts change only when `usage.jsonl` does: the merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew. A missing marker pair, a page without exactly one Mermaid timeline, a timeline line it does not understand, a GitHub answer or usage line it does not accept (an unknown account, vendor or lane among them), a failing `gh` call or a missing token exits 1 with a message and writes nothing; a file it cannot write exits 1 before the page is written; an unknown option exits 2. The technical description is [The journey page](../architecture/journey-page.md).
+`bin/journey` rewrites the generated parts of `docs/journey.md` (the page that tells how Intakt was built) and leaves every other line of the page as it was:
+
+- the "Where we are this week" line;
+- the "At a glance" table;
+- the merges per week;
+- the token totals with their dates;
+- the tokens of the Claude API key and of GPT building, each with its first and last day;
+- the issues opened so far, split into done, dropped and open;
+- the milestone table;
+- the charts.
+
+It draws five charts as SVG files in `docs/journey/`: tokens per day by lane and by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+
+Every figure it writes is followed by its kind, like the review report:
+
+- `measured`: the token figures (the providers' usage answers, the `tokens` field of `usage.jsonl`);
+- `counted`: the merges and issues (from the GitHub API);
+- `estimated`: the tokens reserved for steps that were killed before they reported usage (the `reserved` field of `usage.jsonl`).
+
+Each chart names its kind in its title, in the picture's description and in the columns of its table. A line under each drawing and each generated table says where its numbers come from.
+
+Tokens per merged pull request counts only the merges on the days `usage.jsonl` covers and names those days. It shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any.
+
+The charts and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. Accounts appear only as Claude account 1, Claude account 2, Claude API key and GPT subscription.
+
+It reads the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` (`<owner>/<name>`) through `gh`, and the token counts in `docs/journey/usage.jsonl`, where every line holds both `tokens` and `reserved`. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`. `bin/journey --recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from that folder instead, with no network and no token.
+
+It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0.
+
+The token charts change only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
+
+It exits 1 with a message and writes nothing on:
+
+- a missing marker pair, a page without exactly one Mermaid timeline, or a timeline line it does not understand;
+- a GitHub answer or usage line it does not accept (an unknown account, vendor or lane among them);
+- a failing `gh` call or a missing token.
+
+A file it cannot write exits 1 before the page is written; an unknown option exits 2. The technical description is [The journey page](../architecture/journey-page.md).
 
 `bin/pages <folder> [--recorded=<folder>]` builds the whole GitHub Pages site into a folder: it runs `bin/highlights` and `bin/journey` (passing `--recorded` on), then writes the highlights page as `highlights/index.md` with a link to the journey page, and the journey page as `journey/index.md` with its charts and the timeline drawing beside it, the timeline shown as that drawing because Pages does not show Mermaid diagrams. If either command fails, it exits 1 and writes nothing into the folder.
 
@@ -1423,7 +1468,22 @@ A container service id, a parameter name or a provider name is written once, so 
 
 ## When `bin/check` reports a provider literal
 
-A model id or a provider's host is written in one place, so that a retired model or a moved endpoint is one edit. The `phpstan` gate of `bin/check` therefore reports a finding `intakt.providerLiteral` for a string in a PHP file under `src/` that holds a model id (such as `claude-sonnet-5-5`, `gpt-6.1-terra`, `o4-mini`, `text-embedding-3-small`, `deepseek-chat` or `gemini-2.5-pro`, also inside a longer string such as a router id) or a provider host (`anthropic.com`, `claude.ai`, `claude.com`, `openai.com`, `chatgpt.com`, `huggingface.co` or a subdomain of one, also inside a URL), with the message `'claude-sonnet-5-5' names a model: name it in a provider descriptor of the catalog or in the demo data file, not in code.` Provider names and values such as `Anthropic`, `claude_code` or `codex` pass, and so does prose such as `o2 sensor` (a bare `o3` counts only where an id stands: as the whole string, in a router id such as `openai/o3`, `openai:o1` or `openai/o3:online` (also with text after it, as in `Use openai/o3 for this request.`), after `=` as in `--model=o3 --format=json`, or in quotes as in `{"model":"o3"}`). A class that implements `ProviderDescriptor` (the catalog in `src/Plugin/SymfonyAiVendor/Infrastructure/`) is not reported, and tests, `config/` and the demo data file `config/sample-project.yaml` are not checked. To resolve it, take the model from the project's tiers or the demo data file, or the host from the provider's descriptor. A few hosts of the Claude Code and Codex adapters are still listed in `ratchet/provider-literals.neon` until they move; that list may only get shorter (see [When `bin/check` reports a ratchet finding](#when-bincheck-reports-a-ratchet-finding)).
+A model id or a provider's host is written in one place, so that a retired model or a moved endpoint is one edit. The `phpstan` gate of `bin/check` therefore reports a finding `intakt.providerLiteral` for a string in a PHP file under `src/` that holds one of these:
+
+- a model id, such as `claude-sonnet-5-6`, `gpt-6.1-terra`, `o4-mini`, `text-embedding-3-small`, `deepseek-chat` or `gemini-2.5-pro`, also inside a longer string such as a router id;
+- a provider host: `anthropic.com`, `claude.ai`, `claude.com`, `openai.com`, `chatgpt.com`, `huggingface.co` or a subdomain of one, also inside a URL.
+
+The message reads `'claude-sonnet-5-6' names a model: name it in a provider descriptor of the catalog or in the demo data file, not in code.`
+
+Provider names and values such as `Anthropic`, `claude_code` or `codex` pass, and so does prose such as `o2 sensor`. A bare `o3` counts only where an id stands:
+
+- as the whole string;
+- in a router id such as `openai/o3`, `openai:o1` or `openai/o3:online`, also with text after it, as in `Use openai/o3 for this request.`;
+- after `=` as in `--model=o3 --format=json`, or in quotes as in `{"model":"o3"}`.
+
+A class that implements `ProviderDescriptor` (the catalog in `src/Plugin/SymfonyAiVendor/Infrastructure/`) is not reported, and tests, `config/` and the demo data file `config/sample-project.yaml` are not checked.
+
+To resolve it, take the model from the project's tiers or the demo data file, or the host from the provider's descriptor. A few hosts of the Claude Code and Codex adapters are still listed in `ratchet/provider-literals.neon` until they move; that list may only get shorter (see [When `bin/check` reports a ratchet finding](#when-bincheck-reports-a-ratchet-finding)).
 
 ## When `bin/check` reports a bare serializer format
 
@@ -1788,7 +1848,7 @@ A head whose CI is still running starts nothing and is read again a minute later
 
 It is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts once the review lane lets it in, at the next read or a later one.
 
-A head that failed Intakt's start-up check is not read again until the pull request changes. A closed pull request is no longer read, and the ledger records `head_forgotten` for it (its queued head, or the head last listed), which also takes a failed head's card off `/reviews`.
+A head that failed Intakt's start-up check is not read again until the pull request changes, unless it waits for its only retry ([Checking that an install boots](#checking-that-an-install-boots)). A closed pull request is no longer read, and the ledger records `head_forgotten` for it (its queued head, or the head last listed), which also takes a failed head's card off `/reviews`.
 
 A head gets one round, however often it is seen, also when two ticks run at once, except that a head that returns after its round was reported stale (the pull request moved to another head and back) gets a fresh round, because the old verdicts no longer count. The ledger records `round_queued` for each round; when the ledger cannot take that line, the round still starts, the tick reports the failure, and a later tick writes the line once.
 
@@ -2871,7 +2931,7 @@ Set the price of each model under `budget.prices` in `config/intakt.yaml` (or th
 budget:
     price_date: '2026-11-13'
     prices:
-        claude-opus-5-5: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 }
+        claude-opus-5-6: { input: 4, output: 20, cache_read: 0.2, cache_write: 5 }
         gpt-6.3-astra: { input: 8, output: 40, cache_read: 0.4 }
 ```
 
@@ -2885,7 +2945,13 @@ Each call is priced by the model its tier names (or its substitute's model when 
 
 A call recorded before Intakt kept the tier's model counts as the model `(no model)`, which has no price. With no `prices` set, every round's cost is unknown.
 
-The demo's sample project brings its own prices: the first start writes a `budget.price_date` of 2026-11-13 and a `budget.prices` block into the seeded file, one entry for each model of its panel and judge (the models of the providers you gave keys for), so the first review shows a cost figure. They are list prices, not a bill: the table is dated 2026-11-13, the earliest day any of its prices was read (the Hugging Face router prices of Kimi-K3.1-Pro and DeepSeek-V4-Pro-0813 on DeepInfra were read later, on 2026-11-18), and you can edit them in that file. The demo takes its models, these prices and their date from `config/sample-project.yaml` in the image, so a release that refreshes them changes only that file; a demo already seeded keeps its own file. A model without a price, for example one you add to a tier later, still gives `cost: unknown, no price for <model>`. A demo that was seeded before this change keeps its file, since a seeded file is never rewritten, so add the prices by hand.
+The demo's sample project brings its own prices: the first start writes a `budget.price_date` of 2026-11-13 and a `budget.prices` block into the seeded file, one entry for each model of its panel and judge (the models of the providers you gave keys for), so the first review shows a cost figure. They are list prices, not a bill, and you can edit them in that file.
+
+The table is dated 2026-11-13, the earliest day any of its prices was read. Two pairs were read later: the Hugging Face router prices of Kimi-K3.1-Pro and DeepSeek-V4-Pro-0813 on DeepInfra on 2026-11-18, and the prices of `claude-opus-5-6` and `claude-sonnet-5-6` on 2026-12-21.
+
+The demo takes its models, these prices and their date from `config/sample-project.yaml` in the image, so a release that refreshes them changes only that file; a demo already seeded keeps its own file.
+
+A model without a price, for example one you add to a tier later, still gives `cost: unknown, no price for <model>`. A demo that was seeded before this change keeps its file, since a seeded file is never rewritten, so add the prices by hand.
 
 ## Finding ids across review rounds
 

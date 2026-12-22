@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
 use Intakt\Core\Review\Contract\ChangeRequests;
@@ -36,17 +37,33 @@ final class SentBackHeadTest extends TestCase
 
     public function testAHeadWithAChangeRequestIsSentBack(): void
     {
-        self::assertTrue($this->sentBack(CiRunState::Succeeded, true)->isSentBack('app', $this->change()));
+        self::assertSame(OwedRework::SentBack, $this->sentBack(CiRunState::Succeeded, true)->reworkOwedOn('app', $this->change()));
     }
 
     public function testAHeadWithAFailedCheckIsSentBack(): void
     {
-        self::assertTrue($this->sentBack(CiRunState::Failed, false)->isSentBack('app', $this->change()));
+        self::assertSame(OwedRework::SentBack, $this->sentBack(CiRunState::Failed, false)->reworkOwedOn('app', $this->change()));
     }
 
     public function testAHeadWithPassingChecksAndNoChangeRequestIsNotSentBack(): void
     {
-        self::assertFalse($this->sentBack(CiRunState::Succeeded, false)->isSentBack('app', $this->change()));
+        self::assertNull($this->sentBack(CiRunState::Succeeded, false)->reworkOwedOn('app', $this->change()));
+    }
+
+    public function testAHandedOnHeadWithAChangeRequestOwesItsMergeOfMainFirst(): void
+    {
+        $change = $this->change();
+        self::assertTrue(new BlockerMergeRequests($this->ledger)->record(new BlockerMerge('app', $change->id, $change->head, $change->id, $change->head, 'audit'), BlockerMergeRoute::MergeMain));
+
+        self::assertSame(OwedRework::MergeOfMain, $this->sentBack(CiRunState::Succeeded, true)->reworkOwedOn('app', $change));
+    }
+
+    public function testAHandedOnHeadWithAnUnexcusedFailureIsSentBackBeforeItsMergeOfMain(): void
+    {
+        $change = $this->change();
+        self::assertTrue(new BlockerMergeRequests($this->ledger)->record(new BlockerMerge('app', $change->id, $change->head, $change->id, $change->head, 'audit'), BlockerMergeRoute::MergeMain));
+
+        self::assertSame(OwedRework::SentBack, $this->sentBack(CiRunState::Failed, false)->reworkOwedOn('app', $change));
     }
 
     public function testAHandedOnHeadWhoseFailedGatesCannotBeReadFailsTheReadInsteadOfCountingAsExcused(): void
@@ -58,7 +75,7 @@ final class SentBackHeadTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        $this->sentBack(CiRunState::Failed, false)->isSentBack('app', $change);
+        $this->sentBack(CiRunState::Failed, false)->reworkOwedOn('app', $change);
     }
 
     protected function setUp(): void
