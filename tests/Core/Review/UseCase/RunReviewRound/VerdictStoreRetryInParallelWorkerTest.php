@@ -119,7 +119,13 @@ final class VerdictStoreRetryInParallelWorkerTest extends TestCase
 
         try {
             // The bus of this process handles nothing, because the parallel strategy hands every message to a worker process.
-            new Worker(['async' => $this->queue], new MessageBus(), $this->events(), clock: $this->clock, messageExecutionStrategy: $parallel)->run(['sleep' => 0, 'stop_when_empty' => true]);
+            new Worker(
+                ['async' => $this->queue],
+                new MessageBus(),
+                $this->events(),
+                clock: $this->clock,
+                messageExecutionStrategy: $parallel,
+            )->run(['sleep' => 0, 'stop_when_empty' => true]);
         } finally {
             $parallel->shutdown();
         }
