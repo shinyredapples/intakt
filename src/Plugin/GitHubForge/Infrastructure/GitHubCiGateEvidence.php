@@ -39,6 +39,11 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     #[Override]
     public function failedGatesOnBranch(string $project, ForgeBranch $branch): array
     {
+        // No failure rather than a failed read, because a project off GitHub has no runs there and its main is asked about on a schedule.
+        if (null === $this->repositories->nameOf($project)) {
+            return [];
+        }
+
         $repository = $this->repositories->addressOf($project);
 
         return $this->evidenceOf(
