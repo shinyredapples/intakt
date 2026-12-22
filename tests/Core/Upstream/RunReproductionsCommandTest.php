@@ -168,16 +168,28 @@ final class RunReproductionsCommandTest extends TestCase
         self::assertMatchesRegularExpression('/^passes\s+autoloaded-script$/m', $display);
     }
 
-    public function testAHangingScriptStillFailsWithItsFractionalTimeoutAndTheRunGoesOn(): void
+    public function testAHangingScriptStillFailsWithItsFractionalTimeout(): void
     {
-        $this->givenScript('a-hanging-script', 'sleep(30);');
-        $this->givenScript('b-fixed-script', "echo 'REPRODUCTION PASSES';");
+        $this->givenScript('hanging-script', 'sleep(30);');
 
         $display = $this->whenTheCommandRuns(['verbosity' => OutputInterface::VERBOSITY_VERBOSE], timeout: 0.5)->getDisplay();
 
-        self::assertMatchesRegularExpression('/^still fails\s+a-hanging-script$/m', $display);
+        self::assertMatchesRegularExpression('/^still fails\s+hanging-script$/m', $display);
         self::assertStringContainsString('Timed out after 0.5 seconds.', $display);
-        self::assertMatchesRegularExpression('/^passes\s+b-fixed-script$/m', $display);
+    }
+
+    // Both scripts hang, because one limit holds for the whole run and a script that had to pass within it would fail on a busy machine.
+    public function testTheRunGoesOnAfterAHangingScript(): void
+    {
+        $this->givenScript('a-hanging-script', 'sleep(30);');
+        $this->givenScript('b-hanging-script', 'sleep(30);');
+
+        $display = $this->whenTheCommandRuns(['verbosity' => OutputInterface::VERBOSITY_VERBOSE], timeout: 0.2)->getDisplay();
+
+        self::assertMatchesRegularExpression('/^still fails\s+a-hanging-script$/m', $display);
+        self::assertMatchesRegularExpression('/^still fails\s+b-hanging-script$/m', $display);
+        self::assertSame(2, substr_count($display, 'Timed out after 0.2 seconds.'), $display);
+        self::assertStringContainsString('2 reproductions, 2 still fail', $display);
     }
 
     public function testASkippedReproductionStillFails(): void
