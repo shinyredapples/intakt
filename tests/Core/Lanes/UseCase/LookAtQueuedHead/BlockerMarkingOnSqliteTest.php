@@ -10,7 +10,10 @@ use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
+use Psr\Log\NullLogger;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -183,6 +186,18 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(self::WRITES, $this->writes);
         self::assertSame([4870 => ['intakt', 'priority:high', 'blocker'], 4871 => ['intakt', 'blocker'], 4872 => ['intakt'], 4873 => ['intakt']], $this->labels);
         self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+    }
+
+    public function testAConfirmedBlockerKeepsItsIssueAndGreenTimeInTheLedger(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+
+        $looked = $this->look()->lookedAt($this->queuedFix());
+
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->newestOfEachChange();
+        self::assertSame([[4870, self::PULL_4871, self::FIX_HEAD, $looked->firstGreenAt?->getTimestamp()]], array_map(static fn (MarkedBlocker $blocker): array => [$blocker->issue, $blocker->change, $blocker->head, $blocker->greenAt->getTimestamp()], $marked));
     }
 
     public function testASecondGreenLookOfAMarkedHeadStillGoesFirstByTheRecordedMark(): void

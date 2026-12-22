@@ -6,7 +6,9 @@ namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
@@ -40,15 +42,16 @@ final readonly class MarkConfirmedBlocker
         private FindUntouchedGateFailures $untouched,
         private BlockerMarks $marks,
         private LoggerInterface $logger,
+        private LedgerMarkedBlockers $marked,
     ) {
     }
 
-    // Called with a head whose own CI just turned green for the first time; green alone names no gate, so the gate step's pass is read too. True only once both marks are written, so the review order follows the mark people see.
+    // Called with a head whose own CI just turned green for the first time, at the moment given; green alone names no gate, so the gate step's pass is read too. True only once both marks are written, so the review order follows the mark people see.
     #[NoDiscard]
-    public function __invoke(ReviewLaneHead $fix): bool
+    public function __invoke(ReviewLaneHead $fix, DateTimeImmutable $greenAt): bool
     {
         try {
-            return $this->markWhenMainConfirms($fix);
+            return $this->markWhenMainConfirms($fix, $greenAt);
         } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed|ChangeNotFound|ChangeIdEmpty $failure) {
             // Logged and left, because the mark is a hint and the look's admission must go on in the ordinary order.
             $this->logger->warning('Could not decide or mark a blocker from main\'s own CI or other heads: {reason}', ['project' => $fix->project, 'change' => $fix->change, 'head' => $fix->head, 'reason' => $failure->getMessage()]);
@@ -64,7 +67,7 @@ final readonly class MarkConfirmedBlocker
      * @throws ChangeNotFound
      * @throws ChangeIdEmpty
      */
-    private function markWhenMainConfirms(ReviewLaneHead $fix): bool
+    private function markWhenMainConfirms(ReviewLaneHead $fix, DateTimeImmutable $greenAt): bool
     {
         $change = new ChangeId($fix->change);
         $issue = $this->issues->issueOf($fix->project, $change);
@@ -79,6 +82,7 @@ final readonly class MarkConfirmedBlocker
         }
 
         $this->marks->markBlocker($fix->project, $issue, $change);
+        $this->marked->record(new MarkedBlocker($fix->project, $issue, $fix->change, $fix->head, $greenAt));
         $this->logger->info('Marked a blocker and its issue, because the audit the pull request\'s head passes fails on main\'s own head, as {route} show.', ['project' => $fix->project, 'change' => $fix->change, 'issue' => $issue, 'head' => $fix->head, 'main' => $main->head->hash, 'route' => $failure->seenIn]);
 
         return true;
