@@ -131,11 +131,15 @@ A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is tru
 
    For red or cancelled CI, it first has Lanes clear the review lane's finished mark of exactly this commit (`ReviewLaneQueue::clearFinishedMarkOfRedHead()`, [The review lane's queue](lanes.md#the-review-lanes-queue)), so the refused head stops holding the review cap; a failed boot's hand-back in step 2 already cleared it.
 
-Every failed boot is handed back to the Maintainer in step 2, with or without a round on the head (issue #5418; before it, only a head without a round was). `HeadsWithoutRound::handBackFailedBoot()` calls `ReviewLaneQueue::handBackFailedBoot()`, whose one statement clears the mark, parks the entry for a year and stores the redacted reason ([Lanes](lanes.md#the-review-lanes-queue)). `intakt:lanes:handed-over` then lists the head with its full commit and reason. A push replaces the entry and its reason.
+Every failed boot is handed back to the Maintainer in step 2, with or without a round on the head (issue #5418; before it, only a head without a round was). `HeadsWithoutRound::handBackFailedBoot()` calls `ReviewLaneQueue::handBackFailedBoot()`, which clears the mark, parks the entry for a year and stores the redacted reason ([Lanes](lanes.md#the-review-lanes-queue)). `intakt:lanes:handed-over` then lists the head with its full commit and reason. A push replaces the entry and its reason.
 
 The hand-back runs in the `finally` around `withdrawOwed()`, so a withdrawal Review refuses still leaves the head with its owner: the refusal stays owed and throws, the head stays pending, and the next try sends the withdrawal again. A hand-back the lane refuses throws too and leaves the head pending, so the next tick hands it back.
 
-A head with no lane entry for its exact commit gets no receipt from this write. Red or cancelled CI and a rewritten text withdraw a round without a hand-back. A boot that fails is not retried: the head waits for a push.
+A reviewed head usually has no lane entry left, because its round start took it and a listing at the same commit queues it no second time. The hand-back then creates the parked entry with its reason (issue #5419), so the Maintainer still gets the head once. An entry of a newer head is left alone.
+
+The hand-back runs inside `PendingHeads::whileStillPending()`. A pull request that a listing closed, or moved to another head, while the old head booted gets no hand-back of the old head.
+
+Red or cancelled CI and a rewritten text withdraw a round without a hand-back. A boot that fails is not retried: the head waits for a push.
 
 Since #4793, the owed withdrawal also keeps its cause. `StartedRounds::oweWithdrawalOnce()` sets `withdrawal_cause` with `withdrawal_owed` (migration `Version20261215161000`, `failed_check` by default), and `withdrawOwed()` sends `MarkVerdictsStale(roundId, cause)`. The cause is `ci_cancelled` for a cancelled CI run, `text_rewritten` when `StaleVerdicts::noteRewrittenText()` (run between steps 2 and 3, and before a round starts) finds the pull request text of the round's unchanged head rewritten ([Forge contract](forge-contract.md#open-pull-request-listing)), and `failed_check` otherwise, a failed boot included, so Review's withdrawal says which ([Review flow](review-flow.md#a-round-marked-stale)).
 
@@ -149,11 +153,17 @@ Also there: a head without a round that fails to boot is handed back with its re
 
 A hand-back the lane refuses leaves the head pending until the next tick hands it back (a reviewed head's withdrawal is not sent twice). Red CI and a rewritten text withdraw a reviewed head's round without a hand-back.
 
+For a reviewed head without a lane entry: it is withdrawn, handed back once and not booted again; an insert the lane refuses leaves it pending until the next tick; a pull request closed while the head boots gets no hand-back.
+
 `WatchTickWithFailedBootTest` forces the order of issue #5418 on the installed SQLite watcher: a round opened on head A, A queued again and relisted, its boot failing with a log. The round is marked stale (`failed_check`) and `intakt:lanes:handed-over` lists A once with its reason.
 
 A later passing `instance/boot` CI run and the old round's completion leave that one receipt and the stale mark.
 
 For the completion, the test judges the round with every reviewer approving and has the container's `PublishVerdictHandler` services publish it, given the reviewer-for-loop mode and a recording forge: the forge receives only the withdrawal's `failure`. The same publication on a head that boots gives `success`, so the fixture does publish a decided approval. Red CI and a rewritten text withdraw without a receipt. With `WATCH_TASK_EVIDENCE` set, it writes `reviewed-hand-back.txt` and `reviewed-hand-back-after-success.txt`.
+
+It also forces the order of issue #5419: the same, but A has no lane entry when it is relisted and its boot gives no answer within 30 seconds with a server log. The receipt, the withdrawal and what a later passing status and the old round leave are the same, and A is not booted again.
+
+Also in that order: a withdrawal Review refuses stays owed beside the one receipt and is taken on the next try. Red CI and a rewritten text create no receipt. A head B listed while A boots leaves A without a receipt. A push of B after the hand-back removes the receipt, and B gets its own round. With `WATCH_TASK_EVIDENCE` set, each order writes its own file.
 
 ## How a commit boots
 

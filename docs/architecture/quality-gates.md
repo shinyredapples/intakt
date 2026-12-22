@@ -358,6 +358,14 @@ The "In short" heading may be quoted and may close with hashes after a space (`#
 
 The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Nor does it handle constructs nested inside list items beyond plain prose and indented or fenced code.
 
+### The pull request text check
+
+`.github/workflows/pull-request-text.yml` is a CI-only check outside `bin/check`. It runs on `opened`, `reopened`, `synchronize` and `edited` of a pull request from this repository, so editing the title or description runs it again. Dependabot's pull requests are skipped, because it writes release notes that link the updated project into them. The trigger is `pull_request` with a read-only token and no secrets.
+
+In the CI image, without a network, it runs `.github/ci/pull-request-text.php` on the event file. The script scans the title and the description (a missing one counts as empty) with `OtherProjectReferences`, the reader of the `commits` gate, so the rules, the messages, the exemption of this repository and the `<!-- upstream-link: <reason> -->` opt-in are the same.
+
+It exits 1 on a finding, naming the field, the line and only the repository and number or hash, and on an event without a readable pull request, without printing the event. `tests/Gates/PullRequestTextTest.php` covers it.
+
 ### Which changes run the gate tests
 
 The gate tests run only when the change since the merge base with `--base` touches the gate definitions (`config/gates/`, `bin/check`, `composer.json`, `composer.lock`, the two PHPUnit configs) or what the gate tests read (`tests/Gates/`, `.github/`, `docs/showcase/`, `src/Core/Git/` and the scripts the gate tests or gates read or run: `bin/check-result`, `bin/console`, `bin/highlights`, `bin/instance`, `bin/probe`), committed or not. With no base found, or on the base itself (a full push run on main), they always run.

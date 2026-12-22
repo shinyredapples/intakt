@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -73,6 +74,24 @@ final readonly class WatcherLedger
     public function headAwaited(string $project, OpenChange $head, DateTimeImmutable $readAgainAt): void
     {
         $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value], $this->subjectOf($project, $head->id->value));
+    }
+
+    // True when the head's newest state line is a pending line for this commit that waits for CI and whose read-again time has passed; a later line of any state kind, or one recorded at the same moment, settles the wait, so a tie never revives a head. At most one indexed read per state kind, because the listing's transaction holds the write lock and must not scan the ledger's history.
+    public function waitsForItsCi(string $project, OpenChange $head, DateTimeImmutable $now): bool
+    {
+        $subject = $this->subjectOf($project, $head->id->value);
+        $pending = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadPending, $subject);
+
+        if (!$pending instanceof RecordedEvent) {
+            return false;
+        }
+
+        $fields = PayloadFields::of($pending);
+
+        return $head->head->hash === $fields->text('head')
+            && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause')
+            && $this->isDue($fields->text('read_again_at'), $now)
+            && !array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadPending !== $kind && $this->recordedSince($pending, $kind, $subject));
     }
 
     public function roundQueued(StartedRound $round): void
@@ -219,6 +238,42 @@ final readonly class WatcherLedger
         return $this->ledger->newestOfKindAbout(LedgerEventKind::MainCheckMeasured, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
     }
 
+    // Kept in a line of its own under the project, so the newest slow attempt is one row to read.
+    public function slowMainCheckMeasured(string $project, MainCiRun $run, MainCheckDuration $check): void
+    {
+        $this->append(LedgerEventKind::SlowMainCheckMeasured, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'completed_at' => $check->completedAt->format(DATE_ATOM), 'seconds' => $check->seconds], $this->slowMainCheckSubjectOf($project));
+    }
+
+    // None also for a line that cannot be read back, because an alert needs its run and duration, and the next slow attempt then writes a fresh line.
+    /**
+     * @return ?array{run: MainCiRun, check: MainCheckDuration}
+     */
+    public function newestSlowMainCheck(string $project): ?array
+    {
+        $line = $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckMeasured, $this->slowMainCheckSubjectOf($project));
+
+        if (!$line instanceof RecordedEvent) {
+            return null;
+        }
+
+        $fields = PayloadFields::of($line);
+        [$run, $attempt, $seconds] = [$fields->number('run'), $fields->number('attempt'), $fields->number('seconds')];
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('completed_at') ?? '', new DateTimeZone('UTC'));
+
+        return in_array(null, [$run, $attempt, $seconds], true) || false === $moment ? null : ['run' => new MainCiRun($run, $attempt), 'check' => new MainCheckDuration($moment, $seconds)];
+    }
+
+    // Written once the issue was filed or updated, under the project, so the newest report is one row that names its attempt and its issue.
+    public function slowMainCheckReported(string $project, MainCiRun $run, int $issue): void
+    {
+        $this->append(LedgerEventKind::SlowMainCheckReported, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'issue' => $issue], $this->slowMainCheckSubjectOf($project));
+    }
+
+    public function newestSlowMainCheckReport(string $project): ?RecordedEvent
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckReported, $this->slowMainCheckSubjectOf($project));
+    }
+
     // One line per attempt as for main, naming the pull request, so the status can leave out the checks of a pull request closed since.
     public function pullRequestCheckMeasured(PullRequestAttempt $attempt, ?MainCheckDuration $check): void
     {
@@ -296,6 +351,18 @@ final readonly class WatcherLedger
         return array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadRed !== $kind && $this->recordedSince($red, $kind, $subject));
     }
 
+    // A line without a readable time counts as due, because a wait that names no time must not be stuck for good.
+    private function isDue(?string $readAgainAt, DateTimeImmutable $now): bool
+    {
+        if (null === $readAgainAt) {
+            return true;
+        }
+
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $readAgainAt, new DateTimeZone('UTC'));
+
+        return false === $moment || $moment <= $now;
+    }
+
     private function recordedSince(RecordedEvent $red, LedgerEventKind $kind, string $subject): bool
     {
         $newest = $this->ledger->newestOfKindAbout($kind, $subject);
@@ -352,6 +419,11 @@ final readonly class WatcherLedger
     private function mainCheckSubjectOf(string $project, MainCiRun $run): string
     {
         return 'main-check:'.strlen($project).':'.$project.':'.$run->id.':'.$run->attempt;
+    }
+
+    private function slowMainCheckSubjectOf(string $project): string
+    {
+        return 'slow-main-check:'.$project;
     }
 
     // With the pull request, because the forge associates one run with every open pull request of its head, and each of them shows that check; length-prefixed, because a project name and a change address both come from outside.

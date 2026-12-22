@@ -98,8 +98,8 @@ to 2026-11-13, as listed in [the journey](journey.md): 773 closed issues (counte
 Development continues. The next milestones, from [the plan](plan.md) and the
 [GitHub milestones](https://github.com/shinyredapples/intakt/milestones):
 
-- **M6 Reviewer for the loop:** Intakt reviews the build loop's changes, takes the place of one of the loop's
-  reviewers on pull requests on GitHub, and its verdict counts.
+- **M6 Reviewer for the loop:** Intakt reviews the build loop's changes on GitHub. Since 2026-12-09 it is the loop's
+  whole review panel, and its verdict counts.
 - **M7 Builder half:** Intakt builds a task from an issue to a pull request.
 - **M8 Switch:** Intakt runs its own loop.
 
