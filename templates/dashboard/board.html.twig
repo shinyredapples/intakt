@@ -38,7 +38,7 @@
 {% endfor %}
 {% if waiting is not empty or handed_over is not empty %}{{ include('dashboard/_board_needs_you.html.twig', {waiting: waiting, handed_over: handed_over, now: now}, with_context = false) }}{% endif %}
 {{ include('dashboard/_board_octopus.html.twig', {board: board}, with_context = false) }}
-{{ include('dashboard/_status_line.html.twig', {working: working}, with_context = false) }}
+{{ include('dashboard/_status_line.html.twig', {working: working, checks: board.checkDurations()}, with_context = false) }}
 {{ include('dashboard/_board_working.html.twig', {board: board}, with_context = false) }}
 <section aria-labelledby="board-h">
     <h2 id="board-h" class="sr-only">Tasks by state</h2>

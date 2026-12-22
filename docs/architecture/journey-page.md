@@ -42,6 +42,8 @@ The command computes everything before it writes, then writes each SVG and last 
 - `journey/index.md`: `docs/journey.md` with every `](journey/` turned into `](`, so the chart images resolve from `/journey/` (correct only because `docs/journey.md` links nothing under `journey/` except the `*.svg` drawings copied beside the page, which `PagesCommandTest` checks on the repository's page), and the Mermaid timeline block (matched by `MermaidTimeline::BLOCK`) replaced with `![Timeline](timeline.svg)`.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
+Top bar: the front page and the team page share the bar in `assets/site.css`. Its links (Team or Home, Journey, GitHub) and the 44 px theme button show at every width; no rule hides a link. At phone width (390 px measured) the logo and the links do not fit one row, so `.bar .top` and its `nav` wrap (`flex-wrap: wrap`) and the links sit on a second row, right-aligned, without horizontal scrolling (`TeamPageTest`).
+
 Team page layout: every `.member` card sets `align-content: start`, so in a row whose other card is taller the text stays under the heading instead of spreading down the card. The octopus conductor is one ordinary card like the other nine (no spanning rule): two columns from 760 px, five balanced rows, and one column below that.
 
 Versioned links: in the published pages only, a `<script>` `src` or a `<link rel="stylesheet">` `href` that names a copied file under `assets/` gets `?v=` and the first 8 hex digits of the SHA-256 of that file, for example `assets/site.css?v=1a2b3c4d`. Only a quoted value that is exactly `assets/<file>` changes; a bare value, a leading `./`, a query or a fragment stays as written. The `rel` value may be quoted or bare (`rel=stylesheet`).

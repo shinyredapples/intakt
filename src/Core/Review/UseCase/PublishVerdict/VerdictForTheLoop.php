@@ -28,6 +28,8 @@ use Intakt\Plugin\Forge\Contract\ReviewToken;
 // Decided like intakt:review decides, from the quorum and the stored verdicts alone, so the loop gets the outcome the panel's policy gives.
 final readonly class VerdictForTheLoop
 {
+    private const string UNREVIEWED = 'Intakt could not review this head.';
+
     private RoundDecision $decision;
 
     public function __construct(
@@ -103,7 +105,7 @@ final readonly class VerdictForTheLoop
         $votes = $this->decision->votesOf($round);
         $decision = $this->decision->of($round, $votes);
         if (Decision::Blocked === $decision) {
-            return $this->withoutFindings($this->unreviewed($round));
+            return $this->withoutFindings($this->noSeatVoted($votes) ? $this->blockedOf($round) : $this->unreviewed($round));
         }
 
         $head = $round->identity()->commits->head;
@@ -119,7 +121,24 @@ final readonly class VerdictForTheLoop
 
     private function unreviewed(ReviewRound $round): PublishedVerdict
     {
-        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not review this head.', null, $this->tokenOf($round));
+        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, self::UNREVIEWED, null, $this->tokenOf($round));
+    }
+
+    /**
+     * @param list<PanelVerdict> $votes
+     */
+    private function noSeatVoted(array $votes): bool
+    {
+        return array_all($votes, static fn (PanelVerdict $vote): bool => Decision::Blocked === $vote->verdict->verdict);
+    }
+
+    // Each reviewer's reason in the comment, because an error alone leaves the loop and the owner guessing why no seat gave a verdict (issue #5192); still an error with no verdict block, so the loop counts no outcome from it and its retry applies.
+    private function blockedOf(ReviewRound $round): PublishedVerdict
+    {
+        $head = $round->identity()->commits->head;
+        $reasons = array_values(array_filter(array_map($this->verdicts->reasonOf(...), $round->reviewers()), is_string(...)));
+
+        return new PublishedVerdict($head, HeadStatus::Error, self::UNREVIEWED, LoopReviewComment::blockedTextOf($head, $reasons), $this->tokenOf($round));
     }
 
     /**

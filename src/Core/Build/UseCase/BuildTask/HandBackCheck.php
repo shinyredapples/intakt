@@ -27,6 +27,7 @@ final readonly class HandBackCheck
         private BuildCheckout $checkout,
         private HandBackChecks $checks,
         private HandBackFile $files,
+        private BuildChangeSize $sizes,
     ) {
     }
 
@@ -52,7 +53,15 @@ final readonly class HandBackCheck
                 return sprintf('the branch %s is not on the sent-back head the rework was accepted for, so nothing is pushed', $request->branch);
             }
 
-            $this->checkout->takeCheckedHead($request->project, new BranchHead($request->branch, $result->head), $request->directory);
+            $head = new BranchHead($request->branch, $result->head);
+            // Before the clone takes the head, because every later step publishes what the clone's branch holds.
+            $size = $this->sizes->checkedSize($this->checkout->mirrorOf($request->project), $head->commit);
+
+            if (null !== $size) {
+                return $size;
+            }
+
+            $this->checkout->takeCheckedHead($request->project, $head, $request->directory);
         } catch (ExceptionInterface $stopped) {
             // Caught first, because a process failure's message names the whole command line.
             return $this->stoppedBy($stopped);

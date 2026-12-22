@@ -1008,11 +1008,13 @@ A later decided round of another head does not drop it, so in the order A, B, A 
 
 Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` and `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group; a stale round of a replay project keeps the replay `error`, the A, B, A order, a later round of the same head, and the forced order where a later round of the same head is decided, marked stale and withdrawn while the first approval is on the way).
 
-The refusal itself happens in the watcher, before any round of the head opens: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
+The refusal itself happens in the watcher, before a round of the head opens, or when a head with a round is listed again: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
-A head refused that way with no round of its own has no approval to withdraw, so nothing would tell anyone about it. `HeadsWithoutRound::settled()` hands it back to the Maintainer instead: it takes the round `StaleVerdicts::noteRefusedHead()` matched on the exact head, and when there is none it calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason before the pending head is forgotten.
+A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten. A withdrawal Review refuses stays owed and is sent again on the next try, and the hand-back still happens.
 
-One write stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). The head is not booted again; a push replaces it. A head with a round keeps the withdrawal above and its parking.
+One write stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). The head is not booted again; a push replaces it.
+
+The old round's own completion publishes its stale `failure`, not its approval, and changes no lane entry. Red CI, cancelled CI and a rewritten text withdraw a round without a hand-back ([Boot step](boot-step.md#in-the-watcher)).
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
@@ -1077,6 +1079,8 @@ Tests: `BuilderFeedbackTest`, `OwnerEvidenceTest`, `OwnerRoutingTest`, `StoredHe
 A round records when the forge took its verdict (issue #3899, part 1 of #3879). `PublishVerdictHandler` calls `ReviewRounds::recordPublication()` only after `ForgeWrites::publishVerdict()` returned true for a verdict that is no `HeadStatus::Error`.
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
+
+That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
 
 The `Error` of a head the review lane handed over at its cycle limit belongs to no round, so it records nothing either ([The published hand-over](lanes.md#the-published-hand-over)).
 
