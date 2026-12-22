@@ -279,7 +279,7 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertNull($connection->fetchOne("SELECT queued_head FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'"));
     }
 
-    // The order is forced: the other worker looks between the flush of the new head and the clearing of its moment, where a second statement of its own would let that worker's green read be erased.
+    // The order is forced: the old head's green read lands after the listing loaded the row, and the other worker looks between the flush of the new head and the clearing of its moment, where a second statement of its own would let that worker's green read be erased.
     public function testAnotherWorkerNeverSeesANewHeadWithTheOldMomentAndItsFirstGreenReadIsKept(): void
     {
         $seen = new SeenListings($this->entities, $this->locks);
@@ -287,13 +287,13 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $b = RecordedForge::change('7', 'b', '2026-11-01T10:05:00Z');
         $this->recordWith($seen, $a);
         $clock = new MockClock('2026-11-01 10:01:00');
-        new HeadCiObservations($this->entities, $clock)->observe('alpha', new HeadDecision($a, HeadAdmission::Green));
         $worker = new EntityManager(DriverManager::getConnection($this->entities->getConnection()->getParams()), $this->entities->getConfiguration());
+        new HeadCiObservations($worker, $clock)->observe('alpha', new HeadDecision($a, HeadAdmission::Green));
         $seenBetween = [];
 
         $this->betweenFlushAndClearing(function () use ($worker, &$seenBetween): void {
             $seenBetween[] = $this->headAndMoment($worker);
-        }, fn () => $this->recordWith($seen, $b));
+        }, static fn (): array => $seen->record('alpha', [$b], null));
         $seenAfter = $this->headAndMoment($worker);
         $clock->modify('+5 minutes');
         new HeadCiObservations($worker, $clock)->observe('alpha', new HeadDecision($b, HeadAdmission::Green));
@@ -309,16 +309,18 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $seen = new SeenListings($this->entities, $this->locks);
         $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
         $this->recordWith($seen, $a);
-        new HeadCiObservations($this->entities, new MockClock('2026-11-01 10:01:00'))->observe('alpha', new HeadDecision($a, HeadAdmission::Green));
+        $worker = new EntityManager(DriverManager::getConnection($this->entities->getConnection()->getParams()), $this->entities->getConfiguration());
+        new HeadCiObservations($worker, new MockClock('2026-11-01 10:01:00'))->observe('alpha', new HeadDecision($a, HeadAdmission::Green));
 
         try {
-            $this->betweenFlushAndClearing(static fn () => throw new RuntimeException('The worker was stopped.'), fn () => $this->recordWith($seen, RecordedForge::change('7', 'b', '2026-11-01T10:05:00Z')));
+            $this->betweenFlushAndClearing(static fn () => throw new RuntimeException('The worker was stopped.'), static fn (): array => $seen->record('alpha', [RecordedForge::change('7', 'b', '2026-11-01T10:05:00Z')], null));
             self::fail('The failure must reach the caller.');
         } catch (RuntimeException $failure) {
             self::assertSame('The worker was stopped.', $failure->getMessage());
         }
 
-        self::assertSame([$a->head->hash, '2026-11-01 10:01:00.000000'], $this->headAndMoment($this->entities));
+        self::assertSame([$a->head->hash, '2026-11-01 10:01:00.000000'], $this->headAndMoment($worker));
+        $worker->getConnection()->close();
     }
 
     protected function setUp(): void
@@ -350,7 +352,7 @@ final class FindChangedPullRequestsTest extends KernelTestCase
 
     /**
      * @param Closure(): void $step
-     * @param Closure(): void $listing
+     * @param Closure(): list<OpenChange> $listing
      */
     private function betweenFlushAndClearing(Closure $step, Closure $listing): void
     {
