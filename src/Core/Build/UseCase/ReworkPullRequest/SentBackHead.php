@@ -9,10 +9,13 @@ use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -23,6 +26,8 @@ final readonly class SentBackHead implements SentBackHeads
     public function __construct(
         private HeadChecks $checks,
         private ChangeRequests $requests,
+        private BlockerMergeRequests $blockerMerges,
+        private CiGateEvidence $evidence,
     ) {
     }
 
@@ -41,7 +46,35 @@ final readonly class SentBackHead implements SentBackHeads
 
     public function isSentBack(string $project, OpenChange $change): bool
     {
-        return [] !== $this->failedChecksOf($project, $change) || $this->isAskedToChange($project, $change);
+        return $this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change)) || $this->isAskedToChange($project, $change);
+    }
+
+    // The hand-over first, because most heads have none and need no second read of their CI.
+    public function owesMergeOfMain(string $project, OpenChange $change): bool
+    {
+        return $this->blockerMerges->isOutstanding($project, $change) && !$this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change));
+    }
+
+    // One rule for the pick and the decision, because a handed-on head's red audit tested a main without the fix; any other failure is the head's own.
+    /**
+     * @param list<FailedCheck> $failedChecks
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function failsUnexcused(string $project, OpenChange $change, array $failedChecks): bool
+    {
+        if ([] === $failedChecks) {
+            return false;
+        }
+
+        $excused = $this->blockerMerges->excusedGateOf($project, $change);
+
+        try {
+            return null === $excused || $excused !== $this->evidence->soleFailedGateOf($project, $change->id, $change->head);
+        } catch (ChangeNotFound $failure) {
+            throw new ForgeReadFailed('The failed gates of a handed-on head could not be read: '.$failure->getMessage(), previous: $failure);
+        }
     }
 
     /**

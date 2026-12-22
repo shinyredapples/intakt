@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -14,6 +15,7 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
@@ -28,6 +30,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(MainChecks::class)]
 #[UsesClass(WatcherLedger::class)]
+#[UsesClass(SlowMainChecks::class)]
 #[UsesClass(WatchedProject::class)]
 #[UsesClass(ChangeSource::class)]
 #[UsesClass(MainCiRun::class)]
@@ -129,7 +132,7 @@ final class MainChecksTest extends TestCase
     {
         $durations = self::createStub(MainCheckDurations::class);
         $durations->method('completedRunsOn')->willReturn([new MainCiRun(31, 1), new MainCiRun(30, 1)]);
-        $durations->method('checkOf')->willReturnCallback(static fn (string $project, MainCiRun $run): MainCheckDuration => 31 === $run->id ? throw new ForgeReadFailed('GitHub answered without "name".') : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200));
+        $durations->method('checkOf')->willReturnCallback(static fn (string $project, MainCiRun $run): MainCheckDuration => 31 === $run->id ? throw new ForgeReadFailed('GitHub answered without "name".') : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 900));
         $ledger = new InMemoryLedger();
 
         $this->checks($durations, $ledger)->recordNewOf($this->project());
@@ -156,7 +159,7 @@ final class MainChecksTest extends TestCase
     public function testALockThatCannotBeGivenBackIsLoggedAndTheAttemptStaysRecorded(): void
     {
         $ledger = new InMemoryLedger();
-        $checks = new MainChecks($this->durationsOf(new MainCiRun(30, 1)), new WatcherLedger($ledger), new LockFactory(new ReleaseFailingStore()), $this->logger);
+        $checks = new MainChecks($this->durationsOf(new MainCiRun(30, 1)), new WatcherLedger($ledger), new LockFactory(new ReleaseFailingStore()), $this->logger, $this->slowChecks($ledger));
 
         $checks->recordNewOf($this->project());
 
@@ -177,7 +180,7 @@ final class MainChecksTest extends TestCase
         $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): MainCheckDuration {
             $this->reads[] = $run->id;
 
-            return new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1200);
+            return new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 900);
         });
 
         return $durations;
@@ -185,7 +188,13 @@ final class MainChecksTest extends TestCase
 
     private function checks(MainCheckDurations $durations, InMemoryLedger $ledger): MainChecks
     {
-        return new MainChecks($durations, new WatcherLedger($ledger), $this->locks, $this->logger);
+        return new MainChecks($durations, new WatcherLedger($ledger), $this->locks, $this->logger, $this->slowChecks($ledger));
+    }
+
+    // Under the warning in every test here, so no test files an issue; `SlowMainChecksTest` covers the issue.
+    private function slowChecks(InMemoryLedger $ledger): SlowMainChecks
+    {
+        return new SlowMainChecks(self::createStub(MainCheckAlerts::class), new WatcherLedger($ledger), $this->logger);
     }
 
     private function project(string $base = 'main'): WatchedProject

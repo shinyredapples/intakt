@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CheckDurations;
+use Intakt\Core\Dashboard\Domain\MeanwhileLine;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
@@ -114,6 +115,15 @@ final readonly class LedgerReviewPages
         return $this->rounds($events)->reviews();
     }
 
+    // The same reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
+    /**
+     * @return list<Review>
+     */
+    public function reviewsWithoutStatusOf(RecordedEvents $events): array
+    {
+        return $this->filled($this->newRounds(null), $events)->reviews();
+    }
+
     // Read from the round's own reviewer starts (the subject index), because a live update goes out for each streamed text and must not read the starts of every other round; the latest start wins, as on the page, and null means the reviewer has not started in that round.
     public function startedReviewerOf(string $round, string $reviewer): ?ReviewerOutcome
     {
@@ -130,6 +140,18 @@ final readonly class LedgerReviewPages
     public function boardOf(RecordedEvents $events): Board
     {
         return new Board($this->clock->now(), $this->reviewsOf($events), $this->tasks($events));
+    }
+
+    // The board's running reviews from the rows that place cards alone and without a status, because a round's progress publishes these lines and may wait on them before a reviewer's call (#5451); the lines and never the board, because a board read this way would answer for a column, cost or replay mark it never read.
+    /**
+     * @return list<MeanwhileLine>
+     */
+    public function meanwhileLines(): array
+    {
+        $rounds = $this->newRounds(null);
+        new BoardCardRows($rounds, $this->ledger)->place($this->ledger->readOfKinds(...BoardCardRows::PLACING));
+
+        return array_map(MeanwhileLine::ofReview(...), new Board($this->clock->now(), $rounds->cards())->runningReviews());
     }
 
     // From the rows that place cards, the build's steps and the check durations alone, one read by kind, because the reviewer and usage rows are most of a busy ledger and only the cards shown need them (#4859).
@@ -155,7 +177,7 @@ final readonly class LedgerReviewPages
      */
     private function cardReadWith(RecordedEvents $events, array $tasks): BoardCardRead
     {
-        $rounds = $this->newRounds();
+        $rounds = $this->newRounds($this->statuses);
         $rows = new BoardCardRows($rounds, $this->ledger);
         $rows->place($events);
 
@@ -187,18 +209,21 @@ final readonly class LedgerReviewPages
 
     private function rounds(RecordedEvents $events): LedgerRounds
     {
-        $rounds = $this->newRounds();
+        return $this->filled($this->newRounds($this->statuses), $events);
+    }
 
+    private function newRounds(?LatestRoundStatus $statuses): LedgerRounds
+    {
+        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $statuses);
+    }
+
+    private function filled(LedgerRounds $rounds, RecordedEvents $events): LedgerRounds
+    {
         foreach ($events as $recorded) {
             $rounds->add($recorded);
         }
 
         return $rounds;
-    }
-
-    private function newRounds(): LedgerRounds
-    {
-        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $this->statuses);
     }
 
     private function checkDurationsIn(RecordedEvents $events): CheckDurations

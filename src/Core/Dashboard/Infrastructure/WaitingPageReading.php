@@ -10,7 +10,6 @@ use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Budget\Contract\OwnerNoticesOfTheDay;
 use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Domain\HandledLine;
-use Intakt\Core\Dashboard\Domain\MeanwhileLine;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
 use Symfony\Component\Clock\ClockInterface;
@@ -37,7 +36,7 @@ final readonly class WaitingPageReading
     {
         $ofToday = $this->notices->waitingAndEndedOnTheDayOf($this->clock->now());
 
-        return new WaitingPage($this->items($ofToday), $this->meanwhile(), $this->handledToday($ofToday));
+        return new WaitingPage($this->items($ofToday), $this->pages->meanwhileLines(), $this->handledToday($ofToday));
     }
 
     // Oldest first across both kinds, so the item that waits longest leads the page.
@@ -62,14 +61,6 @@ final readonly class WaitingPageReading
         }
 
         return WaitingItem::ofOutage($notice, $this->statusPages[$notice->account->provider->value] ?? null);
-    }
-
-    /**
-     * @return list<MeanwhileLine>
-     */
-    private function meanwhile(): array
-    {
-        return array_map(MeanwhileLine::ofReview(...), $this->pages->board()->runningReviews());
     }
 
     /**

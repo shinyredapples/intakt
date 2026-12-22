@@ -42,7 +42,7 @@ final readonly class ReviewLaneHeads
     private const string DUE_ORDER = 'look_again_at, id';
     // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
     private const int BATCH = 500;
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure, held_by';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -61,19 +61,12 @@ final readonly class ReviewLaneHeads
     // A queued entry of any commit must survive a re-queue, so the insert is conditional on the change having no entry. An entry of the same commit that is not due (a send-back parks it until a push) is made due, because the caller read that commit finished; one handed over stays handed over.
     public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        $entry = new StartingEntry($pushed, $at);
-        [$expressions, $params, $types] = $entry->expressions();
-
         $this->connection()->executeStatement(
             'UPDATE review_lane_head SET look_again_at = ? WHERE project = ? AND change_id = ? AND head = ? AND look_again_at > ? AND handed_over_at IS NULL',
             [$at, $pushed->project, $pushed->change->value, $pushed->head->hash, $at],
             [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING, self::UTC_INSTANT],
         );
-        $this->connection()->executeStatement(
-            'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
-            [...$params, $pushed->project, $pushed->change->value],
-            [...$types, Types::STRING, Types::STRING],
-        );
+        $this->insertUnlessQueued(new StartingEntry($pushed, $at));
     }
 
     public function isHandedOver(PushedHead $pushed): bool
@@ -190,6 +183,27 @@ final readonly class ReviewLaneHeads
             'UPDATE review_lane_head SET blocker = ? WHERE id = ?',
             [true, $queued->id],
             [Types::BOOLEAN, UuidType::NAME],
+        );
+    }
+
+    // Only while no later look started, so an older look never names the blocker again after a newer one handed the head on.
+    public function recordHold(ReviewLaneHead $red, int $look, ChangeId $blocker): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET held_by = ? WHERE id = ? AND looks = ?',
+            [$blocker->value, $red->id, $look],
+            [Types::STRING, UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Only by the latest look and while the entry still names the merged blocker, so of two looks that read the same hold only one hands it on.
+    #[NoDiscard]
+    public function claimBlockerMerge(ReviewLaneHead $held, int $look): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET held_by = NULL WHERE id = ? AND looks = ? AND held_by = ? AND handed_over_at IS NULL',
+            [$held->id, $look, $held->heldBy],
+            [UuidType::NAME, Types::INTEGER, Types::STRING],
         );
     }
 
@@ -376,9 +390,10 @@ final readonly class ReviewLaneHeads
         $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END, boot_failure = NULL', [[$by, self::UTC_INSTANT], [$by, self::UTC_INSTANT]]);
     }
 
-    // Clears the finished mark, parks the head and keeps the reason in the same statement, so the Maintainer never finds a parked head without its reason. Only the entry of exactly this commit, so a head pushed since keeps its own mark, due time and no old reason; parked, the next look moves out of reach until a push replaces the entry, and ci_mark_look takes the latest look's number, so a look that started before this hand-back cannot write its older result back.
+    // Clears the finished mark, parks the head and keeps the reason in the same statement, so the Maintainer never finds a parked head without its reason. Only the entry of exactly this commit, so a head pushed since keeps its own mark, due time and no old reason; parked, the next look moves out of reach until a push replaces the entry, and ci_mark_look takes the latest look's number, so a look that started before this hand-back cannot write its older result back. A change without any entry gets one parked with the reason first, because the round start took the head's entry and nobody would own the head otherwise (issue #5419); an entry of a newer head keeps the insert out.
     public function handBackFailedBoot(PushedHead $failed, DateTimeImmutable $lookAgainAt, string $reason): void
     {
+        $this->insertUnlessQueued(new StartingEntry($failed, $lookAgainAt, $reason));
         $this->clearMark($failed, 'look_again_at = ?, boot_failure = ?', [[$lookAgainAt, self::UTC_INSTANT], [$reason, Types::TEXT]]);
     }
 
@@ -597,6 +612,18 @@ final readonly class ReviewLaneHeads
         return $this->manager->getConnection();
     }
 
+    // Conditional in the same statement, so an entry of any commit already queued for the change is never replaced.
+    private function insertUnlessQueued(StartingEntry $entry): void
+    {
+        [$expressions, $params, $types] = $entry->expressions();
+
+        $this->connection()->executeStatement(
+            'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
+            [...$params, $entry->values['project'], $entry->values['change_id']],
+            [...$types, Types::STRING, Types::STRING],
+        );
+    }
+
     /**
      * @param array<string, mixed> $row
      */
@@ -614,8 +641,10 @@ final readonly class ReviewLaneHeads
         assert(is_bool($blocker));
         /** @var ?string $bootFailure */
         $bootFailure = $row['boot_failure'];
+        /** @var ?string $heldBy */
+        $heldBy = $row['held_by'];
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable

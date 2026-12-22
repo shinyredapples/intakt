@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -102,6 +103,16 @@ final readonly class CreatedParts
         }
 
         return $unresolved;
+    }
+
+    // The moment of the part's first line, because the intent is kept before the create, so no create of this part is older than it, whatever moment a retry brings.
+    public function firstTriedAt(PartPlace $place, PartIssue $part): ?DateTimeImmutable
+    {
+        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::PartIssueCreated, $this->subjectOf($place, $part)) as $kept) {
+            return $kept->recordedAt;
+        }
+
+        return null;
     }
 
     // Before the create, so a retry that finds no number and no marker stops instead of filing the part a second time.

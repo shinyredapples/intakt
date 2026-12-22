@@ -15,7 +15,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Throwable;
 
-// The check durations of main's recent runs, recorded so the status shows them from the database alone; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
+// The check durations of main's recent runs, recorded so the status shows them from the database alone, and the newest slow one reported in an issue; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
 final readonly class MainChecks
 {
     public function __construct(
@@ -23,10 +23,11 @@ final readonly class MainChecks
         private WatcherLedger $ledger,
         private LockFactory $locks,
         private LoggerInterface $logger,
+        private SlowMainChecks $slowChecks,
     ) {
     }
 
-    // Held through the check and the append, so two overlapping ticks of a project write one line per attempt.
+    // Held through the check and the append, and through the report, so two overlapping ticks of a project write one line per attempt and file one issue.
     public function recordNewOf(WatchedProject $project): void
     {
         $lock = $this->locks->createLock('watcher-main-checks-'.hash('sha256', $project->name));
@@ -36,9 +37,9 @@ final readonly class MainChecks
         }
 
         try {
-            $this->recordUnrecorded($project);
-        } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
-            $this->leftToTheNextTick($project, $failure);
+            $this->recordOrLeave($project);
+            // Also after failed reads, because the report needs only what the ledger holds.
+            $this->slowChecks->reportNewest($project);
         } finally {
             $this->released($lock, $project);
         }
@@ -53,6 +54,15 @@ final readonly class MainChecks
             $this->leftToTheNextTick($project, $failure);
 
             return false;
+        }
+    }
+
+    private function recordOrLeave(WatchedProject $project): void
+    {
+        try {
+            $this->recordUnrecorded($project);
+        } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
+            $this->leftToTheNextTick($project, $failure);
         }
     }
 
@@ -86,6 +96,8 @@ final readonly class MainChecks
             return;
         }
 
+        // Before the measured line, which ends the reads of this attempt, so a stop between the two does not lose a slow check.
+        $this->slowChecks->measured($project, $run, $check);
         $this->ledger->mainCheckMeasured($project->name, $run, $check);
     }
 
