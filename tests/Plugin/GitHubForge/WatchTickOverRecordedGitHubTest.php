@@ -24,6 +24,7 @@ use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -946,7 +947,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $slowChecks = new SlowCheckLedger($ledgerStore);
         $slowCheckIssue = new SlowCheckIssue($this->alerts ?? self::createStub(MainCheckAlerts::class), $slowChecks, $locks, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($slowCheckIssue, $slowChecks, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowChecks, $logger)), self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($slowCheckIssue, $slowChecks, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowChecks, $logger)), self::createStub(ReworkHolds::class), self::createStub(MainAudits::class));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.

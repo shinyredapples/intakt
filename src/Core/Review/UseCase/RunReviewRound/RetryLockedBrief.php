@@ -13,7 +13,7 @@ use Symfony\Component\Messenger\Middleware\StackInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Throwable;
 
-// Sends a reviewer whose brief met a lock back with its count of locked briefs, because no model was asked yet and the lock passes.
+// Sends a reviewer that met a lock before its model was asked back with its count of such locks, because the lock passes and nothing was paid for.
 #[AsMessageMiddleware(bus: 'command.bus')]
 final readonly class RetryLockedBrief implements MiddlewareInterface
 {

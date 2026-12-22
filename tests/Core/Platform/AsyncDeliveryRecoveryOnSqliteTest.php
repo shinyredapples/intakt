@@ -72,6 +72,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     // The last whole second a keepalive may start, because the cutoff is the redeliver timeout less four touch windows.
     private const int LAST_KEEPALIVE = 5359;
 
+    private const float RECOVERY_TIMEOUT = 120.0;
+
+    // Two recoveries run while the live consumer waits, so its wait must outlast both of their timeouts and the reads of the queue around them.
+    private const float WAIT_FOR_TWO_RECOVERIES = 2 * self::RECOVERY_TIMEOUT + 10.0;
+
     private string $folder;
     private MockClock $clock;
 
@@ -724,7 +729,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $consumer = SecondProcess::forked(function (SecondProcess $consumer): string {
             $held = $this->receiverOnTheSystemClock()->get();
             $consumer->mark('fetched');
-            $consumer->waitFor('recovered twice');
+            $consumer->waitFor('recovered twice', self::WAIT_FOR_TWO_RECOVERIES);
 
             return count($held).' held';
         });
@@ -740,13 +745,14 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
             $consumer->mark('recovered twice');
         }
 
-        self::assertSame('1 held', $consumer->outcome());
-        self::assertStringContainsString('Deliveries given back to the async queue: 1.', $first);
-        self::assertStringContainsString('Deliveries given back to the async queue: 0.', $second);
-        self::assertNull($this->deliveredAt($abandoned));
-        self::assertNotNull($deliveredAt);
-        self::assertSame([$deliveredAt, true], $afterTheFirst);
-        self::assertSame([$deliveredAt, true], $afterTheSecond);
+        $recoveries = sprintf("The first recovery printed:\n%s\nThe second recovery printed:\n%s", $first, $second);
+        self::assertSame('1 held', $consumer->outcome(), $recoveries);
+        self::assertStringContainsString('Deliveries given back to the async queue: 1.', $first, $recoveries);
+        self::assertStringContainsString('Deliveries given back to the async queue: 0.', $second, $recoveries);
+        self::assertNull($this->deliveredAt($abandoned), $recoveries);
+        self::assertNotNull($deliveredAt, $recoveries);
+        self::assertSame([$deliveredAt, true], $afterTheFirst, $recoveries);
+        self::assertSame([$deliveredAt, true], $afterTheSecond, $recoveries);
     }
 
     public function testRecoveryEndsTheHoldsOfAReviewerDeliveryItGivesBackInsideTheSameTransaction(): void
@@ -1017,7 +1023,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
             // Cleared, because Dotenv lets its files override every variable this list names, and the runner's own Dotenv may have named the ones above.
             'SYMFONY_DOTENV_VARS' => false,
         ]);
-        $recovery->setTimeout(120);
+        $recovery->setTimeout(self::RECOVERY_TIMEOUT);
         $recovery->run();
 
         self::assertTrue($recovery->isSuccessful(), $recovery->getErrorOutput().$recovery->getOutput());

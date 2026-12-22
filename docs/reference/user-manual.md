@@ -614,7 +614,7 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
-    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
+    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
     - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
@@ -911,9 +911,11 @@ Earlier waits of the message (a held or rate-limited reviewer) do not use up the
 
 When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's result was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
-A reviewer that meets such a lock while Intakt still gathers what it will be told goes back to the queue too, because its model was not asked yet. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
+A reviewer that meets such a lock before its model is asked goes back to the queue too, while Intakt still gathers what it will be told or prepares the call. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
 
-When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry of building its brief". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
+A lock once the model call has started does not repeat that call: the reviewer fails, or its result is stored again as above.
+
+When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry before its model call". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
 
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 
@@ -2143,6 +2145,10 @@ Once no open pull request carries the label, the next pass reads the pull reques
 If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed to a pull request it opened. It merges main once so CI tests the fix, and counts no run. Any other pull request gets one comment asking its author to merge main.
 
 If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
+
+When main's own CI fails the audit, Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
+
+If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning and tries again. The record changes nothing else yet: no issue is filed and no alert is raised.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 

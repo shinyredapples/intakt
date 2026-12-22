@@ -24,14 +24,23 @@ final class InMemoryLedger implements Ledger
     /** @var array<int, DateTimeImmutable> */
     private array $moments = [];
 
-    // With a clock, each line is recorded at its moment, so a test can force the order of lines; without one all lines share a moment.
-    public function __construct(private readonly int $accepted = PHP_INT_MAX, private readonly ?ClockInterface $clock = null)
+    private int $appends = 0;
+
+    // Locked-out appends are counted from 1 and a clock dates each line, so a test can refuse one step or force the order of lines.
+    /**
+     * @param list<int> $lockedOut
+     */
+    public function __construct(private readonly int $accepted = PHP_INT_MAX, private readonly ?ClockInterface $clock = null, private readonly array $lockedOut = [])
     {
     }
 
     #[Override]
     public function append(LedgerEvent $event): AppendResult
     {
+        if (in_array(++$this->appends, $this->lockedOut, true)) {
+            return AppendResult::lockedOut('the event was not stored: a lock');
+        }
+
         if (count($this->events) >= $this->accepted) {
             return AppendResult::failed('the ledger is down');
         }
