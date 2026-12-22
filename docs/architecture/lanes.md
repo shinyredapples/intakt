@@ -652,6 +652,8 @@ Two pull requests failing on one shared commit, and runs also listed for a pull 
 
 **Recording the mark for review priority.** Built in issue #4883 (part 2 of #4880). `MarkConfirmedBlocker` returns true only when both labels were written; `lookedAt()` then records the mark on the entry (`ReviewLaneHeads::recordBlocker()`, by id, so an entry a push replaced is untouched) and reports it on `LookedHead::$blocker`. A later look reports the recorded `review_lane_head.blocker` the same way.
 
+The entry leaves when the review starts, so `MarkConfirmedBlocker` also appends a `blocker_marked` ledger line with the green time, which the [blocker stall check](maintainer.md#the-blocker-stall-check) reads (#5473).
+
 A database error while recording is logged as an error, and the head goes in ordinary order: the first green is already written, so the look still returns and admission goes on.
 
 A push that replaces the head starts the new entry unmarked (`StartingEntry`). Admission reads only this record, never the label on the forge, so a `blocker` label added by hand orders nothing ([Blockers first](#the-review-lanes-queue)).

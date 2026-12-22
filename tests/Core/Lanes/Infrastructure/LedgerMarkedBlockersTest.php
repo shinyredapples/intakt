@@ -49,7 +49,7 @@ final class LedgerMarkedBlockersTest extends TestCase
 
         new LedgerMarkedBlockers(new InMemoryLedger(0), $log)->record($this->mark(self::FIX, 'a'));
 
-        self::assertSame([['error', 'Could not record a marked blocker, so its stall check does not see this head.']], array_map(static fn (array $line): array => [$line[0], $line[1]], $log->cleanLogs()));
+        self::assertSame([['error', 'Could not record a marked blocker, so its stall check does not see this head.']], array_map(static fn (mixed $line): array => is_array($line) ? [$line[0] ?? null, $line[1] ?? null] : [], $log->cleanLogs()));
     }
 
     private function mark(string $change, string $head): MarkedBlocker

@@ -62,7 +62,7 @@ final class LedgerStalledBlockersTest extends TestCase
 
         self::assertFalse(new LedgerStalledBlockers(new InMemoryLedger(0), $log)->raise($this->stalled(self::FIX, 'P2: Fix the guard.')));
 
-        self::assertSame([['error', 'Could not record a change of a stalled blocker, so the next check tries it again.']], array_map(static fn (array $line): array => [$line[0], $line[1]], $log->cleanLogs()));
+        self::assertSame([['error', 'Could not record a change of a stalled blocker, so the next check tries it again.']], array_map(static fn (mixed $line): array => is_array($line) ? [$line[0] ?? null, $line[1] ?? null] : [], $log->cleanLogs()));
     }
 
     public function testAChangeThatIsNoPullRequestIsNamedByItsAddress(): void

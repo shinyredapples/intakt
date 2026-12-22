@@ -8,7 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The owner action of one blocker: the finding is its severity and words on one line, and the change is the address that opens it.
+// The finding is text and no Finding, because the owner action shows what held the blocker when it was raised, also after a later review changed the findings.
 #[Exclude]
 final readonly class StalledBlocker
 {

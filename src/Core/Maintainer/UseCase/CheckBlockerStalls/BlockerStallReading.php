@@ -34,7 +34,7 @@ final readonly class BlockerStallReading
     ) {
     }
 
-    // Null while the blocker is no owner action: merged, closed or replaced by a new head, green for less than the limit, being worked on, or held by no finding.
+    // Null for a blocker that is merged, closed, replaced by a new head, green for less than the limit or worked on, because the owner has nothing to do there.
     public function of(MarkedBlocker $blocker, DateTimeImmutable $now): ?StalledBlocker
     {
         if ($blocker->greenAt > $now->modify('-'.self::LIMIT) || !$this->isStillOpenAtItsHead($blocker) || $this->isWorkedOn($blocker, $now)) {

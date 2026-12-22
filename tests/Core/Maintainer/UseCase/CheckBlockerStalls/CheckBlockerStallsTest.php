@@ -58,7 +58,7 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Scheduler\RecurringMessage;
 
-// The advisory case on SQLite: issue #4870, its fix #4871 and the other pull request #4872 are labels only.
+// The numbers #4870 to #4872 are labels only, because the check is proven on fixture data shaped like the advisory case and not on its records (#5473, decision 2).
 #[Group('persistence')]
 #[CoversClass(CheckBlockerStallsHandler::class)]
 #[CoversClass(BlockerStallReading::class)]
@@ -201,11 +201,11 @@ final class CheckBlockerStallsTest extends KernelTestCase
         self::assertCount(1, array_unique(array_map(static fn (Notice $notice): string => $notice->key(), $this->notices)), 'One key, so the owner is pushed once.');
     }
 
-    // Naming a missing approval or a red check is the next part of #4885.
+    // Nothing yet, because naming a missing approval or a red check is the next part of #4885.
     public function testAStalledBlockerWithoutAnOpenFindingRaisesNothingYet(): void
     {
         $this->greenBlocker();
-        $this->published(new Verdict(Decision::Approve, [], [], []), HeadStatus::Success, self::FIX, SampleIdentity::HEAD);
+        $this->published(new Verdict(Decision::Approve, [], [], []), self::FIX, SampleIdentity::HEAD);
         $this->minutesPass(60);
 
         $this->check();
@@ -244,7 +244,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->check(new LockFactory($failing));
 
         self::assertSame([self::OTHER], array_column($this->standing(), 0));
-        self::assertSame([['error', 'Could not check a blocker for a stall.']], array_map(static fn (array $line): array => [$line[0], $line[1]], $this->log->cleanLogs()));
+        self::assertSame([['error', 'Could not check a blocker for a stall.']], array_map(static fn (mixed $line): array => is_array($line) ? [$line[0] ?? null, $line[1] ?? null] : [], $this->log->cleanLogs()));
     }
 
     public function testACheckThatFindsAnotherOneRunningDoesNothing(): void
@@ -281,69 +281,11 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->marked($change, SampleIdentity::HEAD, $issue);
     }
 
-    private function open(string $change, string $head): OpenChange
-    {
-        return new OpenChange(new ChangeId($change), new CommitId($head), $this->fixture->clock->now());
-    }
-
-    private function marked(string $change, string $head, int $issue = 4870): void
-    {
-        new LedgerMarkedBlockers($this->fixture->ledger(), $this->log)->record(new MarkedBlocker('alpha', $issue, $change, $head, $this->fixture->clock->now()));
-    }
-
     private function publishedWithOneFinding(string $change = self::FIX, string $head = SampleIdentity::HEAD, string $text = 'Fix the guard.'): void
     {
         // With a requirement, because a later round lowers a new finding without one to a suggestion.
         $finding = new Finding('A', Severity::P2, 'src/A.php', 3, null, $text, FixableBy::Developer, false, 'The guard holds.', null);
-        $this->published(new Verdict(Decision::Changes, [$finding], [], []), HeadStatus::Failure, $change, $head);
-    }
-
-    private function published(Verdict $verdict, HeadStatus $status, string $change, string $head): void
-    {
-        $vendor = new VerdictPerRole([], null, $verdict);
-        $delivered = count($this->fixture->bus->messages);
-        $judged = count($this->fixture->judgings());
-        $round = $this->fixture->startAtHead($change, $head);
-        foreach (array_slice($this->fixture->bus->messages, $delivered) as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
-            $this->fixture->judge($vendor)($judging);
-        }
-        $this->fixture->transactions()->recordPublication($this->fixture->round($round), $status, OwnerFindings::None);
-    }
-
-    // Returned, because a lock that nobody holds any more frees itself.
-    private function starts(string $work): mixed
-    {
-        if ('review' === $work) {
-            return $this->fixture->startAtHead(self::FIX, SampleIdentity::HEAD);
-        }
-
-        if ('rework' === $work) {
-            $build = $this->locks->createLock(BuildRun::runLockKeyOf('alpha', 4870), ttl: null);
-            self::assertTrue($build->acquireRead());
-
-            return $build;
-        }
-
-        $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, 'read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)], JSON_THROW_ON_ERROR);
-
-        return $this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadPending, $payload));
-    }
-
-    private function noLongerListed(): void
-    {
-        $this->fixture->entities->remove($this->seen(self::FIX));
-        $this->fixture->entities->flush();
-    }
-
-    private function seen(string $change): SeenChange
-    {
-        $seen = $this->fixture->entities->find(SeenChange::class, ['project' => 'alpha', 'change' => $change]);
-        self::assertInstanceOf(SeenChange::class, $seen);
-
-        return $seen;
+        $this->published(new Verdict(Decision::Changes, [$finding], [], []), $change, $head);
     }
 
     private function minutesPass(int $minutes): void
@@ -369,13 +311,10 @@ final class CheckBlockerStallsTest extends KernelTestCase
         new CheckBlockerStallsHandler(new LedgerMarkedBlockers($ledger, $this->log), $reading, new LedgerStalledBlockers($ledger, $this->log), $notices, $this->locks, $this->fixture->clock, $this->log, $events)();
     }
 
-    private function holdingFindings(Ledger $ledger): StoredHoldingFindings
+    private function noLongerListed(): void
     {
-        $rounds = new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
-        $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $rounds, new ChangeDecision());
-        $requests = new StoredChangeRequests($this->fixture->transactions(), $verdicts, $ledger, $this->fixture->ledgerPayloads(), $this->fixture->findingStore(), $rounds);
-
-        return new StoredHoldingFindings($this->fixture->transactions(), new StalledRounds(), $this->fixture->escalationsOfChange(), $requests, new WatchedHeads($ledger), $this->fixture->findingStore(), $rounds);
+        $this->fixture->entities->remove($this->seen(self::FIX));
+        $this->fixture->entities->flush();
     }
 
     /**
@@ -387,5 +326,66 @@ final class CheckBlockerStallsTest extends KernelTestCase
             static fn (StalledBlocker $stalled): array => [$stalled->change, $stalled->finding, $stalled->greenAt->format(DATE_ATOM), $stalled->since->format(DATE_ATOM)],
             new LedgerStalledBlockers($this->fixture->ledger(), $this->log)->standingOldestFirst(),
         );
+    }
+
+    // Returned, because a lock that nobody holds any more frees itself.
+    private function starts(string $work): mixed
+    {
+        if ('review' === $work) {
+            return $this->fixture->startAtHead(self::FIX, SampleIdentity::HEAD);
+        }
+
+        if ('rework' === $work) {
+            $build = $this->locks->createLock(BuildRun::runLockKeyOf('alpha', 4870), ttl: null);
+            self::assertTrue($build->acquireRead());
+
+            return $build;
+        }
+
+        $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, 'read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)], JSON_THROW_ON_ERROR);
+
+        return $this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadPending, $payload));
+    }
+
+    private function seen(string $change): SeenChange
+    {
+        $seen = $this->fixture->entities->find(SeenChange::class, ['project' => 'alpha', 'change' => $change]);
+        self::assertInstanceOf(SeenChange::class, $seen);
+
+        return $seen;
+    }
+
+    private function open(string $change, string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId($change), new CommitId($head), $this->fixture->clock->now());
+    }
+
+    private function marked(string $change, string $head, int $issue = 4870): void
+    {
+        new LedgerMarkedBlockers($this->fixture->ledger(), $this->log)->record(new MarkedBlocker('alpha', $issue, $change, $head, $this->fixture->clock->now()));
+    }
+
+    private function published(Verdict $verdict, string $change, string $head): void
+    {
+        $vendor = new VerdictPerRole([], null, $verdict);
+        $delivered = count($this->fixture->bus->messages);
+        $judged = count($this->fixture->judgings());
+        $round = $this->fixture->startAtHead($change, $head);
+        foreach (array_slice($this->fixture->bus->messages, $delivered) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+        $this->fixture->transactions()->recordPublication($this->fixture->round($round), Decision::Approve === $verdict->verdict ? HeadStatus::Success : HeadStatus::Failure, OwnerFindings::None);
+    }
+
+    private function holdingFindings(Ledger $ledger): StoredHoldingFindings
+    {
+        $rounds = new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
+        $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $rounds, new ChangeDecision());
+        $requests = new StoredChangeRequests($this->fixture->transactions(), $verdicts, $ledger, $this->fixture->ledgerPayloads(), $this->fixture->findingStore(), $rounds);
+
+        return new StoredHoldingFindings($this->fixture->transactions(), new StalledRounds(), $this->fixture->escalationsOfChange(), $requests, new WatchedHeads($ledger), $this->fixture->findingStore(), $rounds);
     }
 }

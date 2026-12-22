@@ -128,7 +128,7 @@ final class WaitingCountTest extends TestCase
         $stalls->method('standingOldestFirst')->willThrowException(new RuntimeException('no such table'));
 
         self::assertSame([], new WaitingCount(self::createStub(OwnerNotices::class), $log, $this->handOvers(new DashboardLedger()), $stalls)->stalledBlockers());
-        self::assertSame([['warning', 'The You item counts no stalled blocker, because the ledger could not be read.']], array_map(static fn (array $line): array => [$line[0], $line[1]], $log->cleanLogs()));
+        self::assertSame([['warning', 'The You item counts no stalled blocker, because the ledger could not be read.']], array_map(static fn (mixed $line): array => is_array($line) ? [$line[0] ?? null, $line[1] ?? null] : [], $log->cleanLogs()));
     }
 
     private function handOvers(Ledger $ledger): LedgerHandedOverTasks

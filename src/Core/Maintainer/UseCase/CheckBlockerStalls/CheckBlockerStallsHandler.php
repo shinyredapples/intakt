@@ -20,7 +20,7 @@ use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
-// The Maintainer's stall check of every blocker, whoever owns it: docs/design/05-architecture/09-maintainer-agent.md
+// In the Maintainer module, because the Maintainer owns the stall check of every blocker, whoever owns the blocker (docs/design/05-architecture/09-maintainer-agent.md).
 #[AsCommandHandler(handles: CheckBlockerStalls::class)]
 final readonly class CheckBlockerStallsHandler
 {

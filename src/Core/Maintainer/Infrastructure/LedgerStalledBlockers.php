@@ -81,6 +81,11 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
         return $moment instanceof DateTimeImmutable ? $moment : null;
     }
 
+    private function text(DateTimeImmutable $moment): string
+    {
+        return $moment->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM);
+    }
+
     /**
      * @param array<string, string> $fields
      */
@@ -94,10 +99,5 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
         }
 
         return $appended->succeeded();
-    }
-
-    private function text(DateTimeImmutable $moment): string
-    {
-        return $moment->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM);
     }
 }
