@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\RunningTaskBuilds;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\HoldingFindings;
 use Intakt\Core\Watcher\Contract\ListedHead;
@@ -29,6 +30,7 @@ final readonly class BlockerStallReading
         private HoldingFindings $findings,
         private RunningTaskBuilds $builds,
         private WatchedHeads $watched,
+        private Redactor $redactor,
     ) {
     }
 
@@ -56,10 +58,10 @@ final readonly class BlockerStallReading
             || $this->watched->isCiRunningOn(new ListedHead($blocker->project, $blocker->change, $blocker->head), $now);
     }
 
-    // On one line without control characters, because a model wrote the words and they go into a notice too.
+    // Redacted before the cut, on one line and without control characters, because a model wrote the words and a notice carries them out of the install.
     private function named(Finding $finding): string
     {
-        $line = preg_replace('/[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/u', ' ', mb_scrub($finding->title ?? $finding->text, 'UTF-8')) ?? '';
+        $line = preg_replace('/[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/u', ' ', $this->redactor->redact(mb_scrub($finding->title ?? $finding->text, 'UTF-8'))) ?? '';
 
         return $finding->severity->value.': '.mb_strimwidth(trim($line), 0, self::FINDING_WIDTH, '…', 'UTF-8');
     }

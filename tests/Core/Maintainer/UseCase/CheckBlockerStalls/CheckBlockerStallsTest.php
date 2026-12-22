@@ -19,6 +19,7 @@ use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\BlockerStallReading;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\BlockerStallSchedule;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStalls;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStallsHandler;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -212,15 +213,17 @@ final class CheckBlockerStallsTest extends KernelTestCase
         self::assertSame([], $this->standing());
     }
 
-    public function testAFindingIsNamedOnOneShortLineWithoutControlCharacters(): void
+    public function testAFindingIsNamedOnOneShortRedactedLineWithoutControlCharacters(): void
     {
         $this->greenBlocker();
         $this->publishedWithOneFinding(text: "Close\n\x1b[31mthe\u{202E} hole ".str_repeat('x', 200));
         $this->minutesPass(30);
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnCallback(static fn (string $text): string => str_replace('hole', '[redacted]', $text));
 
-        $this->check();
+        $this->check(redactor: $redactor);
 
-        self::assertSame('P2: Close [31mthe hole '.str_repeat('x', 100).'…', $this->standing()[0][1]);
+        self::assertSame('P2: Close [31mthe [redacted] '.str_repeat('x', 94).'…', $this->standing()[0][1]);
     }
 
     public function testABlockerWhoseReadFailsIsLoggedAndTheNextOneIsStillChecked(): void
@@ -348,7 +351,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->fixture->clock->sleep($minutes * 60);
     }
 
-    private function check(?LockFactory $buildLocks = null): void
+    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null): void
     {
         $ledger = $this->fixture->ledger();
         $notices = self::createStub(Notices::class);
@@ -361,7 +364,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $events->addListener(StalledBlockersChanged::class, function (): void {
             ++$this->changes;
         });
-        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger));
+        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger), $redactor ?? self::getContainer()->get(Redactor::class));
 
         new CheckBlockerStallsHandler(new LedgerMarkedBlockers($ledger, $this->log), $reading, new LedgerStalledBlockers($ledger, $this->log), $notices, $this->locks, $this->fixture->clock, $this->log, $events)();
     }
