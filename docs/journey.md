@@ -125,8 +125,14 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each job picks the account with the most
 room that would otherwise go unused.
 
-From 11-04 an API key takes over only when the
-subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07.
+From 11-04 an API key takes over only when the subscriptions are spent. GPT reviews every head from its own
+subscription, which later also carries building.
+
+<!-- journey:begin account-days -->
+The Claude API key spent 118M measured tokens, first on 2026-11-06 and last on 2026-11-19. GPT spent 44.31M measured tokens on building, first on 2026-12-07 and last on 2026-12-12.
+
+Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
+<!-- journey:end account-days -->
 
 <!-- journey:begin tokens-by-account -->
 ![Tokens per day by account (measured)](journey/tokens-by-account.svg)
@@ -254,10 +260,13 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 
 ## Issues created and closed
 
-In the snapshot of 2026-11-13, 1,055 counted issues were filed from 10-27 to 11-13 and 773 counted were closed (761
-done, 12 dropped); the table below is read from the GitHub API when the page is built, so its counts for the same days
-differ. Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings.
-Closing kept pace in the first days; from 10-31, when the switch plan added M6 to M8, more were filed than closed almost
+<!-- journey:begin issue-totals -->
+From 2026-10-27 to 2026-12-13, 2782 counted issues were opened: 2338 counted are done, 145 counted dropped and 299 counted open.
+
+Counted: from the issues the GitHub API lists.
+<!-- journey:end issue-totals -->
+
+Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. Closing kept pace in the first days; from 10-31, when the switch plan added M6 to M8, more were filed than closed almost
 every day, and 11-12 was the first day since 10-30 that closed more than it filed.
 
 <!-- journey:begin issues-per-day -->
@@ -577,7 +586,9 @@ team, history, settings, setup) follow after the hackathon.
 
 ## How this page is made
 
-[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the weekly merges, the token totals, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
+[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the weekly merges, the token totals, the days of the API key and of GPT building, the issue totals, the milestone table and the charts with a table of their numbers.
+
+They come from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
 
 The numbers written by hand in the text are a snapshot of 2026-11-13 unless they name another day.
 `docs/journey/usage.jsonl` holds tokens per day, vendor, account and lane, nothing about

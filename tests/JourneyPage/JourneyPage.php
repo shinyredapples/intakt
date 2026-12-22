@@ -40,6 +40,8 @@ final readonly class JourneyPage
             new GlanceTable($today, $mergesPerUsageDay)->region($issues, $merges, $usage),
             new WeeklyMerges($today)->region($merges),
             new TokenTotals()->region($usage),
+            new AccountDays()->region($usage),
+            new IssueTotals($today)->region($issues),
             ...array_map(fn (DailyChart $chart): PageRegion => $this->region($chart, $countedMerges), $charts),
             new MilestoneTable()->region($milestones, $issues),
         ]);

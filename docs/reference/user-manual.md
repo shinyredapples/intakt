@@ -1050,6 +1050,8 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 - the "At a glance" table;
 - the merges per week;
 - the token totals with their dates;
+- the tokens of the Claude API key and of GPT building, each with its first and last day;
+- the issues opened so far, split into done, dropped and open;
 - the milestone table;
 - the charts.
 
