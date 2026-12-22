@@ -11,26 +11,16 @@ use RuntimeException;
 use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 use Throwable;
 
-// Unrecoverable, because a build is never retried by the queue: a retry would start the whole build again in a new clone, and a missing setting stays missing.
+// Unrecoverable, because a build is never retried by the queue: a retry would start the whole build again in a new clone.
 final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFailure, UnrecoverableExceptionInterface
 {
     private function __construct(
         string $message,
-        // The end the slot is still to be released with; null once its release was queued, because a second release could overtake the first and store another end.
+        // The end whose release the queue refused, so it is still to be released; null once its release was queued, because a second release could overtake the first and store another end.
         public readonly ?BuildEnd $unreleased,
         ?Throwable $previous = null,
     ) {
         parent::__construct($message, previous: $previous);
-    }
-
-    public static function withoutRepository(BuildClaimedTask $claimed): self
-    {
-        return new self(sprintf('%s did not start: the project has no github entry in its watch section, so the build has no remote.', self::named($claimed)), BuildEnd::NotStarted);
-    }
-
-    public static function withoutImage(BuildClaimedTask $claimed): self
-    {
-        return new self(sprintf('%s did not start: the project has no job image; give it a review_job section with an image.', self::named($claimed)), BuildEnd::NotStarted);
     }
 
     // Not started, because the remote is refused before the run reads, records or pushes anything.

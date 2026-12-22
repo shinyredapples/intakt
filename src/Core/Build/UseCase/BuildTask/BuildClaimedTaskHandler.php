@@ -129,8 +129,8 @@ final readonly class BuildClaimedTaskHandler
 
     private function requestFor(BuildClaimedTask $claimed, DateTimeImmutable $revision): BuildTaskRequest
     {
-        $repository = $this->repositories->nameOf($claimed->project) ?? throw ClaimedTaskNotBuilt::withoutRepository($claimed);
-        $image = $this->images[$claimed->project] ?? throw ClaimedTaskNotBuilt::withoutImage($claimed);
+        $repository = $this->repositories->nameOf($claimed->project) ?? throw ClaimedProjectNotConfigured::withoutRepository($claimed);
+        $image = $this->images[$claimed->project] ?? throw ClaimedProjectNotConfigured::withoutImage($claimed);
 
         return new BuildTaskRequest(
             $claimed->project,

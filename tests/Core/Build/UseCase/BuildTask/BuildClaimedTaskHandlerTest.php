@@ -39,6 +39,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedBuildStillRunning;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimedProjectNotConfigured;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskListingShort;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
@@ -140,10 +141,12 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 
 #[CoversClass(BuildClaimedTaskHandler::class)]
+#[CoversClass(ClaimedProjectNotConfigured::class)]
 #[CoversClass(ClaimedTaskNotBuilt::class)]
 #[CoversClass(ClaimedBuildStillRunning::class)]
 #[CoversClass(FinishedClaims::class)]
@@ -381,6 +384,27 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame([], $ledger->payloads());
         self::assertSame([], $this->clonedInto);
         self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::NotStarted]], $this->ended->releases);
+    }
+
+    // Forced order: a delivery on a worker without the setting fails, another one builds the task and marks the claim, and only then the first one's failure is handled.
+    /**
+     * @param array<string, string> $images
+     */
+    #[TestWith([null, ['alpha' => 'intakt-job/alpha:review']])]
+    #[TestWith(['acme/alpha', []])]
+    public function testADelayedFailureOfAMissingSettingReleasesNothingAfterAnotherDeliveryBuiltTheTask(?string $repository, array $images): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+        $configured = $this->handler(new InMemoryLedger());
+        $this->configuredRepository = $repository;
+        $this->images = $images;
+        $delayed = $this->missingSettingOf($this->handler(new InMemoryLedger()), $claimed);
+        $listener = new ReleaseSlotOfFailedBuild($this->ended, new FinishedClaims($this->finishedClaims, new MockClock()), $this->locks, $this->log);
+
+        $configured($claimed);
+        $listener(new WorkerMessageFailedEvent(new Envelope($claimed), 'async', new HandlerFailedException(new Envelope($claimed), [$delayed])));
+
+        self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::Pushed]], $this->ended->releases);
     }
 
     public function testABuildWhosePushRemoteIsRefusedIsMarkedFinishedAndFailsForGoodWithoutAStep(): void
@@ -711,7 +735,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->configuredRepository = null;
         $ledger = new InMemoryLedger();
 
-        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
+        $thrown = $this->missingSettingOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
         self::assertSame('The build of issue 7 of project "alpha" in slot 1 did not start: the project has no github entry in its watch section, so the build has no remote.', $thrown->getMessage());
@@ -723,7 +747,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->images = ['beta' => 'intakt-job/beta:review'];
         $ledger = new InMemoryLedger();
 
-        $thrown = $this->failureOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
+        $thrown = $this->missingSettingOf($this->handler($ledger), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
 
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
         self::assertStringContainsString('did not start: the project has no job image; give it a review_job section with an image.', $thrown->getMessage());
@@ -818,6 +842,17 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->folder);
+    }
+
+    private function missingSettingOf(BuildClaimedTaskHandler $handler, BuildClaimedTask $claimed): ClaimedProjectNotConfigured
+    {
+        try {
+            $handler($claimed);
+        } catch (ClaimedProjectNotConfigured $failure) {
+            return $failure;
+        }
+
+        self::fail('The handler did not miss a setting.');
     }
 
     private function failureOf(BuildClaimedTaskHandler $handler, BuildClaimedTask $claimed): ClaimedTaskNotBuilt

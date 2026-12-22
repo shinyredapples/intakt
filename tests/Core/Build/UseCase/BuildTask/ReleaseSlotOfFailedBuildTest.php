@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimedProjectNotConfigured;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
@@ -38,6 +39,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Throwable;
 
 #[CoversClass(ReleaseSlotOfFailedBuild::class)]
+#[CoversClass(ClaimedProjectNotConfigured::class)]
 #[CoversClass(ClaimedTaskNotBuilt::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(SlotClaim::class)]
@@ -68,8 +70,8 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
         yield 'a crash after a step whose release was not queued' => [$crash, BuildEnd::Failed];
         yield 'a crash whose release was not queued and whose mark was not written' => [ClaimedTaskNotBuilt::unmarked($claimed, new RuntimeException('disk full'), $crash), BuildEnd::Failed];
         yield 'a crash before the first step whose retries ran out' => [new RuntimeException('The ledger is locked.'), BuildEnd::NotStarted];
-        yield 'a project without a repository' => [ClaimedTaskNotBuilt::withoutRepository($claimed), BuildEnd::NotStarted];
-        yield 'a project without a job image' => [ClaimedTaskNotBuilt::withoutImage($claimed), BuildEnd::NotStarted];
+        yield 'a project without a repository' => [ClaimedProjectNotConfigured::withoutRepository($claimed), BuildEnd::NotStarted];
+        yield 'a project without a job image' => [ClaimedProjectNotConfigured::withoutImage($claimed), BuildEnd::NotStarted];
         yield 'a refused push remote whose release was not queued' => [ClaimedTaskNotBuilt::refused($claimed, PushRemoteRefused::because('another repository'))->withItsSlotKept(BuildEnd::NotStarted, $notQueued), BuildEnd::NotStarted];
         yield 'a passed build whose release was not queued' => [ClaimedTaskNotBuilt::keepingItsSlot($claimed, BuildEnd::Pushed, $notQueued), BuildEnd::Pushed];
     }
