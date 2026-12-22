@@ -41,9 +41,10 @@ final readonly class RetryLockedBrief implements MiddlewareInterface
         }
 
         $earlier = $envelope->last(LockedBriefs::class)->count ?? 0;
+        $counted = new LockedBriefs($earlier + 1);
         $delay = $this->retries->delayAfter($earlier, $envelope);
-        $outcome = null === $delay ? BriefStayedLocked::after($earlier + 1, array_first($locked)->attempt) : BriefRetried::in($delay);
+        $outcome = null === $delay ? BriefStayedLocked::after($counted->count, array_first($locked)->conversationId) : BriefRetried::in($delay, $counted);
 
-        return $this->retries->failedAgain($failed, new LockedBriefs($earlier + 1), static fn (Throwable $wrapped): Throwable => $wrapped instanceof BriefLocked ? $outcome : $wrapped);
+        return $this->retries->failedAgain($failed, $counted, static fn (Throwable $wrapped): Throwable => $wrapped instanceof BriefLocked ? $outcome : $wrapped);
     }
 }

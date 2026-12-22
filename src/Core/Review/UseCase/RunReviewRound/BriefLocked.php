@@ -9,10 +9,10 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use RuntimeException;
 
-// Neither recoverable nor unrecoverable by itself, because RetryLockedBrief decides from its own count whether the reviewer runs again; names the attempt, because once handed back another delivery can start a new one that this lock must not end.
+// Neither recoverable nor unrecoverable by itself, because RetryLockedBrief decides from its own count whether the reviewer runs again; names the attempt by its conversation, because once handed back another delivery can start a new one that this lock must not end.
 final class BriefLocked extends RuntimeException
 {
-    private function __construct(public readonly RoundReviewer $attempt, RetryableException $lock)
+    private function __construct(public readonly string $conversationId, RetryableException $lock)
     {
         parent::__construct('Another writer held the database while the reviewer\'s brief was built; the reviewer starts again later.', previous: $lock);
     }
@@ -28,6 +28,6 @@ final class BriefLocked extends RuntimeException
             // Ignored, because the message goes back either way: a reviewer still running then waits for its hold to end.
         }
 
-        return new self($attempt, $lock);
+        return new self($attempt->conversationId()->toRfc4122(), $lock);
     }
 }
