@@ -927,7 +927,7 @@ The memory holds 1,000 heads; past that it forgets only the head looked at longe
 - `soleFailedGateOf()` must still be `audit`, else the head goes back.
 - `ChangeHeads::isHeadOf()` must still name the head; a moved head answers true and hands nothing on.
 - The route: a pull request this install opened (`IssueOfChange`) whose exact head a build pushed (a `branch_pushed` ledger row) takes a merge of main (`BlockerMergeRoute::MergeMain`). Any other head gets one comment keyed `blocker-merged-<head>` asking its author to merge main (`Notice`); a comment that fails leaves the hold.
-- In one transaction, `ReviewLaneHeads::claimBlockerMerge(entry, look)` empties `held_by` only while `looks` equals the look's number, `held_by` names that blocker and the head is not handed over, and `BlockerMerges::record()` appends one `blocker_merge_handed_over` row. A lost claim or failed record rolls both back; either way the answer is true.
+- In one transaction, `ReviewLaneHeads::claimBlockerMerge(entry, look)` empties `held_by` only while `looks` equals the look's number, `held_by` names that blocker and the head is not handed over, and `BlockerMerges::record()` appends one `blocker_merge_handed_over` row (project, change, head, blocker, merge_commit, route). A lost claim or failed record rolls both back; either way the answer is true.
 
 **The merge of main.** `KindsOfReworks` lists a pull request with an unspent `MergeMain` hand-over for its current head as `OpenPullRequestWork::MergeOfMain`. `DecideRework` accepts it first ([After a blocker](build-rework.md#after-a-blocker)). `PushBranch` refuses, before any write, a head without the blocker's merge commit (`BranchPushRequest::mustContain`).
 
