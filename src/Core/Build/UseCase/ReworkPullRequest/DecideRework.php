@@ -58,7 +58,7 @@ final readonly class DecideRework
         return $this->underDecisionLock(
             $request,
             $change,
-            // The order SentBackHead::owesMergeOfMain() ranks by: a failure of the head's own goes before its merge of main, a change request after it.
+            // The head's own failure first and a change request last, because SentBackHead::owesMergeOfMain() ranks the pick that way.
             fn (): ReworkDecision => $this->sentBack->failsUnexcused($request->project, $change, $failedChecks)
                 ? $this->nextRun($request, $change, $failedChecks)
                 : $this->mergeAfterBlocker($request, $change)
