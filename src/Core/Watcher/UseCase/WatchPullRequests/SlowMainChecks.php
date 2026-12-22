@@ -32,7 +32,7 @@ final readonly class SlowMainChecks
      */
     public function measured(WatchedProject $project, MainCiRun $run, ?MainCheckDuration $check): void
     {
-        if ($check instanceof MainCheckDuration && $check->seconds > self::WARNING_MINUTES * 60) {
+        if ($check instanceof MainCheckDuration && $check->seconds > self::WARNING_MINUTES * 60 && $this->isNewestSlow($project, $run)) {
             $this->ledger->slowMainCheckMeasured($project->name, $run, $check);
         }
     }
@@ -54,6 +54,14 @@ final readonly class SlowMainChecks
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
             $this->logger->warning('The slow check of the main branch of {project} is reported on a later tick, because its issue could not be filed, updated or recorded.', ['project' => $project->name, 'exception' => $failure]);
         }
+    }
+
+    // An older attempt measured later writes no line, so it never replaces a newer one.
+    private function isNewestSlow(WatchedProject $project, MainCiRun $run): bool
+    {
+        $standing = $this->ledger->newestSlowMainCheck($project->name)['run'] ?? null;
+
+        return null === $standing || [$run->id, $run->attempt] > [$standing->id, $standing->attempt];
     }
 
     private function alertOf(WatchedProject $project, MainCiRun $run, MainCheckDuration $check): MainCheckAlert

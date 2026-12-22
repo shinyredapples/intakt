@@ -238,14 +238,10 @@ final readonly class WatcherLedger
         return $this->ledger->newestOfKindAbout(LedgerEventKind::MainCheckMeasured, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
     }
 
-    // Kept in a line of its own under the project, so the newest slow attempt is one row to read; an older attempt measured later writes none, so it never replaces a newer one.
+    // Kept in a line of its own under the project, so the newest slow attempt is one row to read.
     public function slowMainCheckMeasured(string $project, MainCiRun $run, MainCheckDuration $check): void
     {
-        $standing = $this->newestSlowMainCheck($project);
-
-        if (null === $standing || [$run->id, $run->attempt] > [$standing['run']->id, $standing['run']->attempt]) {
-            $this->append(LedgerEventKind::SlowMainCheckMeasured, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'completed_at' => $check->completedAt->format(DATE_ATOM), 'seconds' => $check->seconds], $this->slowMainCheckSubjectOf($project));
-        }
+        $this->append(LedgerEventKind::SlowMainCheckMeasured, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'completed_at' => $check->completedAt->format(DATE_ATOM), 'seconds' => $check->seconds], $this->slowMainCheckSubjectOf($project));
     }
 
     // None also for a line that cannot be read back, because an alert needs its run and duration, and the next slow attempt then writes a fresh line.
