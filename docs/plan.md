@@ -116,7 +116,7 @@ Status: approved by the owner on 2026-10-27. The tasks are issues #5 to #35, #60
   - a rate-limited reviewer message is retried after the provider's reset: the exception implements `RecoverableExceptionInterface` and `getRetryDelay()` returns `getRetryAfter()`;
   - a demo reviewer is not retried: it fails as busy when every provider is limited, else it is blocked (#4438);
   - a message that reaches the failure transport blocks its reviewer, except when it names no reviewer id (a body written by an older release) or storing the block throws: then `BlockReviewerOfFailedMessage` only logs, the message stays in the failure transport, and this path neither blocks the reviewer nor completes the round.
-  - a message carrying a verdict (#5372), failure or block (#5373) to store again blocks its reviewer only while the attempt that answered still runs, and one whose brief stayed locked (#5455) only while no newer attempt was started.
+  - a message carrying a verdict (#5372), failure or block (#5373) to store again blocks its reviewer only while the attempt that answered still runs, and one that stayed locked before its model was asked (#5455, #5456) only while no newer attempt was started.
 - **Waits for:** T8. **Size:** L. **Labels:** `class:core`, `priority:high`, `plan:required`.
 
 ### T10 Persistent finding ids across rounds
