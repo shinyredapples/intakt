@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Finder;
 use Symfony\Component\Process\Process;
 
 #[CoversNothing]
@@ -16,6 +17,7 @@ final class PagesCommandTest extends TestCase
     private const string BIN = __DIR__.'/../../bin';
     private const string FIXTURES = __DIR__.'/Fixtures';
     private const string JOURNEY_PAGE = __DIR__.'/../../docs/journey.md';
+    private const string PAGE_SOURCES = __DIR__.'/../../docs/pages';
     private const string HEAD = "<link rel=\"icon\" href=\"assets/favicon-32.png\">\n<script src=\"assets/theme.js\"></script>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
     private const array FRONT_PAGE = [
         'index.html' => "<!doctype html>\n<title>Front</title>\n".self::HEAD,
@@ -139,6 +141,19 @@ final class PagesCommandTest extends TestCase
             self::assertMatchesRegularExpression('/^[^\/]+\.svg$/', $target, 'bin/pages copies only docs/journey/*.svg beside the page, so journey/'.$target.' would not resolve on the site');
             self::assertContains(basename($target, '.svg'), self::DRAWINGS, 'the site holds no drawing journey/'.$target);
         }
+    }
+
+    public function testNoPublishedHtmlPageOfTheRepositoryHoldsALiquidOpening(): void
+    {
+        $openings = [];
+        foreach (new Finder()->files()->in(self::PAGE_SOURCES)->depth(0)->name('*.html')->sortByName() as $page) {
+            preg_match_all('/\{[{%]/', $page->getContents(), $found);
+            $openings[$page->getFilename()] = $found[0];
+        }
+
+        self::assertArrayHasKey('index.html', $openings);
+        self::assertArrayHasKey('team.html', $openings);
+        self::assertSame([], array_filter($openings), 'Jekyll would run these as Liquid once the page has front matter');
     }
 
     public function testWithoutAnyIssueStateTheHighlightsPageKeepsEveryStatusAsWrittenAndStatesNoRule(): void

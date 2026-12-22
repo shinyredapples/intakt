@@ -14,4 +14,6 @@ The owner sets the repository's Pages source to "GitHub Actions" once; until the
 
 **Decision:** the page source escapes Liquid instead of turning it off. `actions/jekyll-build-pages` builds with the `github-pages` gem, which pins Jekyll 3.10 and Liquid 4.0.4; Jekyll 3.10 ignores `render_with_liquid: false` (a Jekyll 4 key) and runs Liquid on any page that holds `{{` or `{%`. Liquid prints each escaped string back before Markdown runs, so the published page shows a fragment's `{{` or `{%` as the fragment wrote it, and nothing restricts what fragments may contain.
 
-The front page needs no escape: it has no front matter, so Jekyll copies it and its assets unchanged. `README.md` (Documentation), `docs/guide/symfony-in-intakt.md` and the preamble in `docs/highlights.d/layout.md`, which the page itself carries, link to that address.
+The HTML pages (`docs/pages/*.html`: the front page and the team page) need no escape: they have no front matter, so Jekyll copies them and their assets unchanged. `tests/JourneyPage/PagesCommandTest.php` also fails when any of these pages, not only `index.html`, holds a `{{` or `{%`.
+
+`README.md` (Documentation), `docs/guide/symfony-in-intakt.md` and the preamble in `docs/highlights.d/layout.md`, which the highlights page itself carries, link to the highlights page's address.

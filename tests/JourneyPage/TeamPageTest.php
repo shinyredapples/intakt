@@ -15,19 +15,48 @@ use PHPUnit\Framework\TestCase;
 final class TeamPageTest extends TestCase
 {
     private const string PAGES = __DIR__.'/../../docs/pages';
-    private const array ROLES = ['The octopus conductor', 'Tech lead', 'Developer', 'Code reviewer', 'Judge', 'Security engineer', 'Designer', 'AI engineer', 'Maintainer', 'Technical writer'];
-    private const array STATUSES = ['Works today', 'Joins with M7 Builder half', 'Joins with M8 Switch', 'Later'];
+    private const array STATUS_BY_ROLE = [
+        'The octopus conductor' => 'Works today',
+        'Tech lead' => 'Joins with M7 Builder half',
+        'Developer' => 'Joins with M7 Builder half',
+        'Code reviewer' => 'Works today',
+        'Judge' => 'Works today',
+        'Security engineer' => 'Works today',
+        'Designer' => 'Later',
+        'AI engineer' => 'Later',
+        'Maintainer' => 'Joins with M7 Builder half',
+        'Technical writer' => 'Works today',
+    ];
 
-    public function testTheTeamPageListsEveryRoleInTheReadmeOrderWithASentenceAndAStatus(): void
+    public function testTheTeamPageListsEveryRoleInTheReadmeOrderWithASentence(): void
     {
-        $members = $this->page('team.html')->querySelectorAll('ol.team > li.member');
-
-        self::assertCount(count(self::ROLES), $members);
-        foreach ($members as $index => $member) {
-            self::assertSame(self::ROLES[$index], trim((string) $this->element($member, 'h2')->textContent));
-            self::assertNotSame('', trim((string) $this->element($member, 'p.does')->textContent), self::ROLES[$index]);
-            self::assertContains(trim((string) $this->element($member, '.status')->textContent), self::STATUSES, self::ROLES[$index]);
+        $roles = [];
+        foreach ($this->page('team.html')->querySelectorAll('ol.team > li.member') as $member) {
+            $roles[] = $role = trim((string) $this->element($member, 'h2')->textContent);
+            self::assertNotSame('', trim((string) $this->element($member, 'p.does')->textContent), $role);
         }
+
+        self::assertSame(array_keys(self::STATUS_BY_ROLE), $roles);
+    }
+
+    public function testEachRoleShowsItsExpectedStatus(): void
+    {
+        $statuses = [];
+        foreach ($this->page('team.html')->querySelectorAll('ol.team > li.member') as $member) {
+            $statuses[trim((string) $this->element($member, 'h2')->textContent)] = trim((string) $this->element($member, '.status')->textContent);
+        }
+
+        self::assertSame(self::STATUS_BY_ROLE, $statuses);
+    }
+
+    public function testTheKeyExplainsExactlyTheStatusesTheRolesShow(): void
+    {
+        $explained = [];
+        foreach ($this->page('team.html')->querySelectorAll('ul.key .status') as $status) {
+            $explained[] = trim((string) $status->textContent);
+        }
+
+        self::assertSame(array_values(array_unique(self::STATUS_BY_ROLE)), $explained);
     }
 
     // docs/plan.md numbers two sections T102 and T103: the M7 ones are the build-path self-check and the canary, so a role's milestone is read from where the plan names it, never from a task number.
@@ -46,7 +75,8 @@ final class TeamPageTest extends TestCase
                 'Joins with M7 Builder half' => self::assertTrue($inM7, $role.' is named in no M7 task'),
                 'Joins with M8 Switch' => self::assertTrue($inM8 && !$inM7, $role.' is not an M8-only role'),
                 'Later' => self::assertTrue(!$inM7 && !$inM8 && $planned($role), $role.' is in M7 or M8, or has no plan section of its own'),
-                default => self::assertFalse($planned($role), $role.' works today but the plan still lists it as a later role'),
+                'Works today' => self::assertFalse($planned($role), $role.' works today but the plan still lists it as a later role'),
+                default => self::fail($role.' shows the unknown status "'.$status.'"'),
             };
         }
     }
@@ -54,8 +84,9 @@ final class TeamPageTest extends TestCase
     public function testTheReadmeNamesTheRolesInTheTeamPageOrder(): void
     {
         $readme = (string) file_get_contents(__DIR__.'/../../README.md');
+        $roles = array_keys(self::STATUS_BY_ROLE);
 
-        self::assertStringContainsString('The octopus conducts: '.implode(', ', array_slice(self::ROLES, 1, -1)).' and '.self::ROLES[count(self::ROLES) - 1].', in that order.', $readme);
+        self::assertStringContainsString('The octopus conducts: '.implode(', ', array_slice($roles, 1, -1)).' and '.array_last($roles).', in that order.', $readme);
     }
 
     public function testEveryPictureOnTheTeamPageHasALightAndADarkFileThatExists(): void

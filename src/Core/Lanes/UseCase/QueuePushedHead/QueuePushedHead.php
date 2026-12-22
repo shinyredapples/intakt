@@ -11,6 +11,7 @@ use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -31,23 +32,22 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
     ) {
     }
 
-    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place.
+    // A pushed head replaces the change's approved one, which stops being ready to land, so its place in the landing queue, or the landing slot it holds, goes to the next ready head. The same commit queued again keeps its place, and the landing turn's own clean merge of main is no new head to review. Landing decides both under its slot lock, so a merge recorded meanwhile is either kept or reviewed, never both.
     public function queue(string $project, ChangeId $change, CommitId $head): void
     {
         try {
-            $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now());
-            $this->landing->releaseOnPush($project, $change, $head);
-        } catch (Exception|LandingNotChanged $failure) {
+            $this->landing->receivePush(new PushedCommit($project, $change, $head), fn () => $this->heads->queue(new PushedHead($project, $change, $head), $this->clock->now()));
+        } catch (LandingNotChanged $failure) {
             $this->logger->error('Could not queue a pushed head in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
 
             throw $failure;
         }
     }
 
-    public function releaseClosed(string $project, array $open): void
+    public function releaseClosed(string $project, array $open): array
     {
         try {
-            $this->landing->releaseClosed($project, $open);
+            return $this->landing->releaseClosed($project, $open);
         } catch (LandingNotChanged $failure) {
             $this->logger->error('Could not release closed pull requests from landing.', ['project' => $project, 'exception' => $failure]);
 

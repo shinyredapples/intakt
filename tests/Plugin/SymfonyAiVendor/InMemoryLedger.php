@@ -14,14 +14,18 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
 
 final class InMemoryLedger implements Ledger
 {
     /** @var list<LedgerEvent> */
     private array $events = [];
+    /** @var array<int, DateTimeImmutable> */
+    private array $moments = [];
 
-    public function __construct(private readonly int $accepted = PHP_INT_MAX)
+    // With a clock, each line is recorded at its moment, so a test can force the order of lines; without one all lines share a moment.
+    public function __construct(private readonly int $accepted = PHP_INT_MAX, private readonly ?ClockInterface $clock = null)
     {
     }
 
@@ -33,6 +37,7 @@ final class InMemoryLedger implements Ledger
         }
 
         $this->events[] = $event;
+        $this->moments[array_key_last($this->events)] = $this->clock?->now() ?? new DateTimeImmutable('2026-11-28T12:00:00Z');
 
         return AppendResult::appended(Uuid::v7());
     }
@@ -55,7 +60,7 @@ final class InMemoryLedger implements Ledger
         $about = array_filter($this->events, static fn (LedgerEvent $event): bool => $kind === $event->kind && $subject === $event->subject);
 
         // Ids fixed by the position, because a caller keeps the id of a line and compares it with a later read of the same line.
-        return new RecordedEvents(array_map(static fn (LedgerEvent $event, int $position): RecordedEvent => new RecordedEvent(Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_OID), (string) $position), $event, new DateTimeImmutable('2026-11-28T12:00:00Z')), $about, array_keys($about)));
+        return new RecordedEvents(array_map(fn (LedgerEvent $event, int $position): RecordedEvent => new RecordedEvent(Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_OID), (string) $position), $event, $this->moments[$position]), $about, array_keys($about)));
     }
 
     #[Override]

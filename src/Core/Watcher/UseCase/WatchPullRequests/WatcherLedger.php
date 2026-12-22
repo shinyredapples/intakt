@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -73,6 +74,24 @@ final readonly class WatcherLedger
     public function headAwaited(string $project, OpenChange $head, DateTimeImmutable $readAgainAt): void
     {
         $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value], $this->subjectOf($project, $head->id->value));
+    }
+
+    // True when the head's newest state line is a pending line for this commit that waits for CI and whose read-again time has passed; a later line of any state kind, or one recorded at the same moment, settles the wait, so a tie never revives a head. At most one indexed read per state kind, because the listing's transaction holds the write lock and must not scan the ledger's history.
+    public function waitsForItsCi(string $project, OpenChange $head, DateTimeImmutable $now): bool
+    {
+        $subject = $this->subjectOf($project, $head->id->value);
+        $pending = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadPending, $subject);
+
+        if (!$pending instanceof RecordedEvent) {
+            return false;
+        }
+
+        $fields = PayloadFields::of($pending);
+
+        return $head->head->hash === $fields->text('head')
+            && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause')
+            && $this->isDue($fields->text('read_again_at'), $now)
+            && !array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadPending !== $kind && $this->recordedSince($pending, $kind, $subject));
     }
 
     public function roundQueued(StartedRound $round): void
@@ -294,6 +313,18 @@ final readonly class WatcherLedger
     private function anyStateLineSince(RecordedEvent $red, string $subject): bool
     {
         return array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadRed !== $kind && $this->recordedSince($red, $kind, $subject));
+    }
+
+    // A line without a readable time counts as due, because a wait that names no time must not be stuck for good.
+    private function isDue(?string $readAgainAt, DateTimeImmutable $now): bool
+    {
+        if (null === $readAgainAt) {
+            return true;
+        }
+
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $readAgainAt, new DateTimeZone('UTC'));
+
+        return false === $moment || $moment <= $now;
     }
 
     private function recordedSince(RecordedEvent $red, LedgerEventKind $kind, string $subject): bool
