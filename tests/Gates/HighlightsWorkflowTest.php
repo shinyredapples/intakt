@@ -29,7 +29,7 @@ final class HighlightsWorkflowTest extends TestCase
         $workflow = $this->workflow();
 
         self::assertSame(['push', 'schedule', 'workflow_dispatch'], array_keys($workflow['on']));
-        self::assertSame(['branches' => ['main'], 'paths' => ['docs/highlights.d/**', 'docs/pages/**', 'bin/highlights', 'config/gates/src/Highlight*.php', '.github/workflows/highlights.yml']], $workflow['on']['push']);
+        self::assertSame(['branches' => ['main'], 'paths' => ['docs/highlights.d/**', 'docs/journey.md', 'docs/journey/**', 'docs/pages/**', 'bin/highlights', 'bin/journey', 'config/gates/src/Highlight*.php', '.github/workflows/highlights.yml']], $workflow['on']['push']);
         self::assertSame([['cron' => '17 4 * * *']], $workflow['on']['schedule']);
     }
 
