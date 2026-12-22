@@ -62,7 +62,7 @@ final class EmptyDatabase
                 return;
             }
 
-            // Only PostgreSQL reaches this line: it still rebuilds for every test, and the time that costs is measured here.
+            // Measured, because PostgreSQL, the only engine that reaches this line, still rebuilds for every test.
             SchemaRebuildTime::ofThisRun()->measure($rebuild);
 
             return;

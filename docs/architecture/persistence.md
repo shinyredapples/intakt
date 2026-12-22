@@ -20,7 +20,9 @@ It rebuilds the schema when the current mapping's create statements (`SchemaTool
 
 It quotes the table and trigger names it deletes from and drops through the platform, and on PostgreSQL it always drops and creates the schema. The migration tests still start from `EmptyDatabase::in()`, the full drop. No wrapping transaction is used, so a test of a rollback sees a real one.
 
-On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema when the mapping, a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database. The reset touches nothing outside the test database, and a file that is missing or out of date only costs a rebuild.
+On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema when the mapping, a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database.
+
+The reset touches nothing on the server outside the test database, and a file that is missing or out of date only costs a rebuild.
 
 Otherwise it truncates only the tables that hold rows or whose identity counter moved. It truncates instead of deleting, because the marked rows a delete leaves would hold gap locks that the lock tests would meet.
 
