@@ -199,7 +199,6 @@ final class LandHandlerTest extends KernelTestCase
     {
         yield 'a conflict with main' => [static fn (BranchMerge $merge): MainConflicts => new MainConflicts(new Paths('a.txt')), 'main_conflicts'];
         yield 'a failed preparation' => [static fn (BranchMerge $merge): never => throw BranchNotPushed::because('the remote main is not at the commit the landing read'), 'merge_not_prepared'];
-        yield 'a merge that still needs publishing' => [static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, LandingRig::THIRD), 'merge_needs_publication'];
     }
 
     /**
@@ -461,6 +460,60 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame([1, 'landing_slot_released alpha 7 merged'], [count($this->rig->world->prepared), array_last($this->rig->lines())]);
     }
 
+    public function testABudgetBackOffStillMergesMainIntoAnApprovedHeadBehindMain(): void
+    {
+        $container = self::getContainer();
+        $container->get(Holds::class)->hold(SharedHold::BudgetBackOff, $container->get(ClockInterface::class)->now()->modify('+1 hour'));
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->preparing = $this->cleanMerge();
+
+        $this->rig->land($container->get(StartGuard::class))(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame([LandingRig::THIRD, 'landing_merge_prepared alpha 7'], [$this->rig->slots()->holderOf('alpha')?->merged, array_last($this->rig->lines())]);
+    }
+
+    // Publishing the merge, CI on it and the fast-forward come with part 4 of #5315, so the turn waits with no running job.
+    public function testACleanMergeOfMainKeepsTheTurnWithoutAStartedJob(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->preparing = $this->cleanMerge();
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+        $this->rig->check()();
+
+        $holder = $this->rig->slots()->holderOf('alpha');
+        self::assertSame(['7', 1, LandingRig::THIRD, null, ['8']], [$holder?->change, $holder?->turn, $holder?->merged, $holder?->jobStartedAt, $this->rig->waitingIn('alpha')]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
+    }
+
+    public function testALandingJobHandedOutAgainAfterItPreparedTheMergeNeitherMergesAgainNorStarts(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->preparing = $this->cleanMerge();
+        $job = new Land('alpha', '7', LandingRig::FIRST, 1);
+        $this->rig->land()($job);
+
+        $this->rig->land()($job);
+
+        self::assertSame([1, null], [count($this->rig->world->prepared), $this->rig->slots()->holderOf('alpha')?->jobStartedAt]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
+    }
+
+    public function testATurnWaitingForItsPreparedMergeGivesTheSlotBackAtTheWaitCeiling(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->world->preparing = $this->cleanMerge();
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+        $this->rig->clock->sleep(20 * 60);
+
+        $this->rig->check()();
+
+        self::assertSame(['8', null], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->merged]);
+        self::assertSame('landing_slot_released alpha 7 wait_ceiling', $this->rig->lines()[2]);
+    }
+
     #[DataProvider('mergeHolds')]
     public function testAHoldOnMergesKeepsTheHeadInTheSlotAndRetriesTheJob(StartDecision $hold): void
     {
@@ -491,5 +544,13 @@ final class LandHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
+    }
+
+    /**
+     * @return Closure(BranchMerge): PreparedMerge
+     */
+    private function cleanMerge(): Closure
+    {
+        return static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, LandingRig::THIRD);
     }
 }

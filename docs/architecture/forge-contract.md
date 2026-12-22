@@ -510,11 +510,17 @@ It does so on every listing, so a reopening the release before recorded only as 
 
 Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads` gives either decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So such a head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
+A head whose newest state line is a `head_pending` line for its commit, due and not caused by `head_not_fetched`, but whose `watcher_pending_head` row is gone, is stored again by `ChangedHeads` in the listing's transaction (`WatcherLedger::waitsForItsCi()`, `PendingHeads::restoreMissing()`), also on a 304. The row is due at once, so the locked CI read, the lane admission and the settlement decide it as for any pending head.
+
+One query (`PendingHeads::withoutRow()`) first leaves out every pull request that has a row, so such a head costs no ledger read for this check and keeps its wait and failures.
+
+A later state line, or one recorded at the same moment, keeps the old line from reviving the head. A head with a started round (`StartedRounds::hasStartedAt()`) is left alone too: a green read after a pending CI rerun removes its row without a line. The warning carries `cause` `pending_row_missing` and `listing` (`unchanged` or `changed`). Tests: `HeadWaitingForItsCiTest`, `WatchPullRequestsHandlerTest`, `WatchTickOverRecordedGitHubTest`.
+
 A round start on a head the review lane admitted by age is a further case that keeps the pending row. `StartedRounds::readingAgainAt()` keeps the row with its read-again time in the start's transaction, so a later red read withdraws the round's approvals through `StaleVerdicts::noteRefusedHead()`. After a red or cancelled read, by contrast, the row is kept and nothing starts.
 
-For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
+For every decision that goes back, `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit, so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-A failed boot on a head without a round uses `handBackFailedBoot()` instead, which also stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
+A failed boot uses `handBackFailedBoot()`, with or without a round on the head, which also parks the entry and stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 Right after `HeadsWithoutRound` recorded a cancelled head, and before the stale check and the settling, `SettleHead` has `CancelledHeadStatus` publish its failed `intakt/review` status until GitHub takes it (#4793), so a loop that waits for that status gets one ([Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 

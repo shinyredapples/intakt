@@ -2,6 +2,8 @@
 
 Guides that explain Intakt without assuming you know how it is built. Each one describes the decided design until that part is built, and is kept current as development goes on (new words go into the [glossary](glossary.md)); the [design](../design/README.md) is the authority when they differ.
 
+[Meet the team](https://shinyredapples.github.io/intakt/team.html) shows what each role does for you, and which ones "work today" (they are in the current release) or "join with" a later milestone (they arrive when it is built).
+
 | Guide | For when you want to know |
 |---|---|
 | [How Intakt works](how-intakt-works.md) | the big picture: who does what, what needs you |

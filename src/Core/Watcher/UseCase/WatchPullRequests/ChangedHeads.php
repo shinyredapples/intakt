@@ -18,6 +18,9 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -32,6 +35,9 @@ final readonly class ChangedHeads
         private ReviewLaneQueue $reviewLane,
         private ClosedChangeCleanup $closedHeads,
         private ReviewSlots $slots,
+        private StartedRounds $rounds,
+        private ClockInterface $clock,
+        private LoggerInterface $logger = new NullLogger(),
         private EventDispatcherInterface $events = new EventDispatcher(),
     ) {
     }
@@ -71,11 +77,13 @@ final readonly class ChangedHeads
         $recorded = $this->find->recordListing($project, $listing);
         $open = $this->find->openOf($project);
         // Release before commit so a worker cannot hand off a known closure.
-        $this->reviewLane->releaseClosed($project, $open);
+        $preparedMerges = $this->reviewLane->releaseClosed($project, $open);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
-        $this->pending->enqueue($project, $recorded->changed);
+        // A landing turn's clean merge of main keeps the approved head's verdicts, so it is no new head to wait on, review or judge the old round stale against.
+        $this->pending->enqueue($project, $this->without($recorded->changed, $preparedMerges));
         $forgotten = $this->pending->forgetClosed($project);
+        $this->restoreStuck($project, $open, $listing);
         $this->recordForgotten($project, $this->closedOnce($forgotten, $recorded->closed));
         // Over every open pull request, not only the ones without a seen row before this listing, because the release before records a reopened pull request's seen row without the line (after a rollback), and an unchanged listing records no rows at all; the board reads the line to undo a close, and a reopening at the same head starts no round that would.
         $this->ledger->reopenedAmong($project, $open);
@@ -85,6 +93,32 @@ final readonly class ChangedHeads
         $this->slots->endClosed($project, $this->idsOf($open));
 
         return $this->headsMoved($before, $recorded->changed);
+    }
+
+    /**
+     * @param list<OpenChange> $changed
+     * @param list<OpenChange> $left
+     *
+     * @return list<OpenChange>
+     */
+    private function without(array $changed, array $left): array
+    {
+        return array_values(array_filter($changed, static fn (OpenChange $head): bool => !array_any($left, static fn (OpenChange $merge): bool => $merge->id->value === $head->id->value && $merge->head->hash === $head->head->hash)));
+    }
+
+    // Every open pull request, also on an unchanged listing that names none, because a head whose ledger says it waits for CI but whose pending row is gone would otherwise never be read again; the row is stored due, so the locked CI read, the lane admission and the settlement decide it as for any pending head. Never a head with a started round, because a green read after a pending CI rerun removes its row without a line, so it would be read on every tick. No forge call here: the transaction holds the write lock.
+    /**
+     * @param list<OpenChange> $open
+     */
+    private function restoreStuck(string $project, array $open, OpenChangeListing $listing): void
+    {
+        $now = $this->clock->now();
+
+        foreach ($this->pending->withoutRow($project, $open) as $head) {
+            if ($this->ledger->waitsForItsCi($project, $head, $now) && !$this->rounds->hasStartedAt($project, $head) && $this->pending->restoreMissing($project, $head)) {
+                $this->logger->warning('A head waited for its CI without a pending row, so it is read again.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'cause' => 'pending_row_missing', 'listing' => $listing->isUnchanged() ? 'unchanged' : 'changed']);
+            }
+        }
     }
 
     // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.

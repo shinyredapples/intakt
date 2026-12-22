@@ -76,11 +76,11 @@ You add, order and remove accounts in the dashboard's [admin area](a-tour-of-the
 
 ## The former shadow mode
 
-Intakt used to have a **shadow mode**, for trying it alongside your process without writing anything to the forge. It is gone: a project is either live (the default) or a reviewer for the loop (below). Change a project's `mode: shadow` and remove any `shadow_ceilings` list under `budget`: Intakt no longer knows them and won't start while they are there ([details](../reference/user-manual.md#project-mode)).
+Intakt's **shadow mode**, for trying it without writing anything to the forge, is gone: a project is either live (the default) or a reviewer for the loop (below). Change a project's `mode: shadow` and remove any `shadow_ceilings` list under `budget`: Intakt won't start while they are there ([details](../reference/user-manual.md#project-mode)).
 
-## Reviewer for the loop: Intakt reviews in place of the loop's reviewers
+## Reviewer for the loop: Intakt replaces the loop's reviewers
 
-If a build loop already builds and merges a project, you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's reviewers, and its verdicts count.
+If a build loop already builds and merges a project, you can set it to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own, and its verdicts count. For example, since 2026-12-09 Intakt is the whole review panel of the build loop that develops it.
 
 Each reviewed head gets a check mark named `intakt/review` (passed for approve, failed for changes, an error when it could not review) and one pull request comment with the findings to fix and a verdict block the loop reads.
 
@@ -90,9 +90,9 @@ The check mark and comment always agree: an approval still listing a serious fin
 
 Intakt records whether its findings leave you an owner P1 or P2, even under an approval (not an owner P3), and shows waiting on you while open; a posted withdrawal clears it, unless older releases posted it. A command fills older reviews.
 
-It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt needs your approval or answer ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes it, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
+It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt needs your approval or answer ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes it, Intakt puts it back and posts one restoration comment (a failed comment is not retried, and a later pass may finish the repair without one).
 
-It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that as before. To go back, switch the loop to its own reviewers again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that. To go back, switch the loop to its own reviewers again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 The pull requests Intakt opened itself are handed over to it: the loop leaves them, and Intakt's review of them counts in any mode. Intakt posts the same check mark and comment on them. When Intakt approves one that changes a protected file (a check, CI settings, agent instructions), it does not approve it on its own: the check mark stays waiting, and a second comment says the change waits for you and lists every protected file (a very long list goes on in further comments). Merging these pull requests through Intakt is planned ([details](../reference/user-manual.md#pull-requests-handed-to-intakt)).
 

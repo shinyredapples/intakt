@@ -8,7 +8,6 @@ use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
-use Intakt\Core\Watcher\Domain\StartedRound;
 
 final readonly class HeadsWithoutRound
 {
@@ -30,16 +29,20 @@ final readonly class HeadsWithoutRound
         $this->ledger->headDecided($project, $decision);
     }
 
-    // Forgotten only when nothing read again can change the answer, because a red head stays queued for the CI rerun that may turn it green.
-    public function settled(string $project, HeadDecision $decision, ?StartedRound $round): void
+    // A failed boot goes to the Maintainer with its reason in the same write that parks it, also when a round was already started on the head, because the withdrawal only drops the round's approval and nobody would own the head otherwise. Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick hands it back again.
+    public function handBackFailedBoot(string $project, HeadDecision $decision): void
     {
-        // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red head stays due in the lane, whose own look sends it back; a failed boot has green CI, which a lane look would mark finished again. A failed boot nobody reviewed goes to the Maintainer with its reason in the same write, because no round's withdrawal tells anyone about it.
+        if ($decision->failedBoot instanceof FailedBoot) {
+            $this->reviewLane->handBackFailedBoot($project, $decision->change, $decision->failedBoot->reason);
+        }
+    }
+
+    // Forgotten only when nothing read again can change the answer, because a red head stays queued for the CI rerun that may turn it green.
+    public function settled(string $project, HeadDecision $decision): void
+    {
+        // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red head stays due in the lane, whose own look sends it back; a failed boot was already parked by its hand-back, because a lane look would mark its green CI finished again.
         if (in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
             $this->reviewLane->clearFinishedMarkOfRedHead($project, $decision->change->id, $decision->change->head);
-        } elseif ($decision->failedBoot instanceof FailedBoot && !$round instanceof StartedRound) {
-            $this->reviewLane->handBackFailedBoot($project, $decision->change, $decision->failedBoot->reason);
-        } elseif ($decision->goesBack()) {
-            $this->reviewLane->clearFinishedMark($project, $decision->change->id, $decision->change->head);
         }
 
         if ($decision->goesBack() && !$decision->isReadAgain()) {
