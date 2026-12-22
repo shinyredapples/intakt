@@ -306,7 +306,6 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ pull_request_check_measured /', $this->recordedEvents()));
     }
 
-    // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     // Evidence E2 of #5430 over recorded GitHub answers, the SQLite ledger and a local forge double, because a build has no forge access: the first slow head of #8 files nothing, the second files one issue naming both, and the next tick writes nothing more.
     public function testTwoSlowHeadsOfOnePullRequestFileOneIssue(): void
     {
@@ -317,7 +316,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->measuresPullRequests = true;
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
-        self::assertSame([], $tracker->issues);
+        self::assertSame([], $tracker->filed());
         $this->listing = 'pulls_open_pushed_head.json';
 
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
@@ -335,6 +334,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ slow_pull_request_check_reported /', $this->recordedEvents()));
     }
 
+    // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
     {
         $pull = new RecordedPullRequestLabels('/repos/acme/widgets/issues/8', RecordedTrust::OWN_IDENTITY);
