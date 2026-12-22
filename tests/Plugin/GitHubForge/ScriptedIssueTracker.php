@@ -206,11 +206,11 @@ final class ScriptedIssueTracker
         return new MockResponse(json_encode($this->issues[$index], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
+    // Without the issues last updated before `since`, because GitHub leaves them out, and a search bound that is too late must miss a part here too.
     private function listing(string $url): ResponseInterface
     {
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
-
         $asked = $this->askedFor($query);
         $headers = $page * $this->served < count($asked) ? ['link: <https://api.github.com/repos/acme/widget/issues?page='.($page + 1).'>; rel="next"'] : [];
         $body = $this->listed ?? json_encode(array_slice($asked, ($page - 1) * $this->served, $this->served), JSON_THROW_ON_ERROR);
