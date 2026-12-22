@@ -29,11 +29,13 @@ final readonly class HeadsWithoutRound
         $this->ledger->headDecided($project, $decision);
     }
 
-    // A failed boot goes to the Maintainer with its reason in the same write that parks it, also when a round was already started on the head, because the withdrawal only drops the round's approval and nobody would own the head otherwise. Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick hands it back again.
+    // A failed boot goes to the Maintainer with its reason in the same write that parks it, also when a round was already started on the head, because the withdrawal only drops the round's approval and nobody would own the head otherwise. Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick hands it back again. Only while the head is still the pending one, because a listing may have closed the pull request or moved it to a newer head during the boot, and the lane creates a missing entry (issue #5419).
     public function handBackFailedBoot(string $project, HeadDecision $decision): void
     {
-        if ($decision->failedBoot instanceof FailedBoot) {
-            $this->reviewLane->handBackFailedBoot($project, $decision->change, $decision->failedBoot->reason);
+        $failed = $decision->failedBoot;
+
+        if ($failed instanceof FailedBoot) {
+            $this->pending->whileStillPending($project, $decision->change, fn () => $this->reviewLane->handBackFailedBoot($project, $decision->change, $failed->reason));
         }
     }
 

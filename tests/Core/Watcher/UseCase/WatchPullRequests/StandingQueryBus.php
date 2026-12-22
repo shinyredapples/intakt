@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\BootHarness;
@@ -43,6 +44,8 @@ final class StandingQueryBus implements MessageBusInterface
     public BootOutcome $headBoot;
     public bool $headFetchable = true;
     public bool $gateDown = false;
+    // What another worker does while the head boots, because the boot is long enough for a listing to close or move the pull request.
+    public ?Closure $whileBooting = null;
     // The terms Review reads for the head now; the recorded ones unless a test changes the task, as an edit of the pull request text does.
     public ?ReviewTerms $termsNow = null;
 
@@ -96,6 +99,7 @@ final class StandingQueryBus implements MessageBusInterface
         }
 
         $this->bootedHeads[] = $query;
+        ($this->whileBooting ?? static function (): void {})();
 
         return $this->headBoot;
     }
