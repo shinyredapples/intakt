@@ -74,17 +74,6 @@ final class SeenChange
         $this->queuedHead = $head;
     }
 
-    // Never called by the watcher, whose only writes of the moment are HeadCiObservations' guarded statements; kept because without a string write static analysis narrows the mapped column to null.
-    public function markGreen(string $moment): void
-    {
-        $this->greenSince = $moment;
-    }
-
-    public function greenSince(): ?string
-    {
-        return $this->greenSince;
-    }
-
     public function asOpenChange(): OpenChange
     {
         $moment = DateTimeImmutable::createFromFormat(self::MOMENT, $this->updatedAt, new DateTimeZone('UTC'));

@@ -100,8 +100,11 @@ final readonly class SeenListings
         }
 
         $this->recordValidator($project, $validator);
-        $this->entities->flush();
-        $this->forgetGreenMoments($project, $moved);
+        // One transaction, because another worker that saw the new head before its moment was cleared could store a first green read that the clearing then erases, and a failure in between would leave the old head's moment on the new one.
+        $this->entities->getConnection()->transactional(function () use ($project, $moved): void {
+            $this->entities->flush();
+            $this->forgetGreenMoments($project, $moved);
+        });
 
         return $closed;
     }

@@ -173,7 +173,10 @@ final class ShowStatusCommandTest extends KernelTestCase
         /** @var array{projects: list<array{name: string, overdue_green_heads: list<array<string, string>>}>} $status */
         $status = json_decode($printed, true, flags: JSON_THROW_ON_ERROR);
 
-        return array_column($status['projects'], 'overdue_green_heads', 'name')['alpha'] ?? [];
+        $overdue = array_column($status['projects'], 'overdue_green_heads', 'name');
+        self::assertArrayHasKey('alpha', $overdue);
+
+        return $overdue['alpha'];
     }
 
     /**

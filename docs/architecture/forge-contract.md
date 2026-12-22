@@ -465,7 +465,7 @@ Like the branch listing it takes no `BudgetReserve` slot, so it never competes w
 
 The `watcher_seen_change` row also keeps `green_since`, the moment the watcher first read the listed head's CI green (migration `Version20261221120000`, empty until such a read). `HeadDecisions` stores each decision through `HeadCiObservations`, with one `UPDATE` that names the head: a green read sets an empty moment, a pending, red or cancelled read clears it.
 
-After the listing's flush, `SeenListings::record()` clears the moment of each pull request whose head moved with one more `UPDATE`, in the tick's listing transaction. `intakt:status` reads it for its overdue heads ([Status read model](status.md)).
+After the listing's flush, `SeenListings::record()` clears the moment of each pull request whose head moved with one more `UPDATE`. `record()` runs both in one transaction of its own (a savepoint inside the tick's), so no other worker sees the new head with the old moment, and a failure in between keeps the old head. `intakt:status` reads it for its overdue heads ([Status read model](status.md)).
 
 `Plugin/Forge/Contract/ChangeHeads::isHeadOf(project, ChangeId, CommitId)` (#4792) tells whether a change is still open on that head.
 

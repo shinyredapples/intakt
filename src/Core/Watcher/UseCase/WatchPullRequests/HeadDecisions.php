@@ -27,7 +27,7 @@ final readonly class HeadDecisions
      */
     public function of(string $project, array $heads): array
     {
-        $decisions = array_map(fn (OpenChange $head): ?HeadDecision => $this->backOff->tryAlone($project, $head, fn (): HeadDecision => $this->observed($project, ($this->admit)($project, $head))), $heads);
+        $decisions = array_map(fn (OpenChange $head): ?HeadDecision => $this->backOff->tryAlone($project, $head, fn (): HeadDecision => $this->decide($project, $head)), $heads);
 
         return $this->admission->order(array_values(array_filter($decisions)));
     }
@@ -38,9 +38,10 @@ final readonly class HeadDecisions
         return $decision->startingByAge($this->admit->readAgainAt());
     }
 
-    // Inside the head's own failure boundary, so a refused write backs this head off and not the others.
-    private function observed(string $project, HeadDecision $decision): HeadDecision
+    // One step inside the head's own failure boundary, so a refused write of the observation backs this head off and not the others.
+    private function decide(string $project, OpenChange $head): HeadDecision
     {
+        $decision = ($this->admit)($project, $head);
         $this->observations->observe($project, $decision);
 
         return $decision;
