@@ -54,13 +54,12 @@ final readonly class DecideRework
         }
 
         $failedChecks = $this->sentBack->failedChecksOf($request->project, $change);
-        $askedToChange = $this->sentBack->isAskedToChange($request->project, $change);
 
         return $this->underDecisionLock(
             $request,
             $change,
             fn (): ReworkDecision => $this->mergeAfterBlocker($request, $change)
-                ?? ($askedToChange || $this->sentBack->failsUnexcused($request->project, $change, $failedChecks) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
+                ?? ($this->sentBack->failsUnexcused($request->project, $change, $failedChecks) || $this->sentBack->isAskedToChange($request->project, $change) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
         );
     }
 

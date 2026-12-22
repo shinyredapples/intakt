@@ -30,6 +30,10 @@ final class SentBackHeadTest extends TestCase
 {
     private const string ADDRESS = 'https://github.com/acme/app/pull/7';
 
+    private InMemoryLedger $ledger;
+
+    private CiGateEvidence $evidence;
+
     public function testAHeadWithAChangeRequestIsSentBack(): void
     {
         self::assertTrue($this->sentBack(CiRunState::Succeeded, true)->isSentBack('app', $this->change()));
@@ -48,17 +52,22 @@ final class SentBackHeadTest extends TestCase
     public function testAHandedOnHeadWhoseFailedGatesCannotBeReadFailsTheReadInsteadOfCountingAsExcused(): void
     {
         $change = $this->change();
-        $ledger = new InMemoryLedger();
-        self::assertTrue(new BlockerMergeRequests($ledger)->record(new BlockerMerge('app', $change->id, $change->head, $change->id, $change->head, 'audit'), BlockerMergeRoute::Notice));
-        $evidence = self::createStub(CiGateEvidence::class);
-        $evidence->method('soleFailedGateOf')->willThrowException(ChangeNotFound::named($change->id));
+        self::assertTrue(new BlockerMergeRequests($this->ledger)->record(new BlockerMerge('app', $change->id, $change->head, $change->id, $change->head, 'audit'), BlockerMergeRoute::Notice));
+        $this->evidence = self::createStub(CiGateEvidence::class);
+        $this->evidence->method('soleFailedGateOf')->willThrowException(ChangeNotFound::named($change->id));
 
         $this->expectException(ForgeReadFailed::class);
 
-        $this->sentBack(CiRunState::Failed, false, $ledger, $evidence)->isSentBack('app', $change);
+        $this->sentBack(CiRunState::Failed, false)->isSentBack('app', $change);
     }
 
-    private function sentBack(CiRunState $state, bool $asked, InMemoryLedger $ledger = new InMemoryLedger(), ?CiGateEvidence $evidence = null): SentBackHead
+    protected function setUp(): void
+    {
+        $this->ledger = new InMemoryLedger();
+        $this->evidence = self::createStub(CiGateEvidence::class);
+    }
+
+    private function sentBack(CiRunState $state, bool $asked): SentBackHead
     {
         $head = new CommitId(str_repeat('a', 40));
         $checks = self::createStub(HeadChecks::class);
@@ -66,7 +75,7 @@ final class SentBackHeadTest extends TestCase
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('areAskedOn')->willReturn($asked);
 
-        return new SentBackHead($checks, $requests, new BlockerMergeRequests($ledger), $evidence ?? self::createStub(CiGateEvidence::class));
+        return new SentBackHead($checks, $requests, new BlockerMergeRequests($this->ledger), $this->evidence);
     }
 
     private function change(): OpenChange

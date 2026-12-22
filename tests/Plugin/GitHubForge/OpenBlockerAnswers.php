@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use NoDiscard;
 
 // The real marks with the open blocker read as a yes or no, because most tests of that read judge only whether a mark counts.
 final readonly class OpenBlockerAnswers implements BlockerMarks
@@ -16,6 +17,7 @@ final readonly class OpenBlockerAnswers implements BlockerMarks
     ) {
     }
 
+    #[NoDiscard]
     public function hasOpenBlockerBesides(string $project, ChangeId $change): bool
     {
         return $this->openBlockerBesides($project, $change) instanceof ChangeId;

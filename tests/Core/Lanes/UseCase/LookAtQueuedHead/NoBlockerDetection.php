@@ -6,7 +6,9 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
-use Doctrine\ORM\Decorator\EntityManagerDecorator;
+use Doctrine\DBAL\Driver\PDO\SQLite\Driver;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\ORMSetup;
 use Intakt\Core\Build\Contract\InterruptedMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
@@ -42,28 +44,18 @@ final class NoBlockerDetection
         return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger());
     }
 
-    // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence is read; the queue answers no row and has no connection to write to, because nothing here may write a hold.
+    // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence is read; the queue answers no row and has no table to write to, because nothing here may write a hold.
     public static function holding(): HoldForOpenBlocker
     {
-        $heads = new ReviewLaneHeads(new class extends EntityManagerDecorator {
-            public function __construct()
+        $empty = new class(['memory' => true], new Driver()) extends Connection {
+            public function fetchAllAssociative(string $query, array $params = [], array $types = []): array
             {
+                return [];
             }
-
-            public function getConnection(): Connection
-            {
-                return new class extends Connection {
-                    public function __construct()
-                    {
-                    }
-
-                    public function fetchAllAssociative(string $query, array $params = [], array $types = []): array
-                    {
-                        return [];
-                    }
-                };
-            }
-        });
+        };
+        $config = ORMSetup::createAttributeMetadataConfig([]);
+        $config->enableNativeLazyObjects(true);
+        $heads = new ReviewLaneHeads(new EntityManager($empty, $config));
 
         return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, self::afterMerge($heads, self::noMarks()));
     }
