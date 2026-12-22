@@ -900,12 +900,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
-        $this->sizing = new class implements PushedHeadSizing {
-            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
-            {
-                return PushedHeadScreening::PastSplitTier;
-            }
-        };
+        $this->sizing = $this->pastTheSplitTier();
 
         $tester = $this->rework();
 
@@ -919,6 +914,17 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
         self::assertSame(['split_tier'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
         self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAHeadPastTheSplitTierWhoseBlockerMergedStartsNoMergeOfMainAndKeepsItsHandOver(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->sizing = $this->pastTheSplitTier();
+
+        self::assertStringStartsWith('rework refused (past_split_tier)', $this->rework()->getDisplay());
+        self::assertSame([['split_tier'], [], []], [$this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'), $this->fieldsOf(LedgerEventKind::ReworkAccepted, 'run'), $this->pushedBranches]);
+        self::assertTrue(new BlockerMergeRequests($this->runsLedger)->isOutstanding('acme', $this->change(self::PULL, self::HEAD)));
     }
 
     public function testAHeadWhoseSizeCannotBeMeasuredIsNotDecidedAndRecordsNothing(): void
@@ -1690,6 +1696,16 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $handOver = new HandOverTask($this->ledger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, $steps, self::createStub(Notices::class));
 
         new InterruptedMergeOfMain(new BlockerMergeRequests($this->runsLedger), $this->locks, $this->ledger, $heads, new TaskOfChange($this->ledger, $this->issues()), $steps, new UnfinishedHandOvers($this->ledger, $current), $handOver, new NullLogger())->handOver('acme', new ChangeId(self::PULL), new CommitId(self::HEAD));
+    }
+
+    private function pastTheSplitTier(): PushedHeadSizing
+    {
+        return new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                return PushedHeadScreening::PastSplitTier;
+            }
+        };
     }
 
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.

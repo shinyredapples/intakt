@@ -41,7 +41,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
    - Of the kept runs, the newest of each workflow and event counts (`CiRun::isNewerRunOf()`), and one `failed` run is red CI. Each kept run that names the pull request is compared under the listed address, so a passed rerun replaces a failed run the forge listed under another spelling of it.
 4. **Below the limit:** see Counting.
 
-Under the decision lock, before the checks of step 3 and the Counting limits, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit.
+Under the decision lock, before step 3, the Counting limits or a [merge of main after a blocker](#after-a-blocker) decides anything, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit.
 
 A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided`, never accepted unmeasured.
 
@@ -160,6 +160,7 @@ Tests, the first two in the `persistence` group:
 - The same file: a hand-over stopped after its record (the label failed) is completed first by the next request once CI is green (`nothing_to_rework`) or the pull request is no longer open (`not_open`), a second failure ends the request before its options are checked or anything is decided, a hand-over completed first is reported once though the limit refuses again, a completed one is not completed again, and one of another pull request or project is left alone.
 - `ReworkPullRequestCommandTest.php` too: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a head the round budget handed over refused with `review_budget_reached` and handed over once, also with green CI and no request for changes, and an unreadable budget leaving it undecided.
+- The same file: a head past the split tier refused with `past_split_tier` and handed over without a run, also when a merge of main after a blocker was due, and an unmeasured head left undecided.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.
 - The same file: a failed check named once (also a failed push and pull request run of one workflow) and a passed rerun not, the decision's failed check kept though a rerun passes before the input is assembled, and a preview that shows markup as text and escapes control bytes.
