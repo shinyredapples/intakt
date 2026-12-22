@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Maintainer\UseCase\CheckBlockerStalls;
+
+use DateTimeImmutable;
+use Intakt\Core\Build\Contract\RunningTaskBuilds;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Maintainer\Contract\StalledBlocker;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\HoldingFindings;
+use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Plugin\Forge\Contract\CommitId;
+
+// Only a finding is named so far, because a missing approval and a red check are the next part of #4885.
+final readonly class BlockerStallReading
+{
+    // Counted from the green moment, because an advisory fix is to merge within the hour: docs/design/05-architecture/08-merge.md#blockers
+    public const string LIMIT = '30 minutes';
+
+    // Short enough for a card's heading and a phone notice, because a finding without a title is named by its whole text.
+    private const int FINDING_WIDTH = 120;
+
+    public function __construct(
+        private ListedHeads $listed,
+        private HoldingFindings $findings,
+        private RunningTaskBuilds $builds,
+        private WatchedHeads $watched,
+    ) {
+    }
+
+    // Null while the blocker is no owner action: merged, closed or replaced by a new head, green for less than the limit, being worked on, or held by no finding.
+    public function of(MarkedBlocker $blocker, DateTimeImmutable $now): ?StalledBlocker
+    {
+        if ($blocker->greenAt > $now->modify('-'.self::LIMIT) || !$this->isStillOpenAtItsHead($blocker) || $this->isWorkedOn($blocker, $now)) {
+            return null;
+        }
+
+        $finding = $this->findings->mostSevereAt($blocker->project, $blocker->change, new CommitId($blocker->head));
+
+        return $finding instanceof Finding ? new StalledBlocker($blocker->project, $blocker->change, $blocker->head, $this->named($finding), $blocker->greenAt, $now) : null;
+    }
+
+    private function isStillOpenAtItsHead(MarkedBlocker $blocker): bool
+    {
+        return $this->listed->headOf($blocker->project, $blocker->change) === $blocker->head;
+    }
+
+    // A running review is not asked here, because HoldingFindings names no finding while one runs.
+    private function isWorkedOn(MarkedBlocker $blocker, DateTimeImmutable $now): bool
+    {
+        return $this->builds->isRunning($blocker->project, $blocker->issue)
+            || $this->watched->isCiRunningOn(new ListedHead($blocker->project, $blocker->change, $blocker->head), $now);
+    }
+
+    // On one line without control characters, because a model wrote the words and they go into a notice too.
+    private function named(Finding $finding): string
+    {
+        $line = preg_replace('/[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/u', ' ', mb_scrub($finding->title ?? $finding->text, 'UTF-8')) ?? '';
+
+        return $finding->severity->value.': '.mb_strimwidth(trim($line), 0, self::FINDING_WIDTH, '…', 'UTF-8');
+    }
+}

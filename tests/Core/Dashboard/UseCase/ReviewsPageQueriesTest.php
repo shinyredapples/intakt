@@ -26,12 +26,12 @@ final class ReviewsPageQueriesTest extends WebTestCase
 
     private RoundFixture $fixture;
 
-    // Ten, as for one round, because the endings of the unjudged rounds come from one lookup per page read, the shell takes the controller's project names instead of reading them again, it reads the outage notices, the drains in effect and the handed-over tasks once each for the You count, the filter's built projects come from the kept build state (its applied position, the newest build step and its rows) instead of a read of the whole ledger (#5085), and the filter's reviewed projects come from one read of the review starts, which decides no round and so needs no endings lookup (#5267), whatever the rounds.
-    public function testTheReviewsPageWithThreeRoundsRunsTenQueries(): void
+    // Eleven, as for one round, because the endings of the unjudged rounds come from one lookup per page read, the shell takes the controller's project names instead of reading them again, it reads the outage notices, the drains in effect, the handed-over tasks and the stalled blockers once each for the You count, the filter's built projects come from the kept build state (its applied position, the newest build step and its rows) instead of a read of the whole ledger (#5085), and the filter's reviewed projects come from one read of the review starts, which decides no round and so needs no endings lookup (#5267), whatever the rounds.
+    public function testTheReviewsPageWithThreeRoundsRunsElevenQueries(): void
     {
         $this->givenRounds(3);
 
-        self::assertSame(10, $this->queriesOfTheReviewsPage());
+        self::assertSame(11,$this->queriesOfTheReviewsPage());
     }
 
     protected function setUp(): void

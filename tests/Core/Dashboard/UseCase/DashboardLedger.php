@@ -490,6 +490,17 @@ final class DashboardLedger implements Ledger
         $this->recordHandOver(['project' => $project, 'task' => (string) $task, 'cause' => 'review_cycles'], 'task-hand-over-1', $at);
     }
 
+    // Pull request #4871 of the advisory case, as the Maintainer's timed check records it.
+    public function stallBlocker(string $since): void
+    {
+        $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'finding' => 'P2: The guard <b>lets</b> all in', 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => $since]);
+    }
+
+    public function endBlockerStall(): void
+    {
+        $this->add(LedgerEventKind::BlockerStallEnded, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871']);
+    }
+
     public function keepHeadPending(string $project, string $change, string $head): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00']);
