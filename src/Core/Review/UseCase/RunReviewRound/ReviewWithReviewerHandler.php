@@ -170,7 +170,7 @@ final readonly class ReviewWithReviewerHandler
         try {
             return $this->requestFor($reviewer, $lane);
         } catch (RetryableException $lock) {
-            throw BriefLocked::afterHandingBack(fn () => $this->leases->handBack($reviewer), $lock);
+            throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $lock);
             // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
         } catch (Throwable $unbuilt) {
             $this->leases->recordFailure($reviewer, $unbuilt::class);

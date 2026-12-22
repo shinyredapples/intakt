@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -25,6 +26,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -108,6 +110,60 @@ final class BriefLockRetryTest extends KernelTestCase
         $this->judged($round);
         self::assertSame(HeadStatus::Error, $this->publication($round));
         self::assertSame([], $this->fixture->log->cleanLogs());
+    }
+
+    /**
+     * @param Closure(ReviewerLeases, RoundReviewer): void $afterTheStart
+     */
+    #[DataProvider('newAttempts')]
+    public function testAnExhaustedBriefLeavesANewAttemptAnotherWorkerStartedBeforeTheBlockAlone(Closure $afterTheStart, ReviewerState $expected): void
+    {
+        $round = $this->fixture->start(1)->id()->toRfc4122();
+        $reviewerId = $this->fixture->bus->messages[0]->reviewerId;
+        $lockedOut = null;
+
+        // Between the last hand-back and the block, because that is when another delivery finds the reviewer queued and can take it.
+        $this->consumeThreeTimes(new LockedFirstBriefs($this->fixture->entities, 3), beforeTheBlock: function () use ($reviewerId, $afterTheStart, &$lockedOut): void {
+            $lockedOut = $this->fixture->reviewer($reviewerId);
+            $leases = $this->fixture->leases($this->fixture->entities);
+            $afterTheStart($leases, $leases->take($reviewerId));
+        });
+
+        self::assertInstanceOf(RoundReviewer::class, $lockedOut);
+        self::assertSame(ReviewerState::Queued, $lockedOut->state());
+        $reviewer = $this->fixture->reviewer($reviewerId);
+        self::assertSame($expected, $reviewer->state());
+        self::assertFalse($reviewer->isSameAttemptAs($lockedOut));
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::ReviewerBlocked));
+        self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
+        self::assertCount(1, $this->failed->getSent());
+        self::assertSame([], $this->fixture->log->cleanLogs());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ReviewerLeases, RoundReviewer): void, ReviewerState}>
+     */
+    public static function newAttempts(): iterable
+    {
+        yield 'still running' => [static function (): void {}, ReviewerState::Running];
+        yield 'handed back to its own message' => [static fn (ReviewerLeases $leases, RoundReviewer $attempt) => $leases->handBack($attempt), ReviewerState::Queued];
+    }
+
+    public function testAnExhaustedBriefWhoseHandBackMeetsTheLockTooStillEndsItsRunningAttempt(): void
+    {
+        $round = $this->fixture->start(1)->id()->toRfc4122();
+        $this->consume(new LockedFirstBriefs($this->fixture->entities, 1));
+        $this->fixture->clock->sleep(1.5);
+        $this->consume(new LockedFirstBriefs($this->fixture->entities, 1));
+        $this->fixture->clock->sleep(2.5);
+        $entities = new LockedFirstBriefs($this->fixture->entities, 1, RoundReviewer::class);
+
+        $this->consume($entities);
+
+        self::assertTrue($entities->hasRefusedTheNextStep());
+        self::assertSame([ReviewerState::Blocked], $this->states());
+        self::assertSame([BriefStayedLocked::REASON], array_column($this->payloadsOf(LedgerEventKind::ReviewerBlocked), 'reason'));
+        self::assertSame(RoundState::Complete, $this->fixture->round($round)->state());
     }
 
     public function testABriefLockedAsOftenAsTheRetriesAllowStillReachesTheModel(): void
@@ -200,17 +256,17 @@ final class BriefLockRetryTest extends KernelTestCase
     }
 
     // Sleeps longer than the transport's first and second delay, because the strategy adds up to a tenth of jitter to each.
-    private function consumeThreeTimes(EntityManagerInterface $entities): void
+    private function consumeThreeTimes(EntityManagerInterface $entities, ?Closure $beforeTheBlock = null): void
     {
         $this->consume($entities);
         $this->fixture->clock->sleep(1.5);
         $this->consume($entities);
         $this->fixture->clock->sleep(2.5);
-        $this->consume($entities);
+        $this->consume($entities, $beforeTheBlock);
     }
 
     // Each run is a new worker process with its own handler; the reviewer messages are queued once, so a later run consumes what the retry listener sent back.
-    private function consume(EntityManagerInterface $entities): void
+    private function consume(EntityManagerInterface $entities, ?Closure $beforeTheBlock = null): void
     {
         if ([] === $this->queue->getSent()) {
             foreach ($this->fixture->bus->messages as $message) {
@@ -221,6 +277,12 @@ final class BriefLockRetryTest extends KernelTestCase
         $strategy = $this->strategy();
         $events = new EventDispatcher();
         $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->queue]), new ServiceLocator(['async' => static fn (): RetryStrategyInterface => $strategy])));
+
+        if ($beforeTheBlock instanceof Closure) {
+            // Between the retry listener and the block, because only there is the message given up on while the reviewer is not yet blocked.
+            $events->addListener(WorkerMessageFailedEvent::class, static fn () => $beforeTheBlock(), 50);
+        }
+
         $events->addListener(WorkerMessageFailedEvent::class, $this->fixture->failedMessages());
         $events->addSubscriber(new SendFailedMessageToFailureTransportListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->failed])));
 

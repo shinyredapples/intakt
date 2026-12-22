@@ -11,6 +11,7 @@ use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // After the retry listener, because willRetry() is only decided there; before the message is parked, so the reviewer is blocked in the same step that parks it.
@@ -40,7 +41,7 @@ final readonly class BlockReviewerOfFailedMessage
         }
 
         try {
-            $roundId = $this->leases->recordBlocked($message->reviewerId, $this->reasonOf($event->getThrowable()), $event->getEnvelope()->last(PendingVerdict::class));
+            $roundId = $this->blocked($message->reviewerId, $event);
             // Boundary: logs every failure instead of throwing because the worker does not catch what a failure listener throws, so it would stop before parking the message.
         } catch (Throwable $failure) {
             $this->logger->error('The reviewer of a failed message was not blocked; its message stays in the failure transport.', ['reviewer' => $message->reviewerId, 'exception' => $failure]);
@@ -52,14 +53,18 @@ final readonly class BlockReviewerOfFailedMessage
     }
 
     // A lock that outlasted its retries names its own reason, because it tells a reviewer that finished from one whose model was never asked; any other failure keeps the general one.
-    private function reasonOf(Throwable $failure): string
+    private function blocked(string $reviewerId, WorkerMessageFailedEvent $event): Uuid
     {
+        $failure = $event->getThrowable();
         $causes = $failure instanceof HandlerFailedException ? $failure->getWrappedExceptions() : [$failure];
+        $brief = array_find($causes, static fn (Throwable $cause): bool => $cause instanceof BriefStayedLocked);
 
-        return match (true) {
-            array_any($causes, static fn (Throwable $cause): bool => $cause instanceof VerdictStoreStayedLocked) => VerdictStoreStayedLocked::REASON,
-            array_any($causes, static fn (Throwable $cause): bool => $cause instanceof BriefStayedLocked) => BriefStayedLocked::REASON,
-            default => ReviewerLeases::MESSAGE_FAILED,
-        };
+        if ($brief instanceof BriefStayedLocked) {
+            return $this->leases->recordBriefStayedLocked($reviewerId, $brief);
+        }
+
+        $storeStayedLocked = array_any($causes, static fn (Throwable $cause): bool => $cause instanceof VerdictStoreStayedLocked);
+
+        return $this->leases->recordBlocked($reviewerId, $storeStayedLocked ? VerdictStoreStayedLocked::REASON : ReviewerLeases::MESSAGE_FAILED, $event->getEnvelope()->last(PendingVerdict::class));
     }
 }

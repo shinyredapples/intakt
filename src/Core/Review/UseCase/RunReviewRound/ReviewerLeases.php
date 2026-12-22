@@ -116,21 +116,16 @@ final readonly class ReviewerLeases
         $this->recordEnd($reviewer, PendingReviewerEnd::blocked($reason));
     }
 
-    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone. After the write lock, because the lock that used up the retries may still be held, and a block refused at once would leave the round waiting for good.
+    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
     public function recordBlocked(string $reviewerId, string $reason = self::MESSAGE_FAILED, ?PendingVerdict $answered = null): Uuid
     {
-        $row = Uuid::fromString($reviewerId);
+        return $this->blockWhen($reviewerId, $reason, static fn (RoundReviewer $stored): bool => PendingVerdict::leavesBlockable($stored, $answered));
+    }
 
-        return $this->inOneTransaction(function () use ($row, $reason, $answered): Uuid {
-            $this->takeTheWriteLockFirstOnSqlite();
-            $reviewer = $this->lockedRow($row);
-
-            if (PendingVerdict::leavesBlockable($reviewer, $answered)) {
-                $this->moves->block($reviewer, $reason);
-            }
-
-            return $reviewer->round()->id();
-        }, $row);
+    // Apart from any other failed message, because its reviewer was handed back before the retries were counted, so another delivery may have started a new attempt by now.
+    public function recordBriefStayedLocked(string $reviewerId, BriefStayedLocked $locked): Uuid
+    {
+        return $this->blockWhen($reviewerId, BriefStayedLocked::REASON, $locked->mayBlock(...));
     }
 
     // Stored while the agent runs, so a call that an outage ends still leaves the id its resume needs, with the account whose CLI holds it; only on this worker's own attempt, because a later attempt stores its own session. Retried like a result, because another reviewer's commit can make this worker's snapshot stale.
@@ -184,6 +179,26 @@ final readonly class ReviewerLeases
                 $this->moves->requeue($stored);
             }
         }, $reviewer->id());
+    }
+
+    // Asked on the locked row, because another delivery can start a new attempt until then. After the write lock, because the lock that used up the retries may still be held, and a block refused at once would leave the round waiting for good.
+    /**
+     * @param Closure(RoundReviewer): bool $mayBlock
+     */
+    private function blockWhen(string $reviewerId, string $reason, Closure $mayBlock): Uuid
+    {
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row, $reason, $mayBlock): Uuid {
+            $this->takeTheWriteLockFirstOnSqlite();
+            $reviewer = $this->lockedRow($row);
+
+            if ($mayBlock($reviewer)) {
+                $this->moves->block($reviewer, $reason);
+            }
+
+            return $reviewer->round()->id();
+        }, $row);
     }
 
     /**

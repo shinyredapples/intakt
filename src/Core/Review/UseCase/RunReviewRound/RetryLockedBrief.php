@@ -38,8 +38,9 @@ final readonly class RetryLockedBrief implements MiddlewareInterface
     private function sentBack(HandlerFailedException $failed): HandlerFailedException
     {
         $envelope = $failed->getEnvelope();
+        $locked = $failed->getWrappedExceptions(BriefLocked::class);
 
-        if ([] === $failed->getWrappedExceptions(BriefLocked::class) || !$envelope->last(ReceivedStamp::class) instanceof ReceivedStamp) {
+        if ([] === $locked ||!$envelope->last(ReceivedStamp::class) instanceof ReceivedStamp) {
             return $failed;
         }
 
@@ -47,7 +48,7 @@ final readonly class RetryLockedBrief implements MiddlewareInterface
         $alone = new Envelope($envelope->getMessage(), [new RedeliveryStamp($earlier)]);
         $outcome = $this->strategy->isRetryable($alone)
             ? BriefRetried::in($this->strategy->getWaitingTime($alone))
-            : BriefStayedLocked::after($earlier + 1);
+            : BriefStayedLocked::after($earlier + 1, array_first($locked)->attempt);
 
         return new HandlerFailedException(
             $envelope->withoutAll(LockedBriefs::class)->with(new LockedBriefs($earlier + 1)),
