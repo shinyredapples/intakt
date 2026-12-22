@@ -41,9 +41,11 @@
 
    Intakt publishes its verdict on each exact head under its App identity as a commit status `intakt/review`: `success` for approve, `failure` for changes and `error` when it could not review.
 
-   It also posts one pull request comment headed `**Review by Intakt** (head <12-hex>)` with `[P1|P2|P3] file:line: text` finding lines and a final fenced JSON block `{"verdict": "approve"|"changes", "head": "<40-hex>", "summary": "..."}`, the shape of the loop's own reviewer comments. The status and the comment are the whole contract with the loop.
-
-   The rollback is the loop switching back to its own reviewers. A weekly report compares Intakt's published verdicts with the loop's GPT reviews on the same heads.
+   It also posts one pull request comment headed `**Review by Intakt** (head <12-hex>)` with `[P1|P2|P3] file:line: text` finding lines and a final fenced JSON block `{"verdict": "approve"|"changes", "head": "<40-hex>", "summary": "..."}`, the shape of the loop's own reviewer comments.
 
    Since #4872 that block also holds `"findings": [{"id": "...", "severity": "P1"|"P2"|"P3", "fixable_by": "developer"|"owner"}]`, one entry per finding line, so the loop can tell a `changes` only the owner settles from one a rework settles.
+
+   The status, the comment and, for an approval on a split vote, the open P2 section in the pull request text (#4609) are the whole contract with the loop.
+
+   The rollback is the loop switching back to its own reviewers. A weekly report compares Intakt's published verdicts with the loop's GPT reviews on the same heads.
 6. Public release: docs, license, example project. The name `intakt-runner` is reserved as a private, unconfigured GitHub App in the `shinyredapples` organization for a possible Intakt product App; the plain `intakt` is blocked by an existing account. Each install still creates its own App, named `intakt-<project>`. The docs are published with GitHub Pages from the repository's `docs/` at shinyredapples.com/intakt (the organization site's custom domain), user guide and technical pages side by side.
