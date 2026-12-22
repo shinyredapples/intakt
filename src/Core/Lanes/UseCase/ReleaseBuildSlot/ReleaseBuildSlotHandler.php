@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\ReleaseBuildSlot;
 
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Domain\ProjectsWithAShare;
@@ -44,7 +46,7 @@ final readonly class ReleaseBuildSlotHandler
     // The slot is written before the task is read, as in the claim, because SQLite has no row lock and only its write lock, taken by the first statement, keeps another slot's commit out between the read and the move.
     private function moveTheTaskOnFreeingItsSlot(ReleaseBuildSlot $command): bool
     {
-        if (!$this->slots->release($command->slot, $command->project, $command->task)) {
+        if (!$this->freeItsSlot($command)) {
             return false;
         }
 
@@ -65,7 +67,16 @@ final readonly class ReleaseBuildSlotHandler
         return $this->theMoveIsStored($laneTask);
     }
 
-    // Read through ??, because a message serialized before the end existed comes back with it uninitialized, and a plain read would throw.
+    // Read through ??, as the end below, because a message serialized before the claim time and the end existed comes back with them uninitialized, and a plain read would throw.
+    private function freeItsSlot(ReleaseBuildSlot $command): bool
+    {
+        $claimedAt = $command->claimedAt ?? null;
+
+        return $claimedAt instanceof DateTimeImmutable
+            ? $this->slots->releaseClaim(new SlotClaim($command->project, $command->task, $command->slot, $claimedAt))
+            : $this->slots->release($command->slot, $command->project, $command->task);
+    }
+
     private function transitionAfter(ReleaseBuildSlot $command): LaneTaskTransition
     {
         return match ($command->end ?? BuildEnd::NotStarted) {

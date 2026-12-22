@@ -23,7 +23,7 @@ final readonly class QueuedSlotRelease implements EndedBuilds
     #[Override]
     public function release(SlotClaim $claim, BuildEnd $end): void
     {
-        $this->commands->dispatch(new ReleaseBuildSlot($claim->project, $claim->slot, $claim->task, $this->reasonOf($end), $end));
+        $this->commands->dispatch(new ReleaseBuildSlot($claim->project, $claim->slot, $claim->task, $this->reasonOf($end), $end, $claim->claimedAt));
     }
 
     // Fixed words, because a parked task keeps them for the Maintainer and a failure's own text can hold what a build wrote.

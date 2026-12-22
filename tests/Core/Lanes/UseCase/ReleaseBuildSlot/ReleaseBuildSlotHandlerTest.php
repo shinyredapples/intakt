@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Lanes\Contract\BuildEnd;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneTask;
@@ -53,6 +55,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[CoversClass(LaneTask::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
+#[UsesClass(SlotClaim::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(FillBuildSlotHandler::class)]
 #[UsesClass(LaneTasks::class)]
@@ -240,6 +243,25 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(['pushed', 'building'], [$this->placeOf(7), $this->placeOf(8)]);
     }
 
+    // Forced order: the slot claimed the same task again, microseconds later, before the release of its earlier claim arrived.
+    public function testAReleaseOfAnEarlierClaimLeavesTheSameTaskClaimedAgainInItsSlot(): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->fill(1);
+        $earlier = new DateTimeImmutable('2026-12-07T10:00:00Z');
+        $again = $earlier->modify('+250 microseconds');
+        self::assertTrue($this->slots()->release(1, 'demo', 7));
+        self::assertTrue($this->slots()->claim(Branch::of('demo', 7, null), new SlotClaim('demo', 7, 1, $again)));
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build failed', BuildEnd::Failed, $earlier));
+        self::assertEquals([1 => 7], $this->heldBySlots());
+        self::assertSame('building', $this->placeOf(7));
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build pushed its change', BuildEnd::Pushed, $again));
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame('pushed', $this->placeOf(7));
+    }
+
     public function testAnEndThatIsNotStoredKeepsTheTaskBuildingInItsSlot(): void
     {
         $this->theOrderIs(new Task(7, 'Task 7', null, null));
@@ -252,13 +274,13 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertSame('building', $this->placeOf(7));
     }
 
-    // The same message without the end, because that is the body an upgrade finds queued by the release before.
+    // The same message without the end and the claim time, because that is the body an upgrade finds queued by the release before.
     public function testAReleaseQueuedBeforeItNamedAnEndParksItsTask(): void
     {
         $this->theOrderIs(new Task(7, 'Task 7', null, null));
         $this->fill(1);
-        $body = str_replace(['":5:{', 's:3:"end";N;'], ['":4:{', ''], serialize(new ReleaseBuildSlot('demo', 1, 7, 'The project image does not build.')));
-        self::assertStringNotContainsString('"end"', $body);
+        $body = str_replace(['":6:{', 's:3:"end";N;', 's:9:"claimedAt";N;'], ['":4:{', '', ''], serialize(new ReleaseBuildSlot('demo', 1, 7, 'The project image does not build.')));
+        self::assertDoesNotMatchRegularExpression('/"end"|"claimedAt"/', $body);
         $queuedBefore = unserialize($body, ['allowed_classes' => [ReleaseBuildSlot::class]]);
         self::assertInstanceOf(ReleaseBuildSlot::class, $queuedBefore);
 

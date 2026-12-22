@@ -25,11 +25,12 @@ final class QueuedSlotReleaseTest extends TestCase
     #[TestWith([BuildEnd::Failed, 'the build failed'])]
     #[TestWith([BuildEnd::Asked, 'the build asked a question'])]
     #[TestWith([BuildEnd::NotStarted, 'the build could not start'])]
-    public function testAnEndedBuildQueuesOneReleaseNamingItsSlotTaskAndEnd(BuildEnd $end, string $reason): void
+    public function testAnEndedBuildQueuesOneReleaseNamingItsClaimAndEnd(BuildEnd $end, string $reason): void
     {
+        $claimedAt = new DateTimeImmutable('2026-12-07T10:00:00.000250Z');
         $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects($this->once())->method('dispatch')->with(new ReleaseBuildSlot('alpha', 2, 7, $reason, $end))->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
+        $bus->expects($this->once())->method('dispatch')->with(new ReleaseBuildSlot('alpha', 2, 7, $reason, $end, $claimedAt))->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
 
-        new QueuedSlotRelease($bus)->release(new SlotClaim('alpha', 7, 2, new DateTimeImmutable('2026-12-07T10:00:00Z')), $end);
+        new QueuedSlotRelease($bus)->release(new SlotClaim('alpha', 7, 2, $claimedAt), $end);
     }
 }
