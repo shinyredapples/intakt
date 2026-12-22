@@ -98,7 +98,7 @@ final class SlowCheckLedgerTest extends KernelTestCase
 
     private function checkRecorded(string $project, string $head, ?int $seconds): void
     {
-        $attempt = new PullRequestAttempt($project, RecordedForge::change(self::CHANGE, $head, '2026-11-02T09:00:00Z'), new MainCiRun(ord($head), 1));
+        $attempt = new PullRequestAttempt($project, RecordedForge::change(self::CHANGE, $head, '2026-11-02T09:00:00Z'), new MainCiRun(ord($head[0]), 1));
 
         new WatcherLedger($this->store)->pullRequestCheckMeasured($attempt, null === $seconds ? null : $this->checkOf($seconds));
     }
@@ -110,7 +110,7 @@ final class SlowCheckLedgerTest extends KernelTestCase
 
     private function measuredHead(string $head, int $seconds): MeasuredHead
     {
-        return new MeasuredHead(str_repeat($head, 40), new MainCiRun(ord($head), 1), $this->checkOf($seconds));
+        return new MeasuredHead(str_repeat($head, 40), new MainCiRun(ord($head[0]), 1), $this->checkOf($seconds));
     }
 
     private function slowHeads(): SlowHeads
