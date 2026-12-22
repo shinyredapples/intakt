@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\JourneyPage;
 
+use DateTimeZone;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class JourneyPage
@@ -18,7 +19,8 @@ final readonly class JourneyPage
     public function regenerated(string $page, string $usageFile): JourneyOutput
     {
         $issues = $this->github->issues();
-        $pullRequests = $this->github->pullRequests();
+        $merges = Moments::ofMerges($this->github->pullRequests());
+        $milestones = $this->github->milestones();
         $usage = $this->usage->usageIn($usageFile);
         $usageDigest = hash_file('sha256', $usageFile);
 
@@ -26,13 +28,19 @@ final readonly class JourneyPage
             throw new JourneyInputFailed('cannot read '.$usageFile);
         }
 
-        $merges = new CountedMerges()->keptOn($page, $usageDigest) ?? new CountedMerges()->countedFor($usage, $pullRequests);
-        $charts = [...new TokenCharts()->charts($usage, $merges), ...new IssueCharts()->charts($issues)];
-        $glance = new GlanceTable($this->clock->now())->region($issues, $pullRequests, $usage);
-        $milestones = new MilestoneTable()->region($this->github->milestones(), $issues);
-        $countedMerges = new CountedMerges()->line($usageDigest, $merges);
-        $chartRegions = array_map(fn (DailyChart $chart): PageRegion => $this->region($chart, $countedMerges), $charts);
-        $regenerated = new MarkedRegions()->replaced($page, [$glance, ...$chartRegions, $milestones]);
+        // GitHub's moments are UTC, so today is the UTC day too: otherwise a week could start on another day than its merges.
+        $today = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
+        $mergesPerUsageDay = new CountedMerges()->keptOn($page, $usageDigest) ?? new CountedMerges()->countedFor($usage, $merges);
+        $charts = [...new TokenCharts()->charts($usage, $mergesPerUsageDay), ...new IssueCharts()->charts($issues)];
+        $countedMerges = new CountedMerges()->line($usageDigest, $mergesPerUsageDay);
+        $regenerated = new MarkedRegions()->replaced($page, [
+            new ThisWeek($today, $milestones)->region($merges, $issues),
+            new GlanceTable($today, $mergesPerUsageDay)->region($issues, $merges, $usage),
+            new WeeklyMerges($today)->region($merges),
+            new TokenTotals()->region($usage),
+            ...array_map(fn (DailyChart $chart): PageRegion => $this->region($chart, $countedMerges), $charts),
+            new MilestoneTable()->region($milestones, $issues),
+        ]);
         $timeline = new TimelineSvg()->svg(new MermaidTimeline()->in($page));
 
         return new JourneyOutput(
