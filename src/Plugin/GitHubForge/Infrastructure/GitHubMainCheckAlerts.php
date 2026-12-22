@@ -162,6 +162,16 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         return (null === $issue['body'] || is_string($issue['body'])) && (null === $app || (is_array($app) && is_int($app['id'] ?? null)));
     }
 
+    /**
+     * @param array<mixed> $issue
+     */
+    private function numberOf(array $issue): ?int
+    {
+        $number = $issue['number'] ?? null;
+
+        return is_int($number) && $number > 0 ? $number : null;
+    }
+
     // Open, not a pull request, made through this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
     /**
      * @param array<mixed> $issue
@@ -171,16 +181,6 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $body = $issue['body'] ?? null;
 
         return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
-    }
-
-    /**
-     * @param array<mixed> $issue
-     */
-    private function numberOf(array $issue): ?int
-    {
-        $number = $issue['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $number : null;
     }
 
     // A second before the last issue listed, because `updated_at` counts whole seconds and the alert may share that one; an update only moves an issue later, so no unread one falls behind this moment.
