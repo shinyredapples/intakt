@@ -85,6 +85,33 @@ final class EmptyDatabaseTest extends KernelTestCase
         self::assertSame([], $this->connection()->fetchFirstColumn('SELECT alert_pending FROM watcher_boot_result'));
     }
 
+    public function testAResetDropsATableATestLeftBehind(): void
+    {
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->connection()->executeStatement('CREATE TABLE left_behind (id INTEGER PRIMARY KEY)');
+
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        self::assertFalse($this->exists('left_behind'));
+    }
+
+    public function testAResetRestoresAnIndexATestDropped(): void
+    {
+        EmptyDatabase::rowsIn(self::getContainer());
+        $connection = $this->connection();
+        $connection->executeStatement($connection->getDatabasePlatform()->getDropIndexSQL('ledger_event_kind_position', 'ledger_event'));
+        self::assertFalse($this->hasTheKindIndex());
+
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        self::assertTrue($this->hasTheKindIndex());
+    }
+
+    private function hasTheKindIndex(): bool
+    {
+        return $this->connection()->createSchemaManager()->introspectTableByUnquotedName('ledger_event')->hasIndex('ledger_event_kind_position');
+    }
+
     private function writeCooldown(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
