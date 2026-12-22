@@ -58,6 +58,8 @@ final class SizePushedHeadTest extends KernelTestCase
 
     private MockClock $clock;
     private ?Connection $second = null;
+    private ?Ledger $ledger = null;
+    private ?IssueOfChange $issues = null;
 
     public function testAHeadExactlyAtTheLimitProceedsAndStaysInTheLane(): void
     {
@@ -234,8 +236,9 @@ final class SizePushedHeadTest extends KernelTestCase
 
             return null;
         });
+        $this->issues = $issues;
 
-        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', $size)), issues: $issues)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', $size)))->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame(
             [PushedHeadScreening::Unread, self::NEXT, false, [], []],
@@ -248,7 +251,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $this->queue(self::HEAD);
         $waited = false;
-        $ledger = $this->ledgerAppendingAfter(function () use (&$waited): void {
+        $this->ledger = $this->ledgerAppendingAfter(function () use (&$waited): void {
             try {
                 $this->queueOnTheSecondConnection(self::NEXT);
             } catch (LockWaitTimeoutException) {
@@ -256,7 +259,7 @@ final class SizePushedHeadTest extends KernelTestCase
             }
         });
 
-        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)), ledger: $ledger)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)))->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame([true, PushedHeadScreening::Within, self::HEAD], [$waited, $screening, $this->heads()->queued('alpha', new ChangeId('7'))?->head]);
     }
@@ -264,9 +267,9 @@ final class SizePushedHeadTest extends KernelTestCase
     // Without an entry there is no row to hold, so the entry a push adds meanwhile is seen only by the check after the record.
     public function testAPushThatAddsTheFirstEntryWhileTheSizeIsRecordedLeavesTheHeadUnread(): void
     {
-        $ledger = $this->ledgerAppendingAfter(fn () => $this->queue(self::NEXT));
+        $this->ledger = $this->ledgerAppendingAfter(fn () => $this->queue(self::NEXT));
 
-        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)), ledger: $ledger)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)))->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame(PushedHeadScreening::Unread, $screening);
     }
@@ -355,6 +358,11 @@ final class SizePushedHeadTest extends KernelTestCase
         return $bus;
     }
 
+    private function putBack(): void
+    {
+        self::assertTrue($this->heads()->returnHandedOver('alpha', new ChangeId('7'), $this->clock->now()));
+    }
+
     // Answers only the merge base, because the recorded size must spare the diff.
     private function answeringOnlyTheMergeBase(string $base = self::BASE): MessageBusInterface
     {
@@ -372,11 +380,6 @@ final class SizePushedHeadTest extends KernelTestCase
         return $bus;
     }
 
-    private function putBack(): void
-    {
-        self::assertTrue($this->heads()->returnHandedOver('alpha', new ChangeId('7'), $this->clock->now()));
-    }
-
     private function queue(string $head): void
     {
         $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
@@ -390,11 +393,11 @@ final class SizePushedHeadTest extends KernelTestCase
     /**
      * @param array<string, array{repository: string, base: string, task: string}> $watched
      */
-    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT, array $watched = ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], ?Ledger $ledger = null, ?IssueOfChange $issues = null): SizePushedHead
+    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT, array $watched = ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']]): SizePushedHead
     {
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit($limit))]);
 
-        return new SizePushedHead($bus, $watched, $limits, $this->heads(), $ledger ?? self::getContainer()->get(Ledger::class), $issues ?? self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        return new SizePushedHead($bus, $watched, $limits, $this->heads(), $this->ledger ?? self::getContainer()->get(Ledger::class), $this->issues ?? self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
     }
 
     private function changeAt(string $head, string $addedLine, string $base = self::BASE): Change
@@ -432,6 +435,19 @@ final class SizePushedHeadTest extends KernelTestCase
         }, [...self::getContainer()->get(Ledger::class)->readOfKind($kind)]);
     }
 
+    private function queueOnTheSecondConnection(string $head): void
+    {
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        $this->second = DriverManager::getConnection($manager->getConnection()->getParams());
+        $platform = $this->second->getDatabasePlatform();
+        $this->second->executeStatement(match (true) {
+            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
+            $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
+            default => 'SET SESSION innodb_lock_wait_timeout = 1',
+        });
+        new ReviewLaneHeads(new EntityManager($this->second, $manager->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
+    }
+
     /**
      * @param Closure(): void $step
      */
@@ -447,19 +463,6 @@ final class SizePushedHeadTest extends KernelTestCase
         });
 
         return $ledger;
-    }
-
-    private function queueOnTheSecondConnection(string $head): void
-    {
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        $this->second = DriverManager::getConnection($manager->getConnection()->getParams());
-        $platform = $this->second->getDatabasePlatform();
-        $this->second->executeStatement(match (true) {
-            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
-            $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
-            default => 'SET SESSION innodb_lock_wait_timeout = 1',
-        });
-        new ReviewLaneHeads(new EntityManager($this->second, $manager->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
     }
 
     private function heads(): ReviewLaneHeads

@@ -6,12 +6,14 @@ namespace Intakt\Tests\Core\Lanes\Domain;
 
 use Intakt\Core\Lanes\Domain\EnclosingLines;
 use Intakt\Core\Lanes\Domain\MarkdownScope;
+use Intakt\Core\Lanes\Domain\MarkdownVerbatim;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(EnclosingLines::class)]
 #[CoversClass(MarkdownScope::class)]
+#[CoversClass(MarkdownVerbatim::class)]
 final class EnclosingLinesTest extends TestCase
 {
     /**

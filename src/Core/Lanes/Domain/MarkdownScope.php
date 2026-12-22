@@ -16,9 +16,6 @@ final class MarkdownScope
     private const string UNDERLINE = '/^ {0,3}(?:=+|-+)$/';
     private const string RULE = '/^ {0,3}(?:(?:\* *){3,}|(?:- *){3,}|(?:_ *){3,})$/';
     private const string DELIMITER_ROW = '/^(?=.*\|)(?=.*-)[ |:-]+$/';
-    private const string FENCE = '/^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/s';
-    // What HTML holds is no Markdown, so a "#" line in a comment or a <pre> is no heading.
-    private const array RAW = ['/^ {0,3}<!--/' => '/-->/', '#^ {0,3}<(?:pre|script|style|textarea)(?:[ >]|$)#i' => '#</(?:pre|script|style|textarea)>#i'];
 
     /** @var array<int, list<int>> */
     private array $headings = [];
@@ -26,13 +23,11 @@ final class MarkdownScope
     /** @var list<int> */
     private array $paragraph = [];
     private ?int $tableHeader = null;
-    private ?int $fenceLine = null;
-    private string $fence = '';
-    private ?string $rawEnd = null;
+    private ?MarkdownVerbatim $verbatim = null;
 
     private function __construct(
         private readonly ?int $openedAt = null,
-        // Null for a quote, whose lines carry their own marker.
+        // Null for a quote, because its lines carry their own marker.
         private readonly ?int $indent = null,
     ) {
     }
@@ -42,7 +37,7 @@ final class MarkdownScope
         return new self();
     }
 
-    // With what the line holds behind the marker; null when it opens neither a quote nor a list item.
+    // With what the line holds behind the marker, because a quote or an item can open another on the same line; null when it opens neither.
     /**
      * @return array{self, string}|null
      */
@@ -64,7 +59,7 @@ final class MarkdownScope
         return [new self($at, $indent), substr($line, $indent)];
     }
 
-    // What the line holds inside this scope; null when the line lies outside it.
+    // Null when the line lies outside this scope, because the scope then ends there.
     public function within(string $line): ?string
     {
         if (null === $this->indent) {
@@ -76,10 +71,10 @@ final class MarkdownScope
 
     public function isVerbatim(): bool
     {
-        return null !== $this->fenceLine || null !== $this->rawEnd;
+        return $this->verbatim instanceof MarkdownVerbatim;
     }
 
-    // Text right under a paragraph belongs to it also without the paragraph's own markers.
+    // Without the paragraph's own markers too, because Markdown lets text right under a paragraph go on with it.
     public function goesOnWith(string $line): bool
     {
         return [] !== $this->paragraph && '' !== $line && !self::startsABlock($line);
@@ -103,12 +98,12 @@ final class MarkdownScope
 
     public function read(string $line, int $at): void
     {
-        if ($this->isVerbatim()) {
-            $this->readVerbatim($line);
+        if ($this->verbatim instanceof MarkdownVerbatim) {
+            $this->verbatim = $this->verbatim->endsWith($line) ? null : $this->verbatim;
         } elseif ('' === $line) {
             $this->endParagraph();
         } elseif (str_starts_with($line, '    ')) {
-            $this->paragraph = [] === $this->paragraph ? [] : [...$this->paragraph, $at];
+            $this->goOn($at);
         } elseif (!$this->readBlockStart($line, $at) && null === $this->tableHeader) {
             $this->paragraph[] = $at;
         }
@@ -119,7 +114,7 @@ final class MarkdownScope
      */
     public function lines(): array
     {
-        return array_values(array_filter([$this->openedAt, ...array_merge(...$this->headings), $this->tableHeader, $this->fenceLine], is_int(...)));
+        return array_values(array_filter([$this->openedAt, ...array_merge(...$this->headings), $this->tableHeader, $this->verbatim?->fenceLine], is_int(...)));
     }
 
     private static function isRule(string $line): bool
@@ -129,7 +124,7 @@ final class MarkdownScope
 
     private static function startsABlock(string $line): bool
     {
-        return array_any([self::QUOTE, self::ITEM, self::HEADING, self::RULE, self::FENCE, ...array_keys(self::RAW)], static fn (string $start): bool => 1 === preg_match($start, $line));
+        return MarkdownVerbatim::openedBy($line, 0) instanceof MarkdownVerbatim || array_any([self::QUOTE, self::ITEM, self::HEADING, self::RULE], static fn (string $start): bool => 1 === preg_match($start, $line));
     }
 
     private static function isDelimiterRow(string $line): bool
@@ -137,17 +132,11 @@ final class MarkdownScope
         return 1 === preg_match(self::DELIMITER_ROW, $line);
     }
 
-    private function readVerbatim(string $line): void
+    // Only an open paragraph, because a line indented this far is code otherwise.
+    private function goOn(int $at): void
     {
-        if (null !== $this->rawEnd) {
-            $this->rawEnd = 1 === preg_match($this->rawEnd, $line) ? null : $this->rawEnd;
-
-            return;
-        }
-
-        $text = ltrim($line, ' ');
-        if (strlen($line) - strlen($text) < 4 && strlen($text) >= strlen($this->fence) && strspn($text, $this->fence[0]) === strlen($text)) {
-            $this->fenceLine = null;
+        if ([] !== $this->paragraph) {
+            $this->paragraph[] = $at;
         }
     }
 
@@ -188,28 +177,14 @@ final class MarkdownScope
 
     private function readOpening(string $line, int $at): bool
     {
-        if (1 === preg_match(self::FENCE, $line, $marker)) {
-            $this->endParagraph();
-            $this->fenceLine = $at;
-            $this->fence = '' === $marker[1] ? $marker[2] : $marker[1];
-
-            return true;
+        $verbatim = MarkdownVerbatim::openedBy($line, $at);
+        if (!$verbatim instanceof MarkdownVerbatim && !self::isRule($line)) {
+            return false;
         }
 
-        $raw = array_find_key(self::RAW, static fn (string $end, string $start): bool => 1 === preg_match($start, $line));
-        if (null !== $raw) {
-            $this->endParagraph();
-            $this->rawEnd = 1 === preg_match(self::RAW[$raw], $line) ? null : self::RAW[$raw];
+        $this->endParagraph();
+        $this->verbatim = null === $verbatim?->fenceLine && true === $verbatim?->endsWith($line) ? null : $verbatim;
 
-            return true;
-        }
-
-        if (self::isRule($line)) {
-            $this->endParagraph();
-
-            return true;
-        }
-
-        return false;
+        return true;
     }
 }

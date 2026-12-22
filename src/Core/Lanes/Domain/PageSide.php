@@ -5,46 +5,54 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Domain;
 
 use Closure;
-use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The old or the new page of a file as far as the patch shows it. A line that encloses moved text counts whole, also when it moved or did not change, so it leaves its block and no word of it counts twice.
-#[Exclude]
+// The old or the new page of a file as far as the patch shows it. A line that encloses moved text counts whole, also when it moved or did not change, so it leaves its block, because no word of it may count twice.
 final readonly class PageSide
 {
-    /** @var list<string> */
-    public array $enclosing;
-
-    /** @var array<int, array<int, string>> */
-    public array $left;
+    /**
+     * @param list<string>                   $enclosing
+     * @param array<int, array<int, string>> $left
+     */
+    private function __construct(
+        public array $enclosing,
+        public array $left,
+    ) {
+    }
 
     /**
      * @param Closure(ChangeBlock): array<int, string> $side
      * @param list<ChangeBlock>                        $whole
      * @param list<ChangeBlock>                        $unmoved
      */
-    public function __construct(Closure $side, array $whole, array $unmoved)
+    public static function of(Closure $side, array $whole, array $unmoved): self
     {
         $left = array_map($side, $unmoved);
-        [$page, $moved, $places] = [[], [], []];
-        foreach ($whole as $block => $change) {
-            array_push($page, ...$change->before);
-            foreach ($side($change) as $line => $text) {
-                $places[count($page)] = [$block, $line];
-                $moved += isset($left[$block][$line]) ? [] : [count($page) => true];
-                $page[] = $text;
-            }
-        }
+        $lines = array_merge(...array_map(static fn (int $at, ChangeBlock $block): array => self::linesOf($at, $block->before, $side($block)), array_keys($whole), $whole));
+        $moved = array_filter($lines, static fn (array $line): bool => null !== $line[1] && !isset($left[$line[1][0]][$line[1][1]]));
 
         $enclosing = [];
-        foreach ([] === $moved ? [] : EnclosingLines::of($page, $moved) as $at) {
-            $enclosing[] = $page[$at];
-            if (isset($places[$at])) {
-                [$block, $line] = $places[$at];
-                unset($left[$block][$line]);
+        foreach ([] === $moved ? [] : EnclosingLines::of(array_column($lines, 0), array_fill_keys(array_keys($moved), true)) as $at) {
+            [$text, $place] = $lines[$at];
+            $enclosing[] = $text;
+            if (null !== $place) {
+                unset($left[$place[0]][$place[1]]);
             }
         }
 
-        $this->enclosing = $enclosing;
-        $this->left = $left;
+        return new self($enclosing, $left);
+    }
+
+    /**
+     * @param list<string>       $before
+     * @param array<int, string> $changed
+     *
+     * @return list<array{string, array{int, int}|null}>
+     */
+    private static function linesOf(int $block, array $before, array $changed): array
+    {
+        return [
+            ...array_map(static fn (string $text): array => [$text, null], $before),
+            ...array_map(static fn (int $line, string $text): array => [$text, [$block, $line]], array_keys($changed), $changed),
+        ];
     }
 }

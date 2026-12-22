@@ -111,8 +111,8 @@ final class MovedLines
             return $left;
         }
 
-        $removed = new PageSide(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks);
-        $added = new PageSide(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks);
+        $removed = PageSide::of(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks);
+        $added = PageSide::of(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks);
 
         return new PatchedFile(
             $whole->path,

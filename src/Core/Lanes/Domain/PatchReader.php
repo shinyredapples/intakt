@@ -46,29 +46,35 @@ final readonly class PatchReader
     private static function blocksOf(array $lines): array
     {
         $blocks = [];
-        $removed = [];
-        $added = [];
         $before = [];
+        $changed = [];
         // With one unchanged line at the end, because the last block has nothing after it that closes it.
         foreach ([...$lines, ' '] as $line) {
-            $sign = $line[0] ?? ' ';
-            if ('+' === $sign) {
-                $added[] = substr($line, 1);
-            } elseif ('-' === $sign) {
-                $removed[] = substr($line, 1);
-            } elseif ('\\' !== $sign) {
-                if ([[], []] !== [$removed, $added]) {
-                    $blocks[] = new ChangeBlock($removed, $added, $before);
-                    [$removed, $added, $before] = [[], [], []];
-                }
+            if (in_array($line[0] ?? ' ', ['+', '-', '\\'], true)) {
+                $changed[] = $line;
 
-                if ('@' !== $sign) {
-                    $before[] = substr($line, 1);
-                }
+                continue;
             }
+
+            if ([] !== $changed) {
+                $blocks[] = new ChangeBlock(self::signed('-', $changed), self::signed('+', $changed), self::signed(' ', $before));
+                [$before, $changed] = [[], []];
+            }
+
+            $before[] = $line;
         }
 
         return $blocks;
+    }
+
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private static function signed(string $sign, array $lines): array
+    {
+        return array_map(static fn (string $line): string => substr($line, 1), array_values(array_filter($lines, static fn (string $line): bool => ($line[0] ?? ' ') === $sign)));
     }
 
     private static function pathOf(string $line): string

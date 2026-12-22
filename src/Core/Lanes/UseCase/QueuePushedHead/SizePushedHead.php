@@ -93,7 +93,12 @@ final readonly class SizePushedHead implements PushedHeadSizing
         return new ChangeSource($project['repository'], $project['base']);
     }
 
-    // What the lane alone says, whatever the head measures: an entry of another commit means a push replaced the head, and one that waits for its split is with the Maintainer, also after the limit rose.
+    private function entryOf(PushedHead $pushed): ?ReviewLaneHead
+    {
+        return $this->heads->queued($pushed->project, $pushed->change);
+    }
+
+    // Whatever the head measures, because an entry of another commit means a push replaced the head, and one that waits for its split is with the Maintainer, also after the limit rose.
     private function standingOf(PushedHead $pushed, ?ReviewLaneHead $entry): PushedHeadScreening
     {
         return match (true) {
@@ -116,11 +121,6 @@ final readonly class SizePushedHead implements PushedHeadSizing
         $fields = PayloadFields::of($row);
 
         return $pushed->project === $fields->text('project') && $pushed->change->value === $fields->text('change') && $pushed->head->hash === $fields->text('head');
-    }
-
-    private function entryOf(PushedHead $pushed): ?ReviewLaneHead
-    {
-        return $this->heads->queued($pushed->project, $pushed->change);
     }
 
     // Only while the head still branches off the same commit, because a base that moved to another one gives the same head another diff; a row without its merge base is measured again.

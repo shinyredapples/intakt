@@ -45,7 +45,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     private const int REFERENCE_MISSING = 2;
     private const int REFERENCE_INVALID = 1;
     private const int NOT_AN_ANCESTOR = 1;
-    // More unchanged lines around an edit than any page has.
+    // More unchanged lines around an edit than any page has, because git has no option for the whole file.
     private const int WHOLE_PAGE = 1_000_000;
 
     // Every file is text to git, because an attribute or git's guess from the first bytes would decide what is binary, which BinaryFiles decides from all the bytes of both blobs; submodules are never ignored, because diff.ignoreSubmodules would hide a changed submodule commit.
@@ -310,6 +310,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
     }
 
+    // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
+    private function currentBaseTip(ChangeId $id, CommitId $head): string
+    {
+        return $this->bringBaseCurrent($id, $head) ?? $this->baseOf($id);
+    }
+
     // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current is a wait like a head not fetched, so the head is tried again, counts no failure and is never reviewed against an old base.
     private function bringBaseCurrent(ChangeId $id, CommitId $head): ?string
     {
@@ -318,12 +324,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface|BaseNotCurrent $fetchFailure) {
             throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
         }
-    }
-
-    // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
-    private function currentBaseTip(ChangeId $id, CommitId $head): string
-    {
-        return $this->bringBaseCurrent($id, $head) ?? $this->baseOf($id);
     }
 
     // The remote-tracking ref when the clone has one, also one an outside job fetches for an SSH origin; otherwise the local branch, as before any fetch.
@@ -346,6 +346,16 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     }
 
     /**
+     * @return list<string>
+     */
+    private function filesIn(string $patch): array
+    {
+        $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
+
+        return false === $files ? throw new ForgeReadFailed('The change\'s patch could not be split into its files.') : $files;
+    }
+
+    /**
      * @param list<string> $options
      * @param list<string> $paths
      */
@@ -355,16 +365,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $patch = $this->read([...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$options, ...$this->range($commits), ...$paths]);
 
         return $this->binaryFiles->named($patch, $this->blob(...));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function filesIn(string $patch): array
-    {
-        $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
-
-        return false === $files ? throw new ForgeReadFailed('The change\'s patch could not be split into its files.') : $files;
     }
 
     /**

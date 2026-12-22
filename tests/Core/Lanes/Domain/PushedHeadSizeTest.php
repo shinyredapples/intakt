@@ -7,10 +7,12 @@ namespace Intakt\Tests\Core\Lanes\Domain;
 use Intakt\Core\Lanes\Domain\ChangeBlock;
 use Intakt\Core\Lanes\Domain\EnclosingLines;
 use Intakt\Core\Lanes\Domain\MarkdownScope;
+use Intakt\Core\Lanes\Domain\MarkdownVerbatim;
 use Intakt\Core\Lanes\Domain\MatchingWork;
 use Intakt\Core\Lanes\Domain\MovedLineBudget;
 use Intakt\Core\Lanes\Domain\MovedLineMatch;
 use Intakt\Core\Lanes\Domain\MovedLines;
+use Intakt\Core\Lanes\Domain\PageSide;
 use Intakt\Core\Lanes\Domain\PatchedFile;
 use Intakt\Core\Lanes\Domain\PatchReader;
 use Intakt\Core\Lanes\Domain\PushedHeadSize;
@@ -23,12 +25,14 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(PushedHeadSize::class)]
 #[CoversClass(PatchReader::class)]
 #[CoversClass(PatchedFile::class)]
+#[CoversClass(PageSide::class)]
 #[CoversClass(ChangeBlock::class)]
 #[CoversClass(MovedLines::class)]
 #[CoversClass(MovedLineMatch::class)]
 #[CoversClass(MovedLineBudget::class)]
 #[CoversClass(EnclosingLines::class)]
 #[CoversClass(MarkdownScope::class)]
+#[CoversClass(MarkdownVerbatim::class)]
 #[CoversClass(MatchingWork::class)]
 #[CoversClass(WordDiffSize::class)]
 #[CoversClass(ShortestEdit::class)]
