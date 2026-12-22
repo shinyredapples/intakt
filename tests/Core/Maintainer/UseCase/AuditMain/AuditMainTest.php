@@ -27,6 +27,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -56,7 +57,7 @@ final class AuditMainTest extends TestCase
     private const string NOTHING = '{"advisories":[],"abandoned":[]}';
 
     private string $folder;
-    private string|false $path;
+    private string $path;
     private InMemoryLedger $ledger;
     private MockClock $clock;
     private RecordingLogger $logger;
@@ -105,7 +106,7 @@ final class AuditMainTest extends TestCase
     public static function auditsThatCannotRun(): iterable
     {
         yield 'Composer cannot reach its repository' => ['echo "curl error 7" >&2; exit 100', 'no_valid_report'];
-        yield 'a project setting hides the unreachable repository' => ['echo \'{"advisories":[],"unreachable-repositories":["curl error 7"]}\'', 'repository_unreachable'];
+        yield 'a report that names an unreachable repository' => ['echo \'{"advisories":[],"unreachable-repositories":["curl error 7"]}\'', 'repository_unreachable'];
         yield 'Composer cannot be executed' => ['exit 126', 'composer_not_run'];
         yield 'Composer does not end in time' => ['exec sleep 5', 'timed_out'];
         yield 'an advisory without an id' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":""}]}}\'', 'no_valid_report'];
@@ -125,18 +126,45 @@ final class AuditMainTest extends TestCase
 
     public function testAMissingComposerIsRecordedAsUnknown(): void
     {
-        putenv('PATH='.$this->folder.'/none');
-        // Also here, because the child process takes its variables from this array first and would find the machine's Composer.
-        $inherited = $_ENV;
-        $_ENV['PATH'] = $this->folder.'/none';
+        $this->searchProgramsIn($this->folder.'/none');
 
-        try {
-            $this->look();
-        } finally {
-            $_ENV = $inherited;
-        }
+        $this->look();
 
         self::assertSame(['composer_not_run'], $this->recorded('cause'));
+    }
+
+    // The stand-in finds nothing where the manifest still holds a setting that hides findings, as Composer does.
+    public function testAnAdvisoryThatMainsOwnSettingsHideIsRecorded(): void
+    {
+        $this->files['composer.json'] = '{"name":"acme/widget","require":{},"config":{"audit":{"ignore":["PKSA-aaaa"]},"policy":{"advisories":{"ignore-id":["PKSA-bbbb"]}},"platform":{"php":"8.5.12"}}}';
+        $this->composer('cp composer.json "$(dirname "$0")/audited.json"; if grep -qE \'"(audit|policy)"\' composer.json; then echo \''.self::NOTHING.'\'; else echo \''.self::FOUND.'\'; fi');
+
+        $this->look();
+
+        self::assertSame(['advisories'], $this->recorded('state'));
+        self::assertSame('{"name":"acme/widget","require":{},"config":{"platform":{"php":"8.5.12"}}}', file_get_contents($this->folder.'/audited.json'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function manifestsWhoseSettingsCannotBeRemoved(): iterable
+    {
+        yield 'no JSON' => ['{"name":'];
+        yield 'no object' => ['[]'];
+        yield 'a key only an array can hold, which Composer would still read' => ['{"\u0000":1,"config":{"audit":{"ignore":["PKSA-aaaa"]}}}'];
+        yield 'a number JSON cannot write back' => ['{"extra":1e999}'];
+    }
+
+    #[DataProvider('manifestsWhoseSettingsCannotBeRemoved')]
+    public function testAManifestWhoseSettingsCannotBeRemovedIsRecordedAsUnknown(string $manifest): void
+    {
+        $this->files['composer.json'] = $manifest;
+        $this->composerAnswers(self::NOTHING, 0);
+
+        $this->look();
+
+        self::assertSame(['files_unreadable'], $this->recorded('cause'));
     }
 
     public function testMainsFilesThatCannotBeReadOrAreMissingAreRecordedAsUnknown(): void
@@ -152,16 +180,37 @@ final class AuditMainTest extends TestCase
         self::assertSame(['files_unreadable', 'files_unreadable'], $this->recorded('cause'));
     }
 
-    public function testAScratchFolderThatCannotBeRemovedIsRecordedAsUnknownAndTheTickGoesOn(): void
+    public function testAScratchFolderThatCannotBeWrittenIsRecordedAsUnknown(): void
     {
         $this->composerAnswers(self::FOUND, 1);
-        $busy = self::createStub(Filesystem::class);
-        $busy->method('remove')->willThrowException(new IOException('The folder is busy.'));
-        $this->filesystem = $busy;
+        $full = self::createStub(Filesystem::class);
+        $full->method('mkdir')->willThrowException(new IOException('The disk is full.'));
+        $this->filesystem = $full;
 
         $this->look();
 
         self::assertSame(['composer_not_run'], $this->recorded('cause'));
+    }
+
+    // Removed before it throws, so the test leaves no folder behind.
+    public function testAScratchFolderThatCannotBeRemovedIsLoggedAndTheAdvisoriesAreStillRecorded(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+        $this->filesystem = new class extends Filesystem {
+            #[Override]
+            public function remove(string|iterable $files): void
+            {
+                parent::remove($files);
+
+                throw new IOException('The folder is busy.');
+            }
+        };
+
+        $this->look();
+
+        self::assertSame(['advisories'], $this->recorded('state'));
+        self::assertStringContainsString('could not be removed', $this->logger->logged[0][0]);
+        self::assertInstanceOf(IOException::class, $this->logger->logged[0][1]['exception'] ?? null);
     }
 
     public function testAFailureOfAnotherGateAnotherHeadOrAPullRequestStartsNoAudit(): void
@@ -254,8 +303,8 @@ final class AuditMainTest extends TestCase
     {
         $this->folder = sys_get_temp_dir().'/intakt-audit-main-test-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder);
-        $this->path = getenv('PATH');
-        putenv('PATH='.$this->folder.':/usr/bin:/bin');
+        $this->path = (string) getenv('PATH');
+        $this->searchProgramsIn($this->folder.':/usr/bin:/bin');
         $this->filesystem = new Filesystem();
         $this->ledger = new InMemoryLedger();
         $this->clock = new MockClock('2026-12-21T09:05:00Z');
@@ -268,8 +317,17 @@ final class AuditMainTest extends TestCase
 
     protected function tearDown(): void
     {
-        putenv(false === $this->path ? 'PATH' : 'PATH='.$this->path);
+        $this->searchProgramsIn($this->path);
         new Filesystem()->remove($this->folder);
+    }
+
+    private function searchProgramsIn(string $path): void
+    {
+        putenv('PATH='.$path);
+        // Because Symfony Process gives a child $_ENV ahead of the process environment, so a search there could find the machine's Composer.
+        if (array_key_exists('PATH', $_ENV)) {
+            $_ENV['PATH'] = $path;
+        }
     }
 
     private function failure(DateTimeImmutable $at): FailedCiGate
@@ -313,7 +371,7 @@ final class AuditMainTest extends TestCase
             return $commit->equals($this->main) && isset($this->files[$path]) ? new FileContent($path, $commit, $this->files[$path]) : null;
         });
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, 1.0)), new MainAuditRecords($this->ledger), $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, 1.0)), new MainAuditRecords($this->ledger), $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
     }
 
     /**

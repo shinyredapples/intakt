@@ -7,6 +7,9 @@ namespace Intakt\Core\Maintainer\Infrastructure;
 use Intakt\Core\Maintainer\Domain\Advisory;
 use Intakt\Core\Maintainer\Domain\MainAudit;
 use Intakt\Core\Maintainer\Domain\UnknownCause;
+use JsonException;
+use Psr\Log\LoggerInterface;
+use stdClass;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
@@ -27,32 +30,54 @@ final readonly class ComposerAudit
     // The limit is short, because the watcher's tick waits for the audit and one takes a few seconds.
     public function __construct(
         private Filesystem $filesystem,
+        private LoggerInterface $logger,
         private float $seconds = 60.0,
     ) {
     }
 
     public function of(string $manifest, string $lock): MainAudit
     {
-        $folder = sys_get_temp_dir().'/intakt-main-audit-'.bin2hex(random_bytes(8));
-
-        // Around the removal too, because a folder that cannot be removed must not stop the watcher's tick.
         try {
-            return $this->auditedInScratch($folder, $manifest, $lock);
-        } catch (IOException $failure) {
-            return MainAudit::unknown(UnknownCause::ComposerNotRun, $failure->getMessage());
+            return $this->auditedInScratch($this->withoutHidingSettings($manifest), $lock);
+        } catch (JsonException $failure) {
+            return MainAudit::unknown(UnknownCause::FilesUnreadable, 'Main\'s composer.json is not a JSON object that can be written back: '.$failure->getMessage());
         }
     }
 
-    private function auditedInScratch(string $folder, string $manifest, string $lock): MainAudit
+    // Read as objects, because an empty one would come back as a list. A manifest that cannot be read this way is never handed on as it is, because Composer reads some of them and would apply their settings.
+    /**
+     * @throws JsonException
+     */
+    private function withoutHidingSettings(string $manifest): string
     {
+        $settings = json_decode($manifest, flags: JSON_THROW_ON_ERROR);
+
+        if (!$settings instanceof stdClass) {
+            throw new JsonException('it holds no object');
+        }
+
+        if (($settings->config ?? null) instanceof stdClass) {
+            // Both sections, because each can ignore advisories by id, package or severity, and the audit would then call main clean.
+            unset($settings->config->audit, $settings->config->policy);
+        }
+
+        return json_encode($settings, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    private function auditedInScratch(string $manifest, string $lock): MainAudit
+    {
+        $folder = sys_get_temp_dir().'/intakt-main-audit-'.bin2hex(random_bytes(8));
+
         try {
             $this->filesystem->mkdir([$folder, $folder.'/project', $folder.'/home'], 0o700);
             $this->filesystem->dumpFile($folder.'/project/composer.json', $manifest);
             $this->filesystem->dumpFile($folder.'/project/composer.lock', $lock);
 
             return $this->auditedIn($folder);
+        } catch (IOException $failure) {
+            return MainAudit::unknown(UnknownCause::ComposerNotRun, $failure->getMessage());
         } finally {
-            $this->filesystem->remove($folder);
+            $this->removed($folder);
         }
     }
 
@@ -141,5 +166,15 @@ final readonly class ComposerAudit
     private function isName(mixed $name): bool
     {
         return is_string($name) && 1 === preg_match(self::NAME, $name);
+    }
+
+    // Logged instead of thrown, because the audit is already answered and a folder left behind changes neither that nor the watcher's tick.
+    private function removed(string $folder): void
+    {
+        try {
+            $this->filesystem->remove($folder);
+        } catch (IOException $failure) {
+            $this->logger->warning('The scratch folder of an audit of main could not be removed: {folder}', ['folder' => $folder, 'exception' => $failure]);
+        }
     }
 }

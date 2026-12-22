@@ -40,15 +40,17 @@ Built in issue #5485 (part 1 of #5417). The watcher's tick calls `Maintainer\Con
 
 The advisories come from this audit alone. CI only says that the gate failed: `FailedCiGate` carries no log text, so an id printed in a log cannot reach the record.
 
-Composer runs in a scratch folder that is removed afterwards, with an empty home and no plugins, scripts or cache. Of this install's environment it gets only `PATH`, the locale, the time zone and the proxy variables, so no login reaches it. Abandoned packages are ignored, because they are no advisory.
+Composer runs in a scratch folder that is removed afterwards, with an empty home and no plugins, scripts or cache. Of this install's environment it gets only `PATH`, the locale, the time zone and the proxy variables, so no login reaches it. Abandoned packages are ignored, because they are no advisory. A folder that cannot be removed is logged and changes no result.
+
+The scratch `composer.json` is main's without `config.audit` and `config.policy`, because both can hide advisories (by id, package or severity) and main would then read as clean. The other settings stay as main has them.
 
 The record's state is `advisories`, `no_advisories` or `unknown`. Composer's exit code does not decide it, because Composer also fails when it finds advisories; a readable report does. An audit that could not run is `unknown` with a cause and no advisories:
 
-- `files_unreadable`: a file could not be read, or main holds none;
-- `composer_not_run`: Composer could not start, or its scratch folder could not be written or removed;
+- `files_unreadable`: a file could not be read, main holds none, or its `composer.json` is no JSON object Intakt can write back;
+- `composer_not_run`: Composer could not start, or its scratch folder could not be written;
 - `timed_out`: Composer did not end within the limit;
-- `repository_unreachable`: a package repository did not answer, also when others listed advisories;
-- `no_valid_report`: the report is not the expected JSON, or one entry has no readable id or package.
+- `repository_unreachable`: the report names a package repository that did not answer, also when others listed advisories;
+- `no_valid_report`: Composer printed no report (as when it stops at a repository that does not answer), or one entry has no readable id or package.
 
 An audit that ran settles its commit for every failure up to the one it followed, so only a later failure of the same main is audited again. An `unknown` one is tried again at every look and written once per failure and cause; each try logs a warning with the end of Composer's error output.
 
