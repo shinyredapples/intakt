@@ -286,11 +286,15 @@ A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is 
 
 `Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), so the alert is found even after someone removes its label. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
 
+An answer with another number than the recorded one is `ForgeReadFailed` too: nothing is written, and no search runs.
+
 The search lists the issues labelled `intakt:slow-main-check`, open and closed (`GET .../issues?state=all&labels=...&sort=updated`, least recently updated first, 100 a read, at most 10 reads, else `ForgeReadFailed`). An entry without its number, state, body or App field is `ForgeReadFailed`, and nothing is written.
 
 It asks for no page number: each further read starts (`since`) one second before the `updated_at` of the last issue read. An issue that loses the label or closes between two reads therefore cannot move the alert into a part already read. A read that gets no further, because more issues than it holds were updated within one second, is `ForgeReadFailed`.
 
 It updates (`PATCH`) the open one that is not a pull request, was made through this App (`ThisApp`) and carries the marker `<!-- intakt:slow-main-check:<sha256 of the project> -->`. With none it files one (`POST`) with the label. A closed alert stays closed, so the next slow run files a new one. A lost create was never recorded, so the search finds it on the retry, by its label.
+
+The answer to the `PATCH` must carry the alert's number, the sent body and the state `open`, else it is `ForgeWriteFailed` and nothing is recorded. An alert closed between the lookup and the update therefore stays closed, and the next tick files a new one.
 
 Filing and updating the alert needs the GitHub App installation's `issues:write`; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
 

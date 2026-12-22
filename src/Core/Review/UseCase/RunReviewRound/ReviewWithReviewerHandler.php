@@ -33,6 +33,7 @@ use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -111,6 +112,9 @@ final readonly class ReviewWithReviewerHandler
         $this->progress->publishLatest($roundId);
     }
 
+    /**
+     * @throws BriefLocked
+     */
     private function review(RoundReviewer $reviewer): void
     {
         $round = $reviewer->round();
@@ -126,7 +130,10 @@ final readonly class ReviewWithReviewerHandler
         try {
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
-        } catch (ProviderRateLimited $limited) {
+        } catch (LockedBeforeTheCall $locked) {
+            // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
+            throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
+        } catch (ProviderRateLimited|NoProviderLeft $limited) {
             $this->limits->end($this->leases, $reviewer, $limited);
 
             return;
@@ -134,10 +141,6 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->handBack($reviewer);
 
             throw ReviewerRateLimited::after(null);
-        } catch (NoProviderLeft $outage) {
-            $this->limits->end($this->leases, $reviewer, $outage);
-
-            return;
         } catch (VendorAccountOut) {
             $this->leases->handBack($reviewer);
 
