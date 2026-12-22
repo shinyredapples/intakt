@@ -1128,6 +1128,10 @@ Each such line counts whole and once per page, also when it moved too or did not
 
 A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div>` or `<details>` up to its blank line, and a comment or `<pre>` up to its end mark.
 
+A patch longer than 4 MB is not split into lines: its size is its own length, which is never less than its lines measure. The head is then handed over like any other past the limit, and the watcher never runs out of memory on it.
+
+The Markdown scan for enclosing lines and links has an allowance (`MatchingWork`), one step for each level a line is read at and one for each line named. Once it is used up, no line of the change counts as moved, which only counts more.
+
 A line that moved to another page with only a link target rewritten counts as moved too. In a fence, indented code, raw HTML or a code span over several lines, brackets are no link, so there only an identical line does.
 
 A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
@@ -1140,16 +1144,22 @@ While that is the `base` of the head's newest `head_sized` or `head_split_reques
 - a raised one lets it proceed once the Maintainer returned it;
 - a head returned unchanged and still past the limit is handed over again.
 
-A project that is not watched starts nothing and hands nothing over, also when its head was measured while it was. A read that fails or that returns another commit leaves the head unstarted for a later tick, and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
+A project that is not watched starts nothing and hands nothing over, also when its head was measured while it was. A read that returns another commit leaves the head unstarted for a later tick (`Unread`), and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
+
+A head that cannot be measured leaves `screen()` as the read's own exception, without the bus's wrapper, and backs off like any other head that fails (`HeadBackOff::tryAlone()`), alone, so the heads after it go on in the same tick:
+
+- a failed read, a database error or a split request the ledger refuses counts as a failure (`head_failed`), and the fourth in a row hands the head over (`head_handed_over`);
+- a head the clone has not fetched yet waits as `waiting_for_head` and counts no failure, and neither does a disk hold or a rate limit;
+- an approval withdrawal it still owes is sent in the same step, and a refused withdrawal is the failure that counts.
 
 The entry is checked and `head_sized` recorded in one transaction that first takes the entry's row lock (`ReviewLaneHeads::heldForWriting()`), so no push replaces the head in between. After the commit the entry is read once more, because a change without an entry has no row to lock.
 
-`DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
+`DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, leaves one that cannot be measured undecided, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
 
 Tests:
 
-- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`: the limit boundary, a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, a moved merge base, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not or no longer watched.
+- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`: the limit boundary, a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, a moved merge base, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, a failed read without the bus's wrapper and read again on the next screening, a split request the ledger refuses, one hand-over and one read for a head seen twice, a project that is not or no longer watched.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/MergeBaseAtHandlerTest.php`: the merge base before and after the base moved.
-- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure; `EnclosingLinesTest.php` beside it: what encloses a moved line.
-- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round.
+- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, the 4 MB ceiling and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, and that a long heading is named once.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round; four failed reads hand it over, a head not fetched waits, one failed screening leaves the next head its round, and an owed withdrawal is still sent.

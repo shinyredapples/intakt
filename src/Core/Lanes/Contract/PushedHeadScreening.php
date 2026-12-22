@@ -10,7 +10,7 @@ enum PushedHeadScreening
     case Within;
     // Handed over to the Maintainer for a split, because a review of it would cost more than its size contract allows.
     case PastSplitTier;
-    // Never treated as within, because a failed read must not authorize a review or a rework.
+    // A push or another turn replaced what was screened, so the next tick decides; never treated as within, because only a measured head may start.
     case Unread;
 
     public function mayProceed(): bool

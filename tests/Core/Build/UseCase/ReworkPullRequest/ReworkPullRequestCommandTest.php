@@ -169,6 +169,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -944,6 +945,24 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringStartsWith('rework not decided: The size of the head of pull request 7', $tester->getDisplay());
         self::assertSame([], $this->recorded());
+    }
+
+    public function testAHeadWhoseSizingFailsIsNotDecidedWithTheReasonAndRecordsNothing(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->sizing = new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                throw new RuntimeException('git ran out of time');
+            }
+        };
+
+        $tester = $this->rework();
+
+        self::assertSame([Command::FAILURE, []], [$tester->getStatusCode(), $this->recorded()]);
+        self::assertStringStartsWith('rework not decided: The size of the head of pull request 7', $tester->getDisplay());
+        self::assertStringContainsString('git ran out of time', $tester->getDisplay());
     }
 
     public function testAHeadWithGreenCiAndNoReviewAskingForChangesIsRefusedWithItsReason(): void

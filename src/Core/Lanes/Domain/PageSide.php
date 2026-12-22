@@ -24,14 +24,14 @@ final readonly class PageSide
      * @param list<ChangeBlock>                        $whole
      * @param list<ChangeBlock>                        $unmoved
      */
-    public static function of(Closure $side, array $whole, array $unmoved): self
+    public static function of(Closure $side, array $whole, array $unmoved, MatchingWork $scan): self
     {
         $left = array_map($side, $unmoved);
         $lines = self::linesOfPage($side, $whole);
         $moved = array_filter($lines, static fn (array $line): bool => null !== $line[1] && !isset($left[$line[1][0]][$line[1][1]]));
 
         $enclosing = [];
-        foreach ([] === $moved ? [] : EnclosingLines::of(array_column($lines, 0), array_fill_keys(array_keys($moved), true)) as $at) {
+        foreach ([] === $moved ? [] : EnclosingLines::of(array_column($lines, 0), array_fill_keys(array_keys($moved), true), $scan) as $at) {
             [$text, $place] = $lines[$at];
             $enclosing[] = $text;
             if (null !== $place) {
@@ -49,11 +49,11 @@ final readonly class PageSide
      *
      * @return array<int, array<int, string>>
      */
-    public static function withLinks(Closure $side, array $whole, array $unmoved): array
+    public static function withLinks(Closure $side, array $whole, array $unmoved, MatchingWork $scan): array
     {
         $left = array_map($side, $unmoved);
         $lines = self::linesOfPage($side, $whole);
-        foreach (EnclosingLines::linesWithoutLinks(array_column($lines, 0)) as $at) {
+        foreach (EnclosingLines::linesWithoutLinks(array_column($lines, 0), $scan) as $at) {
             $place = $lines[$at][1];
             if (null !== $place) {
                 unset($left[$place[0]][$place[1]]);

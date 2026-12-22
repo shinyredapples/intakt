@@ -23,6 +23,7 @@ final readonly class LookAtHeads
         private LoggerInterface $logger,
         private ReviewSlots $slots,
         private PushedHeadSizing $sizing,
+        private HeadBackOff $backOff,
     ) {
     }
 
@@ -33,7 +34,7 @@ final readonly class LookAtHeads
             $handedOver = array_values(array_filter($heads, fn (OpenChange $head): bool => $this->handedOver($project, $head)));
             $this->settle->retryOwedOf($project, $handedOver);
             $heads = array_values(array_filter($heads, static fn (OpenChange $head): bool => !in_array($head, $handedOver, true)));
-            $heads = array_values(array_filter($heads, fn (OpenChange $head): bool => $this->withinSizeLimit($project, $head)));
+            $heads = array_values(array_filter($heads, fn (OpenChange $head): bool => true === $this->backOff->tryAlone($project->name, $head, fn (): bool => $this->withinSizeLimit($project, $head))));
             $decisions = $this->decisions->of($project->name, $heads);
             $this->settle->offerEach($project, $decisions);
             $this->settle->settleEach($project, $decisions, $this->admitted($project, $heads));
@@ -54,10 +55,20 @@ final readonly class LookAtHeads
         }
     }
 
-    // Before any CI read, send-back or admission, so a head past the split tier is neither reviewed nor sent back, and one the forge could not measure starts nothing until a later tick measures it.
+    // Before any CI read, send-back or admission, so a head past the split tier is neither reviewed nor sent back, and one that cannot be measured starts nothing and backs off like any head that fails.
+    /**
+     * @throws Throwable
+     */
     private function withinSizeLimit(WatchedProject $project, OpenChange $head): bool
     {
-        return $this->sizing->screen($project->name, $head->id, $head->head)->mayProceed();
+        try {
+            return $this->sizing->screen($project->name, $head->id, $head->head)->mayProceed();
+            // Boundary: sends the withdrawal the head owes and rethrows, because no settling follows for a head without a size, yet an approval already on the forge must go; in one step, so a tick counts one failure, and a refused withdrawal is the one reported.
+        } catch (Throwable $unmeasured) {
+            $this->settle->withdrawOwedOf($project, $head);
+
+            throw $unmeasured;
+        }
     }
 
     // Only the changes this tick holds, because an admission chooses its heads again, which would make stale the admission another tick's start of a head it holds is still taking. With the review slots free now, install-wide; the round start counts them again, because another project's tick may fill one first.

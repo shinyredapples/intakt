@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Symfony\Component\Lock\LockFactory;
+use Throwable;
 
 // Decides and records only, because the command builds and hands over around it: nothing here merges, reviews, labels or schedules (#4394, D5).
 final readonly class DecideRework
@@ -189,13 +190,18 @@ final readonly class DecideRework
         }
     }
 
-    // Undecided when the forge cannot give the whole change of this head, because a head that was not measured may be past the split tier.
+    // Undecided when the head cannot be measured or a push replaced it, because it may be past the split tier.
     /**
      * @throws ReworkNotDecided
      */
     private function withinSizeLimit(ReworkRequest $request, OpenChange $change): bool
     {
-        $screening = $this->sizing->screen($request->project, $change->id, $change->head);
+        try {
+            $screening = $this->sizing->screen($request->project, $change->id, $change->head);
+            // Boundary: any failure leaves the rework undecided with its reason, because a head without a size must never start a run.
+        } catch (Throwable $unmeasured) {
+            throw ReworkNotDecided::sizeUnread($request, $unmeasured);
+        }
 
         return PushedHeadScreening::Unread === $screening ? throw ReworkNotDecided::sizeUnread($request) : $screening->mayProceed();
     }

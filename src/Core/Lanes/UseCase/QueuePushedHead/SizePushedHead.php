@@ -32,6 +32,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
@@ -137,27 +138,28 @@ final readonly class SizePushedHead implements PushedHeadSizing
             return null;
         }
 
-        $current = $this->answerAbout($pushed, new MergeBaseAt($source, $pushed->change, $pushed->head));
+        $current = $this->answerTo(new MergeBaseAt($source, $pushed->change, $pushed->head));
 
         return $current instanceof CommitId && $current->hash === $base ? new MeasuredHead(new PushedHeadSize($characters), $current) : null;
     }
 
-    private function answerAbout(PushedHead $pushed, QueryMessage $query): mixed
+    // Without the bus's wrapper, because the watcher tells a head not fetched yet, a disk hold and a rate limit from a failure by the exception itself.
+    /**
+     * @throws Throwable
+     */
+    private function answerTo(QueryMessage $query): mixed
     {
         try {
             return $this->queries->dispatch($query)->last(HandledStamp::class)?->getResult();
-            // Boundary: any failure of the read (a clone that lacks the head, a git error, the bus's wrapper of either) leaves the head unmeasured, because a size that could not be read must never let a head start, and a later tick reads it again.
-        } catch (Throwable $failure) {
-            $this->logger->warning('Could not read the whole change of a pushed head, so it is not measured and stays unstarted until a later tick reads it.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'exception' => $failure]);
-
-            return null;
+        } catch (HandlerFailedException $failed) {
+            throw array_first($failed->getWrappedExceptions()) ?? $failed;
         }
     }
 
     // Read before any write, so no transaction waits on git. A read of another commit proves nothing about this one, because a push may have replaced it meanwhile.
     private function measured(PushedHead $pushed, ChangeSource $source): ?MeasuredHead
     {
-        $change = $this->answerAbout($pushed, new WholeChangeAt($source, $pushed->change, $pushed->head));
+        $change = $this->answerTo(new WholeChangeAt($source, $pushed->change, $pushed->head));
 
         return $change instanceof Change && $change->commits->head->equals($pushed->head) ? new MeasuredHead(PushedHeadSize::ofPatch($change->diff->patch), $change->commits->base) : null;
     }
@@ -168,7 +170,7 @@ final readonly class SizePushedHead implements PushedHeadSizing
         $split = $this->eventOf($pushed, $measured, $limit);
 
         try {
-            $waits = $this->heads->atomically(fn (): bool => $this->handedOverNow($pushed) ? $this->isRecorded(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $split, $pushed->project), $pushed) : $this->heads->isHandedOver($pushed));
+            $waits = $this->heads->atomically(fn (): bool => $this->handedOverNow($pushed) ? $this->hasRequestedSplit(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $split, $pushed->project)) : $this->heads->isHandedOver($pushed));
         } catch (UniqueConstraintViolationException) {
             // Another turn queued a head of the change first, so nothing is decided from this one's older view and the next tick screens again.
             return PushedHeadScreening::Unread;
@@ -197,6 +199,17 @@ final readonly class SizePushedHead implements PushedHeadSizing
         $this->heads->queueUnlessQueued($pushed, $this->clock->now());
 
         return $this->heads->handOverCommit($pushed, $this->clock->now());
+    }
+
+    // Thrown, because without the row the hand-over rolls back, and a head that waits for its split with nobody told must count as failed.
+    /**
+     * @throws SplitRequestNotRecorded
+     */
+    private function hasRequestedSplit(LedgerEvent $event): true
+    {
+        $recorded = $this->ledger->append($event);
+
+        return $recorded->succeeded() ? true : throw SplitRequestNotRecorded::because((string) $recorded->failure);
     }
 
     private function isRecorded(LedgerEvent $event, PushedHead $pushed): bool

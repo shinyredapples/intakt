@@ -323,6 +323,24 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(2 * 4 + 4, WordDiffSize::of(['a same b'], ['c same d'], $work));
     }
 
+    public function testAPatchLongerThanTheCeilingIsNotReadAndMeasuresItsOwnLength(): void
+    {
+        $patch = str_replace("@@ -1,1 +1,1 @@\n", "@@ -1,2 +1,2 @@\n \n", self::fileDiff('src/Thing.php', ['old'], ['new']));
+        $atTheCeiling = str_replace("\n \n", "\n ".str_repeat('u', 4_000_000 - strlen($patch))."\n", $patch);
+        $aboveIt = str_replace("\n u", "\n uu", $atTheCeiling);
+
+        self::assertSame([4_000_000, 6, 4_000_001], [strlen($atTheCeiling), PushedHeadSize::ofPatch($atTheCeiling)->characters, PushedHeadSize::ofPatch($aboveIt)->characters]);
+    }
+
+    public function testNoLineCountsAsMovedOnceTheMarkdownScanUsedItsAllowanceUp(): void
+    {
+        $files = PatchReader::read(self::fileDiff('docs/a.md', ['A paragraph that moves.'], []).self::fileDiff('docs/b.md', [], ['A paragraph that moves.']));
+        $spent = new MatchingWork();
+        $spent->spend(10_000_000);
+
+        self::assertSame([$files, false], [MovedLines::leftOut($files, $spent), $files === MovedLines::leftOut($files, new MatchingWork())]);
+    }
+
     /**
      * @param list<string> $removed
      * @param list<string> $added

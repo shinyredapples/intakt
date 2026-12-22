@@ -27,14 +27,19 @@ final class EnclosingLines
      *
      * @return list<int>
      */
-    public static function of(array $page, array $moved): array
+    public static function of(array $page, array $moved, MatchingWork $work): array
     {
         $scan = new self();
         $found = [];
         foreach ($page as $at => $line) {
-            $scan->read(self::withTabsAsColumns(rtrim($line)), $at);
+            if (!$scan->readWithin($work, $line, $at)) {
+                break;
+            }
+
             // Without the line itself, because a line that opens a list item is enclosed by what is above it and encloses only what follows.
-            $found += isset($moved[$at]) ? array_diff_key($scan->open(), [$at => true]) : [];
+            $enclosing = isset($moved[$at]) ? $scan->linesAbove($at) : [];
+            $work->spend(count($enclosing));
+            $found += array_fill_keys($enclosing, true);
         }
 
         return array_keys($found);
@@ -45,12 +50,15 @@ final class EnclosingLines
      *
      * @return list<int>
      */
-    public static function linesWithoutLinks(array $page): array
+    public static function linesWithoutLinks(array $page, MatchingWork $work): array
     {
         $scan = new self();
         $found = [];
         foreach ($page as $at => $line) {
-            $scan->read(self::withTabsAsColumns(rtrim($line)), $at);
+            if (!$scan->readWithin($work, $line, $at)) {
+                break;
+            }
+
             if (!array_last($scan->scopes)->holdsLinks) {
                 $found[] = $at;
             }
@@ -66,6 +74,19 @@ final class EnclosingLines
         $last = array_pop($parts);
 
         return implode('', array_map(static fn (string $part): string => $part.str_repeat(' ', 4 - strlen($part) % 4), $parts)).$last;
+    }
+
+    // One step for each level the line is read at; false once the allowance is overdrawn, because what is found by then is no whole answer and the caller drops it.
+    private function readWithin(MatchingWork $work, string $line, int $at): bool
+    {
+        $work->spend(count($this->scopes));
+        if ($work->isOverdrawn()) {
+            return false;
+        }
+
+        $this->read(self::withTabsAsColumns(rtrim($line)), $at);
+
+        return true;
     }
 
     private function read(string $line, int $at): void
@@ -119,10 +140,10 @@ final class EnclosingLines
     }
 
     /**
-     * @return array<int, true>
+     * @return list<int>
      */
-    private function open(): array
+    private function linesAbove(int $at): array
     {
-        return array_fill_keys(array_merge(...array_map(static fn (MarkdownScope $scope): array => $scope->lines(), $this->scopes)), true);
+        return array_merge(...array_map(static fn (MarkdownScope $scope): array => $scope->linesAbove($at), $this->scopes));
     }
 }

@@ -116,12 +116,16 @@ final class MarkdownScope
         }
     }
 
+    // A heading above the asked line is named once and then forgotten, because an underlined one can hold every line above it and a page asks again for each moved line.
     /**
      * @return list<int>
      */
-    public function lines(): array
+    public function linesAbove(int $at): array
     {
-        return array_values(array_filter([$this->openedAt, ...array_merge(...$this->headings), $this->tableHeader, $this->verbatim?->fenceLine], is_int(...)));
+        $headings = array_filter($this->headings, static fn (array $lines): bool => $lines !== [$at]);
+        $this->headings = array_diff_key($this->headings, $headings);
+
+        return array_values(array_filter([$this->openedAt, ...array_merge(...$headings), $this->tableHeader, $this->verbatim?->fenceLine], static fn (?int $line): bool => null !== $line && $line !== $at));
     }
 
     private static function isRule(string $line): bool

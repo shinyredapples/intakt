@@ -8,6 +8,7 @@ use Intakt\Core\Lanes\Domain\EnclosingLines;
 use Intakt\Core\Lanes\Domain\MarkdownCodeSpan;
 use Intakt\Core\Lanes\Domain\MarkdownScope;
 use Intakt\Core\Lanes\Domain\MarkdownVerbatim;
+use Intakt\Core\Lanes\Domain\MatchingWork;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownScope::class)]
 #[CoversClass(MarkdownCodeSpan::class)]
 #[CoversClass(MarkdownVerbatim::class)]
+#[CoversClass(MatchingWork::class)]
 final class EnclosingLinesTest extends TestCase
 {
     /**
@@ -90,7 +92,7 @@ final class EnclosingLinesTest extends TestCase
     {
         $lines = explode("\n", $page);
 
-        self::assertSame($without, array_values(array_filter(EnclosingLines::linesWithoutLinks($lines), static fn (int $at): bool => '' !== $lines[$at])));
+        self::assertSame($without, array_values(array_filter(EnclosingLines::linesWithoutLinks($lines, new MatchingWork()), static fn (int $at): bool => '' !== $lines[$at])));
     }
 
     public function testAMovedHeadingEnclosesTheMovedTextUnderItAndEachLineIsNamedOnce(): void
@@ -104,6 +106,23 @@ final class EnclosingLinesTest extends TestCase
         self::assertSame([], $this->enclosing([str_repeat('>', 1_000_000)], [0 => true]));
     }
 
+    // Two steps a line and one for each named line, because a heading of 50,000 lines named again for each moved line costs 2.5 billion.
+    public function testAnUnderlinedHeadingOfManyLinesIsNamedOnceAndNotForEachMovedLineUnderIt(): void
+    {
+        $page = [...array_fill(0, 50_000, 'a'), '===', ...array_fill(0, 50_000, 'moved')];
+        $work = new MatchingWork();
+
+        $lines = EnclosingLines::of($page, array_fill_keys(range(50_001, 100_000), true), $work);
+
+        self::assertSame([range(0, 49_999), true], [$lines, $work->allows(10_000_000 - 200_000)]);
+    }
+
+    // Without the look-behind this line alone needs half a trillion tries, so the test would not end.
+    public function testALongRunOfBackslashesIsTriedOnce(): void
+    {
+        self::assertSame([], EnclosingLines::linesWithoutLinks([str_repeat('\\', 1_000_000).'x `a`'], new MatchingWork()));
+    }
+
     /**
      * @param list<string>     $page
      * @param array<int, true> $moved
@@ -112,7 +131,7 @@ final class EnclosingLinesTest extends TestCase
      */
     private function enclosing(array $page, array $moved): array
     {
-        $lines = EnclosingLines::of($page, $moved);
+        $lines = EnclosingLines::of($page, $moved, new MatchingWork());
         sort($lines);
 
         return array_map(static fn (int $at): string => $page[$at], $lines);

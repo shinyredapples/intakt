@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\SplitRequestNotRecorded;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -219,12 +220,44 @@ final class SizePushedHeadTest extends KernelTestCase
         );
     }
 
-    public function testAMeasuredHeadWhoseMergeBaseCannotBeReadIsUnread(): void
+    public function testAMeasuredHeadWhoseMergeBaseCannotBeReadFailsWithTheReadsOwnFailure(): void
     {
         $this->queue(self::HEAD);
-        $first = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
+        $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
 
-        self::assertSame([PushedHeadScreening::Within, PushedHeadScreening::Unread], [$first, $this->screened($this->answeringAfter(static fn (): Change => throw new ForgeReadFailed('the base could not be fetched')))]);
+        $this->expectExceptionObject(new ForgeReadFailed('the base could not be fetched'));
+
+        $this->screened($this->answeringAfter(static fn (): Change => throw new ForgeReadFailed('the base could not be fetched')));
+    }
+
+    public function testAReadThatFailsInsideTheBusLeavesWithoutTheBussWrapper(): void
+    {
+        $repository = new TemporaryRepository();
+        $repository->commitFile('x.php', "a\n");
+        $bus = self::getContainer()->get('query.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $bus);
+        $sizing = $this->sizing($bus, watched: ['alpha' => ['repository' => $repository->path, 'base' => 'main', 'task' => 'Review it.']]);
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $sizing->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+    }
+
+    public function testASplitRequestTheLedgerRefusesFailsAndLeavesTheHeadInTheLane(): void
+    {
+        $this->queue(self::HEAD);
+        $this->ledger = self::createStub(Ledger::class);
+        $this->ledger->method('readOfKindsMentioning')->willReturn([]);
+        $this->ledger->method('append')->willReturn(AppendResult::failed('the disk is full'));
+
+        try {
+            $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+            self::fail('A head without its split request was answered.');
+        } catch (SplitRequestNotRecorded $refused) {
+            self::assertStringContainsString('the disk is full', $refused->getMessage());
+        }
+
+        self::assertFalse($this->isHandedOver(self::HEAD));
     }
 
     #[TestWith([self::LIMIT])]
@@ -281,7 +314,7 @@ final class SizePushedHeadTest extends KernelTestCase
         self::assertSame([PushedHeadScreening::Unread, false, [], []], [$screening, $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested), $this->recorded(LedgerEventKind::HeadSized)]);
     }
 
-    public function testAnUnreadHeadStartsNothingAndTheNextScreeningReadsItAgain(): void
+    public function testAHeadWhoseReadFailedRecordsNothingAndTheNextScreeningReadsItAgain(): void
     {
         $this->queue(self::HEAD);
         $reads = 0;
@@ -289,11 +322,17 @@ final class SizePushedHeadTest extends KernelTestCase
             return 1 === ++$reads ? throw new ForgeReadFailed('the clone could not be read') : $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
         }));
 
-        $first = $sizing->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $failure = null;
+        try {
+            $sizing->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        } catch (ForgeReadFailed $unread) {
+            $failure = $unread->getMessage();
+        }
+
         $unstarted = [$this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested), $this->recorded(LedgerEventKind::HeadSized)];
         $second = $sizing->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
-        self::assertSame([PushedHeadScreening::Unread, [false, [], []], PushedHeadScreening::PastSplitTier, 2], [$first, $unstarted, $second, $reads]);
+        self::assertSame(['the clone could not be read', [false, [], []], PushedHeadScreening::PastSplitTier, 2], [$failure, $unstarted, $second, $reads]);
     }
 
     public function testTheSameOversizeHeadSeenAgainIsHandedOverExactlyOnceWithoutAnotherRead(): void

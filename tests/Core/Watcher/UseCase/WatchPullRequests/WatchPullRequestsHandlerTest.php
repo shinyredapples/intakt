@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Driver\PDO\Exception as PdoFailure;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
@@ -201,6 +203,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -3584,12 +3587,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     #[TestWith([PushedHeadScreening::Unread, self::RED])]
     public function testAHeadPastTheSplitTierOrUnmeasuredGetsNoCiReadSendBackOrRoundUntilItIsWithinTheLimit(PushedHeadScreening $screening, string $head): void
     {
-        $sizing = self::createStub(PushedHeadSizing::class);
-        $sizing->method('screen')->willReturnCallback(static function () use (&$screening): PushedHeadScreening {
+        $this->screeningWith(static function () use (&$screening): PushedHeadScreening {
             return $screening;
         });
-        $this->sizing = $sizing;
-        $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', $head, '2026-11-02T09:00:00Z'));
 
         $this->tick();
@@ -3602,6 +3602,73 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([[[], [], [], []], true], [$kept, count($this->checks->asked) > 0]);
+    }
+
+    #[TestWith([self::GREEN])]
+    #[TestWith([self::RED])]
+    public function testAHeadWhoseSizeCannotBeReadFourTimesInARowIsHandedOverWithoutACiReadSendBackOrRound(string $head): void
+    {
+        $this->screeningWith(static fn (): PushedHeadScreening => throw new ForgeReadFailed('git ran out of time'));
+        $this->listing->opens('alpha', RecordedForge::change('7', $head, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+20 minutes', 4);
+
+        self::assertSame([...array_fill(0, 3, LedgerEventKind::HeadFailed), LedgerEventKind::HeadHandedOver], $this->ledger->kinds());
+        self::assertSame([4, [], [], []], [$this->ledger->payloads()[3]['failures'], $this->checks->asked, $this->laneReads->asked, $this->commands->started]);
+    }
+
+    #[TestWith([self::GREEN])]
+    #[TestWith([self::RED])]
+    public function testAHeadNotFetchedWhenItIsMeasuredWaitsForItsHeadAndCountsNoFailure(string $head): void
+    {
+        $open = RecordedForge::change('7', $head, '2026-11-02T09:00:00Z');
+        $this->screeningWith(static fn (CommitId $asked): PushedHeadScreening => throw new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($asked)));
+        $this->listing->opens('alpha', $open);
+
+        $this->tickEvery('+61 seconds', 5);
+
+        self::assertSame([array_fill(0, 5, LedgerEventKind::HeadPending), array_fill(0, 5, HeadPendingCause::HeadNotFetched->value)], [$this->ledger->kinds(), array_column($this->ledger->payloads(), 'cause')]);
+        self::assertSame([0, [], [], []], [new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $open), $this->checks->asked, $this->laneReads->asked, $this->commands->started]);
+    }
+
+    public function testAHeadWhoseScreeningFailsBacksOffAloneAndTheNextHeadStartsItsRoundInTheSameTick(): void
+    {
+        $this->screeningWith(static fn (CommitId $asked): PushedHeadScreening => str_repeat(self::GREEN, 40) === $asked->hash ? throw new LockWaitTimeoutException(PdoFailure::new(new PDOException('database is locked')), null) : PushedHeadScreening::Within);
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([[LedgerEventKind::HeadFailed, LedgerEventKind::RoundQueued], ['7', '8']], [$this->ledger->kinds(), array_column($this->ledger->payloads(), 'change')]);
+    }
+
+    public function testAHeadThatCannotBeMeasuredStillSendsTheWithdrawalItOwes(): void
+    {
+        $this->failToWithdrawOnARefusedHead();
+        $this->screeningWith(static fn (): PushedHeadScreening => throw new ForgeReadFailed('git ran out of time'));
+        $this->clock->modify('+10 minutes');
+        $sentBefore = $this->commands->markedStale;
+
+        $this->tick();
+
+        self::assertSame(['round-1'], array_values(array_unique($this->commands->markedStale)));
+        self::assertCount(count($sentBefore) + 1, $this->commands->markedStale);
+    }
+
+    public function testAHeadThatCannotBeMeasuredAndWhoseWithdrawalIsRefusedCountsOneFailureATick(): void
+    {
+        $this->failToWithdrawOnARefusedHead();
+        $refused = RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z');
+        $failuresBefore = new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $refused);
+        $this->commands->markFailure = new RuntimeException('the review database is still down');
+        $this->screeningWith(static fn (): PushedHeadScreening => throw new ForgeReadFailed('git ran out of time'));
+        $this->clock->modify('+10 minutes');
+
+        $this->tick();
+
+        self::assertSame($failuresBefore + 1, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $refused));
+        $cause = array_last($this->ledger->payloads())['cause'];
+        self::assertIsString($cause);
+        self::assertStringContainsString('the review database is still down', $cause);
     }
 
     public function testAHandedOverHeadGetsNoCiReadButItsOwedWithdrawalIsStillSent(): void
@@ -4356,6 +4423,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // Chained under the read failure, because LocalGitForge throws the wait so.
+    // Rebuilds the handler, because it takes the measurement when it is built.
+    /**
+     * @param Closure(CommitId): PushedHeadScreening $screen
+     */
+    private function screeningWith(Closure $screen): void
+    {
+        $sizing = self::createStub(PushedHeadSizing::class);
+        $sizing->method('screen')->willReturnCallback(static fn (string $project, ChangeId $change, CommitId $head): PushedHeadScreening => $screen($head));
+        $this->sizing = $sizing;
+        $this->handler = $this->handler();
+    }
+
     private function headNotFetched(): Closure
     {
         return static fn (StartReviewAtHead $command) => throw new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($command->head));
@@ -4444,7 +4523,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $this->roundRecovery, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots, $this->sizing), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots, $this->sizing, $backOff), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

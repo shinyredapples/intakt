@@ -12,13 +12,16 @@ final class MovedLines
      *
      * @return list<PatchedFile>
      */
-    public static function leftOut(array $files): array
+    public static function leftOut(array $files, MatchingWork $scan): array
     {
         $unmatched = self::withoutPairs($files, MovedLineMatch::Identical);
-        $linking = array_map(self::withLinks(...), $files, $unmatched);
+        $linking = array_map(static fn (PatchedFile $whole, PatchedFile $left): PatchedFile => self::withLinks($whole, $left, $scan), $files, $unmatched);
         $left = array_map(self::withoutMoved(...), $unmatched, $linking, self::withoutPairs($linking, MovedLineMatch::RewrittenLink));
 
-        return array_map(self::withWhatEncloses(...), $files, $left);
+        $measured = array_map(static fn (PatchedFile $whole, PatchedFile $unmoved): PatchedFile => self::withWhatEncloses($whole, $unmoved, $scan), $files, $left);
+
+        // The change as it is, because a scan that stopped early misses lines that enclose moved text, and a line that does not count as moved only counts more.
+        return $scan->isOverdrawn() ? $files : $measured;
     }
 
     /**
@@ -108,14 +111,14 @@ final class MovedLines
     }
 
     // Only the lines Markdown reads links on, because an edited code sample is no link that a move rewrote.
-    private static function withLinks(PatchedFile $whole, PatchedFile $left): PatchedFile
+    private static function withLinks(PatchedFile $whole, PatchedFile $left, MatchingWork $scan): PatchedFile
     {
         if (!$whole->canHoldMovedText()) {
             return $left;
         }
 
-        $removed = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks);
-        $added = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks);
+        $removed = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks, $scan);
+        $added = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks, $scan);
 
         return $left->withBlocks(array_map(static fn (array $old, array $new): ChangeBlock => new ChangeBlock($old, $new), $removed, $added));
     }
@@ -133,14 +136,14 @@ final class MovedLines
         ));
     }
 
-    private static function withWhatEncloses(PatchedFile $whole, PatchedFile $left): PatchedFile
+    private static function withWhatEncloses(PatchedFile $whole, PatchedFile $left, MatchingWork $scan): PatchedFile
     {
         if (!$whole->canHoldMovedText()) {
             return $left;
         }
 
-        $removed = PageSide::of(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks);
-        $added = PageSide::of(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks);
+        $removed = PageSide::of(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks, $scan);
+        $added = PageSide::of(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks, $scan);
 
         return new PatchedFile(
             $whole->path,
