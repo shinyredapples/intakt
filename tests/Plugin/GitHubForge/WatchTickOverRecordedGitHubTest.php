@@ -197,6 +197,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 {
     private const string GREEN = '2222222222222222222222222222222222222222';
 
+    private const string PUSHED = '3333333333333333333333333333333333333333';
+
     private const string CANCELLED = '1111111111111111111111111111111111111111';
 
     private const string GREEN_PULL = 'https://github.com/acme/widgets/pull/8';
@@ -305,6 +307,34 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     }
 
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
+    // Evidence E2 of #5430 over recorded GitHub answers, the SQLite ledger and a local forge double, because a build has no forge access: the first slow head of #8 files nothing, the second files one issue naming both, and the next tick writes nothing more.
+    public function testTwoSlowHeadsOfOnePullRequestFileOneIssue(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+        $this->greenHeadRuns = 'pull_request_ci_runs_green_head.json';
+        $this->jobsOf = 'pull_request';
+        $this->measuresPullRequests = true;
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        self::assertSame([], $tracker->issues);
+        $this->listing = 'pulls_open_pushed_head.json';
+
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        $writes = array_values(array_filter($tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
+        self::assertSame(['POST https://api.github.com/repos/acme/widgets/issues'], $writes);
+        self::assertSame('CI: the check on a pull request runs over 17 minutes', $tracker->issues[0]['title'] ?? null);
+        $body = $tracker->issues[0]['body'] ?? null;
+        self::assertIsString($body);
+        self::assertStringContainsString('- `'.self::PUSHED.'` took 17m 01s in CI run 63 (attempt 1).', $body);
+        self::assertStringContainsString('- `'.self::GREEN.'` before it took 18m 40s in CI run 62 (attempt 1).', $body);
+        self::assertSame(1, preg_match_all('/ slow_pull_request_check_measured /', $this->recordedEvents()));
+        self::assertSame(1, preg_match_all('/ slow_pull_request_check_reported /', $this->recordedEvents()));
+    }
+
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
     {
         $pull = new RecordedPullRequestLabels('/repos/acme/widgets/issues/8', RecordedTrust::OWN_IDENTITY);
@@ -1020,6 +1050,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             1 === preg_match('#/actions/runs/(\d+)/attempts/(\d+)/jobs\?#', $url, $attempt) => new MockResponse($this->fixture(sprintf('%s_ci_jobs_%d_%d.json', $this->jobsOf, $attempt[1], $attempt[2]))),
             str_contains($url, '/pulls') && $this->listingUnchanged => new MockResponse('', ['http_code' => 304]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
+            str_contains($url, 'head_sha='.self::PUSHED) => new MockResponse($this->fixture('pull_request_ci_runs_pushed_head.json')),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture($this->greenHeadRuns)),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
             default => new MockResponse($this->fixture('suites_none.json')),

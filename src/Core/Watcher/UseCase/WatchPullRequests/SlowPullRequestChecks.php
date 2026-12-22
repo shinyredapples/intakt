@@ -47,7 +47,7 @@ final readonly class SlowPullRequestChecks
     {
         $heads = $this->ledger->newestSlowHeads($project->name);
 
-        if (!$heads instanceof SlowHeads || $this->ledger->slowHeadsReported($project->name, $heads)) {
+        if (!$heads instanceof SlowHeads || $this->ledger->slowHeadsReported($project->name, $heads) || !$this->isStillSlow($project, $heads)) {
             return;
         }
 
@@ -58,6 +58,18 @@ final readonly class SlowPullRequestChecks
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited|WatcherEventNotRecorded|LockAcquiringException $failure) {
             $this->logger->warning('The slow checks of a pull request of {project} are reported on a later tick, because their issue could not be filed, updated or recorded.', ['project' => $project->name, 'exception' => $failure]);
         }
+    }
+
+    // Asked again before each publication, because a rerun of either head can finish within the warning while a failed or busy publication waits for a later tick.
+    private function isStillSlow(WatchedProject $project, SlowHeads $heads): bool
+    {
+        $measured = $this->ledger->measuredHeadsOf($project->name, $heads->change);
+
+        return array_all([$heads->previous, $heads->current], function (MeasuredHead $slow) use ($measured): bool {
+            $newest = $this->newestOf($slow->head, [...$measured, $slow]);
+
+            return $newest instanceof MeasuredHead && SlowCheckIssue::isAbout($newest->check);
+        });
     }
 
     // The head measured last before this one, so a shorter check on a head in between interrupts the sequence.

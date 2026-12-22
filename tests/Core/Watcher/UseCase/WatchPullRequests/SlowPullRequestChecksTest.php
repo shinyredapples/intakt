@@ -253,6 +253,29 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         self::assertSame([1, [self::WARNING]], [count($this->alerts->published), array_column($this->logger->logged, 0)]);
     }
 
+    #[DataProvider('headsOfThePair')]
+    public function testAPairWhoseRerunFinishedWithinTheWarningBeforeItsPublicationFilesNothing(string $head, int $run): void
+    {
+        $this->measured('a', new MainCiRun(61, 1), 1080);
+        $this->alerts->failure = new ForgeWriteFailed('GitHub answered 502 to a write.');
+        $this->measured('b', new MainCiRun(62, 1), 1080);
+        $this->alerts->failure = null;
+
+        $this->measured($head, new MainCiRun($run, 2), 600);
+        $this->tick('7', 'b');
+
+        self::assertSame([], $this->alerts->published);
+    }
+
+    /**
+     * @return iterable<string, array{string, int}>
+     */
+    public static function headsOfThePair(): iterable
+    {
+        yield 'the second head' => ['b', 62];
+        yield 'the first head' => ['a', 61];
+    }
+
     public function testAFailedPublicationIsTriedAgainWhileTheListingsAreRateLimited(): void
     {
         $this->measured('a', new MainCiRun(61, 1), 1500);
