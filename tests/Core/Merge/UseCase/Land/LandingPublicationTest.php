@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Merge\UseCase\Land;
 
+use Closure;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PreparedMerge;
@@ -110,31 +111,29 @@ final class LandingPublicationTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7', 'landing_refused alpha 7 merge_not_published', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
     }
 
-    // The forge still shows the approved head, because only then does the next delivery ask for the push again.
-    public function testAMergePushedByAJobThatDiedBeforeItReadCiIsNeitherMergedNorPushedAgain(): void
+    public function testAMergeTheForgeShowsAfterTheJobDiedIsNeitherMergedNorPushedAgain(): void
     {
-        $head = $this->scenario->branch('task', 'b.txt', "two\n");
-        $this->scenario->commitOn('main', 'c.txt', "three\n");
-        $this->rig->hand('alpha', '7', $head);
-        $job = new Land('alpha', '7', $head, 1);
-        $publishing = $this->rig->world->publishing;
-        $this->rig->world->publishing = function (PreparedMerge $merge): never {
-            $this->scenario->merges()->publish($merge, $this->scenario->remote);
-
-            throw new RuntimeException('killed');
-        };
-        try {
-            $this->rig->deliver($job);
-            self::fail('The job must stop after the push.');
-        } catch (RuntimeException $killed) {
-            self::assertSame('killed', $killed->getMessage());
-        }
+        $job = $this->handAHeadBehindMain();
+        $this->dieAfterThePush($job, $this->rig->world->showOnThePullRequest(...));
         $pushed = $this->scenario->tipOf('task');
-        $this->rig->world->publishing = $publishing;
 
         self::assertNotNull($this->rig->deliver($job));
 
-        self::assertSame([$pushed, $pushed, 1], [$this->scenario->tipOf('task'), $this->rig->slots()->holderOf('alpha')?->merged, count($this->rig->world->prepared)]);
+        self::assertSame([$pushed, $pushed], [$this->scenario->tipOf('task'), $this->rig->slots()->holderOf('alpha')?->merged]);
+        self::assertSame([1, 1], [count($this->rig->world->prepared), $this->rig->world->publications]);
+    }
+
+    // The forge still shows the approved head, so the job has to ask for the push again and only the remote's own log shows that the branch did not move twice.
+    public function testAMergeTheForgeDoesNotShowYetIsAskedForAgainWithoutMovingTheBranchTwice(): void
+    {
+        $job = $this->handAHeadBehindMain();
+        $this->dieAfterThePush($job, static function (): void {});
+        [$pushed, $updates] = [$this->scenario->tipOf('task'), $this->scenario->updatesOf('task')];
+
+        self::assertNotNull($this->rig->deliver($job));
+
+        self::assertSame([$pushed, $updates], [$this->scenario->tipOf('task'), $this->scenario->updatesOf('task')]);
+        self::assertSame([1, 2], [count($this->rig->world->prepared), $this->rig->world->publications]);
     }
 
     protected function setUp(): void
@@ -150,5 +149,38 @@ final class LandingPublicationTest extends KernelTestCase
     {
         $this->scenario->remove();
         parent::tearDown();
+    }
+
+    private function handAHeadBehindMain(): Land
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $this->rig->hand('alpha', '7', $head);
+
+        return new Land('alpha', '7', $head, 1);
+    }
+
+    // An exception no step expects, because it ends the job right after the push as a killed worker would.
+    /**
+     * @param Closure(PreparedMerge): void $forge
+     */
+    private function dieAfterThePush(Land $job, Closure $forge): void
+    {
+        $publishing = $this->rig->world->publishing;
+        $this->rig->world->publishing = function (PreparedMerge $merge) use ($forge): never {
+            $this->scenario->merges()->publish($merge, $this->scenario->remote);
+            $forge($merge);
+
+            throw new RuntimeException('killed');
+        };
+
+        try {
+            $this->rig->deliver($job);
+            self::fail('The job must stop after the push.');
+        } catch (RuntimeException $killed) {
+            self::assertSame('killed', $killed->getMessage());
+        }
+
+        $this->rig->world->publishing = $publishing;
     }
 }

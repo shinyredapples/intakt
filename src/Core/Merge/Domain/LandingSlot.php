@@ -34,6 +34,9 @@ final readonly class LandingSlot
         // The turn that recorded the merge, because a release that knows no merge column can take the slot again and leave an old merge behind.
         #[ORM\Column(name: 'merged_turn', nullable: true)]
         public ?int $mergedTurn = null,
+        // The pull request's update time when it first showed the merge, because the push of the merge moves that time and only a later one is an edit.
+        #[ORM\Column(name: 'merge_shown_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $mergeShownAt = null,
     ) {
     }
 

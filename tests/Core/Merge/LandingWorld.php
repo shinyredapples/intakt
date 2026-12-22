@@ -93,6 +93,9 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var list<PreparedMerge> */
     public array $published = [];
 
+    // Every call, also one that failed or died, because the merges shown on the pull request do not tell how often the landing asked for the push.
+    public int $publications = 0;
+
     // Apart from the approved head's CI and empty at first, because CI starts on the merged commit only after the push.
     /** @var list<CiRunState> */
     public array $mergedCi = [];
@@ -188,6 +191,8 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function publishMerge(PreparedMerge $merge): void
     {
+        ++$this->publications;
+
         try {
             $this->publishing?->__invoke($merge);
         } catch (BranchNotPushed $failed) {

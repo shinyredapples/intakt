@@ -13,12 +13,16 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\LandingTurnEnded;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -39,6 +43,9 @@ use Symfony\Component\Clock\ClockInterface;
 #[CoversClass(LandingReadiness::class)]
 #[CoversClass(LandingHeld::class)]
 #[CoversClass(LandingRefusal::class)]
+#[CoversClass(LandingTurnEnded::class)]
+#[CoversClass(LandingTurns::class)]
+#[CoversClass(MergeLeftUnlanded::class)]
 #[UsesClass(LandingSlots::class)]
 #[UsesClass(Land::class)]
 #[UsesClass(BranchMerge::class)]
@@ -194,7 +201,7 @@ final class MergedHeadTest extends KernelTestCase
         self::assertSame([...self::WAITING, 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
-    // The push of the merge moves the pull request's update time, so an edit cannot be told apart from it anymore.
+    // The forge shows the new time only on a later read, because that read must still take it for the push.
     public function testAPullRequestUpdatedByThePushStillLands(): void
     {
         $this->rig->deliver($this->job);
@@ -204,6 +211,67 @@ final class MergedHeadTest extends KernelTestCase
         $this->rig->deliver($this->job);
 
         self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
+    }
+
+    public function testAPullRequestEditedAfterThePushIsNotHandedOff(): void
+    {
+        $this->rig->world->publishing = function (): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); };
+        $this->rig->deliver($this->job);
+        $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:30+00:00');
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 pull_request_edited', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
+    public static function turnsThatDoNotLandTheirMerge(): iterable
+    {
+        yield 'failed CI' => [static function (self $test): void { $test->deliverWithCi(CiRunState::Failed); }];
+        yield 'cancelled CI' => [static function (self $test): void { $test->deliverWithCi(CiRunState::Cancelled); }];
+        yield 'the wait ceiling' => [static function (self $test): void { $test->endTheTurnAtTheCeiling(); }];
+        yield 'a job that died' => [static function (self $test): void {
+            $test->rig->slots()->markJobStarted('alpha', 1, $test->rig->clock->now());
+            $test->rig->check()();
+        }];
+    }
+
+    /**
+     * @param Closure(self): void $end
+     */
+    #[DataProvider('turnsThatDoNotLandTheirMerge')]
+    public function testAPublishedMergeWhoseTurnEndsWithoutLandingIsSentBackForReview(Closure $end): void
+    {
+        $this->rig->deliver($this->job);
+
+        $end($this);
+
+        self::assertSame('8', $this->rig->holderOf('alpha'));
+        self::assertEquals([new MergeLeftUnlanded('alpha', '7', LandingRig::THIRD)], $this->rig->unlanded);
+    }
+
+    // The check read the slot before the job recorded its merge, because only then does its own copy of the turn know of none.
+    public function testAMergeRecordedAfterTheTimedCheckReadTheSlotIsStillSentBackForReview(): void
+    {
+        $read = $this->rig->slots()->holderOf('alpha');
+        self::assertNotNull($read);
+        $this->rig->deliver($this->job);
+
+        $this->rig->slots()->inTurnOf('alpha', fn (): bool => $this->rig->turns()->releaseTurn($read, LandingRelease::WaitCeiling));
+
+        self::assertEquals([new MergeLeftUnlanded('alpha', '7', LandingRig::THIRD)], $this->rig->unlanded);
+    }
+
+    public function testAHandedOffMergeIsNotSentBackForReview(): void
+    {
+        $this->rig->deliver($this->job);
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertSame([], $this->rig->unlanded);
     }
 
     /**
@@ -294,9 +362,12 @@ final class MergedHeadTest extends KernelTestCase
             return LandingWorld::MAIN;
         };
 
-        $this->rig->deliver($this->job);
+        $this->rig->world->reads = [];
 
-        self::assertSame([[], '8'], [$this->rig->world->published, $this->rig->holderOf('alpha')]);
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([[], 1, '8'], [$this->rig->world->published, $this->rig->world->publications, $this->rig->holderOf('alpha')]);
+        self::assertNotContains('ci', $this->rig->world->reads);
     }
 
     public function testATurnThatEndsWhileGreenCiIsReadLeavesTheNextHeadHoldingTheSlot(): void
@@ -309,6 +380,16 @@ final class MergedHeadTest extends KernelTestCase
 
         self::assertSame(['8', 2], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn]);
         self::assertSame([...self::WAITING, 'landing_slot_released alpha 7 wait_ceiling', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testATurnThatEndsWhileUndecidedCiIsReadIsNotRetried(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->duringCiRead = $this->endTheTurnAtTheCeiling(...);
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame('8', $this->rig->holderOf('alpha'));
     }
 
     public function testAMergedHeadWhoseCiNeverEndsGivesTheSlotBackAtTheWaitCeiling(): void
@@ -374,5 +455,11 @@ final class MergedHeadTest extends KernelTestCase
     {
         $this->rig->clock->sleep(20 * 60);
         $this->rig->check()();
+    }
+
+    private function deliverWithCi(CiRunState $state): void
+    {
+        $this->rig->world->mergedCi = [$state];
+        $this->rig->deliver($this->job);
     }
 }

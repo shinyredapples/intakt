@@ -3747,7 +3747,7 @@ A head that passes has main merged into its branch. A head that already holds ma
 
 A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed.
 
-After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. A push the branch refuses (`merge_not_published`), cancelled CI (`ci_not_green`), or a task or pull request that changed meanwhile is refused.
+After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. A push the branch refuses (`merge_not_published`), cancelled CI (`ci_not_green`), or a task or pull request that changed meanwhile is refused. The merge then stays on the branch and is reviewed like any new head.
 
 A refused head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 

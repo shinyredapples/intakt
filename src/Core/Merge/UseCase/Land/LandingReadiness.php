@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -30,6 +31,7 @@ final readonly class LandingReadiness
         private LandingReads $forge,
         private IssueOfChange $issues,
         private HeadChecks $checks,
+        private LandingSlots $slots,
     ) {
     }
 
@@ -123,7 +125,6 @@ final readonly class LandingReadiness
         return $after->name === $before->name && $after->head->hash === $before->head->hash ? null : LandingRefusal::MainMoved;
     }
 
-    // An edit counts only until the push, because the push of the merge itself updates the pull request.
     private function mergedBranch(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
     {
         $main = $this->forge->mainOf($land->project);
@@ -133,9 +134,26 @@ final readonly class LandingReadiness
 
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
-            $pull->head->hash === $land->head && $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
+            $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => new BranchTip($branch, $pull->head),
         };
+    }
+
+    // Until the pull request shows the merge, an edit is anything after the hand-off. The push of the merge updates the pull request too, so from then on only a time later than the first one shown with the merge counts; a time not past the hand-off is still from before the push.
+    private function isEdited(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
+    {
+        $holder = $this->slots->holderOf($land->project);
+        if ($holder?->turn !== $land->turn || $pull->head->hash !== $holder->mergeOfThisTurn()) {
+            return $pull->updatedAt > $readyAt;
+        }
+
+        if (!$holder->mergeShownAt instanceof DateTimeImmutable && $pull->updatedAt > $readyAt) {
+            $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
+
+            return false;
+        }
+
+        return $holder->mergeShownAt instanceof DateTimeImmutable && $pull->updatedAt > $holder->mergeShownAt;
     }
 }

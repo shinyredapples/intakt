@@ -78,6 +78,14 @@ final readonly class FindChangedPullRequests
         }
     }
 
+    /**
+     * @throws Exception
+     */
+    public function markUnqueued(string $project, OpenChange $open): void
+    {
+        $this->seen->markUnqueued($project, $open);
+    }
+
     // A network round trip, so a caller that writes under a lock fetches before it takes the lock and records afterwards.
     /**
      * @throws ForgeReadFailed

@@ -64,6 +64,8 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
@@ -114,6 +116,7 @@ use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Core\Watcher\UseCase\ReviewUnlandedMerge\ReviewUnlandedMergeHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
@@ -215,7 +218,9 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 
 #[Group('persistence')]
 #[CoversClass(WatchPullRequestsHandler::class)]
@@ -2391,6 +2396,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['7', 1], [$slots->holderOf('alpha')?->change, $slots->holderOf('alpha')?->turn]);
     }
 
+    // Listed during the turn, because only then has the listing already taken the merge for seen and queued when its CI fails.
+    public function testAMergeListedDuringItsTurnIsReviewedOnceTheTurnEndsWithoutLandingIt(): void
+    {
+        $this->startRoundOnGreenHead();
+        $slots = $this->greenHeadOfSevenHoldingTheLandingSlot();
+        $merged = str_repeat(self::PENDING, 40);
+        self::assertTrue($slots->keepPreparedMerge('alpha', 1, $merged));
+        $this->queries->move = new HeadMove(HeadMoveKind::Rewritten, new Paths());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+        $holder = $slots->holderOf('alpha');
+        self::assertNotNull($holder);
+
+        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock)->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertSame([1, $merged], [$this->entities->getRepository(PendingHead::class)->count([]), $this->reviewLaneHeads()->queued('alpha', new ChangeId('7'))?->head]);
+    }
+
     // Forced before the landing records its merge, because a commit the turn has not recorded is a new head even when it later turns out to be that merge.
     public function testAListingOfTheMergeBeforeTheLandingRecordsItEndsTheTurnAndQueuesTheHeadForReview(): void
     {
@@ -4418,6 +4444,15 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead
     {
         return new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, $landing);
+    }
+
+    // Handled at once instead of by a worker, because the test looks at what the next tick finds.
+    private function busOfUnlandedMerges(): MessageBus
+    {
+        $find = new FindChangedPullRequests($this->listing, new SeenListings($this->entities, new LockFactory($this->locks)), $this->logger);
+        $handler = new ReviewUnlandedMergeHandler($find, new PendingHeads($this->entities, $this->clock), $this->entities->getConnection());
+
+        return new MessageBus([new HandleMessageMiddleware(new HandlersLocator([MergeLeftUnlanded::class => [$handler]]), true)]);
     }
 
     // The production landing queue on the watcher's database, because the listing must consult the real slot; change 7's reviewed green head holds it in turn 1.

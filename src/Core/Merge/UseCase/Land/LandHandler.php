@@ -11,7 +11,6 @@ use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
-use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
@@ -66,6 +65,9 @@ final readonly class LandHandler
 
         try {
             $this->landInItsTurn($land, $readyAt, $holder->mergeOfThisTurn());
+        } catch (LandingTurnEnded) {
+            // The slot belongs to another head by now, so this job has nothing left to land or to retry.
+            return;
         } catch (ForgeRateLimited $limit) {
             // Kept in the slot, because a rate limit says nothing about the head.
             $this->comeBackLater($land, LandingHeld::untilReset($limit, $land->project, $this->clock->now()));
@@ -92,6 +94,8 @@ final readonly class LandHandler
         $outcome = $this->mergedHead->outcomeOf($land, $readyAt, $merged);
         if (null === $outcome) {
             $this->comeBackLater($land, LandingHeld::untilTheMergedHeadIsDecided($land->project));
+
+            return;
         }
 
         $this->giveTheSlotBack($land, $outcome);
@@ -149,12 +153,13 @@ final readonly class LandHandler
     private function giveTheSlotBack(Land $land, LandingRefusal|LandingRelease $outcome): void
     {
         $this->slots->inTurnOf($land->project, function () use ($land, $outcome): void {
-            if (!$this->slots->freeTurn($land->project, $land->turn)) {
+            $holder = $this->slots->holderOf($land->project);
+            if ($holder?->turn !== $land->turn || !$this->slots->freeTurn($land->project, $land->turn)) {
                 return;
             }
 
             $this->recordTheOutcome($land, $outcome);
-            $this->turns->handOnFreed(new ChangeHead($land->project, $land->change, $land->head), $outcome instanceof LandingRefusal ? LandingRelease::NoLongerReady : $outcome);
+            $this->turns->handOnFreed($holder, $outcome instanceof LandingRefusal ? LandingRelease::NoLongerReady : $outcome);
         });
     }
 
@@ -170,9 +175,13 @@ final readonly class LandHandler
         }
     }
 
-    // The start mark goes first, because a waiting job holds no lock and the timed check would take it for a dead one.
-    private function comeBackLater(Land $land, LandingHeld $held): never
+    // The start mark goes first, because a waiting job holds no lock and the timed check would take it for a dead one. A turn that ended during the slow reads is not retried, because its job has nothing left to land.
+    private function comeBackLater(Land $land, LandingHeld $held): void
     {
+        if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
+            return;
+        }
+
         $this->slots->markJobWaiting($land->project, $land->turn);
 
         throw $held;

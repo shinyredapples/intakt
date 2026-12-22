@@ -11,6 +11,7 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
@@ -46,6 +47,9 @@ final class LandingRig implements MessageBusInterface
     /** @var list<Land> */
     public array $queued = [];
 
+    /** @var list<MergeLeftUnlanded> */
+    public array $unlanded = [];
+
     // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
     public ?string $refusingJobsOf = null;
 
@@ -79,6 +83,10 @@ final class LandingRig implements MessageBusInterface
 
         if ($message instanceof Land) {
             $this->queued[] = $message;
+        }
+
+        if ($message instanceof MergeLeftUnlanded) {
+            $this->unlanded[] = $message;
         }
 
         return new Envelope($message);
@@ -129,7 +137,7 @@ final class LandingRig implements MessageBusInterface
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world);
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots());
     }
 
     public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler

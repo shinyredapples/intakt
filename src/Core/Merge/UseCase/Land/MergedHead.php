@@ -31,6 +31,7 @@ final readonly class MergedHead
     // Null while the merged head waits for an answer; a failed read is no answer about it either, so the published merge keeps its turn until the wait ceiling.
     /**
      * @throws ForgeRateLimited
+     * @throws LandingTurnEnded
      */
     public function outcomeOf(Land $land, DateTimeImmutable $readyAt, string $merged): LandingRelease|LandingRefusal|null
     {
@@ -49,8 +50,12 @@ final readonly class MergedHead
             return $branch;
         }
 
-        if ($branch->head->hash === $merged || $this->slots->holderOf($land->project)?->turn !== $land->turn) {
+        if ($branch->head->hash === $merged) {
             return null;
+        }
+
+        if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
+            throw LandingTurnEnded::of($land->project);
         }
 
         try {
@@ -59,7 +64,10 @@ final readonly class MergedHead
             return $this->failedPushRefusal($land, $readyAt, $merged);
         }
 
-        return null;
+        // Read at once, so the update time the push gave the pull request is known before anyone edits it.
+        $shown = $this->readiness->branchOfTheMerge($land, $readyAt, $merged);
+
+        return $shown instanceof LandingRefusal ? $shown : null;
     }
 
     // Read again, because a push whose answer was lost may still have reached the branch.
