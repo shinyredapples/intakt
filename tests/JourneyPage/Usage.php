@@ -30,9 +30,9 @@ final readonly class Usage
         return new self(array_values(array_filter($this->rows, static fn (TokenUsage $row): bool => $row->day <= $lastDay)));
     }
 
-    public function of(?UsageVendor $vendor = null, ?UsageLane $lane = null): self
+    public function of(?UsageVendor $vendor = null, ?UsageLane $lane = null, ?UsageAccount $account = null): self
     {
-        return new self(array_values(array_filter($this->rows, static fn (TokenUsage $row): bool => in_array($vendor, [null, $row->vendor], true) && in_array($lane, [null, $row->lane], true))));
+        return new self(array_values(array_filter($this->rows, static fn (TokenUsage $row): bool => in_array($vendor, [null, $row->vendor], true) && in_array($lane, [null, $row->lane], true) && in_array($account, [null, $row->account], true))));
     }
 
     public function period(): string

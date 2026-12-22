@@ -24,11 +24,17 @@ Tokens by lane:
 ![Tokens per day by lane](journey/tokens-by-lane.svg)
 <!-- journey:end tokens-by-lane -->
 
+<!-- journey:begin account-days -->
+<!-- journey:end account-days -->
+
 <!-- journey:begin tokens-by-account -->
 <!-- journey:end tokens-by-account -->
 
 <!-- journey:begin tokens-per-merge -->
 <!-- journey:end tokens-per-merge -->
+
+<!-- journey:begin issue-totals -->
+<!-- journey:end issue-totals -->
 
 <!-- journey:begin issues-per-day -->
 <!-- journey:end issues-per-day -->
