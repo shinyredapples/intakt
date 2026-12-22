@@ -31,7 +31,7 @@ final class SeenChange
 
     // The first moment the watcher read this head's CI green, written by HeadCiObservations' guarded statements; null while unknown, so a listing from before the column has no time until its next CI read.
     #[ORM\Column(length: 26, nullable: true)]
-    private ?string $greenSince = null;
+    public private(set) ?string $greenSince = null;
 
     public function __construct(
         #[ORM\Id]

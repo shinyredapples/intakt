@@ -341,6 +341,14 @@ final class FindChangedPullRequestsTest extends KernelTestCase
     }
 
     /**
+     * @return list<mixed>
+     */
+    private function headAndMoment(EntityManagerInterface $entities): array
+    {
+        return $entities->getConnection()->fetchAllNumeric("SELECT head, green_since FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'")[0] ?? [];
+    }
+
+    /**
      * @param Closure(): void $step
      * @param Closure(): void $listing
      */
@@ -367,14 +375,6 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         } finally {
             $events->removeEventListener([Events::postFlush], $between);
         }
-    }
-
-    /**
-     * @return list<mixed>
-     */
-    private function headAndMoment(EntityManagerInterface $entities): array
-    {
-        return $entities->getConnection()->fetchAllNumeric("SELECT head, green_since FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'")[0] ?? [];
     }
 
     private function recordWith(SeenListings $seen, OpenChange $change): void

@@ -112,28 +112,29 @@ final class ShowStatusCommandTest extends KernelTestCase
     {
         $clock = self::getContainer()->get(ClockInterface::class);
         self::assertInstanceOf(PinnableClock::class, $clock);
+        // Overdue throughout, so the project stays in the status and only the published head can be what left the list.
+        $clock->pinAt('2026-11-02T09:00:00+00:00');
+        $this->greenHead($clock, '6');
+        $waiting = ['change' => '6', 'head' => SampleIdentity::HEAD, 'green_since' => '2026-11-02T09:00:00+00:00', 'reason' => 'waiting_to_start'];
         $clock->pinAt('2026-11-02T10:00:00+00:00');
-        $open = new OpenChange(new ChangeId('7'), new CommitId(SampleIdentity::HEAD), $clock->now());
-        $this->entities->persist(new SeenChange('alpha', '7', $open));
-        $this->entities->flush();
-        new HeadCiObservations($this->entities, $clock)->observe('alpha', new HeadDecision($open, HeadAdmission::Green));
+        $open = $this->greenHead($clock, '7');
 
         $clock->sleep(20 * 60 - 1);
-        self::assertSame([], $this->overdueGreenHeads());
+        self::assertSame([$waiting], $this->overdueGreenHeads());
 
         $clock->sleep(1);
         $overdue = ['change' => '7', 'head' => SampleIdentity::HEAD, 'green_since' => '2026-11-02T10:00:00+00:00'];
-        self::assertSame([[...$overdue, 'reason' => 'waiting_to_start']], $this->overdueGreenHeads());
+        self::assertSame([$waiting, [...$overdue, 'reason' => 'waiting_to_start']], $this->overdueGreenHeads());
 
         $round = new ReviewRound(Uuid::v7(), new ReviewTarget(new ReviewSubject('alpha', __DIR__, 'Add the thing.', 'diff --git a/a b/a'), SampleIdentity::any()), new ChangeRound('7', 1, null));
         $this->entities->persist($round);
         $this->entities->persist(new StartedRound('alpha', $open, $round->id()->toRfc4122()));
         $this->entities->flush();
-        self::assertSame([[...$overdue, 'reason' => 'queued']], $this->overdueGreenHeads());
+        self::assertSame([$waiting, [...$overdue, 'reason' => 'queued']], $this->overdueGreenHeads());
 
         $round->recordPublication($clock->now(), HeadStatus::Success, OwnerFindings::None);
         $this->entities->flush();
-        self::assertSame([], $this->overdueGreenHeads());
+        self::assertSame([$waiting], $this->overdueGreenHeads());
     }
 
     protected function setUp(): void
@@ -159,6 +160,16 @@ final class ShowStatusCommandTest extends KernelTestCase
         $_ENV[self::TRANSPORT_DSN] = $this->configuredDsn;
 
         parent::tearDown();
+    }
+
+    private function greenHead(PinnableClock $clock, string $change): OpenChange
+    {
+        $open = new OpenChange(new ChangeId($change), new CommitId(SampleIdentity::HEAD), $clock->now());
+        $this->entities->persist(new SeenChange('alpha', $change, $open));
+        $this->entities->flush();
+        new HeadCiObservations($this->entities, $clock)->observe('alpha', new HeadDecision($open, HeadAdmission::Green));
+
+        return $open;
     }
 
     /**
