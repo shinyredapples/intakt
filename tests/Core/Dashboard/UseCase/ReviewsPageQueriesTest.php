@@ -31,7 +31,7 @@ final class ReviewsPageQueriesTest extends WebTestCase
     {
         $this->givenRounds(3);
 
-        self::assertSame(11,$this->queriesOfTheReviewsPage());
+        self::assertSame(11, $this->queriesOfTheReviewsPage());
     }
 
     protected function setUp(): void
