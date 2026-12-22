@@ -2038,9 +2038,9 @@ While another open pull request of the project carries the `blocker` label, a he
 
 Once no open pull request carries the label, the next pass reads the pull request that held the head.
 
-If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed. It merges main once so CI tests the fix, prints `rework accepted: a merge of main ...` and counts no run. Other authors get one comment asking them to merge main.
+If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed to a pull request it opened. It merges main once so CI tests the fix, prints `rework accepted: a merge of main ...` and counts no run. Any other pull request gets one comment asking its author to merge main.
 
-If the fix closed unmerged or more than the audit fails, red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
+If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
