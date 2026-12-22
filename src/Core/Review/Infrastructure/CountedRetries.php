@@ -22,7 +22,7 @@ final readonly class CountedRetries
     ) {
     }
 
-    // The delay in milliseconds, or null once the retries are used up; asked as if only the counted retries came before.
+    // Null rather than an exception once the retries are used up, because each caller ends its message with a failure and a reason of its own; otherwise milliseconds.
     public function delayAfter(int $earlier, Envelope $failed): ?int
     {
         $alone = new Envelope($failed->getMessage(), [new RedeliveryStamp($earlier)]);

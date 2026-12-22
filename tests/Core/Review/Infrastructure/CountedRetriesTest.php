@@ -48,6 +48,11 @@ final class CountedRetriesTest extends TestCase
     // Without jitter, so the delays are exact.
     private function retries(): CountedRetries
     {
-        return new CountedRetries(new MultiplierRetryStrategy(maxRetries: 2, delayMilliseconds: 1000, multiplier: 2, jitter: 0));
+        return new CountedRetries(new MultiplierRetryStrategy(
+            maxRetries: 2,
+            delayMilliseconds: 1000,
+            multiplier: 2,
+            jitter: 0,
+        ));
     }
 }

@@ -297,7 +297,7 @@ final class BriefLockRetryTest extends KernelTestCase
         $handler = $this->fixture->worker($entities, $this->reviewers, $this->fixture->ledger());
         $retries = new CountedRetries($this->strategy());
 
-        return new MessageBus([new RetryVerdictStore($retries), new RetryLockedBrief($retries),new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
+        return new MessageBus([new RetryVerdictStore($retries), new RetryLockedBrief($retries), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
     }
 
     private function strategy(): RetryStrategyInterface
