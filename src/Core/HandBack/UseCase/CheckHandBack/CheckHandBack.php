@@ -66,6 +66,16 @@ final readonly class CheckHandBack implements HandBackChecks
         }
     }
 
+    /**
+     * @throws HandBackNotChecked
+     */
+    #[Override]
+    #[NoDiscard]
+    public function refusalOfRemainder(HandBack $handBack, string $remainder): ?HandBackRefusal
+    {
+        return $this->secrets->refusalOfRemainder($remainder, $this->resolved($handBack->repository), $handBack->mountedCredentials);
+    }
+
     private function givenHistory(HandBack $handBack): GivenHistory
     {
         $repository = $this->resolved($handBack->repository);

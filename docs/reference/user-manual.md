@@ -1574,6 +1574,12 @@ An escaped backtick (`` \` ``) or a backtick without its closing run does not co
 
 Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
+### References to other projects in pull request text
+
+The workflow `.github/workflows/pull-request-text.yml` applies the same rule to a pull request's title and description, and runs again when you edit either. Each finding names `title` or `description`, the line and the repository and number or hash.
+
+Fix it as for a commit: put the reference in backticks, or add `<!-- upstream-link: <reason> -->` on its line where a real link absolutely makes sense. An entry GitHub already put on the other project's timeline stays. Pull requests from forks and from Dependabot are not checked.
+
 ## Running a probe against an install
 
 `php bin/probe tests/Probe/NAME.php` boots the same scratch instance and runs one small PHPUnit test (a name ending in `Test.php`) or PHP script against it, with the network cut, so anything that reaches for the network fails. The script or test finds the instance's address in the environment variable `INTAKT_INSTANCE_URL`. Its output is printed, followed by a line `exit code: N`, and the command exits with that code. A probe still running after 60 seconds is stopped with exit code 124. The instance, its files and anything the probe started are removed afterwards. It needs Linux with `unshare` and `ip`, which cut the network for the run.
@@ -2725,6 +2731,14 @@ Both builds are told, before the task, to keep the change at or below 120000 cha
 Intakt measures the head a build hands back itself, the same way, against main and with the commits of earlier builds of the branch. A head above 120000 characters fails the `hand_back_check` step with `the change is <n> characters of diff against main, above the build size target of 120000, so nothing is pushed`: nothing is pushed and no pull request opens. A head it cannot measure fails the same step and is not pushed either.
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
+
+A build that finds its change growing past the target finishes a smaller part and writes the rest to `REMAINDER.json` in the checkout: a JSON object with a one-line `title` (at most 200 bytes) and a `body` (at most 8192 bytes).
+
+After the smaller head passes the hand-back, pre-push and text checks, and before the push, Intakt files one issue with that title and body, marked `ready`, naming the issue it is the remainder of. A head that fails a check files nothing. A rework hands off its remainder the same way and updates the open pull request.
+
+If the issue cannot be filed, the `push` step fails with `the remainder was not filed as a follow-up issue, so nothing is pushed`; the next run finds an issue it already filed by its marker and files no second one.
+
+A `REMAINDER.json` that breaks the rules, or that Intakt cannot read back from the job, fails the `build_job` step. One whose title or body holds a secret fails the `hand_back_check` step. In each case nothing is filed and nothing is pushed.
 
 Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
 

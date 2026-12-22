@@ -14,7 +14,7 @@ These jobs then run on a runner with all of those labels: `main`, `check`, `jour
 
 These jobs always run on GitHub's `ubuntu-24.04`. The `ref` job of `ci.yml` does, so that a broken runner of yours does not fail it, and so does its `persistence` job, which only reads the engine jobs' results.
 
-The `nightly-failed` job of `ci.yml`, the `alarm` job of `journeys.yml` and the `label` job of `release-labels.yml` do because they use the `gh` command those runners have. The `latest` job of `release-image.yml` does because it uses `gh` and `docker buildx`, and the `build` job of `highlights.yml` because it pulls from Docker Hub without a login, which GitHub's runners may do without a limit. Delete the variable to go back to GitHub's runners.
+The `nightly-failed` job of `ci.yml`, the `alarm` job of `journeys.yml` and the `label` job of `release-labels.yml` do because they use the `gh` command those runners have. The `latest` job of `release-image.yml` does because it uses `gh` and `docker buildx`, and the `build` job of `highlights.yml` and the `text` job of `pull-request-text.yml` because they pull from Docker Hub without a login, which GitHub's runners may do without a limit. Delete the variable to go back to GitHub's runners.
 
 Pull requests from forks never run, on either kind of runner.
 
