@@ -16,7 +16,6 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
-use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
@@ -142,7 +141,7 @@ final readonly class MergeMainAfterBlocker
     private function recordsOf(LedgerEventKind $kind, ReviewLaneHead $held): array
     {
         $mentions = new Mentions('"project":'.json_encode($held->project, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-        $records = array_map(static fn (RecordedEvent $recorded): PayloadFields => PayloadFields::of($recorded), [...$this->ledger->readOfKindsMentioning($mentions, $kind)]);
+        $records = array_map(PayloadFields::of(...), [...$this->ledger->readOfKindsMentioning($mentions, $kind)]);
 
         return array_values(array_filter($records, static fn (PayloadFields $fields): bool => $held->project === $fields->text('project')));
     }
