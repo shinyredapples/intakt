@@ -61,7 +61,7 @@ final class MarkdownScope
         $spaces = '' === $text || strlen($marker[4]) > 4 ? 1 : strlen($marker[4]);
         $indent = strlen($marker[1].$marker[2]) + $spaces;
 
-        return [new self($at, $indent), (string) substr($line, $indent)];
+        return [new self($at, $indent), substr($line, $indent)];
     }
 
     // What the line holds inside this scope; null when the line lies outside it.
@@ -71,7 +71,7 @@ final class MarkdownScope
             return 1 === preg_match(self::QUOTE, $line, $marker) ? substr($line, strlen($marker[0])) : null;
         }
 
-        return '' === $line || strspn($line, ' ') >= $this->indent ? (string) substr($line, $this->indent) : null;
+        return '' === $line || strspn($line, ' ') >= $this->indent ? substr($line, $this->indent) : null;
     }
 
     public function isVerbatim(): bool
