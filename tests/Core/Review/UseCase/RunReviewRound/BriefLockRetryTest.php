@@ -164,14 +164,14 @@ final class BriefLockRetryTest extends KernelTestCase
         self::assertSame([], $this->failed->getSent());
     }
 
-    public function testALockOnTheProgressAfterTheHandBackStillCountsAsALockedBrief(): void
+    public function testALockedBriefReadsNoProgressThatCouldMeetTheSameLockAndHideIt(): void
     {
         $this->fixture->start(1);
         $entities = new LockedFirstBriefs($this->fixture->entities, 1, ReviewRound::class);
 
         $this->consume($entities);
 
-        self::assertTrue($entities->hasRefusedTheNextStep());
+        self::assertFalse($entities->hasRefusedTheNextStep());
         self::assertSame([ReviewerState::Queued], $this->states());
         self::assertSame(1, $this->queue->getSent()[1]->last(LockedBriefs::class)?->count);
     }
@@ -249,6 +249,19 @@ final class BriefLockRetryTest extends KernelTestCase
     }
 
     /**
+     * @return list<array<mixed>>
+     */
+    private function payloadsOf(LedgerEventKind $kind): array
+    {
+        return array_map(static function (RecordedEvent $event): array {
+            $payload = json_decode($event->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+
+            return $payload;
+        }, iterator_to_array($this->fixture->ledger()->readOfKind($kind), false));
+    }
+
+    /**
      * @return array<mixed>
      */
     private function judged(string $round): array
@@ -262,19 +275,6 @@ final class BriefLockRetryTest extends KernelTestCase
         self::assertCount(1, $judged);
 
         return $judged[0];
-    }
-
-    /**
-     * @return list<array<mixed>>
-     */
-    private function payloadsOf(LedgerEventKind $kind): array
-    {
-        return array_map(static function (RecordedEvent $event): array {
-            $payload = json_decode($event->event->payload, true, flags: JSON_THROW_ON_ERROR);
-            self::assertIsArray($payload);
-
-            return $payload;
-        }, iterator_to_array($this->fixture->ledger()->readOfKind($kind), false));
     }
 
     private function publication(string $round): HeadStatus

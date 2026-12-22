@@ -97,7 +97,7 @@ final readonly class ReviewWithReviewerHandler
             try {
                 $this->review($reviewer);
             } catch (BriefLocked $locked) {
-                // Not republished here, because the read could meet the same lock, and its exception would hide the one that sends the message back with its count.
+                // Not republished here, because the read could meet the same lock, and its exception would hide the one that sends the message back with its count; the next start publishes the progress again.
                 throw $locked;
                 // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
             } catch (Throwable $handedBack) {
@@ -170,9 +170,7 @@ final readonly class ReviewWithReviewerHandler
         try {
             return $this->requestFor($reviewer, $lane);
         } catch (RetryableException $lock) {
-            $this->handBackAfterTheLock($reviewer);
-
-            throw BriefLocked::by($lock);
+            throw BriefLocked::afterHandingBack(fn () => $this->leases->handBack($reviewer), $lock);
             // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
         } catch (Throwable $unbuilt) {
             $this->leases->recordFailure($reviewer, $unbuilt::class);
@@ -232,16 +230,6 @@ final readonly class ReviewWithReviewerHandler
         $account = $reviewer->agentSessionAccount();
 
         return null === $stored || null === $account ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $account, $record);
-    }
-
-    private function handBackAfterTheLock(RoundReviewer $reviewer): void
-    {
-        try {
-            $this->leases->handBack($reviewer);
-            $this->progress->publishLatest($reviewer->round()->id());
-        } catch (RetryableException) {
-            // Ignored, because the message goes back either way: a reviewer still running then waits for its hold to end, and the next start publishes the progress again.
-        }
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
