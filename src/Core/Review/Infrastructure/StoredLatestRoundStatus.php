@@ -117,7 +117,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     private function ownerWait(string $project, string $change): ?array
     {
         $head = $this->listedHeadOf($project, $change);
-        $round =null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
+        $round = null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
 
         return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
     }
@@ -126,7 +126,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     private function protectedStatusOf(string $project, string $change): ReviewStatus
     {
         $head = $this->listedHeadOf($project, $change);
-        $ask =null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
+        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
 
         if (!$ask instanceof ProtectedAsk) {
             return ReviewStatus::InReview;
