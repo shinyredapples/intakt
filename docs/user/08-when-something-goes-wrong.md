@@ -21,6 +21,12 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **Why:** each one records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget`, `blocker_merge` or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
 - **What to do:** a task `intakt:build:rework` handed over gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_handed_over`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
 
+## The fix for main stands still
+
+- **What you see:** a **You** card names the finding that holds a blocker.
+- **Why:** its CI turned green 30 minutes ago and nothing works on it.
+- **What to do:** open the pull request and settle the finding.
+
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
@@ -100,10 +106,9 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **What you see:** reviews stall, or Projects shows a red broken count beside **Health**.
 - **Why:** a part of Intakt is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**. The broken count on Projects is from the last background check (opening Health does not update it), up to a minute old; before the first check it shows none.
-  2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
+  1. Open **Projects**, then **Health**.  2. Read the red rows first. Each gives the cause, since when it fails, and any known fix. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
   3. Fix it as the row says; the row turns back once the part answers. With a project watched, the page refreshes about once a minute; without, Health is fresh on each load.
-  4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
+  4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red until Intakt may try again.
 
 ## The dashboard is slow
 

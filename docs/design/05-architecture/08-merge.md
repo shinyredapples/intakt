@@ -183,7 +183,10 @@ A pull request is a **blocker** when the gate it fixes fails on main's own head:
   - Only heads this install pushed, on a pull request it opened, get a finish-first merge. It counts as no rework run. Reject pushes missing the fix. Resume normal checks.
   - A failed or killed merge goes to the Maintainer once. Never retry that hold.
   - For other heads, ask the author once per head to merge main. Never close, reopen, rerun or push to them.
-- **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' merge priority (#5147, after the merge step #344) and the Maintainer's stall check are planned parts of #4880.
+- **A stalled blocker becomes an owner action** (#5473, part 1 of #4885). Every minute plain code checks each marked blocker. One still open 30 minutes after its head turned green, with no build, review or CI run working on it, becomes an owner action naming the one thing that holds it, with the pull request link. Reason: a fix every other pull request waits on is to merge within the hour, or the owner is told what holds it.
+  - *Built for an open finding.* The most severe open finding is named. A blocker held by a missing approval or a red check raises nothing yet (part 2 of #4885).
+  - *Once per head and finding.* The owner action stays until the blocker merges, closes, gets a new head or is worked on again, and notifies once for the same head and finding.
+- **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' merge priority (#5147, after the merge step #344) and the stall check for a missing approval or a red check are planned parts of #4880.
 
 ## Hands-off and take-over
 

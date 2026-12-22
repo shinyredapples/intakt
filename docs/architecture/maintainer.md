@@ -1,6 +1,6 @@
-# The Maintainer's flow report
+# The Maintainer's flow report and stall check
 
-In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow review in plain code, from the open tasks the work source returns. No model reads or counts anything here. The part that runs the weekly session, files findings and opens owner cards is not built yet.
+In short: `Core/Maintainer` does two things in plain code. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns, and every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action for one held by an open finding. No model reads or counts anything here. The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -14,16 +14,31 @@ In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow
 
 Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()` against those pull requests, not the plan's stored closing links: a wait on an open pull request stands for every task it is a pull request of, also when the listing did not show that pull request open and the later read found it (it may have opened or reopened after the listing), and for none when it is a pull request of the waiting task itself, that is one that closes the waiting task by keyword in the history just read, also when it closes other tasks too (the queue ignores such a wait). One that only sits on the waiting task's branch is not the waiting task's own: it still stands for the other tasks it is a pull request of, as the queue holds the wait (`IntakeRules::resolved()` checks only the closing keywords). `PullRequestsOfTasks::allOf()` returns, beside each task's pull requests, the tasks each of them closes by keyword, for this check. Priorities map case by case to `TaskPriority`. Each `OpenTask` also carries the address of its lowest pull request.
 
-## What the blocker stall check will read
+## The blocker stall check
 
-The timed [stall check of blockers](../design/05-architecture/08-merge.md#blockers) and its owner action are planned. Part 1 of #5473 builds what they read; nothing calls these readers yet:
+Built in #5473 (part 1 of #4885; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). `BlockerStallSchedule` (`#[AsSchedule('blocker_stalls')]`) sends `CheckBlockerStalls` every minute; the image consumes `scheduler_blocker_stalls` beside the watcher ([Container image](container-image.md)). `CheckBlockerStallsHandler` works under one lock taken without waiting, so of two checks at once only one runs:
+
+1. It reads each marked blocker. `BlockerStallReading` finds a stall when the marked head is still the listed head, turned green at least 30 minutes ago (`LIMIT`), has no build, rework, CI run or review running on it, and an open finding holds it.
+2. For a new stall, or the same head with another finding, it appends `blocker_stalled`, then sends one owner notice through `Notices` ([Notifier](notifier.md#callers)).
+3. When a standing stall is over (merged, closed, a new head, work running, or no finding left), it appends `blocker_stall_ended`.
+4. When a line was appended, it dispatches `Contract/StalledBlockersChanged`, so an open Waiting on you page changes ([Live updates](live-updates.md)).
+
+The 30 minutes count from the green moment, as the issue decides, not from the review's end. So a finding published 35 minutes after green raises the owner action at the next check, unless a rework already runs, and the action ends once one starts.
+
+A stall names the finding by its severity and title (its text when it has no title), redacted, on one line, without control characters and cut to 120 columns, because a model wrote it. A refused append is logged and tried again a minute later, and a failed read of one blocker is logged and leaves the others checked.
+
+`Contract/StalledBlockers::standingOldestFirst()` (`LedgerStalledBlockers`) folds the two kinds of line, the newest per pull request. The dashboard reads it for the Waiting on you page, the You badge and the Needs you card ([Dashboard](dashboard.md)).
+
+A blocker with no open finding raises nothing yet: naming a missing approval or a red check is part 2 of #4885.
+
+What the check reads:
 
 - `Lanes/Contract/MarkedBlockers::newestOfEachChange()`: the newest `blocker_marked` line of each pull request (project, issue, head and the moment the lane's look first saw the head green). `MarkConfirmedBlocker` appends the line once both labels are written, because the head's lane entry leaves when its review starts. A refused append is logged as an error and changes no admission.
 - `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes, an owner's P1 or P2 until the owner approves it. It is null while a review of the pull request runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
-- `Build/Contract/RunningTaskBuilds::isRunning()`: whether a build or a rework of a task works on this install. `BuildTask` shares one lock per task from the end of the task step until the run ends, so a killed run frees it. When that lock fails, the build goes on unmarked.
+- `Build/Contract/RunningTaskBuilds::isRunning()`: whether a build or a rework of a task works on this install. `BuildTask` shares one lock per task from the end of the task step until the run ends, so a killed run frees it. When that lock fails, the build goes on unmarked (`TaskRunMarker`).
 - `WatchedHeads::isCiRunningOn()`: whether the head's newest CI line is pending and its next read is still to come.
 
-Tests: `LedgerMarkedBlockersTest`, `BlockerMarkingOnSqliteTest`, `StoredHoldingFindingsTest`, `WatchedHeadsTest` and `BuildTaskTest`.
+Tests: `CheckBlockerStallsTest` (the check on SQLite), `LedgerStalledBlockersTest`, `LedgerMarkedBlockersTest`, `BlockerMarkingOnSqliteTest`, `StoredHoldingFindingsTest`, `WatchedHeadsTest`, `TaskRunMarkerTest` and `BuildTaskTest`.
 
 ## The holders
 
