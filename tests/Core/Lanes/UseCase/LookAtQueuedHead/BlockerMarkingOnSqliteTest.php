@@ -664,6 +664,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         foreach (['09:13', '09:30', '10:01'] as $at) {
             self::assertSame([], $this->tick($admission, $at), 'The old red result admits nothing.');
             self::assertSame(['red', 'red', 'red'], $this->watcherReads, 'The watcher still reads the old runs as they are.');
+            // Unreadable after the first round, because a handed-on head must not go back when the listing of open blockers fails.
+            $this->openMarked = null;
         }
 
         self::assertSame($handedOn, $this->handOvers(), 'No tick hands a head on a second time.');
@@ -681,7 +683,9 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->blockerMerged();
         $this->tick($admission, '09:12');
 
-        $this->recordAgain('others-merged-main.json');
+        // The same recording with the two merged heads and their green runs in place of the old red ones, so nothing else differs.
+        $merged = str_replace([self::BOARD_HEAD, self::GUIDE_HEAD], [self::MERGED_BOARD_HEAD, self::MERGED_GUIDE_HEAD], new Filesystem()->readFile($this->liveRecording));
+        new Filesystem()->dumpFile($this->liveRecording, (string) preg_replace('/("head_sha":"487[23]1{36}","status":"completed","conclusion":")failure/', '$1success', $merged));
         // Main green and each merged head leaving the audit's inputs alone, because a green head this install built is asked whether it fixes a blocker.
         $this->answers = [...$this->answers, ...$this->mainPassing(), ...$this->compared(self::MAIN_HEAD, self::MERGED_BOARD_HEAD, $this->changed('src/Board.php')), ...$this->compared(self::MAIN_HEAD, self::MERGED_GUIDE_HEAD, $this->changed('docs/guide.md'))];
         $heads = self::getContainer()->get(ReviewLaneHeads::class);
@@ -695,20 +699,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([self::MERGED_BOARD_HEAD, self::MERGED_GUIDE_HEAD, self::CLI_HEAD], array_map(static fn (string $change): ?string => $heads->queued('widget', new ChangeId($change))?->head, [self::PULL_4872, self::PULL_4873, self::PULL_4874]), 'Admitted heads wait in the queue for their round.');
         self::assertSame([], $this->sentBack());
         self::assertCount(3, $this->handOvers());
-    }
-
-    public function testAHandedOnHeadStaysQueuedThoughTheListOfOpenBlockersCannotBeRead(): void
-    {
-        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
-        $admission = $this->admission();
-        $this->tick($admission, '09:11');
-        $this->blockerMerged();
-        $this->tick($admission, '09:12');
-
-        $this->openMarked = null;
-        self::assertSame([], $this->tick($admission, '09:13'));
-
-        self::assertSame([], $this->sentBack());
     }
 
     // Accepted and nothing more, as a run killed at once leaves the ledger; its lock went with its process.

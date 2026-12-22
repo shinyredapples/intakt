@@ -77,7 +77,7 @@ final readonly class ReworkPullRequestCommand
 
         if ($decision->refusal instanceof ReworkRefusal) {
             $io->writeln(sprintf('rework refused (%s): %s', $decision->refusal->value, $decision->refusal->inWords($input->number, DecideRework::MAX_RUNS)));
-            $handOver = $this->handOverOf($io, $request, $decision);
+            $handOver = $this->handOverAtTheLimit($io, $request, $decision);
 
             // Not reported twice, because this request already completed and reported this task's hand-over first, and a task has one hand-over until its next build step.
             if ($handOver instanceof HandedOverTask && !in_array($handOver->task, $completed, true)) {
@@ -133,7 +133,7 @@ final readonly class ReworkPullRequestCommand
     }
 
     // On every refusal at the run limit or the review budget, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
-    private function handOverOf(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
+    private function handOverAtTheLimit(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
     {
         $cause = $decision->handOverCause();
 
@@ -175,7 +175,7 @@ final readonly class ReworkPullRequestCommand
         return true;
     }
 
-    // A failed merge of main after a blocker is handed over, because its accepted row lets no later run merge main for it again.
+    // A failed merge of main after a blocker is at its limit too, because its accepted row lets no later run merge main for it again.
     private function ran(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkDecision $decision): int
     {
         $status = $this->assembled($io, $input, $decision);
@@ -185,7 +185,7 @@ final readonly class ReworkPullRequestCommand
         }
 
         $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
-        $handOver = $this->handOverOf($io, new ReworkRequest($input->project, $input->number), $decision);
+        $handOver = $this->handOverAtTheLimit($io, new ReworkRequest($input->project, $input->number), $decision);
 
         if ($handOver instanceof HandedOverTask) {
             $this->reportedHandOver($io, $handOver);

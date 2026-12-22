@@ -181,7 +181,7 @@ A pull request is a **blocker** when the gate it fixes fails on main's own head:
   A rerun or reopening can test the old merge. A head descended from the fix includes it.
   - Only the latest look still naming that blocker claims and records the hand-over atomically. Old red results cannot send the head back.
   - Only heads this install pushed get a finish-first merge. It counts as no rework run. Reject pushes missing the fix. Resume normal checks.
-  - A failed merge goes to the Maintainer once. Never retry that hold.
+  - A failed or killed merge goes to the Maintainer once. Never retry that hold.
   - For other heads, ask the author once per head to merge main. Never close, reopen, rerun or push to them.
 - **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' merge priority (#5147, after the merge step #344) and the Maintainer's stall check are planned parts of #4880.
 

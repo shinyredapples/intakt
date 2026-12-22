@@ -53,7 +53,10 @@ final readonly class InterruptedMergeOfMain implements InterruptedMerges
         }
 
         try {
-            $task = $this->isHandedOver($project, $change, $head) ? $this->unfinishedOf($project, $change) : $this->interruptedOf($project, $change, $head);
+            // One that is recorded may have stopped halfway, and only this look comes back to it.
+            $task = $this->isHandedOver($project, $change, $head)
+                ? array_first($this->unfinished->ofPullRequest($project, (int) ChangeAddress::pullRequestNumber($change->value)))
+                : $this->cutOff($project, $change, $head);
 
             if ($task instanceof HandedOverTask) {
                 $this->handOver->handOver($task);
@@ -68,32 +71,23 @@ final readonly class InterruptedMergeOfMain implements InterruptedMerges
     private function isHandedOver(string $project, ChangeId $change, CommitId $head): bool
     {
         return array_any(
-            [...$this->ledger->readOfKindsMentioning(new Mentions('"head":"'.$head->hash.'"'), LedgerEventKind::TaskHandedOver)],
+            [...$this->ledger->readOfKindsMentioning(new Mentions($head->hash), LedgerEventKind::TaskHandedOver)],
             static function (RecordedEvent $recorded) use ($project, $change, $head): bool {
-                $task = HandedOverTask::recordedIn($recorded);
+                $fields = PayloadFields::of($recorded);
 
-                return OutcomeCause::BlockerMerge === $task?->cause && $project === $task->project && $head->hash === $task->head && ChangeAddress::sameChange($task->change, $change->value);
+                return [$project, $head->hash, OutcomeCause::BlockerMerge->value] === array_map($fields->text(...), ['project', 'head', 'cause']) && ChangeAddress::sameChange((string) $fields->text('change'), $change->value);
             },
         );
     }
 
-    private function unfinishedOf(string $project, ChangeId $change): ?HandedOverTask
-    {
-        return array_first($this->unfinished->ofPullRequest($project, (int) ChangeAddress::pullRequestNumber($change->value)));
-    }
-
+    // The ledger before the forge, because the forge can still answer the old head right after a push; the forge too, because a run can be killed between its push and the record.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function interruptedOf(string $project, ChangeId $change, CommitId $head): ?HandedOverTask
+    private function cutOff(string $project, ChangeId $change, CommitId $head): ?HandedOverTask
     {
-        // The ledger first, because the forge can still answer the old head right after a push; the forge too, because a run can be killed between its push and the record.
-        if (!$this->isLastPushed($project, $head) || !$this->heads->isHeadOf($project, $change, $head)) {
-            return null;
-        }
-
-        $task = $this->tasks->issueOf($project, $change);
+        $task = $this->isLastPushed($project, $head) && $this->heads->isHeadOf($project, $change, $head) ? $this->tasks->issueOf($project, $change) : null;
 
         return null === $task ? null : new HandedOverTask($project, $task, OutcomeCause::BlockerMerge, $change->value, $head->hash, $this->buildSteps->of($project, $task));
     }
@@ -101,9 +95,8 @@ final readonly class InterruptedMergeOfMain implements InterruptedMerges
     private function isLastPushed(string $project, CommitId $head): bool
     {
         $last = [];
-        $mentions = new Mentions('"project":'.json_encode($project, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
 
-        foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::BranchPushed) as $pushed) {
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions('"project":'.json_encode($project, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)), LedgerEventKind::BranchPushed) as $pushed) {
             $fields = PayloadFields::of($pushed);
 
             if ($project === $fields->text('project')) {

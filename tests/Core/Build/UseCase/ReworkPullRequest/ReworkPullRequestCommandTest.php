@@ -139,11 +139,15 @@ use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
+use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
+use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
+use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\KindsOfReworks;
 use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -244,7 +248,6 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-    // The commit the blocker's merge put on main, which a merge of main after it must bring into the head.
     private const string BLOCKER_MERGE = '4871999999999999999999999999999999999999';
     private const string OTHER_HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
     private const array HAND_OVER_ROWS = [LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted];
@@ -661,6 +664,20 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringStartsWith('rework refused (nothing_to_rework)', $tester->getDisplay());
         self::assertSame(['feat/7'], $this->pushedBranches, 'One merge of main per hand-over.');
+        self::assertSame(OpenPullRequestWork::Other, $this->rankInThePick());
+    }
+
+    public function testAHeadThatGotOnlyTheNoticeIsRankedAndReworkedForAChangeRequestButNotForItsOldRedRuns(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged(BlockerMergeRoute::Notice);
+
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $this->rework()->getDisplay());
+        self::assertSame(OpenPullRequestWork::Other, $this->rankInThePick());
+
+        $this->changesAsked = true;
+        self::assertSame(OpenPullRequestWork::SentBackRework, $this->rankInThePick());
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
     }
 
     public function testAHeadHandedOnWhoseReviewAsksForChangesIsStillReworkedOnceItsMergeOfMainIsSpent(): void
@@ -717,29 +734,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([Command::FAILURE, ['blocker_merge']], [$tester->getStatusCode(), $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause')]);
     }
 
-    // The lane looks while the run is alive and again after it was killed, in this forced order, so only the killed one is handed over.
-    public function testAMergeOfMainKilledBeforeItPushedIsHandedOverOnceAtTheLanesNextLook(): void
+    // The lane looks while the run is alive, then after it was killed: a look whose label write fails, one that finishes and one that finds it done.
+    public function testAMergeOfMainKilledBeforeItPushedIsHandedOverOnceByTheLanesNextLooks(): void
     {
         $this->killedDuringThePushOfItsMergeOfMain();
 
-        $this->laneLooks();
-        $this->laneLooks();
+        foreach ([true, false, false] as $failing) {
+            $this->labels->failing = $failing;
+            $this->laneLooks();
+        }
 
         self::assertSame(['blocker_merge'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
-        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
-        self::assertCount(1, $this->comments->posted);
-    }
-
-    public function testAHandOverOfAKilledMergeThatStoppedHalfwayIsFinishedAtTheNextLook(): void
-    {
-        $this->killedDuringThePushOfItsMergeOfMain();
-        $this->labels->failing = true;
-        $this->laneLooks();
-        $this->labels->failing = false;
-
-        $this->laneLooks();
-
-        self::assertSame([['blocker_merge'], 1], [$this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'), count($this->comments->posted)]);
+        self::assertSame([[['acme', 42, HandOverTask::LABEL]], 1], [$this->labels->added, count($this->comments->posted)]);
     }
 
     public function testAMergeOfMainKilledAfterItsPushLandedIsNotHandedOver(): void
@@ -1552,11 +1558,24 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     }
 
     // As the review lane records it once the blocker that held the red head merged, so the rework reads a real hand-over.
-    private function handedOnAfterTheBlockerMerged(): void
+    private function handedOnAfterTheBlockerMerged(BlockerMergeRoute $route = BlockerMergeRoute::MergeMain): void
     {
         $merge = new BlockerMerge('acme', new ChangeId(self::PULL), new CommitId(self::HEAD), new ChangeId('https://github.com/acme/widgets/pull/4871'), new CommitId(self::BLOCKER_MERGE));
 
-        self::assertTrue(new BlockerMergeRequests($this->runsLedger)->record($merge, BlockerMergeRoute::MergeMain));
+        self::assertTrue(new BlockerMergeRequests($this->runsLedger)->record($merge, $route));
+    }
+
+    // Through the work source's own ranking, because the pick and the decision must excuse the same red runs.
+    private function rankInThePick(): ?OpenPullRequestWork
+    {
+        $pull = new BranchPullRequest(7, 'feat/7', 'ana', new DateTimeImmutable('2026-12-01T10:00:00Z'), '', self::PULL, new CommitId(self::HEAD));
+
+        return new KindsOfReworks($this->sentBack(), self::createStub(BaseConflicts::class), new BlockerMergeRequests($this->runsLedger))->of('acme', [$pull])[0];
+    }
+
+    private function sentBack(): SentBackHead
+    {
+        return new SentBackHead($this->headChecks(), $this->changeRequests(), new BlockerMergeRequests($this->runsLedger));
     }
 
     private function killedDuringThePushOfItsMergeOfMain(): void
@@ -1659,7 +1678,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests(), new BlockerMergeRequests($this->runsLedger)), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, new BlockerMergeRequests($this->runsLedger));
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, new BlockerMergeRequests($this->runsLedger));
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));

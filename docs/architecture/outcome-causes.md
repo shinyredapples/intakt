@@ -38,7 +38,7 @@ Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_che
 | `review_cycles` | `ReworkRuns::recordLimitReached()`, in the notice for the first refusal at the run limit | `task_needs_person` |
 | `review_cycles` | `Lanes/UseCase/AdmitToReviewLane/ReviewCycles`, in the row of each hand-over at the review cycle limit | `review_cycles_handed_over` |
 | `review_budget` | `ReworkPullRequestCommand`, through `ReworkDecision::handOverCause()`, in the hand-over of a rework refused with `review_budget_reached` | `task_handed_over` |
-| `blocker_merge` | `ReworkPullRequestCommand`, after a [merge of main](build-rework.md#after-a-blocker) that pushed no head | `task_handed_over` |
+| `blocker_merge` | `ReworkPullRequestCommand`, or `InterruptedMergeOfMain` for a killed run, after a [merge of main](build-rework.md#after-a-blocker) that pushed no head | `task_handed_over` |
 | `protected_paths` | `OwnerAsks::payloadOf()`, in the row written once per asked head | `owner_asked` |
 
 The `rework_refused` rows after the notice record no cause, because the notice is the outcome.

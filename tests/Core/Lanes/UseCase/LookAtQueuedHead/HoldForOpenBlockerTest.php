@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
-use Intakt\Core\Lanes\Infrastructure\StartingEntry;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
-use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MergeMainAfterBlocker;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
@@ -33,84 +32,77 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(HoldForOpenBlocker::class)]
-#[UsesClass(MergeMainAfterBlocker::class)]
-#[UsesClass(ReviewLaneHeads::class)]
-#[UsesClass(StartingEntry::class)]
-#[UsesClass(PushedHead::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(CiState::class)]
 #[UsesClass(CiRun::class)]
 #[UsesClass(CiRunOrigin::class)]
 #[UsesClass(CommitId::class)]
-#[UsesClass(ChangeId::class)]
 final class HoldForOpenBlockerTest extends KernelTestCase
 {
     private const string HEAD = '4872dddddddddddddddddddddddddddddddddddd';
     private const string OTHER_HEAD = '4872eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
-    private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
 
     public function testAHeadFailingOnlyTheAuditWhileABlockerIsOpenIsHeldAndNamesTheBlocker(): void
     {
-        $red = $this->red();
+        $red = $this->queued();
 
-        self::assertTrue($this->hold($this->blockerOpen(), $this->soleFailure('audit'))($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
-        self::assertSame(self::PULL_4871, $this->stored()->heldBy);
+        self::assertTrue($this->hold($this->blockerOpen(), $this->soleFailure('audit'))($red, $this->ci(CiRunState::Failed), $this->lookAt($red)));
+        self::assertSame(self::PULL_4871, $this->queued()->heldBy);
     }
 
     public function testAHoldFromALookANewerLookFollowedNamesNoBlocker(): void
     {
-        $red = $this->red();
+        $red = $this->queued();
         $older = $this->lookAt($red);
         $this->lookAt($red);
 
-        self::assertTrue($this->hold($this->blockerOpen(), $this->soleFailure('audit'))($red, $older, $this->ci(CiRunState::Failed)));
-        self::assertNull($this->stored()->heldBy);
+        self::assertTrue($this->hold($this->blockerOpen(), $this->soleFailure('audit'))($red, $this->ci(CiRunState::Failed), $older));
+        self::assertNull($this->queued()->heldBy);
     }
 
     public function testACancelledHeadIsNotHeldAndNothingIsRead(): void
     {
         $marks = $this->createMock(BlockerMarks::class);
         $marks->expects($this->never())->method('openBlockerBesides');
-        $red = $this->red();
 
-        self::assertFalse($this->hold($marks, $this->soleFailure('audit'))($red, $this->lookAt($red), $this->ci(CiRunState::Cancelled)));
+        self::assertFalse($this->hold($marks, $this->soleFailure('audit'))($this->red(), $this->ci(CiRunState::Cancelled)));
     }
 
     public function testAHeadFailingOnlyAnotherGateWhileABlockerIsOpenIsNotHeldAndNamesNoBlocker(): void
     {
-        $red = $this->red();
+        $red = $this->queued();
 
-        self::assertFalse($this->hold($this->blockerOpen(), $this->soleFailure('tests'))($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
-        self::assertNull($this->stored()->heldBy);
+        self::assertFalse($this->hold($this->blockerOpen(), $this->soleFailure('tests'))($red, $this->ci(CiRunState::Failed), $this->lookAt($red)));
+        self::assertNull($this->queued()->heldBy);
     }
 
     public function testAHeldHeadThatFailsAnotherGateOnceNoBlockerIsOpenGoesBackWithoutAskingWhetherItMerged(): void
     {
-        $red = $this->red();
+        $red = $this->queued();
         $this->heads()->recordHold($red, $this->lookAt($red), new ChangeId(self::PULL_4871));
         $marks = $this->createMock(BlockerMarks::class);
         $marks->expects($this->never())->method('mergeCommitOf');
 
-        self::assertFalse($this->hold($marks, $this->soleFailure('tests'))($this->stored(), $this->lookAt($red), $this->ci(CiRunState::Failed)));
+        self::assertFalse($this->hold($marks, $this->soleFailure('tests'))($this->queued(), $this->ci(CiRunState::Failed)));
     }
 
     public function testARedHeadNoBlockerEverHeldGoesBackWithoutAskingWhetherOneMerged(): void
     {
-        $red = $this->red();
+        $marks = $this->createMock(BlockerMarks::class);
+        $marks->expects($this->never())->method('mergeCommitOf');
 
-        self::assertFalse($this->hold($this->noBlockerOpen(), $this->soleFailure('audit'))($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
+        self::assertFalse($this->hold($marks, $this->soleFailure('audit'))($this->red(), $this->ci(CiRunState::Failed)));
     }
 
     public function testTheFirstHoldOfAHeadLogsAtInfoAndLaterLooksAtDebug(): void
     {
         $logger = new HoldLog();
         $hold = $this->hold($this->blockerOpen(), $this->soleFailure('audit'), $logger);
-        $red = $this->red();
 
-        self::assertTrue($hold($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
-        self::assertTrue($hold($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
-        self::assertTrue($hold($this->unstored(self::OTHER_HEAD), 1, $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red(), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red(), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red(self::OTHER_HEAD), $this->ci(CiRunState::Failed)));
 
         self::assertSame([LogLevel::INFO, LogLevel::DEBUG, LogLevel::INFO], $logger->levels);
     }
@@ -121,15 +113,15 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         $hold = $this->hold($this->blockerOpen(), $this->soleFailure('audit'), $logger);
         $heads = array_map(static fn (int $n): string => sprintf('%040x', $n), range(1, 1000));
         foreach ($heads as $head) {
-            self::assertTrue($hold($this->unstored($head), 1, $this->ci(CiRunState::Failed)));
+            self::assertTrue($hold($this->red($head), $this->ci(CiRunState::Failed)));
         }
-        self::assertTrue($hold($this->unstored($heads[0]), 1, $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[0]), $this->ci(CiRunState::Failed)));
         $logger->levels = [];
 
-        self::assertTrue($hold($this->unstored(self::HEAD), 1, $this->ci(CiRunState::Failed)));
-        self::assertTrue($hold($this->unstored($heads[0]), 1, $this->ci(CiRunState::Failed)));
-        self::assertTrue($hold($this->unstored($heads[2]), 1, $this->ci(CiRunState::Failed)));
-        self::assertTrue($hold($this->unstored($heads[1]), 1, $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red(self::HEAD), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[0]), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[2]), $this->ci(CiRunState::Failed)));
+        self::assertTrue($hold($this->red($heads[1]), $this->ci(CiRunState::Failed)));
 
         self::assertSame([LogLevel::INFO, LogLevel::DEBUG, LogLevel::DEBUG, LogLevel::INFO], $logger->levels);
     }
@@ -138,9 +130,8 @@ final class HoldForOpenBlockerTest extends KernelTestCase
     {
         $marks = self::createStub(BlockerMarks::class);
         $marks->method('openBlockerBesides')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-11T10:00:00Z')));
-        $red = $this->red();
 
-        self::assertFalse($this->hold($marks, $this->soleFailure('audit'))($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
+        self::assertFalse($this->hold($marks, $this->soleFailure('audit'))($this->red(), $this->ci(CiRunState::Failed)));
     }
 
     public function testARateLimitedReadOfTheGateEvidenceSendsTheHeadBackAsUsual(): void
@@ -148,9 +139,8 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('soleFailedGateOf')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-11T10:00:00Z')));
         $logger = new HoldLog();
-        $red = $this->red();
 
-        self::assertFalse($this->hold($this->blockerOpen(), $evidence, $logger)($red, $this->lookAt($red), $this->ci(CiRunState::Failed)));
+        self::assertFalse($this->hold($this->blockerOpen(), $evidence, $logger)($this->red(), $this->ci(CiRunState::Failed)));
         self::assertSame([LogLevel::WARNING], $logger->levels);
     }
 
@@ -158,13 +148,6 @@ final class HoldForOpenBlockerTest extends KernelTestCase
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
-    }
-
-    private function red(string $head = self::HEAD): ReviewLaneHead
-    {
-        $this->heads()->queue(new PushedHead('widget', new ChangeId(self::PULL_4872), new CommitId($head)), new DateTimeImmutable('2026-12-11T09:10:00Z'));
-
-        return $this->stored();
     }
 
     private function blockerOpen(): BlockerMarks
@@ -183,14 +166,12 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         return $evidence;
     }
 
-    private function hold(BlockerMarks $marks, CiGateEvidence $evidence, LoggerInterface $logger = new NullLogger()): HoldForOpenBlocker
+    // Without a row, because a hold of an entry that is gone writes nothing and most tests read only the answer.
+    private function red(string $head = self::HEAD): ReviewLaneHead
     {
-        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks));
-    }
+        $at = new DateTimeImmutable('2026-12-11T09:10:00Z');
 
-    private function lookAt(ReviewLaneHead $red): int
-    {
-        return $this->heads()->startLook($red) ?? throw new LogicException('The red head was not queued.');
+        return new ReviewLaneHead(Uuid::v7(), 'widget', 'https://github.com/acme/widget/pull/4872', $head, $at, null, null, 1, 1, null, null, null, null, 1, false);
     }
 
     private function ci(CiRunState $state): CiState
@@ -198,23 +179,28 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), $state, new DateTimeImmutable('2026-12-11T09:00:00Z'))]);
     }
 
-    private function stored(): ReviewLaneHead
+    /**
+     * @return Closure(ReviewLaneHead, CiState, int=): bool
+     */
+    private function hold(BlockerMarks $marks, CiGateEvidence $evidence, LoggerInterface $logger = new NullLogger()): Closure
     {
-        return $this->heads()->queued('widget', new ChangeId(self::PULL_4872)) ?? throw new LogicException('The red head was not queued.');
+        $hold = new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks));
+
+        return static fn (ReviewLaneHead $red, CiState $ci, int $look = 1): bool => $hold($red, $look, $ci);
     }
 
-    private function noBlockerOpen(): BlockerMarks
+    // The stored entry of #4872, queued by the first call only, because queueing a commit the lane already holds changes nothing.
+    private function queued(): ReviewLaneHead
     {
-        $marks = self::createStub(BlockerMarks::class);
-        $marks->method('openBlockerBesides')->willReturn(null);
+        $change = new ChangeId('https://github.com/acme/widget/pull/4872');
+        $this->heads()->queue(new PushedHead('widget', $change, new CommitId(self::HEAD)), new DateTimeImmutable('2026-12-11T09:10:00Z'));
 
-        return $marks;
+        return $this->heads()->queued('widget', $change) ?? throw new LogicException('The red head was not queued.');
     }
 
-    // Only for the log's memory, whose heads need no row, because a hold of an entry that is gone writes nothing.
-    private function unstored(string $head): ReviewLaneHead
+    private function lookAt(ReviewLaneHead $red): int
     {
-        return new ReviewLaneHead(Uuid::v7(), 'widget', self::PULL_4872, $head, new DateTimeImmutable('2026-12-11T09:10:00Z'), null, null, 1, 1);
+        return $this->heads()->startLook($red) ?? throw new LogicException('The red head was not queued.');
     }
 
     private function heads(): ReviewLaneHeads

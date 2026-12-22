@@ -921,17 +921,20 @@ It holds the head only when all of these hold, read in this order:
 
 The memory holds 1,000 heads; past that it forgets only the head looked at longest ago, so heads still held stay known.
 
-**With no open blocker**, `HoldForOpenBlocker` calls `UseCase\LookAtQueuedHead\MergeMainAfterBlocker`. Without `held_by` it returns `BlockerMerges::isRecordedFor()` for that head. Otherwise it checks in order. A failed read warns and returns false.
+**Before any forge read**, `MergeMainAfterBlocker::isHandedOn()` keeps a head with a recorded hand-over (`BlockerMerges::isRecordedFor()`) queued.
+
+**With no open blocker**, a head with `held_by` that still fails only the audit goes to `UseCase\LookAtQueuedHead\MergeMainAfterBlocker`. It checks in order. A failed read warns and returns false.
 
 - `BlockerMarks::mergeCommitOf(project, held_by)` must return a merge commit. An unmerged close or a lost mark returns false.
-- Unless `soleFailedGateOf()` still says `audit`, send the head back.
 - If `ChangeHeads::isHeadOf()` finds a new head, return true without a hand-over.
-- `BlockerMergeRoute::MergeMain` needs this install's pull request (`IssueOfChange`) and a `branch_pushed` row for this head. Otherwise `Notice` asks its author to merge main (`blocker-merged-<head>`). A failed comment keeps the hold.
+- `BlockerMergeRoute::MergeMain` needs this install's pull request (`IssueOfChange`) and a `branch_pushed` row for this head on that pull request's branch (its newest `change_opened` row). Otherwise the latest look's `Notice` asks its author to merge main (`blocker-merged-<head>`). A failed comment keeps the hold.
 - In one transaction `ReviewLaneHeads::claimBlockerMerge(entry, look)` clears `held_by` only if `looks` and the blocker still match and no hand-over exists. `BlockerMerges::record()` appends `blocker_merge_handed_over` (project, change, head, blocker, merge_commit, route). A lost claim or failed write rolls both back. Return true either way.
 
 **The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain`. `DecideRework` [takes it first](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix before writing (`BranchPushRequest::mustContain`).
 
-Operators run `intakt:build:rework` until the build lane runs reworks. If missing input, failure, a question or a hold prevents a push, the task goes to the Maintainer once. A run killed after `rework_accepted` hands nothing over: the head stays queued until someone pushes.
+Operators run `intakt:build:rework` until the build lane runs reworks. If missing input, failure, a question or a hold prevents a push, the task goes to the Maintainer once.
+
+A run holds a lock from before its `rework_accepted` row until it ends. When the lock is free, no newer head was pushed and nothing was handed over, the run was killed: the head's next look hands the task over (`InterruptedMergeOfMain`).
 
 Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
@@ -1059,7 +1062,7 @@ Tests, on SQLite:
 - There, one failing the tests beside it, or with a second job failing outside the gates, is sent back; a head's own label holds only the others; an unreadable listing sends them back with a warning.
 - Once #4871 merges, each head gets one merge or notice. Closed unmerged, all go back.
 - `HoldForOpenBlockerTest.php` adds that a hold records the blocker, an outrun look does not, a cancelled head reads nothing, another sole gate holds nothing, a rate-limited read of the marks or of the gate evidence sends the head back with a warning, and a head's first hold logs at info and the next at debug.
-- `MergeMainAfterBlockerTest.php` checks each answer. `ReworkPullRequestCommandTest.php`, `KindsOfReworksTest.php` and `PushBranchTest.php` check the merge.
+- `MergeMainAfterBlockerTest.php` checks each answer, `ReworkPullRequestCommandTest.php` the merge and a killed run.
 - `BlockerMarkingOnSqliteTest.php` adds that a marked head is recorded and reported, again on a second green look, a half-written mark records nothing, and a write of the mark that SQLite refuses is logged and leaves the head unmarked.
 - `WatchPullRequestsHandlerTest.php` adds that a marked blocker starts its round before a head whose CI finished first.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
