@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\Contract;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
-// A held head whose blocker merged, with the blocker's merge commit, because the merge of main that follows must bring exactly that commit into the head.
+// Names the blocker's merge commit, because the merge of main that follows must bring it into the held head.
 final readonly class BlockerMerge
 {
     public function __construct(

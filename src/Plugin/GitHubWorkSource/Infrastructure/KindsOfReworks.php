@@ -22,7 +22,7 @@ final readonly class KindsOfReworks
     ) {
     }
 
-    // A sent-back head is not asked whether it conflicts, because its rework goes first either way; a held head whose blocker merged is asked for its merge of main first, because a change request alone would rank it as sent back.
+    // A sent-back head is not asked whether it conflicts, because its rework goes first either way; the merge of main after a blocker is asked for first, because a change request alone would rank its head as sent back.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *

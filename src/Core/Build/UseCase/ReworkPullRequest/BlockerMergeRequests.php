@@ -19,7 +19,7 @@ use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Override;
 
-// A hand-over is one blocker_merge_handed_over row of exactly one head under the pull request's rework subject, and an accepted rework that names its id in `release` spends it, so two requests start one merge of main.
+// An accepted rework that names a hand-over's id in `release` spends it, so two requests start one merge of main.
 final readonly class BlockerMergeRequests implements BlockerMerges
 {
     public function __construct(
@@ -86,7 +86,7 @@ final readonly class BlockerMergeRequests implements BlockerMerges
         return 'blocker-merge-run-'.$merge->id->toRfc4122();
     }
 
-    // The blocker's merge commit a recorded hand-over names, checked again because the row is read back from storage.
+    // Checked again, because the row is read back from storage.
     public static function mergeCommitOf(RecordedEvent $merge): ?CommitId
     {
         try {

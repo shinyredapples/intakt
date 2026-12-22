@@ -116,7 +116,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string UNREADABLE_MAIN = 'GitHub answered without a list of "workflow_runs".';
     private const string REJECTED_WRITE = 'GitHub answered 403 to a write.';
     private const array WRITES = ['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}', 'POST /repos/acme/widget/issues/4871/labels {"labels":["blocker"]}'];
-    // The commit the blocker's merge put on main, as GitHub names it on the merged pull request, because the merge of main must bring exactly this commit.
+    // As GitHub names it on the merged blocker, because the merge of main must bring this commit.
     private const string MERGE_COMMIT = '4871999999999999999999999999999999999999';
     private const string MERGED_BOARD_HEAD = '4872111111111111111111111111111111111111';
     private const string MERGED_GUIDE_HEAD = '4873111111111111111111111111111111111111';
@@ -156,7 +156,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     /** @var ?array<int, bool> */
     private ?array $openMarked = [];
 
-    // Scripted apart from the labels, because the lane reads the blocker #4871 itself only once no open pull request carries the label.
+    // Apart from the labels, because the lane reads the blocker itself only once no label is open.
     /** @var array{state: string, merged: bool, merge_commit_sha: string} */
     private array $blockerState = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
 
@@ -650,7 +650,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->writes, 'No pull request is closed, reopened or labelled.');
     }
 
-    // Scripted ticks instead of a running watcher, so the old red result is read again on every tick after the hand-over, in an order no timing can change.
+    // Scripted ticks instead of a running watcher, so no timing can change their order.
     public function testRepeatedWatcherTicksHandNothingMoreOnAndNeverSendTheOldRedHeadsBack(): void
     {
         $admission = $this->allHandedOn();
@@ -670,12 +670,12 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
     }
 
-    // The builder's merge of main pushed new heads of #4872 and #4873, which replace their entries; nothing about the hold is carried over, so their own CI decides.
+    // The new heads replace their entries and carry nothing of the hold over, so their own CI decides.
     public function testTheMergedHeadsAreJudgedByTheirOrdinaryCiWhileTheForeignHeadStaysHeld(): void
     {
         $admission = $this->allHandedOn();
 
-        // The same recording with the two merged heads and their green runs in place of the old red ones, so nothing else differs.
+        // Green runs of the merged heads in place of the old red ones, so nothing else differs.
         $merged = str_replace([self::BOARD_HEAD, self::GUIDE_HEAD], [self::MERGED_BOARD_HEAD, self::MERGED_GUIDE_HEAD], new Filesystem()->readFile($this->liveRecording));
         new Filesystem()->dumpFile($this->liveRecording, (string) preg_replace('/("head_sha":"487[23]1{36}","status":"completed","conclusion":")failure/', '$1success', $merged));
         // Main green and each merged head leaving the audit's inputs alone, because a green head this install built is asked whether it fixes a blocker.
@@ -999,7 +999,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return is_string($options['body'] ?? null) ? $options['body'] : '';
     }
 
-    // Stored as GitHub keeps a comment this App posted and listed back, so a keyed notice that is already there is found and not posted again.
+    // Stored and listed back, so a keyed notice that is already there is not posted again.
     private function commentsOf(string $request, int $number, string $body): MockResponse
     {
         if (str_starts_with($request, 'GET ')) {
@@ -1246,7 +1246,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->answers['log/9873'] = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log') |> (static fn (string $log): string => str_replace('"failed":["audit"]', '"failed":["audit","tests"]', $log));
     }
 
-    // Each hand-over as Intakt recorded it: the change, the route and the blocker's merge commit, in the order of the three heads, so a second hand-over of one head shows.
+    // Every recorded hand-over, so a second one of the same head shows.
     /**
      * @return list<string>
      */
@@ -1283,7 +1283,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->blockerState = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
     }
 
-    // As the rework reads the hand-over it spends, so the test sees which merges of main a build still owes.
+    // As the rework reads it, so the test sees which merges of main a build still owes.
     /**
      * @return list<bool>
      */
@@ -1299,7 +1299,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         );
     }
 
-    // #4872 and #4873 as a build of this install opened them and pushed their heads; #4874 was pushed by someone else, so it takes the notice route.
+    // Not #4874, because someone else's head takes the notice route.
     private function builtHere(): void
     {
         $ledger = self::getContainer()->get(Ledger::class);

@@ -50,7 +50,7 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         return null === $blocker ? null : $repository->pullRequest($blocker);
     }
 
-    // Only a pull request of the project's own repository, read without following a redirect, and its merge commit checked, because the answer is untrusted and a wrong commit would let a head through that lacks the fix.
+    // Read without following a redirect and its commit checked, because a wrong commit would let a head through that lacks the fix.
     #[Override]
     public function mergeCommitOf(string $project, ChangeId $blocker): ?CommitId
     {

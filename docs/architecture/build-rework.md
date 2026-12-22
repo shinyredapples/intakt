@@ -14,7 +14,7 @@ For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project
 
 It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
 
-- `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` ([After a blocker](#after-a-blocker));
+- `rework accepted: run <n> of 3`;
 - `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
 - `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, or the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`) (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
@@ -113,7 +113,7 @@ A rework that changes nothing while a finding needs something outside the pull r
 
 A [held head](lanes.md#holding-red-heads-for-an-open-blocker) gets one merge of main. Its red audit alone starts no other rework. Any other failure (`SentBackHead::failsUnexcused()`, with `CiGateEvidence::soleFailedGateOf()`) goes first, as a counted run that leaves the hand-over unspent. A change request waits until the merge is spent.
 
-Print `rework accepted: a merge of main ..., counted as no run`. The `rework_accepted` row spends the hand-over (`release`) and names the commit (`blocker_merge`). Without a push, hand over for `blocker_merge` and exit 1; the lane hands over a killed run.
+Its decision line is `rework accepted: a merge of main ..., counted as no run`. The `rework_accepted` row spends the hand-over (`release`) and names the commit (`blocker_merge`). Without a push, hand over for `blocker_merge` and exit 1; the lane hands over a killed run.
 
 ## Counting
 

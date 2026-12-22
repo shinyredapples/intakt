@@ -39,7 +39,7 @@ final class HoldForOpenBlocker
     ) {
     }
 
-    // Asked after the red write, so a held head is out of the review cap like any red one. A cancel is never held, because no gate named it. True while the head stays queued: held by an open blocker, or handed on once after the blocker that held it merged.
+    // Asked after the red write, so a held head is out of the review cap like any red one. A cancel is never held, because no gate named it.
     #[NoDiscard]
     public function __invoke(ReviewLaneHead $looked, int $look, CiState $ci): bool
     {
@@ -47,11 +47,11 @@ final class HoldForOpenBlocker
             return false;
         }
 
-        // Read again after the look started, because another look may have recorded the hold since this turn fetched the entry.
+        // Read again, because another look may have recorded the hold since this turn fetched the entry.
         $red = $this->heads->current($looked) ?? $looked;
 
         try {
-            // Before the read of the marks, because a read that fails must not send back a head that was already handed on.
+            // Before the marks, because a failed read must not send back a head already handed on.
             if ($this->afterMerge->isHandedOn($red)) {
                 return $this->staysHandedOn($red);
             }
@@ -108,7 +108,7 @@ final class HoldForOpenBlocker
         return MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, new ChangeId($red->change), $red->commitId());
     }
 
-    // For a head under an open blocker or one that held it before, because most red heads meet no blocker and need no read of the logs.
+    // Only with a blocker open or recorded, because most red heads meet none and need no read of the logs.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited

@@ -61,7 +61,7 @@ final readonly class MergeMainAfterBlocker
         return $this->merges->isRecordedFor($red->project, new ChangeId($red->change), $red->commitId());
     }
 
-    // Asked at every look, so a merge of main that was killed reaches the Maintainer though nothing else touches its head.
+    // Asked at every look, because nothing else touches the head of a killed merge of main.
     /**
      * @throws ChangeIdEmpty
      */
@@ -131,7 +131,7 @@ final readonly class MergeMainAfterBlocker
         );
     }
 
-    // The newest opening's, because the rework builds on that one; none without a `created` one, because the rework refuses such a pull request and its merge would stay outstanding for good.
+    // The newest opening's, because the rework builds on that one; none without a `created` one, because the rework refuses such a pull request.
     private function branchOf(ReviewLaneHead $held): ?string
     {
         $openings = array_filter(
@@ -153,7 +153,7 @@ final readonly class MergeMainAfterBlocker
         return array_values(array_filter($records, static fn (PayloadFields $fields): bool => $held->project === $fields->text('project')));
     }
 
-    // The claim and its record in one transaction, so of two looks only one hands the head on and a record that fails leaves the hold for the next look.
+    // One transaction, so only one of two looks hands the head on and a failed record keeps the hold.
     /**
      * @param Closure(): bool $record
      */
@@ -166,7 +166,7 @@ final readonly class MergeMainAfterBlocker
         return true;
     }
 
-    // Under a lock of the head, because two looks could both find the keyed comment absent; not waited for, because the look that holds it decides.
+    // Locked, because two looks could both find the keyed comment absent; not waited for, because the look that holds it decides.
     private function noticed(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
     {
         $lock = $this->locks->createLock(self::NOTICE_LOCK.hash('sha256', json_encode([$held->project, $held->change, $held->head], JSON_THROW_ON_ERROR)));
@@ -181,7 +181,7 @@ final readonly class MergeMainAfterBlocker
         }
     }
 
-    // Posted before the claim, so a notice that cannot be posted leaves the head held for the next look; never by an outrun look, because the newer one may have found another failure.
+    // Posted before the claim, so a failed post keeps the hold; never by an outrun look, because the newer one may have found another failure.
     private function noticedAlone(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
     {
         if (!$this->heads->isLatestLook($held, $look)) {

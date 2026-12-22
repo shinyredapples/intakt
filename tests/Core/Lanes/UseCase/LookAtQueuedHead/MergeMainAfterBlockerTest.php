@@ -193,7 +193,7 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         $this->ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode(['project' => 'widget', 'branch' => $branch, 'head' => self::HEAD], JSON_THROW_ON_ERROR)));
     }
 
-    // Queued, looked at once and held by the blocker #4871, as a look recorded it while the blocker was open, because only a held head is handed on.
+    // Held by the blocker #4871 as a look recorded it, because only a held head is handed on.
     private function held(): ReviewLaneHead
     {
         $this->heads()->queue(new PushedHead('widget', new ChangeId(self::PULL_4872), new CommitId(self::HEAD)), new DateTimeImmutable('2026-12-11T09:10:00Z'));

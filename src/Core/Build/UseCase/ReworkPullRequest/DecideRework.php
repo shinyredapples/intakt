@@ -122,7 +122,7 @@ final readonly class DecideRework
             return null;
         }
 
-        // Taken before the accepted row and kept until the run ends, because the lane reads a free lock beside that row as a killed run.
+        // Before the accepted row, because the lane reads a free lock beside that row as a killed run.
         $running = $this->locks->createLock(BlockerMergeRequests::runLockOf($handOver), ttl: null);
         $running->acquire(blocking: true);
         $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit)->runningUnder($running);

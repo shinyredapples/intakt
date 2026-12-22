@@ -26,7 +26,7 @@ use Override;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
 
-// The run holds its lock from before its accepted row until it ends, so an accepted row whose lock is free is a run that ended or was killed.
+// A run holds its lock from before its accepted row until it ends, so an accepted row whose lock is free has no run left.
 final readonly class InterruptedMergeOfMain implements InterruptedMerges
 {
     public function __construct(
