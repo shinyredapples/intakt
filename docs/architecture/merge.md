@@ -57,9 +57,13 @@ The handler then checks again that its turn still holds the slot, because the re
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, and the step records `landing_merge_prepared` with the change, the head and the merged commit. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
-`MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. While it shows the approved head, an edit since the hand-off is refused, the turn is checked again and `publishMerge()` pushes. A turn that ended by then raises `LandingTurnEnded`: the job stops without reading CI or coming back.
+`MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. While it shows the approved head, an edit since the hand-off is refused and `publishMerge()` pushes. The turn is checked after these reads and after the one that follows the push. A turn that ended by then raises `LandingTurnEnded`: the job stops without pushing, reading CI of the merged commit or coming back.
 
 The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`). The push itself moves the pull request's update time, so the first time seen with the merged commit is kept in `merge_shown_at`. Any later time is an edit and refused (`pull_request_edited`).
+
+Known limit: when that read fails, or the worker dies before it, the next delivery (after a failed read, a minute later) keeps the first time it sees. An edit of the pull request's text or labels made in between is then not noticed. Its state, base, head and `hands-off` label are still checked on every read, and so is the task.
+
+The watcher's own label pass must not count as such an edit. So while the merge is listed during its turn, `StoredLatestRoundStatus` reads owner asks, owner findings and parked questions at the approved head (`Contract\LandingBoard::reviewedHeadOf()`), and the `status:` label and the board card stay as they were. A label write for any other reason, such as putting back one a person changed, still counts.
 
 It then reads CI on exactly the merged commit. Green reads the task and pull request once more and hands off; failed releases as `merged_head_ci_failed`; cancelled is `ci_not_green`.
 
@@ -97,7 +101,7 @@ The handler logs a failed release with project, change and head, continues with 
 
 ## Reading the slot
 
-The [project page](dashboard.md) and `intakt:merge:queue <project>` show the holder and ordered waiters. `Contract\LandingBoards::of(project)` uses `Infrastructure\StoredLandingBoards` and one `LandingSlots::boardOf()` snapshot for a consistent `LandingBoard` of `LandingHead` entries, or `LandingBoard::empty()`.
+The [project page](dashboard.md) and `intakt:merge:queue <project>` show the holder and ordered waiters. `Contract\LandingBoards::of(project)` uses `Infrastructure\StoredLandingBoards` and one `LandingSlots::boardOf()` snapshot for a consistent `LandingBoard` of `LandingHead` entries, or `LandingBoard::empty()`. The holder's `LandingHead::$merge` is the merge its current turn recorded.
 
 ```
 Landing: #7 at aaaaaaaaaaaa, ready 2026-12-19 10:00:00 UTC, since 2026-12-19 10:01:00 UTC
@@ -110,7 +114,7 @@ Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
-`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, an edit after the push and lost turns. `WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued; `ReviewUnlandedMergeHandlerTest` covers a replaced head and a running listing.
+`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, an edit after the push and lost turns. `WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued; `ReviewUnlandedMergeHandlerTest` covers a replaced head and a running listing. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
 
 `LandingPreparationTest` also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
 

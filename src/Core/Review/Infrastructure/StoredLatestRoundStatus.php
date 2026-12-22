@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Merge\Contract\LandingBoards;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -17,6 +18,8 @@ use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\Uuid;
 
@@ -28,6 +31,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         private WatchedHeads $heads,
         private ListedHeads $listed,
         private ParkedQuestions $questions,
+        private LandingBoards $landing,
     ) {
     }
 
@@ -93,9 +97,17 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return false;
         }
 
-        $listed = $this->listed->headOf($project, $change);
+        $listed = $this->listedHeadOf($project, $change);
 
         return null !== $listed && array_any($asked, static fn (PullRequestHead $head): bool => $head->head->hash === $listed);
+    }
+
+    // The approved head while its landing turn's merge of main is listed, because otherwise the status would fall back in the middle of the landing, and the label written for it would pass for a person's edit and stop the landing (docs/architecture/merge.md).
+    private function listedHeadOf(string $project, string $change): ?string
+    {
+        $listed = $this->listed->headOf($project, $change);
+
+        return null === $listed ? null : $this->landing->of($project)->reviewedHeadOf(new ChangeId($change), new CommitId($listed))->hash;
     }
 
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.
@@ -104,8 +116,8 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
      */
     private function ownerWait(string $project, string $change): ?array
     {
-        $head = $this->listed->headOf($project, $change);
-        $round = null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
+        $head = $this->listedHeadOf($project, $change);
+        $round =null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
 
         return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
     }
@@ -113,8 +125,8 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's approval of that head is recorded, then approved like any approval; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
     private function protectedStatusOf(string $project, string $change): ReviewStatus
     {
-        $head = $this->listed->headOf($project, $change);
-        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
+        $head = $this->listedHeadOf($project, $change);
+        $ask =null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
 
         if (!$ask instanceof ProtectedAsk) {
             return ReviewStatus::InReview;

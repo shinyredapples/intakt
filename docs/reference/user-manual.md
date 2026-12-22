@@ -2102,6 +2102,8 @@ A protected head waits on you until your `approve <sha>` comment naming it, give
 
 Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your `approve <sha>` comment naming that version, after the review's comment, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
+While a pull request lands, the merge of main Intakt pushes to it is no newer version: the label and the card stay as they were.
+
 Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge).
 
 Red CI on the pull request's head also keeps `status:in-review` and puts the card in In review, whatever the verdict, also an approval or an ask for your approval: the builder has to fix it first. Once CI runs again on a new or the same head, the published verdict counts again.

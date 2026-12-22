@@ -666,7 +666,7 @@ The step first tries a lock keyed by the project and the change id in lower case
 
 It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`.
 
-The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
+The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`; the landing turn's own merge of main is no such head ([Merge](merge.md#the-landing-step)).
 
 Without such an owner action, a round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 
