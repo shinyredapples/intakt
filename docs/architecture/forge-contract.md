@@ -558,7 +558,9 @@ Heads are settled in the lane's order: blockers first, then the other heads, eac
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
-`WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. A head sent back for a failed boot carries no read-again time and is still removed, because a CI rerun does not change whether it boots. Tests: `WatchPullRequestsHandlerTest`.
+`WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. Tests: `WatchPullRequestsHandlerTest`.
+
+A head handed back for a failed boot carries no read-again time and is removed, because a CI rerun does not change whether it boots. Only one that waits for its [one boot retry](boot-step.md#the-one-retry) carries the time of that retry and stays queued until then. Tests: `WatchTickWithFailedBootTest`.
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 

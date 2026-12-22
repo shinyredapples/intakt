@@ -25,7 +25,7 @@ In `src/Core/Review/Contract/`:
 
 `failed` is the commit's own result: its harness reported `{"status":"failed","reason":"..."}`, or `composer install` failed in it, or `composer install` (600 seconds) or `bin/instance` (180 seconds) passed its time limit, or the boot job itself passed its limit. The reason names the process and the limit, because otherwise a head that hangs could switch the gate off for itself.
 
-`crashed` is the boot step's: no status could be read, or the step itself failed (the repository or the commit is missing, main has no `bin/instance`, or git, the job runner or a process could not run, or the boot job's start check failed). A crash is an outcome, never an exception, so a crashing boot step can never stop the review it gates.
+`crashed` is the boot step's: no status could be read, or the step itself failed (the repository or the commit is missing, main has no `bin/instance`, or git, the job runner or a process could not run, or the boot job's start check failed). A crash is an outcome, never an exception, so a crashing boot step does not stop the review it gates, except on a head's [one retry](#the-one-retry).
 
 ## Main's cached result
 
