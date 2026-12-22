@@ -386,7 +386,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::NotStarted]], $this->ended->releases);
     }
 
-    // Forced order: a delivery on a worker without the setting fails, another one builds the task and marks the claim, and only then the first one's failure is handled.
+    // Forced order, because the failure of a worker without the setting may be handled only after another worker's delivery built the task and marked the claim.
     /**
      * @param array<string, string> $images
      */
