@@ -42,6 +42,7 @@ use NoDiscard;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 
 // Because the build lane calls this for one task at a time, a run stops at the first failed step and never retries it: sending a failure back to the builder is the next task.
 final readonly class BuildTask
@@ -118,7 +119,13 @@ final readonly class BuildTask
             return new BuildTaskOutcome(BuildStep::Task, $task, null);
         }
 
-        return $this->runSteps($request, $run, $task);
+        $running = $this->markedRunning($run);
+
+        try {
+            return $this->runSteps($request, $run, $task);
+        } finally {
+            $running?->release();
+        }
     }
 
     // Under a lock of the task from the issue read until its row is recorded, because the task page takes the run whose task row comes last in the ledger as the run started last, so a run that started earlier must not record its task row after a later one; taken without waiting, so a stalled holder never blocks the next run, and a run that cannot take it records its failed task row outside the lock and runs no other step, which is right even when the holder records its task row afterwards, because the page then shows the holder, the run that goes on.
@@ -159,6 +166,19 @@ final readonly class BuildTask
 
         if (!$result->succeeded()) {
             throw BuildStepNotRecorded::for($run, $ended->step, (string) $result->failure);
+        }
+    }
+
+    // Shared, because two runs of one task may overlap and each must count; waited for, because only a probe holds it alone, and a probe gives it back at once.
+    private function markedRunning(BuildRun $run): ?SharedLockInterface
+    {
+        $marker = $this->locks->createLock(BuildRun::runLockKeyOf($run->project, $run->task), ttl: null);
+
+        try {
+            return $marker->acquireRead(blocking: true) ? $marker : null;
+        } catch (ExceptionInterface) {
+            // The build goes on unmarked, because the marker only tells others that it runs.
+            return null;
         }
     }
 

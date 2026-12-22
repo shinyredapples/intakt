@@ -51,6 +51,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
+use Intakt\Core\Build\UseCase\BuildTask\LockedTaskRuns;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
@@ -233,6 +234,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(BuildTask::class)]
+#[CoversClass(\Intakt\Core\Build\UseCase\BuildTask\LockedTaskRuns::class)]
 #[UsesClass(FileBuildRemainder::class)]
 #[CoversClass(TaskAdmission::class)]
 #[CoversClass(OpenPullRequestOfTask::class)]
@@ -1716,8 +1718,28 @@ final class BuildTaskTest extends TestCase
         self::assertDirectoryDoesNotExist($this->mirrors);
     }
 
+    // Probed as each step's row is appended; the mirror step fails, so the run ends there.
+    public function testATaskCountsAsRunningOnlyWhileItsRunWorksOnTheStepsAfterTheTask(): void
+    {
+        $running = new LockedTaskRuns($this->locks);
+        $probes = [];
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('append')->willReturnCallback(static function () use ($running, &$probes): AppendResult {
+            $probes[] = [$running->isRunning('alpha', 7), $running->isRunning('alpha', 8)];
+
+            return AppendResult::appended(Uuid::v7());
+        });
+
+        $outcome = $this->buildTask($this->listing([Issues::task(7)]), $this->checkout(), $ledger)->run($this->request(7, $this->remote->path.'-gone'));
+
+        self::assertSame(BuildStep::Mirror, $outcome->last);
+        self::assertSame([[false, false], [true, false]], $probes);
+        self::assertFalse($running->isRunning('alpha', 7));
+    }
+
     public function testTheStartLockKeyOfOneProjectsTaskIsNotThatOfAnotherProjectWhoseNameRunsOn(): void
     {
+        self::assertNotSame(BuildRun::runLockKeyOf('alpha:1', 2), BuildRun::runLockKeyOf('alpha', 12));
         self::assertNotSame(new BuildRun('alpha:1', 2, 'a')->startLockKey(), new BuildRun('alpha', 12, 'a')->startLockKey());
         self::assertNotSame(new BuildRun('alpha', 7, 'a')->startLockKey(), new BuildRun('alpha', 8, 'a')->startLockKey());
     }
