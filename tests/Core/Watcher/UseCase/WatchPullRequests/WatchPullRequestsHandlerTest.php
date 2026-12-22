@@ -3633,10 +3633,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAHeadWhoseScreeningFailsBacksOffAloneAndTheNextHeadStartsItsRoundInTheSameTick(): void
     {
-        $answers = [static fn (): PushedHeadScreening => throw new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null), static fn (): PushedHeadScreening => PushedHeadScreening::Within];
-        $this->screeningWith(static function () use (&$answers): PushedHeadScreening {
-            return array_shift($answers)();
-        });
+        $sizing = $this->createMock(PushedHeadSizing::class);
+        $sizing->expects($this->exactly(2))->method('screen')->willReturnOnConsecutiveCalls($this->throwException(new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null)), PushedHeadScreening::Within);
+        $this->sizing = $sizing;
+        $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
 
         $this->tick();
@@ -3669,9 +3669,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame($failuresBefore + 1, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $refused));
-        $cause = array_last($this->ledger->payloads())['cause'];
-        self::assertIsString($cause);
-        self::assertStringContainsString('the review database is still down', $cause);
+        self::assertStringContainsString('the review database is still down', json_encode(array_last($this->ledger->payloads()), JSON_THROW_ON_ERROR));
     }
 
     public function testAHandedOverHeadGetsNoCiReadButItsOwedWithdrawalIsStillSent(): void

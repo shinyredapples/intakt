@@ -15,7 +15,7 @@ final readonly class PageSide
      */
     private function __construct(
         private array $lines,
-        // For each block the page line its changed lines start at, and how many they are.
+        // First page line and count for each block, because the lines themselves would be held twice.
         private array $changed,
     ) {
     }
