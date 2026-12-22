@@ -303,7 +303,7 @@ Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite te
 
 ### Open blockers
 
-`BlockerMarks::openBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884; named since #5168) gives the first other open pull request of the project, in listing order, that carries the `blocker` label as Intakt's own App applied it, or null. The lane records it on the head it holds, and a later look reads its merge commit through `BlockerMarks::mergeCommitOf()` ([hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker)).
+`BlockerMarks::openBlockerBesides(project, ChangeId)` (#5167, part 1 of #4884) gives the first other open pull request of the project, in listing order, that carries the `blocker` label as Intakt's own App applied it, or null. A later look reads its merge commit through `BlockerMarks::mergeCommitOf()` ([hold of red heads](lanes.md#holding-red-heads-for-an-open-blocker)).
 
 - **GitHub:** `Infrastructure/GitHubOpenBlockers` asks `GET /repos/<owner>/<repo>/issues?state=open&labels=blocker&per_page=100` once, through `PartIssueCalls::read()`. It keeps the entries that GitHub lists as pull requests (`pull_request` present), `open` and labeled `blocker`, checked again on the answer.
 - **Besides:** the asked pull request's own number is left out; a change outside the project's repository leaves every listed pull request in. An issue's label alone counts for nothing.
