@@ -203,7 +203,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
         $this->fill(1);
 
-        $this->release(1, 7, 'the build ended', $end);
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build ended', $end));
         self::assertSame([], $this->heldBySlots());
         $this->fillWhatWasQueued();
 
@@ -219,22 +219,22 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         $this->theOrderIs(new Task(7, 'Task 7', null, null));
         $this->fill(1);
 
-        $this->release(1, 7, 'the build asked a question', $end);
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build asked a question', $end));
 
         self::assertSame([], $this->heldBySlots());
         self::assertSame('parked', $this->placeOf(7));
         self::assertSame('the build asked a question', $this->whyWaits(7));
     }
 
-    // Forced order: the slot took task 8 between the two deliveries of one release.
+    // Forced order: the slot took task 8 between the two releases, so the second one must leave it there.
     public function testASecondReleaseOfAnEndedBuildLeavesTheTaskTheSlotTookSince(): void
     {
         $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
         $this->fill(1);
-        $this->release(1, 7, 'the build pushed its change', BuildEnd::Pushed);
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build pushed its change', BuildEnd::Pushed));
         $this->fillWhatWasQueued();
 
-        $this->release(1, 7, 'the build failed', BuildEnd::Failed);
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build failed', BuildEnd::Failed));
 
         self::assertEquals([1 => 8], $this->heldBySlots());
         self::assertSame(['pushed', 'building'], [$this->placeOf(7), $this->placeOf(8)]);
@@ -252,7 +252,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertSame('building', $this->placeOf(7));
     }
 
-    // The body the release before this one queued: the same message without the end.
+    // The same message without the end, because that is the body an upgrade finds queued by the release before.
     public function testAReleaseQueuedBeforeItNamedAnEndParksItsTask(): void
     {
         $this->theOrderIs(new Task(7, 'Task 7', null, null));
@@ -292,9 +292,9 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock(), new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), new QueuedBuilds($this->manager()->getConnection()), new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds())(new FillBuildSlot('demo', $slot));
     }
 
-    private function release(int $slot, int $task, string $reason, ?BuildEnd $end = null): void
+    private function release(int $slot, int $task, string $reason): void
     {
-        $this->handle(new ReleaseBuildSlot('demo', $slot, $task, $reason, $end));
+        $this->handle(new ReleaseBuildSlot('demo', $slot, $task, $reason));
     }
 
     private function handle(ReleaseBuildSlot $release): void

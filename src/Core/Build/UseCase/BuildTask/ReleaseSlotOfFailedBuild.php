@@ -60,7 +60,7 @@ final readonly class ReleaseSlotOfFailedBuild
         return $notBuilt instanceof ClaimedTaskNotBuilt ? $notBuilt->unreleased : BuildEnd::NotStarted;
     }
 
-    // A copy of the message can fail for good while the first delivery still builds, whose own end releases the slot.
+    // Not while another delivery builds the claim, because that build's own end releases the slot.
     private function releaseUnlessBuilding(SlotClaim $claim, BuildEnd $end): void
     {
         if (!$this->running->isRunning($claim)) {

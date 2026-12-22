@@ -89,7 +89,7 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
         self::assertSame([], $this->ended->releases);
     }
 
-    // A second release of a passed build could overtake the first one in a parallel worker and store the task as failed.
+    // Not again, because a second release of a passed build could overtake the first one in a parallel worker and store the task as failed.
     public function testAReleasedBuildWhoseMarkWasNotWrittenIsNotReleasedAgain(): void
     {
         ($this->listener())($this->failed(self::claimed(), ClaimedTaskNotBuilt::unmarked(self::claimed(), new RuntimeException('disk full'), null)));
@@ -97,7 +97,7 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
         self::assertSame([], $this->ended->releases);
     }
 
-    // Forced order: the copy fails for good while the first delivery still builds, whose own end releases the slot.
+    // Forced order: the copy fails for good while the first delivery still builds, so the slot is left to that build's own end.
     public function testACopyThatFailsForGoodWhileItsClaimsBuildRunsKeepsTheSlot(): void
     {
         $this->running->whileRunning(self::claim(), function (): void {
@@ -156,11 +156,6 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
         return new BuildClaimedTask('alpha', 7, 2, new DateTimeImmutable('2026-12-07T10:00:00Z'));
     }
 
-    private static function claim(): SlotClaim
-    {
-        return new SlotClaim('alpha', 7, 2, new DateTimeImmutable('2026-12-07T10:00:00Z'));
-    }
-
     private function listener(): ReleaseSlotOfFailedBuild
     {
         return new ReleaseSlotOfFailedBuild($this->ended, $this->running, $this->log);
@@ -169,5 +164,10 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
     private function failed(object $message, Throwable $failure): WorkerMessageFailedEvent
     {
         return new WorkerMessageFailedEvent(new Envelope($message), 'async', $failure);
+    }
+
+    private static function claim(): SlotClaim
+    {
+        return new SlotClaim('alpha', 7, 2, new DateTimeImmutable('2026-12-07T10:00:00Z'));
     }
 }

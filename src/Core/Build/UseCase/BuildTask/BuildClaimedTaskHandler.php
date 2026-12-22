@@ -184,26 +184,6 @@ final readonly class BuildClaimedTaskHandler
         }
     }
 
-    // Returned instead of thrown, because the mark still has to be written; the failed message's listener then tries the release again.
-    private function keptSlotAfter(BuildClaimedTask $claimed, BuildTaskOutcome $outcome): ?ClaimedTaskNotBuilt
-    {
-        $end = match (true) {
-            $outcome->parked() => BuildEnd::Asked,
-            $outcome->failed() => BuildEnd::Failed,
-            default => BuildEnd::Pushed,
-        };
-
-        try {
-            $this->ended->release($this->slotClaimOf($claimed), $end);
-        }
-        // Boundary: the send of the release, whatever it threw, because a retry of the message would build nothing and leave the slot held.
-        catch (Throwable $failure) {
-            return ClaimedTaskNotBuilt::keepingItsSlot($claimed, $end, $failure);
-        }
-
-        return null;
-    }
-
     // An unwritten mark fails for good, because a retry would build again. The clone goes after the mark, so a worker dying in the removal leaves the build marked.
     private function markFinished(BuildClaimedTask $claimed, BuildTaskRequest $request, ?ClaimedTaskNotBuilt $stop): void
     {
@@ -240,5 +220,25 @@ final readonly class BuildClaimedTaskHandler
         } catch (IOException $failure) {
             $this->logger->warning('The clone folder {folder} of the build of issue {issue} of project "{project}" could not be removed: {reason}', ['folder' => $request->directory, 'issue' => $request->issue, 'project' => $request->project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
         }
+    }
+
+    // Returned instead of thrown, because the mark still has to be written; the failed message's listener then tries the release again.
+    private function keptSlotAfter(BuildClaimedTask $claimed, BuildTaskOutcome $outcome): ?ClaimedTaskNotBuilt
+    {
+        $end = match (true) {
+            $outcome->parked() => BuildEnd::Asked,
+            $outcome->failed() => BuildEnd::Failed,
+            default => BuildEnd::Pushed,
+        };
+
+        try {
+            $this->ended->release($this->slotClaimOf($claimed), $end);
+        }
+        // Boundary: the send of the release, whatever it threw, because a retry of the message would build nothing and leave the slot held.
+        catch (Throwable $failure) {
+            return ClaimedTaskNotBuilt::keepingItsSlot($claimed, $end, $failure);
+        }
+
+        return null;
     }
 }
