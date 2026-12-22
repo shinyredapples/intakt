@@ -24,7 +24,7 @@ final class PhpStanWorkersTest extends SandboxTestCase
 
     private const string CACHE = __DIR__.'/../../config/gates/phpstan-cache.php';
 
-    private const string PLAN= __DIR__.'/Fixtures/phpstan-scheduler/plan.php';
+    private const string PLAN = __DIR__.'/Fixtures/phpstan-scheduler/plan.php';
 
     private string|false $before = false;
 
