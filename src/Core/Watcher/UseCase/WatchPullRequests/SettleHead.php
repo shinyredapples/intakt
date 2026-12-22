@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
-use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\BootRetryState;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
@@ -17,6 +17,7 @@ final readonly class SettleHead
         private HeadsWithoutRound $withoutRound,
         private RoundStarts $starts,
         private CancelledHeadStatus $cancelled,
+        private BootRetries $retries,
     ) {
     }
 
@@ -59,19 +60,25 @@ final readonly class SettleHead
     // Booted also when the head already has a round, because a head that stopped booting must lose its approvals; a fresh head waiting for a slot holds none, so the admission boots it.
     private function bootedIfGreen(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): HeadDecision
     {
-        if (!$decision->startsRound() || $this->waitsFreshForAdmission($project, $decision, $admitted)) {
+        if (!$decision->startsRound() || $this->waitsForAdmission($project, $decision, $admitted)) {
             return $decision;
         }
 
         return $this->gate->admit($project, $decision);
     }
 
-    private function waitsFreshForAdmission(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): bool
+    // A promised retry waits for its slot like a fresh head, also after a withdrawn round, because without one its boot could start no round and would run again on every tick; an exhausted one needs no slot, because it is handed back without a boot.
+    private function waitsForAdmission(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): bool
     {
-        return !$admitted instanceof AdmittedReviewHead
-            && !$decision->admittedByAge
-            && HeadAdmission::Green === $decision->admission
-            && $this->starts->isFreshHead($project, $decision->change);
+        if ($admitted instanceof AdmittedReviewHead || !$decision->hasGreenCi()) {
+            return false;
+        }
+
+        return match ($this->retries->of($project->name, $decision->change)->state) {
+            BootRetryState::Owed => true,
+            BootRetryState::Exhausted => false,
+            BootRetryState::Available, BootRetryState::Spent => $this->starts->isFreshHead($project, $decision->change),
+        };
     }
 
     // Handed back in finally, because a failed boot needs an owner whether or not Review takes the withdrawal now (issue #5418); a refused withdrawal stays owed, throws and leaves the head pending, so the next settling sends it again.

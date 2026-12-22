@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Review\Contract\BootAt;
@@ -28,11 +29,14 @@ use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
+use Intakt\Core\Watcher\Domain\BootRetry;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
@@ -69,6 +73,7 @@ use Throwable;
 #[Group('persistence')]
 #[CoversClass(BootGate::class)]
 #[CoversClass(BootResults::class)]
+#[CoversClass(BootRetries::class)]
 #[CoversClass(ProbeCanaries::class)]
 #[CoversClass(MainCanaryClaims::class)]
 #[UsesClass(ProbeBudget::class)]
@@ -78,7 +83,9 @@ use Throwable;
 #[UsesClass(RunProbe::class)]
 #[UsesClass(HeadDecision::class)]
 #[UsesClass(FailedBoot::class)]
+#[UsesClass(StartedRound::class)]
 #[UsesClass(BootRecord::class)]
+#[UsesClass(BootRetry::class)]
 #[UsesClass(BootKey::class)]
 #[UsesClass(BootAt::class)]
 #[UsesClass(DockerEngineFailed::class)]
@@ -99,6 +106,7 @@ final class BootGateTest extends KernelTestCase
 
     private const string IMAGE_ID = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
     private const string REBUILT_IMAGE_ID = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
+    private const string EMPTY_LOG_TIMEOUT = 'no answer within 30 seconds: the server log is empty';
     private const string BOOT_IMAGE_ID = 'sha256:3333333333333333333333333333333333333333333333333333333333333333';
 
     private EntityManagerInterface $entities;
@@ -109,6 +117,7 @@ final class BootGateTest extends KernelTestCase
     private ?Throwable $headFails = null;
     private CommitId|string $mainCommit;
     private bool $busDown = false;
+    private int $headBoots = 0;
     /** @var array<string, string> */
     private array $images = ['alpha' => 'intakt-job/alpha:review'];
     /** @var array<string, string> */
@@ -162,6 +171,229 @@ final class BootGateTest extends KernelTestCase
         $this->head = BootOutcome::crashed('composer could not run');
 
         self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
+    }
+
+    public function testAnEmptyLogTimeoutOnAGreenHeadAsksForOneRetryAMinuteLater(): void
+    {
+        $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertFalse($decision->startsRound());
+        self::assertTrue($decision->goesBack());
+        self::assertSame(self::EMPTY_LOG_TIMEOUT, $decision->failedBoot?->reason);
+        self::assertSame('2026-11-13T10:01:00+00:00', $decision->readAgainAt?->format(DATE_ATOM));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function failuresThatGetNoRetry(): iterable
+    {
+        yield 'a server exit with an empty log' => ['the server exited: the server log is empty'];
+        yield 'an error answer with an empty log' => ['HTTP 500: the server log is empty'];
+        yield 'a timeout with log output' => ['no answer within 30 seconds: PHP Fatal error: the cache cannot be warmed up.'];
+        yield 'a timeout whose log names no reason' => ['no answer within 30 seconds: the server log names no reason'];
+        yield 'a log line that quotes the wording' => ['no answer within 30 seconds: error: the server log is empty'];
+        yield 'the harness time limit' => ['bin/instance passed its time limit of 180 seconds.'];
+        yield 'the job time limit' => ['The boot job ended with timeout.'];
+        yield 'the wording inside a longer reason' => ['bin/instance exited with an error; its status line: '.self::EMPTY_LOG_TIMEOUT];
+    }
+
+    #[DataProvider('failuresThatGetNoRetry')]
+    public function testAnyOtherFailedBootGetsNoRetry(string $reason): void
+    {
+        $this->head = BootOutcome::failed($reason);
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([HeadAdmission::FailedBoot, $reason, null], [$decision->admission, $decision->failedBoot?->reason, $decision->readAgainAt]);
+    }
+
+    /**
+     * @return iterable<string, array{HeadAdmission}>
+     */
+    public static function admissionsByAge(): iterable
+    {
+        yield 'read pending' => [HeadAdmission::Pending];
+        yield 'read green after the lane read it pending' => [HeadAdmission::Green];
+    }
+
+    #[DataProvider('admissionsByAge')]
+    public function testAHeadAdmittedByAgeGetsNoRetryForAnEmptyLogTimeout(HeadAdmission $read): void
+    {
+        $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
+
+        $decision = $this->gate()->admit($this->project(), $this->admittedByAge($read));
+
+        self::assertSame([HeadAdmission::FailedBoot, self::EMPTY_LOG_TIMEOUT, null], [$decision->admission, $decision->failedBoot?->reason, $decision->readAgainAt]);
+    }
+
+    public function testAnOwedRetryThatBootsAdmitsTheHeadAndRunsItsCanaryOnce(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->head = BootOutcome::booted();
+        $green = $this->green();
+
+        self::assertSame($green, $this->gate()->admit($this->project(), $green));
+        self::assertSame(2, $this->headBoots);
+        self::assertCount(1, $this->canariesAt(str_repeat('b', 40)));
+    }
+
+    public function testASecondEmptyLogTimeoutSendsTheHeadBackWithBothReasonsAndNoFurtherRetry(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+
+        $this->assertHandedBackBecause(self::EMPTY_LOG_TIMEOUT, $this->gate()->admit($this->project(), $this->green()));
+    }
+
+    public function testARetryThatFailsWithLogOutputSendsTheHeadBack(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->head = BootOutcome::failed('HTTP 500: PHP Fatal error');
+
+        $this->assertHandedBackBecause('HTTP 500: PHP Fatal error', $this->gate()->admit($this->project(), $this->green()));
+    }
+
+    // Forced order of decision 3 of issue #5401: the crash is a returned outcome, which admits a head on its first boot.
+    public function testARetryThatCrashesDoesNotAdmitTheHead(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->head = BootOutcome::crashed('composer could not run');
+
+        $this->assertHandedBackBecause('the boot step crashed: composer could not run', $this->gate()->admit($this->project(), $this->green()));
+        self::assertSame([], $this->canariesAt(str_repeat('b', 40)));
+    }
+
+    // Forced order of the other half of decision 3: the exception reaches the gate's own fallback, which admits a head on its first boot.
+    public function testARetryOnWhichTheGateThrowsDoesNotAdmitTheHead(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->busDown = true;
+
+        $this->assertHandedBackBecause('the boot gate failed (RuntimeException)', $this->gate()->admit($this->project(), $this->green()));
+        self::assertLoggedError('error', 'The boot gate failed on the one retry of a head, so the head goes back.');
+    }
+
+    public function testARetryWhoseBootQueryThrowsDoesNotAdmitTheHead(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->headFails = new RuntimeException('The engine is gone.');
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertFalse($decision->startsRound());
+        self::assertStringContainsString('the boot step crashed: ', $decision->failedBoot->reason ?? '');
+    }
+
+    public function testAnOwedRetryDoesNotAdmitTheHeadWhenMainNoLongerBoots(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->mainCommit = new CommitId(str_repeat('e', 40));
+        $this->main = BootOutcome::failed('main is broken');
+
+        $this->assertHandedBackBecause('main does not boot now, so the head was not booted again', $this->gate()->admit($this->project(), $this->green()));
+        self::assertSame(1, $this->headBoots);
+    }
+
+    public function testAnOwedRetryDoesNotAdmitTheHeadWhenItsAuthorIsNoLongerTrusted(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->authorTrusted = false;
+
+        $this->assertHandedBackBecause('its author is not trusted, or the trust check failed, so the head was not booted again', $this->gate()->admit($this->project(), $this->green()));
+        self::assertSame([1, []], [$this->headBoots, $this->linesOf(LedgerEventKind::HeadBootSkipped)]);
+    }
+
+    public function testAnOwedRetryDoesNotAdmitAHeadTheLaneAdmittedByAge(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->head = BootOutcome::booted();
+
+        $this->assertHandedBackBecause('the review lane admitted it by age before its CI finished, so the head was not booted again', $this->gate()->admit($this->project(), $this->admittedByAge(HeadAdmission::Pending)));
+        self::assertSame(1, $this->headBoots);
+    }
+
+    public function testAHeadTheCloneCannotFetchOnItsRetryIsThrownAsTheWaitForItSoTheRetryIsStillOwed(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->headFails = new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched(new CommitId(str_repeat('b', 40))));
+
+        $this->expectException(HandlerFailedException::class);
+
+        $this->gate()->admit($this->project(), $this->green());
+    }
+
+    public function testAHeadReadAgainBeforeItsRetryIsDueKeepsItsTimeAndIsNotBooted(): void
+    {
+        $this->failWithAnEmptyLogAndWait(59);
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+        $this->record($decision);
+
+        self::assertSame('2026-11-13T10:01:00+00:00', $decision->readAgainAt?->format(DATE_ATOM));
+        self::assertSame(1, $this->headBoots);
+        self::assertCount(1, $this->linesOf(LedgerEventKind::HeadRed));
+    }
+
+    public function testAnExhaustedRetryAnswersTheSameFailureWithoutBootingAgain(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $final = $this->gate()->admit($this->project(), $this->green());
+        $this->record($final);
+        $this->head = BootOutcome::booted();
+
+        self::assertEquals($final, $this->gate()->admit($this->project(), $this->green()));
+        self::assertSame(2, $this->headBoots);
+    }
+
+    public function testRedCiBetweenTheFirstFailureAndItsRetryDoesNotForgetTheRetry(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->record(new HeadDecision($this->green()->change, HeadAdmission::Red, $this->clock->now()->modify('+60 seconds')));
+        $this->head = BootOutcome::crashed('composer could not run');
+
+        self::assertFalse($this->gate()->admit($this->project(), $this->green())->startsRound());
+    }
+
+    public function testAnotherHeadOfThePullRequestGetsARetryOfItsOwn(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->record($this->gate()->admit($this->project(), $this->green()));
+
+        self::assertTrue($this->gate()->admit($this->project(), $this->green('c'))->isReadAgain());
+    }
+
+    public function testAHeadWhoseRetryLedToARoundIsJudgedAsBeforeAndGetsNoSecondRetry(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        new WatcherLedger($this->ledger)->roundQueued(new StartedRound('alpha', $this->green()->change, '019a7000-0000-7000-8000-000000000001'));
+
+        $failed = $this->gate()->admit($this->project(), $this->green());
+        $this->head = BootOutcome::crashed('composer could not run');
+
+        self::assertSame([HeadAdmission::FailedBoot, self::EMPTY_LOG_TIMEOUT, null], [$failed->admission, $failed->failedBoot?->reason, $failed->readAgainAt]);
+        self::assertTrue($this->gate()->admit($this->project(), $this->green())->startsRound());
+    }
+
+    public function testAHeadAlreadySentBackForAnotherBootFailureGetsNoRetryLater(): void
+    {
+        $this->head = BootOutcome::failed('HTTP 500: PHP Fatal error');
+        $this->record($this->gate()->admit($this->project(), $this->green()));
+        $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
+
+        self::assertFalse($this->gate()->admit($this->project(), $this->green())->isReadAgain());
+    }
+
+    public function testALedgerThatCannotSayWhetherARetryIsOwedLeavesTheHeadUnadmitted(): void
+    {
+        $unreadable = self::createStub(Ledger::class);
+        $unreadable->method('readOfKindAbout')->willThrowException(new RuntimeException('The database is locked.'));
+        $this->ledger = $unreadable;
+
+        $this->expectExceptionMessage('The database is locked.');
+
+        $this->gate()->admit($this->project(), $this->green());
     }
 
     public function testAHeadTheCloneCannotFetchYetIsThrownAsTheWaitForItAndStartsNoRound(): void
@@ -252,6 +484,7 @@ final class BootGateTest extends KernelTestCase
     {
         $this->authorTrusted = false;
         $refusing = self::createStub(Ledger::class);
+        $refusing->method('readOfKindAbout')->willReturn(new RecordedEvents([]));
         $refusing->method('append')->willReturn(AppendResult::failed('The ledger is full.'));
         $this->ledger = $refusing;
 
@@ -551,6 +784,7 @@ final class BootGateTest extends KernelTestCase
     {
         $this->headCanary = ProbeOutcome::pathBroken('bin/probe is a binary file of 12 bytes, not a harness.');
         $refusing = self::createStub(Ledger::class);
+        $refusing->method('readOfKindAbout')->willReturn(new RecordedEvents([]));
         $refusing->method('append')->willReturn(AppendResult::failed('The ledger is full.'));
         $this->ledger = $refusing;
 
@@ -594,6 +828,24 @@ final class BootGateTest extends KernelTestCase
         $this->headCanary = $this->mainCanary;
     }
 
+    // As the watcher does with the first failure: recorded in the ledger, then read again once the wait is over.
+    private function failWithAnEmptyLogAndWait(int $seconds = 60): void
+    {
+        $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
+        $this->record($this->gate()->admit($this->project(), $this->green()));
+        $this->clock->modify(sprintf('+%d seconds', $seconds));
+    }
+
+    private function record(HeadDecision $decision): void
+    {
+        new WatcherLedger($this->ledger)->headDecided('alpha', $decision);
+    }
+
+    private function assertHandedBackBecause(string $why, HeadDecision $decision): void
+    {
+        self::assertSame([HeadAdmission::FailedBoot, self::EMPTY_LOG_TIMEOUT.'; its one retry did not recover it: '.$why, null], [$decision->admission, $decision->failedBoot?->reason, $decision->readAgainAt]);
+    }
+
     private function toolFingerprint(): string
     {
         return BootGate::BOOT_TOOLS.' '.hash('sha256', self::IMAGE_ID);
@@ -610,7 +862,7 @@ final class BootGateTest extends KernelTestCase
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
         $results = new BootResults($bus, $this->entities, $this->clock, new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), new ProbeCanaries($bus, new WatcherLedger($this->ledger), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)), $this->images, 'intakt-boot');
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), new ProbeCanaries($bus, new WatcherLedger($this->ledger), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)), new BootRetries($this->ledger), $this->clock, $this->images, 'intakt-boot');
     }
 
     /**
@@ -628,6 +880,7 @@ final class BootGateTest extends KernelTestCase
     private function answer(object $query): CommitId|BootOutcome|ProbeOutcome|string
     {
         $this->asked[] = $query;
+        $this->headBoots += (int) ($query instanceof BootHarnessAtMain);
 
         if ($this->busDown) {
             throw new RuntimeException('The query bus is down.');
@@ -700,8 +953,13 @@ final class BootGateTest extends KernelTestCase
         return new WatchedProject('alpha', new ChangeSource('/repos/alpha', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
     }
 
-    private function green(): HeadDecision
+    private function admittedByAge(HeadAdmission $read): HeadDecision
     {
-        return new HeadDecision(new OpenChange(new ChangeId('7'), new CommitId(str_repeat('b', 40)), new MockClock('2026-11-13T10:00:00+00:00')->now()), HeadAdmission::Green);
+        return new HeadDecision($this->green()->change, $read)->startingByAge($this->clock->now()->modify('+60 seconds'));
+    }
+
+    private function green(string $commit = 'b'): HeadDecision
+    {
+        return new HeadDecision(new OpenChange(new ChangeId('7'), new CommitId(str_repeat($commit, 40)), new MockClock('2026-11-13T10:00:00+00:00')->now()), HeadAdmission::Green);
     }
 }

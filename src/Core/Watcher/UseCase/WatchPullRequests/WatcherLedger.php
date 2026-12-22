@@ -324,10 +324,10 @@ final readonly class WatcherLedger
         return HeadAdmission::CiCancelled === $decision->admission ? $this->standingRed($project, $decision)?->id : null;
     }
 
-    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
+    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line. A promised boot retry too, because a listing that names the head again before its time promises nothing new.
     private function stillRed(string $project, HeadDecision $decision): bool
     {
-        return in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true) && $this->standingRed($project, $decision) instanceof RecordedEvent;
+        return $decision->goesBack() && $decision->isReadAgain() && $this->standingRed($project, $decision) instanceof RecordedEvent;
     }
 
     private function standingRed(string $project, HeadDecision $decision): ?RecordedEvent
@@ -341,7 +341,11 @@ final readonly class WatcherLedger
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool
     {
         $fields = PayloadFields::of($line);
-        $sameCause = HeadAdmission::CiCancelled === $decision->admission ? HeadAdmission::CiCancelled->value === $fields->text('cause') : $fields->lacks('cause');
+        $sameCause = match ($decision->admission) {
+            HeadAdmission::CiCancelled => HeadAdmission::CiCancelled->value === $fields->text('cause'),
+            HeadAdmission::FailedBoot => FailedBoot::CAUSE === $fields->text('cause') && $decision->readAgainAt?->format(DATE_ATOM) === $fields->text('read_again_at'),
+            default => $fields->lacks('cause'),
+        };
 
         return LedgerEventKind::HeadRed === $line->event->kind && $decision->change->head->hash === $fields->text('head') && $sameCause;
     }

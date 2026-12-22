@@ -6,10 +6,13 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\BootState;
 use Intakt\Core\Review\Contract\MainCommit;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Watcher\Domain\BootKey;
+use Intakt\Core\Watcher\Domain\BootRetry;
+use Intakt\Core\Watcher\Domain\BootRetryState;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
@@ -17,13 +20,14 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use LogicException;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// A head goes back only when it fails while main boots, because a head that boots, a boot step that crashed and a main that does not boot all say nothing against the head; nothing here throws but a head the clone cannot fetch yet, because the gate must never stop the review.
+// A head goes back only when it fails while main boots, because a head that boots, a boot step that crashed and a main that does not boot all say nothing against the head; once it failed with an empty log and waits for its one retry, only a boot that passes clears it. Nothing here throws but a head the clone cannot fetch yet and a ledger that cannot say whether a retry is owed, because the gate must never stop the review.
 #[AsAlias(HeadGate::class)]
 final readonly class BootGate implements HeadGate
 {
@@ -31,6 +35,8 @@ final readonly class BootGate implements HeadGate
     public const string BOOT_TOOLS = 'boot-job-3';
     // Written as the cause of the head_boot_skipped line, so a reader tells a head nobody booted from one that booted.
     public const string UNTRUSTED_AUTHOR = 'boot_skipped_untrusted_author';
+    // Short, because the head waits without an owner until then, and long enough that the retry is not the same moment again.
+    private const int RETRY_AFTER_SECONDS = 60;
 
     /**
      * @param array<string, string> $images
@@ -44,6 +50,8 @@ final readonly class BootGate implements HeadGate
         private LoggerInterface $logger,
         private JobImages $jobImages,
         private ProbeCanaries $canaries,
+        private BootRetries $retries,
+        private ClockInterface $clock,
         // The image is part of the boot tools, so main's result from another image (or from before the boot ran in a job) never judges a head.
         #[Autowire(param: ReviewServices::JOB_IMAGES)]
         private array $images = [],
@@ -53,31 +61,85 @@ final readonly class BootGate implements HeadGate
     ) {
     }
 
+    // The retry is read outside every boundary, because an unreadable ledger must leave the head due and not admit one that failed.
     public function admit(WatchedProject $project, HeadDecision $green): HeadDecision
     {
+        $retry = $this->retries->of($project->name, $green->change);
+
+        return match ($retry->state) {
+            BootRetryState::Owed => $this->retried($project, $green, $retry),
+            BootRetryState::Exhausted => $green->sentBackFor($retry->failure()),
+            BootRetryState::Available, BootRetryState::Spent => $this->judgedOrGreen($project, $green, $retry),
+        };
+    }
+
+    // Everything but a fresh boot that passes on the same head with green CI hands the head back with both reasons, a crash and a failure of the gate included, because its first failure is confirmed and only such a boot disproves it.
+    private function retried(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
+    {
+        if (!$green->hasGreenCi()) {
+            return $green->sentBackFor($retry->failure()->notRecoveredBecause('the review lane admitted it by age before its CI finished, so the head was not booted again'));
+        }
+
+        if ($retry->isStillAheadAt($this->clock->now())) {
+            return $green->bootsAgainAt($retry->failure(), $retry->dueAt());
+        }
+
+        $why = $this->whyNotRecovered($project, $green);
+
+        return null === $why ? $green : $green->sentBackFor($retry->failure()->notRecoveredBecause($why));
+    }
+
+    private function whyNotRecovered(WatchedProject $project, HeadDecision $green): ?string
+    {
         try {
-            return $this->judged($project, $green);
-            // Boundary: logs any failure of the gate and starts the review without it, because the boot only gates a review and must never stop it; a head the clone cannot fetch yet goes up as the wait for it, because the review could not start on it either and a later fetch must not let it start unbooted.
+            return $this->whyNotBooted($project, $green);
+            // Boundary: logs any failure of the gate and names it as the reason the head goes back, because a gate that fails must not admit a head whose first boot failed; a head the clone cannot fetch yet goes up as the wait for it, so the retry is still owed.
         } catch (Throwable $failure) {
             if (HeadNotFetched::isCauseOf($failure)) {
                 throw $failure;
             }
 
-            $this->logger->error('The boot gate failed, so the review starts without it.', ['exception' => $failure]);
+            $this->logger->error('The boot gate failed on the one retry of a head, so the head goes back.', ['exception' => $failure]);
 
-            return $green;
+            return 'the boot gate failed ('.$failure::class.')';
         }
     }
 
-    private function judged(WatchedProject $project, HeadDecision $green): HeadDecision
+    // Null when the head booted.
+    private function whyNotBooted(WatchedProject $project, HeadDecision $green): ?string
     {
-        // Booting runs the head's code, in a job container but with egress to the registries, so only a trusted author's head boots; any other is reviewed unbooted: docs/design/05-architecture/14-threat-model.md
         if (!$this->authorTrusted($green)) {
-            $this->ledger->headBootSkipped($project->name, $green);
-
-            return $green;
+            return 'its author is not trusted, or the trust check failed, so the head was not booted again';
         }
 
+        $head = $this->headBootedLikeMain($project, $green);
+
+        if (!$head instanceof BootOutcome) {
+            return 'main does not boot now, so the head was not booted again';
+        }
+
+        return match ($head->state) {
+            BootState::Booted => null,
+            BootState::Failed => $head->reason,
+            BootState::Crashed => 'the boot step crashed: '.$head->reason,
+        };
+    }
+
+    private function authorTrusted(HeadDecision $green): bool
+    {
+        try {
+            return $this->authors->isAuthorTrusted($green->change->id, $green->change->head);
+            // Boundary: logs a failed trust check and counts the author as untrusted, so the head is not booted, because a check that cannot answer must never let a head boot.
+        } catch (Throwable $unanswered) {
+            $this->logger->warning('The pull request author counts as untrusted, because the trust check failed.', ['change' => $green->change->id->value, 'exception' => $unanswered]);
+
+            return false;
+        }
+    }
+
+    // Null when main does not boot, because the head is then not booted at all.
+    private function headBootedLikeMain(WatchedProject $project, HeadDecision $green): ?BootOutcome
+    {
         $main = $this->mainCommit($project);
         $image = $this->imageOf($project);
 
@@ -85,34 +147,18 @@ final readonly class BootGate implements HeadGate
         $fingerprint = $this->toolFingerprintOf($image);
 
         if (!$this->mainBoots($mainAt, $fingerprint)) {
-            return $green;
+            return null;
         }
 
         $headAt = new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id);
         $head = $this->results->ofHead($headAt, $main);
-
-        if (BootState::Failed === $head->state) {
-            return $green->sentBackFor(new FailedBoot($head->reason));
-        }
 
         // Only after a boot that passed, because the canary runs on the instance the boot proved.
         if (BootState::Booted === $head->state) {
             $this->canaries->afterHeadBoot($headAt, $green, new BootKey($project->name, $main, $fingerprint));
         }
 
-        return $green;
-    }
-
-    private function authorTrusted(HeadDecision $green): bool
-    {
-        try {
-            return $this->authors->isAuthorTrusted($green->change->id, $green->change->head);
-            // Boundary: logs a failed trust check and counts the author as untrusted, so the head is not booted (its review still starts), because a check that cannot answer must never let a head boot.
-        } catch (Throwable $unanswered) {
-            $this->logger->warning('The pull request author counts as untrusted, because the trust check failed.', ['change' => $green->change->id->value, 'exception' => $unanswered]);
-
-            return false;
-        }
+        return $head;
     }
 
     private function mainCommit(WatchedProject $project): CommitId
@@ -139,5 +185,45 @@ final readonly class BootGate implements HeadGate
     private function mainBoots(BootAt $main, string $toolFingerprint): bool
     {
         return BootState::Booted === $this->results->ofMain($main, $toolFingerprint, fn (BootKey $key) => $this->canaries->afterMainBoot($key, $main))->state;
+    }
+
+    private function judgedOrGreen(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
+    {
+        try {
+            return $this->judged($project, $green, $retry);
+            // Boundary: logs any failure of the gate and starts the review without it, because the boot only gates a review and must never stop it; a head the clone cannot fetch yet goes up as the wait for it, because the review could not start on it either and a later fetch must not let it start unbooted.
+        } catch (Throwable $failure) {
+            if (HeadNotFetched::isCauseOf($failure)) {
+                throw $failure;
+            }
+
+            $this->logger->error('The boot gate failed, so the review starts without it.', ['exception' => $failure]);
+
+            return $green;
+        }
+    }
+
+    private function judged(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
+    {
+        // Booting runs the head's code, in a job container but with egress to the registries, so only a trusted author's head boots; any other is reviewed unbooted: docs/design/05-architecture/14-threat-model.md
+        if (!$this->authorTrusted($green)) {
+            $this->ledger->headBootSkipped($project->name, $green);
+
+            return $green;
+        }
+
+        $head = $this->headBootedLikeMain($project, $green);
+
+        return BootState::Failed === $head?->state ? $this->refused($green, new FailedBoot($head->reason), $retry) : $green;
+    }
+
+    // Retried only for the one failure that says nothing of the head's code, on a head whose CI passed and that no boot failed before; every other failure has an owner at once.
+    private function refused(HeadDecision $green, FailedBoot $boot, BootRetry $retry): HeadDecision
+    {
+        if (BootRetryState::Available === $retry->state && $green->hasGreenCi() && $boot->isEmptyLogTimeout()) {
+            return $green->bootsAgainAt($boot, $this->clock->now()->modify(sprintf('+%d seconds', self::RETRY_AFTER_SECONDS)));
+        }
+
+        return $green->sentBackFor($boot);
     }
 }
