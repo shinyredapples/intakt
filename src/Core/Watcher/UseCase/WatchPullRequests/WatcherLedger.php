@@ -238,6 +238,42 @@ final readonly class WatcherLedger
         return $this->ledger->newestOfKindAbout(LedgerEventKind::MainCheckMeasured, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
     }
 
+    // Kept in a line of its own under the project, so the newest slow attempt is one row to read.
+    public function slowMainCheckMeasured(string $project, MainCiRun $run, MainCheckDuration $check): void
+    {
+        $this->append(LedgerEventKind::SlowMainCheckMeasured, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'completed_at' => $check->completedAt->format(DATE_ATOM), 'seconds' => $check->seconds], $this->slowMainCheckSubjectOf($project));
+    }
+
+    // None also for a line that cannot be read back, because an alert needs its run and duration, and the next slow attempt then writes a fresh line.
+    /**
+     * @return ?array{run: MainCiRun, check: MainCheckDuration}
+     */
+    public function newestSlowMainCheck(string $project): ?array
+    {
+        $line = $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckMeasured, $this->slowMainCheckSubjectOf($project));
+
+        if (!$line instanceof RecordedEvent) {
+            return null;
+        }
+
+        $fields = PayloadFields::of($line);
+        [$run, $attempt, $seconds] = [$fields->number('run'), $fields->number('attempt'), $fields->number('seconds')];
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('completed_at') ?? '', new DateTimeZone('UTC'));
+
+        return in_array(null, [$run, $attempt, $seconds], true) || false === $moment ? null : ['run' => new MainCiRun($run, $attempt), 'check' => new MainCheckDuration($moment, $seconds)];
+    }
+
+    // Written once the issue was filed or updated, under the project, so the newest report is one row that names its attempt and its issue.
+    public function slowMainCheckReported(string $project, MainCiRun $run, int $issue): void
+    {
+        $this->append(LedgerEventKind::SlowMainCheckReported, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'issue' => $issue], $this->slowMainCheckSubjectOf($project));
+    }
+
+    public function newestSlowMainCheckReport(string $project): ?RecordedEvent
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckReported, $this->slowMainCheckSubjectOf($project));
+    }
+
     // One line per attempt as for main, naming the pull request, so the status can leave out the checks of a pull request closed since.
     public function pullRequestCheckMeasured(PullRequestAttempt $attempt, ?MainCheckDuration $check): void
     {
@@ -383,6 +419,11 @@ final readonly class WatcherLedger
     private function mainCheckSubjectOf(string $project, MainCiRun $run): string
     {
         return 'main-check:'.strlen($project).':'.$project.':'.$run->id.':'.$run->attempt;
+    }
+
+    private function slowMainCheckSubjectOf(string $project): string
+    {
+        return 'slow-main-check:'.$project;
     }
 
     // With the pull request, because the forge associates one run with every open pull request of its head, and each of them shows that check; length-prefixed, because a project name and a change address both come from outside.

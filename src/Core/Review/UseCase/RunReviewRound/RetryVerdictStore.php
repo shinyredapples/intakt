@@ -42,7 +42,7 @@ final readonly class RetryVerdictStore implements MiddlewareInterface
 
         $pending = array_first($locked)->pending;
         $delay = $this->retries->delayAfter($pending->stores - 1, $envelope);
-        $outcome = null === $delay ? VerdictStoreStayedLocked::after($pending->stores) : VerdictStoreRetried::in($delay);
+        $outcome = null === $delay ? VerdictStoreStayedLocked::after($pending->stores) : VerdictStoreRetried::in($delay, $pending);
 
         return $this->retries->failedAgain($failed, $pending, static fn (Throwable $wrapped): Throwable => $wrapped instanceof VerdictStoreLocked ? $outcome : $wrapped);
     }
