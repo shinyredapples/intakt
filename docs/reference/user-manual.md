@@ -971,15 +971,17 @@ A head from a fork is never booted, also when a trusted author opened it and als
 
 For a trusted author's head, a head goes back, like red CI, only when it fails while main boots: no review starts, the ledger records `head_red` with the cause `boot_failed` and the reason, and a review already made on that same head is withdrawn (its status on the forge becomes `failure`, see below), so an approved head that does not boot keeps no approval.
 
-A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+One failure gets a second try first: when the CI is green and the boot's reason is exactly `no answer within 30 seconds: the server log is empty`, the head boots once more, after about 60 seconds and once a review slot is free. If that boot passes, the review starts without a push. If it fails, crashes or cannot run, the head goes to the Maintainer with both reasons.
+
+Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
 
-The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
+The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
 
-When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
+When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on the second try above. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
 When the ledger cannot write the alert, or Intakt stops before it is written, it tries again the next time main's result is asked for, before a green head is reviewed. A main whose failure was already kept before the alert existed gets it the next time main's result is asked for after `doctrine:migrations:migrate`.
 
@@ -2082,7 +2084,11 @@ For the review order Intakt reads its own record of the mark, not the label, so 
 
 While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. A label you add by hand holds nothing.
 
-Once no open pull request carries the label (the fix merged or closed), the next pass sends a held head back as red CI. Planned: running its CI again once the fix merges (#4884).
+Once no open pull request carries the label, the next pass reads the pull request that held the head.
+
+If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed to a pull request it opened. It merges main once so CI tests the fix, and counts no run. Any other pull request gets one comment asking its author to merge main.
+
+If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
@@ -3461,7 +3467,7 @@ The review lane's red-CI send-backs of the change count too: two in a row are fr
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
-It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
+It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 

@@ -42,7 +42,7 @@ final readonly class ReviewLaneHeads
     private const string DUE_ORDER = 'look_again_at, id';
     // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
     private const int BATCH = 500;
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure, held_by';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -183,6 +183,27 @@ final readonly class ReviewLaneHeads
             'UPDATE review_lane_head SET blocker = ? WHERE id = ?',
             [true, $queued->id],
             [Types::BOOLEAN, UuidType::NAME],
+        );
+    }
+
+    // Only while no later look started, so an older look never names the blocker again after a newer one handed the head on.
+    public function recordHold(ReviewLaneHead $red, int $look, ChangeId $blocker): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET held_by = ? WHERE id = ? AND looks = ?',
+            [$blocker->value, $red->id, $look],
+            [Types::STRING, UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Only by the latest look and while the entry still names the merged blocker, so of two looks that read the same hold only one hands it on.
+    #[NoDiscard]
+    public function claimBlockerMerge(ReviewLaneHead $held, int $look): bool
+    {
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET held_by = NULL WHERE id = ? AND looks = ? AND held_by = ? AND handed_over_at IS NULL',
+            [$held->id, $look, $held->heldBy],
+            [UuidType::NAME, Types::INTEGER, Types::STRING],
         );
     }
 
@@ -620,8 +641,10 @@ final readonly class ReviewLaneHeads
         assert(is_bool($blocker));
         /** @var ?string $bootFailure */
         $bootFailure = $row['boot_failure'];
+        /** @var ?string $heldBy */
+        $heldBy = $row['held_by'];
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable

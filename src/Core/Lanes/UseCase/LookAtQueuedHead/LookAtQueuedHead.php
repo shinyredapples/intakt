@@ -166,7 +166,7 @@ final readonly class LookAtQueuedHead
     private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): LookedHead
     {
         $this->heads->recordFailed($queued, $number);
-        $held = ($this->holds)($queued, $ci);
+        $held = ($this->holds)($queued, $number, $ci);
         $waiting = !$held && ($this->sendBack)($queued, $number, $ci) ? $this->heads->current($queued) : null;
 
         return $waiting instanceof ReviewLaneHead

@@ -36,6 +36,8 @@ Otherwise it skips step 1 when the item exists and repeats the rest, which are i
 
 `intakt:build:rework` hands the task over on every refusal with `run_limit_reached` or `review_budget_reached` (cause `review_cycles` and `review_budget`, from `ReworkDecision::handOverCause()`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
 
+A [merge of main after a blocker](build-rework.md#after-a-blocker) that pushed no head is handed over with `blocker_merge`: by the command, or by the lane's next look when the run was killed (`InterruptedMergeOfMain`).
+
 A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key that is still its task's current hand-over (no build step of the task recorded since, and no other hand-over of the same build completed).
 
 If a build step overtakes it after this read, also while `handOver()` decides, `handOver()` refuses it as superseded.

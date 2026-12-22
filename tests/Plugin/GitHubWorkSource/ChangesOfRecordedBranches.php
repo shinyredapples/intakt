@@ -25,6 +25,11 @@ final readonly class ChangesOfRecordedBranches implements SentBackHeads, BaseCon
         return false;
     }
 
+    public function owesMergeOfMain(string $project, OpenChange $change): bool
+    {
+        return false;
+    }
+
     public function conflictsWithBase(string $project, BranchPullRequest $pull): bool
     {
         return false;

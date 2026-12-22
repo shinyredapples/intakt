@@ -18,7 +18,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 ## Why a task did not end in a merge
 
 - **What you see:** a task has no pull request, or an unmerged one.
-- **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget` or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
+- **Why:** each one records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget`, `blocker_merge` or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
 - **What to do:** a task `intakt:build:rework` handed over gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_handed_over`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
 
 ## Intakt stops at start with "not a log level"
@@ -119,8 +119,8 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** no review, or a started one withdrawn (retried if refused); `intakt:lanes:handed-over` lists head and reason.
-- **Why:** main started, this didn't; no retry.
+- **What you see:** no review, or a withdrawn one; `intakt:lanes:handed-over` lists head and reason.
+- **Why:** main started, this didn't. An empty-log timeout is retried once.
 - **What to do:** fix and push.
 
 ## Main does not boot: "Operation not permitted"

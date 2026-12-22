@@ -113,7 +113,7 @@ PostgreSQL waits for the admission lock without limit by default. With a `lock_t
 
 **Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order.
 
-`QueueOrder` holds it, with the kinds from `KindsOfReworks` (a merge of main is a head GitHub answers `"mergeable": false` for, [Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
+`QueueOrder` holds it, with the kinds from `KindsOfReworks` ([Work intake](work-intake.md)); `QueueOrderTest` forces each order, and `ShowQueueOnTheContainerTest` shows and picks it on recorded forge answers. Not built yet: effective priority (aging), the class order and the critical path, so within one priority and kind the waiting tasks and the number decide.
 
 ## Pause and drain in the fill
 
@@ -596,7 +596,7 @@ The watcher (in `Core/Watcher`) therefore clears that mark for every decision th
 
 `Contract\ReviewLaneQueue` has two such clears; neither changes an admission rule, and the queue row and its look count stay. A red or cancelled head calls `clearFinishedMarkOfRedHead()` from `HeadsWithoutRound::settled()`, which leaves the entry due (one a failed boot parked becomes due now), so the lane's own look still sends it back, also after a send-back whose failed-job count could not be read or an admission that failed.
 
-A failed boot calls `handBackFailedBoot()`, with or without a review round on the head (issue #5418), through `HeadsWithoutRound::handBackFailedBoot()` right after the round's withdrawal is sent (in a `finally`, so a refused withdrawal does not skip it) and before the pending row changes, with the same failure handling: it clears the mark, moves the due time a year ahead (until a push) and keeps the boot's reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
+A failed boot that is not [retried](boot-step.md#the-one-retry) calls `handBackFailedBoot()`, with or without a review round on the head (issue #5418), through `HeadsWithoutRound::handBackFailedBoot()` right after the round's withdrawal is sent (in a `finally`, so a refused withdrawal does not skip it) and before the pending row changes, with the same failure handling: it clears the mark, moves the due time a year ahead (until a push) and keeps the boot's reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 It runs inside `PendingHeads::whileStillPending()`, because it creates a missing entry: a listing that closed the pull request or moved it to a newer head during the boot must not find the old head queued.
 
@@ -718,7 +718,7 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes, freeSlots)` once with the changes it holds and the install's free review slots. A tick that holds no head asks nothing.
 
-A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed) is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
+A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed), or one owed a boot retry, is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
 
 Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
 
@@ -911,21 +911,37 @@ It also covers the races and exclusions: a newer look prevents the rerun, a look
 
 ### Holding red heads for an open blocker
 
-Built in issue #5167 (part 1 of #4884; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). After a `Failed` look records its mark, and before `SendBackRedCi`, `LookAtQueuedHead` asks `UseCase\LookAtQueuedHead\HoldForOpenBlocker` with the head and its `CiState`. When it answers true the look sends nothing back: the entry stays queued, `Failed` and due, so it holds no review slot, is never admitted and is looked at again on the next turn.
+Built in issues #5167 and #5168 (parts 1 and 2 of #4884; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). After a `Failed` look records its mark, and before `SendBackRedCi`, `LookAtQueuedHead` asks `UseCase\LookAtQueuedHead\HoldForOpenBlocker` with the head, the look's number and its `CiState`. When it answers true the look sends nothing back: the entry stays queued, `Failed` and due, so it holds no review slot, is never admitted and is looked at again on the next turn.
 
-It answers true only when all of these hold, read in this order:
+It holds the head only when all of these hold, read in this order:
 
 - `CiState::decidingState()` is `Failed`; a `Cancelled` head is never held and nothing is read.
-- `BlockerMarks::hasOpenBlockerBesides(project, change)`: another open pull request of the project carries the `blocker` label, and Intakt's own App applied it last ([Forge contract](forge-contract.md#open-blockers)); a label a person or another App applied, or one taken off since, holds nothing. The lane's own `blocker` column is not used, because the fix's entry leaves the queue when its round starts.
+- `BlockerMarks::openBlockerBesides(project, change)` names another open pull request of the project that carries the `blocker` label as Intakt's own App applied it last ([Forge contract](forge-contract.md#open-blockers)); a label a person or another App applied, or one taken off since, holds nothing. The lane's own `blocker` column is not used, because the fix's entry leaves the queue when its round starts.
 - `CiGateEvidence::soleFailedGateOf(project, change, head)` is `MarkConfirmedBlocker::ADVISORY_GATE` (`audit`): every failure of the head's runs, older ones too, is a failed gate step naming only that gate ([Forge contract](forge-contract.md#failed-gates-of-an-exact-head)).
+
+`ReviewLaneHeads::recordHold()` writes the blocker's pull request to the nullable `held_by` (migration `Version20261220120000`) unless a newer look started. Each look reads the entry again first (`current()`).
 
 `ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound` or `ChangeIdEmpty` from either read is logged as a warning and answers false, so the head takes the ordinary path: a read that keeps failing never holds a head. The first hold of a head is logged at info and later looks at the same head at debug, remembered per process (a restart logs each held head once more), so a long-open blocker does not log every held head on every turn.
 
 The memory holds 1,000 heads; past that it forgets only the head looked at longest ago, so heads still held stay known.
 
-Once no other open pull request carries the label (the blocker merged or closed), the next look takes the ordinary path: it sends the head back, or [reruns a transient failure once](#rerunning-a-transient-failure-once). Asking CI to run again once the blocker merges is planned (part 2 of #4884).
+**A recorded hand-over** (`MergeMainAfterBlocker::isHandedOn()`, asked before the marks) excuses the audit alone. The head stays queued while only that fails or its gate evidence cannot be read (a warning). Any other failure sends it back.
 
-Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
+**With no open blocker**, a head with `held_by` that still fails only the audit goes to `UseCase\LookAtQueuedHead\MergeMainAfterBlocker`. A failed read warns and returns false. In order:
+
+- `BlockerMarks::mergeCommitOf(project, held_by)` must return a merge commit; an unmerged close or a lost mark returns false.
+- A new head (`ChangeHeads::isHeadOf()`) returns true without a hand-over.
+- `BlockerMergeRoute::MergeMain` needs this install's pull request (`IssueOfChange` and a `created` opening, as [the rework does](build-rework.md#the-checks)) and a `branch_pushed` row for this head on that pull request's branch (its newest `change_opened` row).
+- Otherwise the latest look's `Notice` asks its author to merge main (`blocker-merged-<head>`), under a lock of the head it does not wait for. A failed comment keeps the hold.
+- In one transaction `ReviewLaneHeads::claimBlockerMerge()` clears `held_by` if `looks` and the blocker still match and the head was not handed over, and `BlockerMerges::record()` appends `blocker_merge_handed_over`. A lost claim or failed write rolls both back; the answer is true either way.
+
+**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain` (`SentBackHeads::owesMergeOfMain()`). As in `DecideRework`, a failure beyond the audit goes before it and a change request [after it](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix.
+
+Operators run `intakt:build:rework` until the build lane runs reworks. If nothing is pushed, the task goes to the Maintainer once.
+
+A run holds a lock from before its `rework_accepted` row until it ends. When the lock is free, no newer head was pushed and nothing was handed over, the run was killed: the next look that keeps the head queued hands the task over (`InterruptedMergeOfMain`).
+
+Each held head costs, every turn (a handed-on one without the listing and histories), its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
 ### A head that conflicts with main
 
@@ -1048,8 +1064,9 @@ Tests, on SQLite:
 - Also in `AdmitToReviewLaneTest.php`, with a configured limit of 2: a head at or past the limit is handed over with cause `review_cycles` in the install's ledger and not chosen, one cycle below it is chosen; a backup fills the slot; an aged pending head at the limit is not postponed.
 - Also in `AdmitToReviewLaneTest.php`, with blocker detection scripted in the advisory case's shape (`ScriptedBlockerDetection`: main's audit fails, #4870's fix passes after it): an advisory blocker takes the only free slot ahead of an urgent head whose CI finished first, in the turn that marks it and on the next; a blocker at its cycle limit is handed over and the urgent head takes its slot; no free slot admits no blocker; a push that replaces a marked blocker starts unmarked.
 - `BlockerMarkingOnSqliteTest.php` also runs admission with three free slots over three red heads (#4872, #4873, #4874, in `recorded/others-red-on-the-audit.json`) while #4871 is open and labeled: heads failing only the audit stay queued with no `red_ci_sent_back` row.
-- There, one failing the tests beside it, or with a second job failing outside the gates, is sent back; all three go back on the turn after the label's pull request is no longer listed; a head's own label holds only the others; an unreadable listing sends them back with a warning.
+- There, one failing the tests beside it, or with a second job failing outside the gates, is sent back; once #4871 merges each head gets one merge or notice, and a handed-on head that fails the tests too goes back; closed unmerged, all three go back; a head's own label holds only the others; an unreadable listing sends them back with a warning.
 - `HoldForOpenBlockerTest.php` adds that a cancelled head reads nothing, another sole gate holds nothing, a rate-limited read of the marks or of the gate evidence sends the head back with a warning, and a head's first hold logs at info and the next at debug.
+- `MergeMainAfterBlockerTest.php` checks each answer.
 - `BlockerMarkingOnSqliteTest.php` adds that a marked head is recorded and reported, again on a second green look, a half-written mark records nothing, and a write of the mark that SQLite refuses is logged and leaves the head unmarked.
 - `WatchPullRequestsHandlerTest.php` adds that a marked blocker starts its round before a head whose CI finished first.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
