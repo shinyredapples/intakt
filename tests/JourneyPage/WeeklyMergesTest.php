@@ -19,7 +19,9 @@ final class WeeklyMergesTest extends TestCase
 {
     public function testEachWeekFromTheFirstMergeToTodayHasItsCountedMerges(): void
     {
-        $region = $this->region('2026-11-13T10:00:00Z', ['2026-10-27T09:00:00Z', '2026-10-28T09:00:00Z', '2026-11-10T09:00:00Z']);
+        $merges = new Moments([new DateTimeImmutable('2026-10-27T09:00:00Z'), new DateTimeImmutable('2026-10-28T09:00:00Z'), new DateTimeImmutable('2026-11-10T09:00:00Z')]);
+
+        $region = new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->region($merges);
 
         self::assertSame('merges-per-week', $region->name);
         self::assertSame(<<<'MD'
@@ -35,14 +37,16 @@ final class WeeklyMergesTest extends TestCase
 
     public function testAMergeInTheLastSecondOfSundayBelongsToTheWeekThatEnds(): void
     {
-        $region = $this->region('2026-11-02T00:00:00Z', ['2026-11-01T23:59:59Z', '2026-11-02T00:00:00Z']);
+        $merges = new Moments([new DateTimeImmutable('2026-11-01T23:59:59Z'), new DateTimeImmutable('2026-11-02T00:00:00Z')]);
+
+        $region = new WeeklyMerges(new DateTimeImmutable('2026-11-02T00:00:00Z'))->region($merges);
 
         self::assertStringContainsString("| 10-26 to 11-01 | 1 |\n| 11-02 to 11-08 | 1 (so far, to 11-02) |", $region->text);
     }
 
     public function testAWeekThatReachesIntoTheNextYearNamesThatYear(): void
     {
-        $region = $this->region('2027-01-05T10:00:00Z', ['2026-12-28T09:00:00Z']);
+        $region = new WeeklyMerges(new DateTimeImmutable('2027-01-05T10:00:00Z'))->region(new Moments([new DateTimeImmutable('2026-12-28T09:00:00Z')]));
 
         self::assertStringContainsString("| 12-28 to 2027-01-03 | 1 |\n| 2027-01-04 to 2027-01-10 | 0 (so far, to 2027-01-05) |", $region->text);
     }
@@ -50,15 +54,5 @@ final class WeeklyMergesTest extends TestCase
     public function testWithoutAMergeTheRegionSaysThereIsNoneYet(): void
     {
         self::assertSame('No pull request is merged yet.', new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->region(Moments::ofMerges([new PullRequest(null)]))->text);
-    }
-
-    /**
-     * @param list<string> $merged
-     */
-    private function region(string $today, array $merged): PageRegion
-    {
-        $pullRequests = array_map(static fn (string $moment): PullRequest => new PullRequest(new DateTimeImmutable($moment)), $merged);
-
-        return new WeeklyMerges(new DateTimeImmutable($today))->region(Moments::ofMerges($pullRequests));
     }
 }

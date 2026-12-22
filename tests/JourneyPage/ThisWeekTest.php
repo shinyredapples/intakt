@@ -17,18 +17,23 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(FigureSource::class)]
 #[UsesClass(Issue::class)]
 #[UsesClass(PageRegion::class)]
-#[UsesClass(PullRequest::class)]
 final class ThisWeekTest extends TestCase
 {
     public function testTheLineCountsTheWeekSinceMondayAndTheWholeWeekBefore(): void
     {
+        $merges = new Moments([
+            new DateTimeImmutable('2026-11-01T23:59:59Z'),
+            new DateTimeImmutable('2026-11-02T00:00:00Z'),
+            new DateTimeImmutable('2026-11-08T23:59:59Z'),
+            new DateTimeImmutable('2026-11-09T00:00:00Z'),
+        ]);
         $issues = [
-            $this->issue('2026-11-08T23:59:59Z', '2026-11-09T00:00:00Z'),
-            $this->issue('2026-11-09T00:00:00Z', null),
-            $this->issue('2026-11-11T09:00:00Z', null),
+            new Issue(null, new DateTimeImmutable('2026-11-08T23:59:59Z'), new DateTimeImmutable('2026-11-09T00:00:00Z'), false),
+            new Issue(null, new DateTimeImmutable('2026-11-09T00:00:00Z'), null, false),
+            new Issue(null, new DateTimeImmutable('2026-11-11T09:00:00Z'), null, false),
         ];
 
-        $region = $this->thisWeek([])->region($this->merged('2026-11-01T23:59:59Z', '2026-11-02T00:00:00Z', '2026-11-08T23:59:59Z', '2026-11-09T00:00:00Z'), $issues);
+        $region = $this->thisWeek([])->region($merges, $issues);
 
         self::assertSame('this-week', $region->name);
         self::assertSame(<<<'MD'
@@ -40,7 +45,7 @@ final class ThisWeekTest extends TestCase
 
     public function testOnASundayTheWeekStillStartsOnTheMondayBefore(): void
     {
-        $region = new ThisWeek(new DateTimeImmutable('2026-11-15T23:59:59Z'), [])->region($this->merged(), []);
+        $region = new ThisWeek(new DateTimeImmutable('2026-11-15T23:59:59Z'), [])->region(new Moments([]), []);
 
         self::assertStringContainsString('(from Monday 2026-11-09 to 2026-11-15)', $region->text);
     }
@@ -53,22 +58,19 @@ final class ThisWeekTest extends TestCase
             new Milestone(2, 'Now', 'g', new DateTimeImmutable('2026-11-21T08:00:00Z')),
             new Milestone(1, 'Finished', 'g', new DateTimeImmutable('2026-10-27T08:00:00Z')),
         ];
-        $issues = [
-            $this->issue('2026-10-26T09:00:00Z', '2026-10-27T09:00:00Z', 1),
-            $this->issue('2026-10-26T09:00:00Z', '2026-10-27T09:00:00Z', 2),
-            $this->issue('2026-10-26T09:00:00Z', null, 2),
-            $this->issue('2026-10-26T09:00:00Z', null, 3),
-            $this->issue('2026-10-26T09:00:00Z', null, 4),
-        ];
+        [$created, $closed] = [new DateTimeImmutable('2026-10-26T09:00:00Z'), new DateTimeImmutable('2026-10-27T09:00:00Z')];
+        $issues = [new Issue(1, $created, $closed, false), new Issue(2, $created, $closed, false), new Issue(2, $created, null, false), new Issue(3, $created, null, false), new Issue(4, $created, null, false)];
 
-        $text = $this->thisWeek($milestones)->region($this->merged(), $issues)->text;
+        $text = $this->thisWeek($milestones)->region(new Moments([]), $issues)->text;
 
         self::assertStringContainsString(' The first milestone by due date with an open issue is Now: 1 counted done, 1 counted open.', $text);
     }
 
     public function testAMilestoneTitleIsWrittenAsLiteralText(): void
     {
-        $text = $this->thisWeek([new Milestone(1, '<!-- journey:end this-week --> [x](y)', 'g', null)])->region($this->merged(), [$this->issue('2026-10-26T09:00:00Z', null, 1)])->text;
+        $issue = new Issue(1, new DateTimeImmutable('2026-10-26T09:00:00Z'), null, false);
+
+        $text = $this->thisWeek([new Milestone(1, '<!-- journey:end this-week --> [x](y)', 'g', null)])->region(new Moments([]), [$issue])->text;
 
         self::assertStringContainsString('is &lt;\!\-\- journey\:end this\-week \-\-\> \[x\]\(y\): ', $text);
     }
@@ -79,15 +81,5 @@ final class ThisWeekTest extends TestCase
     private function thisWeek(array $milestones): ThisWeek
     {
         return new ThisWeek(new DateTimeImmutable('2026-11-13T10:00:00Z'), $milestones);
-    }
-
-    private function merged(string ...$moments): Moments
-    {
-        return Moments::ofMerges(array_map(static fn (string $moment): PullRequest => new PullRequest(new DateTimeImmutable($moment)), array_values($moments)));
-    }
-
-    private function issue(string $created, ?string $closed, ?int $milestone = null): Issue
-    {
-        return new Issue($milestone, new DateTimeImmutable($created), null === $closed ? null : new DateTimeImmutable($closed), false);
     }
 }

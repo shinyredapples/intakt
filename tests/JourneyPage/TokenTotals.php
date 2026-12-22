@@ -12,8 +12,6 @@ use Intakt\Core\Platform\Contract\Figures;
 final readonly class TokenTotals
 {
     private const string NAME = 'token-totals';
-    // The deadline was at 18:00 CET on 2026-11-22, so the day before is the last one that counts in full.
-    private const string LAST_DAY_BEFORE_THE_DEADLINE = '2026-11-21';
 
     private TokenReading $reading;
 
@@ -28,7 +26,8 @@ final readonly class TokenTotals
             return new PageRegion(self::NAME, 'No token use is recorded yet.');
         }
 
-        $beforeTheDeadline = $usage->until(new DateTimeImmutable(self::LAST_DAY_BEFORE_THE_DEADLINE.'T00:00:00Z'));
+        // The deadline was at 18:00 CET on 2026-11-22, so the day before is the last one that counts in full.
+        $beforeTheDeadline = $usage->until(new DateTimeImmutable('2026-11-21T00:00:00Z'));
         $reserved = $usage->reserved();
         $sources = [
             new FigureSource(FigureKind::Measured, TokenCharts::USAGE),
@@ -52,17 +51,16 @@ final readonly class TokenTotals
             return $spent.'.';
         }
 
-        $vendors = array_filter(array_map(fn (UsageVendor $vendor): string => $this->vendor($vendor, $usage), UsageVendor::cases()));
+        $vendors = array_filter(UsageVendor::cases(), static fn (UsageVendor $vendor): bool => $usage->of($vendor)->total() > 0);
 
-        return $spent.': '.implode(' and ', $vendors).'. '.$this->shares($usage->of(lane: UsageLane::Build)->total(), $total);
+        return $spent.': '.implode(' and ', array_map(fn (UsageVendor $vendor): string => $this->vendor($vendor, $usage), $vendors)).'. '.$this->shares($usage->of(lane: UsageLane::Build)->total(), $total);
     }
 
     private function vendor(UsageVendor $vendor, Usage $usage): string
     {
-        $tokens = $usage->of($vendor)->total();
         $lanes = array_filter(UsageLane::cases(), static fn (UsageLane $lane): bool => $usage->of($vendor, $lane)->total() > 0);
 
-        return 0 === $tokens ? '' : $vendor->label().' '.$this->reading->measured($tokens).' ('.implode(', ', array_map(fn (UsageLane $lane): string => $lane->label().' '.$this->reading->measured($usage->of($vendor, $lane)->total()), $lanes)).')';
+        return $vendor->label().' '.$this->reading->measured($usage->of($vendor)->total()).' ('.implode(', ', array_map(fn (UsageLane $lane): string => $lane->label().' '.$this->reading->measured($usage->of($vendor, $lane)->total()), $lanes)).')';
     }
 
     // The second share is what the first leaves, so the two rounded shares always add up to the whole.

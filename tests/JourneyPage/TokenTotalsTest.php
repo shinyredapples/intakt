@@ -24,9 +24,9 @@ final class TokenTotalsTest extends TestCase
     public function testTheTotalsNameTheFirstAndTheLastUsageDayAndSplitByVendorAndLane(): void
     {
         $region = new TokenTotals()->region(new Usage([
-            $this->row('2026-10-28', UsageAccount::GptSubscription, UsageLane::Review, 30_000_000),
-            $this->row('2026-10-27', UsageAccount::Claude1, UsageLane::Build, 150_000_000),
-            $this->row('2026-10-27', UsageAccount::Claude2, UsageLane::Review, 20_000_000),
+            new TokenUsage(new DateTimeImmutable('2026-10-28T00:00:00Z'), UsageVendor::Gpt, UsageAccount::GptSubscription, UsageLane::Review, 30_000_000, 0),
+            new TokenUsage(new DateTimeImmutable('2026-10-27T00:00:00Z'), UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, 150_000_000, 0),
+            new TokenUsage(new DateTimeImmutable('2026-10-27T00:00:00Z'), UsageVendor::Claude, UsageAccount::Claude2, UsageLane::Review, 20_000_000, 0),
         ]));
 
         self::assertSame('token-totals', $region->name);
@@ -39,10 +39,7 @@ final class TokenTotalsTest extends TestCase
 
     public function testTokensAfterTheDeadlineAreAlsoShownApartFromThoseBeforeIt(): void
     {
-        $text = new TokenTotals()->region(new Usage([
-            $this->row('2026-11-21', UsageAccount::Claude1, UsageLane::Build, 5_000_000),
-            $this->row('2026-11-22', UsageAccount::Claude1, UsageLane::Build, 7_000_000),
-        ]))->text;
+        $text = $this->totals($this->built(new DateTimeImmutable('2026-11-21T00:00:00Z'), 5_000_000), $this->built(new DateTimeImmutable('2026-11-22T00:00:00Z'), 7_000_000));
 
         self::assertStringContainsString('From 2026-11-21 to 2026-11-22 the loop spent 12.00M measured tokens', $text);
         self::assertStringContainsString("\n\nFrom 2026-11-21 to 2026-11-21, the last full day before the hackathon deadline, the loop spent 5.00M measured tokens", $text);
@@ -50,21 +47,17 @@ final class TokenTotalsTest extends TestCase
 
     public function testUsageThatEndsOnTheLastFullDayBeforeTheDeadlineIsShownOnce(): void
     {
-        $text = new TokenTotals()->region(new Usage([$this->row('2026-11-21', UsageAccount::Claude1, UsageLane::Build, 5_000_000)]))->text;
-
-        self::assertStringNotContainsString('hackathon deadline', $text);
+        self::assertStringNotContainsString('hackathon deadline', $this->totals($this->built(new DateTimeImmutable('2026-11-21T00:00:00Z'), 5_000_000)));
     }
 
     public function testUsageThatStartsAfterTheDeadlineIsShownOnce(): void
     {
-        $text = new TokenTotals()->region(new Usage([$this->row('2026-11-22', UsageAccount::Claude1, UsageLane::Build, 5_000_000)]))->text;
-
-        self::assertStringNotContainsString('hackathon deadline', $text);
+        self::assertStringNotContainsString('hackathon deadline', $this->totals($this->built(new DateTimeImmutable('2026-11-22T00:00:00Z'), 5_000_000)));
     }
 
     public function testReservedTokensAreNamedAsEstimatedAndNeverAdded(): void
     {
-        $text = new TokenTotals()->region(new Usage([$this->row('2026-10-27', UsageAccount::Claude1, UsageLane::Build, 5_000_000, 2_000_000)]))->text;
+        $text = $this->totals($this->built(new DateTimeImmutable('2026-10-27T00:00:00Z'), 5_000_000, 2_000_000));
 
         self::assertStringContainsString('the loop spent 5.00M measured tokens', $text);
         self::assertStringContainsString('Beside them, 2.00M estimated tokens were reserved for steps that were killed before they reported usage; the totals and the charts leave them out.', $text);
@@ -73,18 +66,23 @@ final class TokenTotalsTest extends TestCase
 
     public function testDaysWithoutTokensGiveATotalOfZeroWithoutShares(): void
     {
-        $text = new TokenTotals()->region(new Usage([$this->row('2026-10-27', UsageAccount::Claude1, UsageLane::Build, 0)]))->text;
+        $text = $this->totals($this->built(new DateTimeImmutable('2026-10-27T00:00:00Z'), 0));
 
         self::assertStringStartsWith("From 2026-10-27 to 2026-10-27 the loop spent 0 measured tokens on Intakt across every account.\n", $text);
     }
 
     public function testAnEmptyUsageFileSaysThatNoTokenUseIsRecorded(): void
     {
-        self::assertSame('No token use is recorded yet.', new TokenTotals()->region(new Usage([]))->text);
+        self::assertSame('No token use is recorded yet.', $this->totals());
     }
 
-    private function row(string $day, UsageAccount $account, UsageLane $lane, int $tokens, int $reserved = 0): TokenUsage
+    private function totals(TokenUsage ...$rows): string
     {
-        return new TokenUsage(new DateTimeImmutable($day.'T00:00:00Z'), UsageAccount::GptSubscription === $account ? UsageVendor::Gpt : UsageVendor::Claude, $account, $lane, $tokens, $reserved);
+        return new TokenTotals()->region(new Usage(array_values($rows)))->text;
+    }
+
+    private function built(DateTimeImmutable $day, int $tokens, int $reserved = 0): TokenUsage
+    {
+        return new TokenUsage($day, UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, $tokens, $reserved);
     }
 }
