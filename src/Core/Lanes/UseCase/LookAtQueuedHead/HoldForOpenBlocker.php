@@ -48,7 +48,16 @@ final class HoldForOpenBlocker
         }
 
         try {
-            $blocker = $this->openBlockerHolding($red);
+            // Before any forge read, because a read that fails must not send back a head that was already handed on.
+            if ($this->afterMerge->isHandedOn($red)) {
+                return true;
+            }
+
+            $blocker = $this->marks->openBlockerBesides($red->project, new ChangeId($red->change));
+
+            if (!$this->waitsForABlocker($red, $blocker)) {
+                return false;
+            }
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ChangeIdEmpty $failure) {
             // The ordinary path, because a read that keeps failing would otherwise hold a red head forever.
             $this->logger->warning('Could not tell whether an open blocker holds a red head, so it goes back as usual: {reason}', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
@@ -66,19 +75,17 @@ final class HoldForOpenBlocker
         return true;
     }
 
-    // The marks first, because they cost one read and most red heads meet no open blocker; the logs are read only while one is open.
+    // The one home of the audit-only rule, for an open blocker and for one that held the head before; the logs are read only for such a head, because most red heads meet no blocker.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ChangeNotFound
      * @throws ChangeIdEmpty
      */
-    private function openBlockerHolding(ReviewLaneHead $red): ?ChangeId
+    private function waitsForABlocker(ReviewLaneHead $red, ?ChangeId $open): bool
     {
-        $change = new ChangeId($red->change);
-        $blocker = $this->marks->openBlockerBesides($red->project, $change);
-
-        return $blocker instanceof ChangeId && MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, $change, $red->commitId()) ? $blocker : null;
+        return ($open instanceof ChangeId || null !== $red->heldBy)
+            && MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, new ChangeId($red->change), $red->commitId());
     }
 
     private function logHold(ReviewLaneHead $red): void

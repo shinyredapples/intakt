@@ -61,21 +61,22 @@ final readonly class BlockerMergeRequests implements BlockerMerges
     // Read under the decision lock, so only the one run it lets through merges main.
     public function unspentOf(string $project, OpenChange $change): ?RecordedEvent
     {
-        $merge = array_last(array_values(array_filter(
-            $this->recordsOf($project, $change->id, $change->head),
-            static fn (RecordedEvent $recorded): bool => BlockerMergeRoute::MergeMain->value === PayloadFields::of($recorded)->text('route'),
-        )));
+        $merge = $this->mergeOfMain($project, $change->id, $change->head);
 
-        if (!$merge instanceof RecordedEvent) {
-            return null;
-        }
+        return $merge instanceof RecordedEvent && !$this->isSpent($merge) ? $merge : null;
+    }
 
-        $spent = array_any(
-            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, ReworkRuns::subjectOf($change))],
-            static fn (RecordedEvent $accepted): bool => $merge->id->toRfc4122() === PayloadFields::of($accepted)->text('release'),
-        );
+    public function spentOf(string $project, ChangeId $change, CommitId $head): ?RecordedEvent
+    {
+        $merge = $this->mergeOfMain($project, $change, $head);
 
-        return $spent ? null : $merge;
+        return $merge instanceof RecordedEvent && $this->isSpent($merge) ? $merge : null;
+    }
+
+    // One lock per hand-over, because the run that spends it is the only one that may hold it for long.
+    public static function runLockOf(RecordedEvent $merge): string
+    {
+        return 'blocker-merge-run-'.$merge->id->toRfc4122();
     }
 
     // The blocker's merge commit a recorded hand-over names, checked again because the row is read back from storage.
@@ -101,5 +102,21 @@ final readonly class BlockerMergeRequests implements BlockerMerges
                 return $project === $fields->text('project') && ChangeAddress::sameChange((string) $fields->text('change'), $change->value) && $head->hash === $fields->text('head');
             },
         ));
+    }
+
+    private function mergeOfMain(string $project, ChangeId $change, CommitId $head): ?RecordedEvent
+    {
+        return array_last(array_values(array_filter(
+            $this->recordsOf($project, $change, $head),
+            static fn (RecordedEvent $recorded): bool => BlockerMergeRoute::MergeMain->value === PayloadFields::of($recorded)->text('route'),
+        )));
+    }
+
+    private function isSpent(RecordedEvent $merge): bool
+    {
+        return array_any(
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, (string) $merge->event->subject)],
+            static fn (RecordedEvent $accepted): bool => $merge->id->toRfc4122() === PayloadFields::of($accepted)->text('release'),
+        );
     }
 }

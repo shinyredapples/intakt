@@ -85,6 +85,16 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         self::assertNull($this->stored()->heldBy);
     }
 
+    public function testAHeldHeadThatFailsAnotherGateOnceNoBlockerIsOpenGoesBackWithoutAskingWhetherItMerged(): void
+    {
+        $red = $this->red();
+        $this->heads()->recordHold($red, $this->lookAt($red), new ChangeId(self::PULL_4871));
+        $marks = $this->createMock(BlockerMarks::class);
+        $marks->expects($this->never())->method('mergeCommitOf');
+
+        self::assertFalse($this->hold($marks, $this->soleFailure('tests'))($this->stored(), $this->lookAt($red), $this->ci(CiRunState::Failed)));
+    }
+
     public function testARedHeadNoBlockerEverHeldGoesBackWithoutAskingWhetherOneMerged(): void
     {
         $red = $this->red();
@@ -175,7 +185,7 @@ final class HoldForOpenBlockerTest extends KernelTestCase
 
     private function hold(BlockerMarks $marks, CiGateEvidence $evidence, LoggerInterface $logger = new NullLogger()): HoldForOpenBlocker
     {
-        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks, $evidence));
+        return new HoldForOpenBlocker($marks, $evidence, $logger, $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks));
     }
 
     private function lookAt(ReviewLaneHead $red): int

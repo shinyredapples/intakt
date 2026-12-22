@@ -9,6 +9,7 @@ use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Symfony\Component\Lock\LockInterface;
 
 final readonly class ReworkDecision
 {
@@ -23,6 +24,7 @@ final readonly class ReworkDecision
         public ?string $release = null,
         // Only for the merge of main a held head takes once its blocker merged: the blocker's merge commit, which the pushed head must contain.
         public ?CommitId $blockerMerge = null,
+        public ?LockInterface $running = null,
     ) {
     }
 
@@ -45,6 +47,11 @@ final readonly class ReworkDecision
     public static function mergeAfterBlocker(OpenChange $change, string $handOver, CommitId $mergeCommit): self
     {
         return new self(null, 0, $change, [], $handOver, $mergeCommit);
+    }
+
+    public function runningUnder(LockInterface $lock): self
+    {
+        return clone($this, ['running' => $lock]);
     }
 
     public function mergesMain(): bool

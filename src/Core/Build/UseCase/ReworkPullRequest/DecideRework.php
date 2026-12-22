@@ -60,7 +60,7 @@ final readonly class DecideRework
             $request,
             $change,
             fn (): ReworkDecision => $this->mergeAfterBlocker($request, $change)
-                ?? ($askedToChange || $this->failsUnexcused($request, $change, $failedChecks) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
+                ?? ($askedToChange || $this->sentBack->failsUnexcused($request->project, $change, $failedChecks) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
         );
     }
 
@@ -99,19 +99,13 @@ final readonly class DecideRework
             return null;
         }
 
-        $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit);
+        // Taken before the accepted row and kept until the run ends, because the lane reads a free lock beside that row as a killed run.
+        $running = $this->locks->createLock(BlockerMergeRequests::runLockOf($handOver), ttl: null);
+        $running->acquire(blocking: true);
+        $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit)->runningUnder($running);
         $this->runs->recordAccepted($request, $change, $accepted);
 
         return $accepted;
-    }
-
-    // A handed-on head's red runs start no rework, because they tested a main without the fix.
-    /**
-     * @param list<FailedCheck> $failedChecks
-     */
-    private function failsUnexcused(ReworkRequest $request, OpenChange $change, array $failedChecks): bool
-    {
-        return [] !== $failedChecks && !$this->blockerMerges->isRecordedFor($request->project, $change->id, $change->head);
     }
 
     /**

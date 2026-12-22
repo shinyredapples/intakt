@@ -91,7 +91,12 @@ final readonly class ReworkPullRequestCommand
             ? sprintf('rework accepted: a merge of main that must bring in the blocker\'s merge commit %s, counted as no run', $decision->blockerMerge->hash)
             : sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
-        return $this->ran($io, $input, $decision);
+        try {
+            return $this->ran($io, $input, $decision);
+        } finally {
+            // After the hand-over, because the lane hands over an accepted merge of main whose lock is free.
+            $decision->running?->release();
+        }
     }
 
     // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.

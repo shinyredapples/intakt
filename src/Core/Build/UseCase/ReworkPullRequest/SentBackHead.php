@@ -23,6 +23,7 @@ final readonly class SentBackHead implements SentBackHeads
     public function __construct(
         private HeadChecks $checks,
         private ChangeRequests $requests,
+        private BlockerMergeRequests $blockerMerges,
     ) {
     }
 
@@ -41,7 +42,16 @@ final readonly class SentBackHead implements SentBackHeads
 
     public function isSentBack(string $project, OpenChange $change): bool
     {
-        return [] !== $this->failedChecksOf($project, $change) || $this->isAskedToChange($project, $change);
+        return $this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change)) || $this->isAskedToChange($project, $change);
+    }
+
+    // One rule for the pick and the decision, because a handed-on head's red runs tested a main without the fix, and a pick that counted them would rank a rework the decision refuses.
+    /**
+     * @param list<FailedCheck> $failedChecks
+     */
+    public function failsUnexcused(string $project, OpenChange $change, array $failedChecks): bool
+    {
+        return [] !== $failedChecks && !$this->blockerMerges->isRecordedFor($project, $change->id, $change->head);
     }
 
     /**

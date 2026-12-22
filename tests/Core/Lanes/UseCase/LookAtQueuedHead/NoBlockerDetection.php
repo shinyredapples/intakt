@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\BlockerMerges;
+use Intakt\Core\Build\Contract\InterruptedMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
@@ -43,13 +44,13 @@ final class NoBlockerDetection
     // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence, blocker state or head is read.
     public static function holding(ReviewLaneHeads $heads): HoldForOpenBlocker
     {
-        return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, self::afterMerge($heads, self::noMarks(), self::noEvidence()));
+        return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, self::afterMerge($heads, self::noMarks()));
     }
 
-    // With the caller's marks and evidence, for a test whose blocker is never handed on: no head was handed over before, none is read, and a hand-over or notice fails the test, because a test without a blocker must never reach one.
-    public static function afterMerge(ReviewLaneHeads $heads, BlockerMarks $marks, CiGateEvidence $evidence): MergeMainAfterBlocker
+    // With the caller's marks, for a test whose blocker is never handed on: no head was handed over before, none is read, and a hand-over or notice fails the test, because a test without a blocker must never reach one.
+    public static function afterMerge(ReviewLaneHeads $heads, BlockerMarks $marks): MergeMainAfterBlocker
     {
-        return new MergeMainAfterBlocker($marks, $evidence, self::noHeads(), self::noIssues(), self::noHandOvers(), self::noComments(), $heads, new NullLogger(), new InMemoryLedger());
+        return new MergeMainAfterBlocker($marks, self::noHeads(), self::noIssues(), self::noHandOvers(), self::noInterruptions(), self::noComments(), $heads, new NullLogger(), new InMemoryLedger());
     }
 
     private static function noHeads(): ChangeHeads
@@ -78,6 +79,16 @@ final class NoBlockerDetection
             public function isOutstanding(string $project, OpenChange $change): bool
             {
                 throw new LogicException('The lane never asks whether a merge of main is outstanding.');
+            }
+        };
+    }
+
+    private static function noInterruptions(): InterruptedMerges
+    {
+        return new class implements InterruptedMerges {
+            public function handOver(string $project, ChangeId $change, CommitId $head): void
+            {
+                throw new LogicException('No merge of main is cut off while no head was handed on.');
             }
         };
     }

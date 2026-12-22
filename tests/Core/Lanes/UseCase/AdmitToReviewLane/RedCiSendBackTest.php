@@ -775,7 +775,7 @@ final class RedCiSendBackTest extends KernelTestCase
         $evidence->method('soleFailedGateOf')->willReturn(MarkConfirmedBlocker::ADVISORY_GATE);
 
         // A blocker that is no longer open closed without merging here (the stub names no merge commit), so a held head takes the ordinary path.
-        return new HoldForOpenBlocker($marks, $evidence, new NullLogger(), $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks, $evidence));
+        return new HoldForOpenBlocker($marks, $evidence, new NullLogger(), $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks));
     }
 
     /**

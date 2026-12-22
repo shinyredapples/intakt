@@ -27,6 +27,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -696,6 +697,43 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertCount(3, $this->handOvers());
     }
 
+    public function testAHandedOnHeadStaysQueuedThoughTheListOfOpenBlockersCannotBeRead(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        $this->tick($admission, '09:11');
+        $this->blockerMerged();
+        $this->tick($admission, '09:12');
+
+        $this->openMarked = null;
+        self::assertSame([], $this->tick($admission, '09:13'));
+
+        self::assertSame([], $this->sentBack());
+    }
+
+    // Accepted and nothing more, as a run killed at once leaves the ledger; its lock went with its process.
+    public function testAMergeOfMainKilledAfterItWasAcceptedGoesToTheMaintainerOnceOnTheNextTicks(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        $this->tick($admission, '09:11');
+        $this->blockerMerged();
+        $this->tick($admission, '09:12');
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $handOver = $ledger->newestOfKindAbout(LedgerEventKind::BlockerMergeHandedOver, ReworkRuns::subjectOfAddress(self::PULL_4872));
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReworkAccepted, json_encode(['release' => $handOver?->id->toRfc4122()], JSON_THROW_ON_ERROR), ReworkRuns::subjectOfAddress(self::PULL_4872)))->succeeded());
+
+        foreach (['09:13', '09:14'] as $at) {
+            self::assertSame([], $this->tick($admission, $at));
+        }
+
+        $handedOver = array_map(static fn (RecordedEvent $row): array => [PayloadFields::of($row)->text('task'), PayloadFields::of($row)->text('cause')], [...$ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
+        self::assertSame([['4872', 'blocker_merge']], $handedOver);
+        self::assertCount(1, [...$ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
+        self::assertSame([], $this->sentBack());
+    }
+
     public function testHeldHeadsGoBackAsUsualOnceTheBlockerClosedWithoutMerging(): void
     {
         $this->answers = $this->threeHeadsFailingOnlyTheAudit();
@@ -1263,6 +1301,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             $step = ['project' => 'widget', 'task' => (string) $task, 'run' => 'run-'.$task, 'step' => 'pull_request', 'outcome' => 'passed', 'change' => $change];
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
             $pushed = ['project' => 'widget', 'branch' => 'feat/'.$task, 'head' => $head];
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode([...$pushed, 'change' => $change], JSON_THROW_ON_ERROR)))->succeeded());
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode($pushed, JSON_THROW_ON_ERROR)))->succeeded());
         }
     }

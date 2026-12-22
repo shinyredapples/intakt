@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\BlockerMerges;
+use Intakt\Core\Build\Contract\InterruptedMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -22,7 +23,6 @@ use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
-use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -37,10 +37,10 @@ final readonly class MergeMainAfterBlocker
 {
     public function __construct(
         private BlockerMarks $marks,
-        private CiGateEvidence $evidence,
         private ChangeHeads $changes,
         private IssueOfChange $issues,
         private BlockerMerges $merges,
+        private InterruptedMerges $interrupted,
         private TaskComments $comments,
         private ReviewLaneHeads $heads,
         private LoggerInterface $logger,
@@ -48,56 +48,64 @@ final readonly class MergeMainAfterBlocker
     ) {
     }
 
-    // True keeps the head queued: it was handed on, another look holds the claim, or a push replaces it; false sends it back as usual, because nothing else may excuse its red CI.
+    // Asked at every look, so a merge of main that was killed reaches the Maintainer though nothing else touches its head.
+    /**
+     * @throws ChangeIdEmpty
+     */
     #[NoDiscard]
-    public function __invoke(ReviewLaneHead $red, int $look): bool
+    public function isHandedOn(ReviewLaneHead $red): bool
     {
-        if (null === $red->heldBy) {
-            return $this->merges->isRecordedFor($red->project, new ChangeId($red->change), $red->commitId());
+        $change = new ChangeId($red->change);
+
+        if (!$this->merges->isRecordedFor($red->project, $change, $red->commitId())) {
+            return false;
         }
 
+        $this->interrupted->handOver($red->project, $change, $red->commitId());
+
+        return true;
+    }
+
+    // Only for a held head that still fails only the audit. True keeps it queued: it was handed on, another look holds the claim, or a push replaces it; false sends it back as usual, because nothing else may excuse its red CI.
+    #[NoDiscard]
+    public function __invoke(ReviewLaneHead $held, int $look): bool
+    {
         try {
-            $merge = $this->mergeOf($red);
+            $merge = $this->mergeOf($held);
             if (!$merge instanceof BlockerMerge) {
                 return false;
             }
-            if (!$this->changes->isHeadOf($red->project, $merge->change, $merge->head)) {
-                $this->logger->info('A held red head moved on, so it waits for its replacement.', $this->contextOf($red));
+            if (!$this->changes->isHeadOf($held->project, $merge->change, $merge->head)) {
+                $this->logger->info('A held red head moved on, so it waits for its replacement.', $this->contextOf($held));
 
                 return true;
             }
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ChangeIdEmpty $failure) {
-            $this->logger->warning('Could not tell whether the blocker that held a red head merged, so it goes back as usual: {reason}', [...$this->contextOf($red), 'reason' => $failure->getMessage()]);
+            $this->logger->warning('Could not tell whether the blocker that held a red head merged, so it goes back as usual: {reason}', [...$this->contextOf($held), 'reason' => $failure->getMessage()]);
 
             return false;
         }
 
-        return $this->isPushedHere($red, $merge) ? $this->claimed($red, $look, fn (): bool => $this->merges->record($merge, BlockerMergeRoute::MergeMain)) : $this->noticed($red, $look, $merge);
+        return $this->isPushedHere($held, $merge) ? $this->claimed($held, $look, fn (): bool => $this->merges->record($merge, BlockerMergeRoute::MergeMain)) : $this->noticed($held, $look, $merge);
     }
 
-    // The blocker first, because it costs one read and the logs are read only once it merged; a head that now fails more than the audit takes its ordinary path.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ChangeNotFound
      * @throws ChangeIdEmpty
      */
-    private function mergeOf(ReviewLaneHead $red): ?BlockerMerge
+    private function mergeOf(ReviewLaneHead $held): ?BlockerMerge
     {
-        $blocker = new ChangeId((string) $red->heldBy);
-        $mergeCommit = $this->marks->mergeCommitOf($red->project, $blocker);
+        $blocker = new ChangeId((string) $held->heldBy);
+        $mergeCommit = $this->marks->mergeCommitOf($held->project, $blocker);
         if (!$mergeCommit instanceof CommitId) {
-            $this->logger->info('The blocker that held a red head did not merge, so the head goes back as usual.', [...$this->contextOf($red), 'blocker' => $red->heldBy]);
+            $this->logger->info('The blocker that held a red head did not merge, so the head goes back as usual.', [...$this->contextOf($held), 'blocker' => $held->heldBy]);
 
             return null;
         }
 
-        $change = new ChangeId($red->change);
-        if (MarkConfirmedBlocker::ADVISORY_GATE !== $this->evidence->soleFailedGateOf($red->project, $change, $red->commitId())) {
-            return null;
-        }
-
-        return new BlockerMerge($red->project, $change, $red->commitId(), $blocker, $mergeCommit);
+        return new BlockerMerge($held->project, new ChangeId($held->change), $held->commitId(), $blocker, $mergeCommit);
     }
 
     /**
@@ -108,54 +116,70 @@ final readonly class MergeMainAfterBlocker
         return ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
     }
 
-    // This very head too, because a commit someone else pushed onto Intakt's branch is no head its builder may take over.
-    private function isPushedHere(ReviewLaneHead $red, BlockerMerge $merge): bool
+    // This very head on this pull request's own branch, because a commit someone else put there, also one Intakt pushed to another branch, is no head its builder may take over.
+    private function isPushedHere(ReviewLaneHead $held, BlockerMerge $merge): bool
     {
-        if (null === $this->issues->issueOf($red->project, $merge->change)) {
-            return false;
-        }
+        $branch = null === $this->issues->issueOf($held->project, $merge->change) ? null : $this->branchOf($held);
 
-        $mentions = new Mentions('"head":'.json_encode($red->head, JSON_THROW_ON_ERROR));
-
-        return array_any(
-            [...$this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::BranchPushed)],
-            static function (RecordedEvent $pushed) use ($red): bool {
-                $fields = PayloadFields::of($pushed);
-
-                return $red->project === $fields->text('project') && $red->head === $fields->text('head');
-            },
+        return null !== $branch && array_any(
+            $this->recordsOf(LedgerEventKind::BranchPushed, $held),
+            static fn (PayloadFields $pushed): bool => $held->head === $pushed->text('head') && $branch === $pushed->text('branch'),
         );
+    }
+
+    // The newest opening's, as the rework that merges main reads it.
+    private function branchOf(ReviewLaneHead $held): ?string
+    {
+        return array_last(array_filter(
+            $this->recordsOf(LedgerEventKind::ChangeOpened, $held),
+            static fn (PayloadFields $opened): bool => ChangeAddress::sameChange((string) $opened->text('change'), $held->change),
+        ))?->text('branch');
+    }
+
+    /**
+     * @return list<PayloadFields>
+     */
+    private function recordsOf(LedgerEventKind $kind, ReviewLaneHead $held): array
+    {
+        $mentions = new Mentions('"project":'.json_encode($held->project, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+        $records = array_map(static fn (RecordedEvent $recorded): PayloadFields => PayloadFields::of($recorded), [...$this->ledger->readOfKindsMentioning($mentions, $kind)]);
+
+        return array_values(array_filter($records, static fn (PayloadFields $fields): bool => $held->project === $fields->text('project')));
     }
 
     // The claim and its record in one transaction, so of two looks only one hands the head on and a record that fails leaves the hold for the next look.
     /**
      * @param Closure(): bool $record
      */
-    private function claimed(ReviewLaneHead $red, int $look, Closure $record): bool
+    private function claimed(ReviewLaneHead $held, int $look, Closure $record): bool
     {
-        if ($this->heads->atomically(fn (): bool => $this->heads->claimBlockerMerge($red, $look) && $record())) {
-            $this->logger->info('The blocker that held a red head merged, so the head was handed on.', [...$this->contextOf($red), 'blocker' => $red->heldBy]);
+        if ($this->heads->atomically(fn (): bool => $this->heads->claimBlockerMerge($held, $look) && $record())) {
+            $this->logger->info('The blocker that held a red head merged, so the head was handed on.', [...$this->contextOf($held), 'blocker' => $held->heldBy]);
         }
 
         return true;
     }
 
-    // Keyed by the head and posted before the claim, so a look that fails after the post posts nothing again and a notice that cannot be posted leaves the head held for the next look.
-    private function noticed(ReviewLaneHead $red, int $look, BlockerMerge $merge): bool
+    // Keyed by the head and posted before the claim, so a look that fails after the post posts nothing again and a notice that cannot be posted leaves the head held for the next look; never by an outrun look, because the newer one may have found another failure.
+    private function noticed(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
     {
-        $number = ChangeAddress::pullRequestNumber($red->change);
+        if (!$this->heads->isLatestLook($held, $look)) {
+            return true;
+        }
+
+        $number = ChangeAddress::pullRequestNumber($held->change);
 
         try {
             if (null !== $number) {
-                $this->comments->postOnce($red->project, (int) $number, new KeyedComment(self::noticeOf($merge), 'blocker-merged-'.$red->head));
+                $this->comments->postOnce($held->project, (int) $number, new KeyedComment(self::noticeOf($merge), 'blocker-merged-'.$held->head));
             }
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('Could not post the notice that the blocker of a held pull request merged, so it stays held and the next look tries again.', [...$this->contextOf($red), 'reason' => $failure->getMessage()]);
+            $this->logger->warning('Could not post the notice that the blocker of a held pull request merged, so it stays held and the next look tries again.', [...$this->contextOf($held), 'reason' => $failure->getMessage()]);
 
             return true;
         }
 
-        return $this->claimed($red, $look, fn (): bool => $this->merges->record($merge, BlockerMergeRoute::Notice));
+        return $this->claimed($held, $look, fn (): bool => $this->merges->record($merge, BlockerMergeRoute::Notice));
     }
 
     // The blocker by its number only, because its address comes from Intakt's own record and the rest of the text is fixed.
