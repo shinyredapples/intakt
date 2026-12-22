@@ -25,6 +25,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Tests\Journeys\Support\AccountPlaces;
 use Intakt\Tests\Journeys\Support\CallRecords;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
+use Intakt\Tests\Journeys\Support\ConsumerState;
 use Intakt\Tests\Journeys\Support\ContainerEnd;
 use Intakt\Tests\Journeys\Support\InstanceDatabase;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
@@ -327,7 +328,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
 
     private function quietQueue(TestContainer $app): QuietQueue
     {
-        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS);
+        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS, $this->consumerState(...));
     }
 
     // Every place but one held by the journey once the earlier round's workers gave theirs back, so the two reviewers compete for the last one; whichever wins, its call is held until the other is seen refused and queued again, so the order never depends on the script's weight. The round opens directly, because nothing runs on the quiet queue the places were taken on.
@@ -368,6 +369,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function instanceDatabase(TestContainer $app): InstanceDatabase
     {
         return new InstanceDatabase($app->get(Connection::class), $app->get(SerializerInterface::class));
+    }
+
+    // The last one started, because every step that waits for a quiet queue runs before a second consumer starts.
+    private function consumerState(): string
+    {
+        return ConsumerState::inWords(array_last($this->consumers));
     }
 
     // A ReviewerRateLimited comes from a busy account or from the provider's rate limit, and the scripted vendor never limits; the caller also sees only the winning call started, so the refused reviewer made no call of its own.

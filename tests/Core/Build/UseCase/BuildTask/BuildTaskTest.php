@@ -55,6 +55,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Build\UseCase\BuildTask\FileBuildRemainder;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
@@ -169,6 +170,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -196,6 +198,7 @@ use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts;
 use Intakt\Tests\Core\Disk\ControlledFreeSpaceReader;
 use Intakt\Tests\Core\Git\RecordingClock;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -230,6 +233,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(BuildTask::class)]
+#[UsesClass(FileBuildRemainder::class)]
 #[CoversClass(TaskAdmission::class)]
 #[CoversClass(OpenPullRequestOfTask::class)]
 #[CoversClass(BuildTaskOutcome::class)]
@@ -402,6 +406,8 @@ final class BuildTaskTest extends TestCase
     // Because CI runs as a user without a git identity, and git refuses a commit without one.
     private const array IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
 
+    private const string REMAINDER = '{"title":"Add the export","body":"Build the export screen. Done when it lists every row."}';
+
     private string $scanner = 'gitleaks';
 
     private ?RegressionTests $regressionTests = null;
@@ -441,6 +447,9 @@ final class BuildTaskTest extends TestCase
     private ?RecordingLedger $textLedger = null;
 
     private ?LockFactory $textLocks = null;
+
+    // Kept across the runs of one test, because a retry must find the issue an earlier run filed.
+    private ?FiledParts $filedParts = null;
 
     private ?DiskSpace $disk = null;
 
@@ -845,6 +854,106 @@ final class BuildTaskTest extends TestCase
 
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
         self::assertSame([], array_filter($ledger->kinds(), static fn (LedgerEventKind $kind): bool => str_starts_with($kind->value, 'pull_request_text_')));
+    }
+
+    public function testABuildThatLeftWorkOutFilesOneReadyIssueForItBeforeThePushAndOpensOnePullRequest(): void
+    {
+        $this->runner = $this->committingRunner(remainder: self::REMAINDER);
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::PullRequest, null], [$outcome->last, $outcome->failure]);
+        $filed = $this->filedIssues();
+        self::assertCount(1, $filed);
+        self::assertSame(['Add the export', ['ready']], [$filed[0]['title'], $filed[0]['labels']]);
+        self::assertStringStartsWith('Remainder of #7,', $filed[0]['body']);
+        self::assertStringContainsString('Done when it lists every row.', $filed[0]['body']);
+        self::assertSame(1, $this->changes->opened);
+    }
+
+    public function testABuildWithoutARemainderFilesNoIssue(): void
+    {
+        $this->runner = $this->committingRunner();
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertNull($outcome->failure);
+        self::assertSame([], $this->filedIssues());
+    }
+
+    public function testAnIssueTheForgeCannotFileEndsAtThePushStepAndPushesNothing(): void
+    {
+        $this->runner = $this->committingRunner(remainder: self::REMAINDER);
+        $ledger = new InMemoryLedger();
+        $this->filedParts = new FiledParts($ledger);
+        $this->filedParts->unreadable = new ForgeReadFailed('GitHub is not reachable.');
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::Push, 'the remainder was not filed as a follow-up issue, so nothing is pushed: GitHub is not reachable.'], [$outcome->last, $outcome->failure]);
+        self::assertNull($this->remoteTip());
+        self::assertSame(0, $this->changes->calls);
+    }
+
+    public function testAHeadThatFailsThePrePushCheckFilesNoIssueForItsRemainder(): void
+    {
+        $this->runner = $this->committingRunner(remainder: self::REMAINDER);
+        $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "failed\n", RunCheckJob::LOG => "no\n"], 1);
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::PrePushCheck, $outcome->last);
+        self::assertSame([], $this->filedIssues());
+    }
+
+    #[TestWith(['title'])]
+    #[TestWith(['body'])]
+    public function testASecretInEitherFieldOfTheRemainderFailsTheHandBackCheckAndNeitherFilesNorPushes(string $field): void
+    {
+        // Built at run time and random, so the repository holds no key the secrets gates would find.
+        $key = 'sk_live_'.bin2hex(random_bytes(12));
+        $this->runner = $this->committingRunner(remainder: json_encode(['title' => 'Add the export', 'body' => 'Build it.', $field => 'Use the key '.$key], JSON_THROW_ON_ERROR));
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::HandBackCheck, 'the secret scan finds a secret in the title or body of the remainder'], [$outcome->last, $outcome->failure]);
+        self::assertSame([], $this->filedIssues());
+        self::assertNull($this->remoteTip());
+        self::assertSame(0, $this->changes->calls);
+        self::assertStringNotContainsString($key, json_encode($ledger->payloads(), JSON_THROW_ON_ERROR));
+    }
+
+    public function testARetryAfterALostCreateAnswerFilesTheRemainderOnceAndOpensOnePullRequest(): void
+    {
+        $this->runner = $this->committingRunner(remainder: self::REMAINDER);
+        $ledger = new InMemoryLedger();
+        $this->filedParts = new FiledParts($ledger);
+        $this->filedParts->answerLostFor = 1;
+
+        $first = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+        new Filesystem()->remove($this->clone);
+        $second = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::Push, $first->last);
+        self::assertNotNull($first->failure);
+        self::assertSame([BuildStep::PullRequest, null], [$second->last, $second->failure]);
+        self::assertCount(1, $this->filedIssues());
+        self::assertSame(1, $this->changes->opened);
+    }
+
+    public function testAReworkThatLeftWorkOutFilesItsRemainderAndUpdatesTheOpenPullRequest(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $this->runner = $this->withRemainder($this->runner, self::REMAINDER);
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, null], [$outcome->last, $outcome->failure]);
+        self::assertSame(['Add the export'], array_column($this->filedIssues(), 'title'));
+        self::assertSame(1, $this->changes->opened);
     }
 
     public function testAPullRequestTextWithoutATitleEndsAtThePushStepAndPushesNothing(): void
@@ -2125,10 +2234,10 @@ final class BuildTaskTest extends TestCase
     }
 
     // In a clone of the build clone, because the job commits in a clone of its own in the container, and bundled against main, because docker/job/build.sh bundles it so.
-    private function committingRunner(string $ref = 'feat/task', string $text = "feat: task 7\n"): JobRunner
+    private function committingRunner(string $ref = 'feat/task', string $text = "feat: task 7\n", ?string $remainder = null): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($ref, $text): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($ref, $text, $remainder): JobResult {
             $job = $this->clone.'-job';
             $this->git(['clone', '--quiet', $spec->inputs[0]->hostPath, $job], dirname($job));
             new Filesystem()->dumpFile($job.'/b.txt', 'two');
@@ -2139,7 +2248,7 @@ final class BuildTaskTest extends TestCase
             $bundle = (string) file_get_contents($job.'.bundle');
             new Filesystem()->remove([$job, $job.'.bundle']);
 
-            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([RunBuildJob::BUNDLE => $bundle, RunBuildJob::PULL_REQUEST_TEXT => $text]));
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([RunBuildJob::BUNDLE => $bundle, RunBuildJob::PULL_REQUEST_TEXT => $text, ...(null === $remainder ? [] : [RunBuildJob::REMAINDER => $remainder])]));
         });
 
         return $runner;
@@ -2156,6 +2265,27 @@ final class BuildTaskTest extends TestCase
         $this->runner = $this->reworkingRunner();
 
         return (string) $this->remoteTip();
+    }
+
+    // The job's own output with the remainder file added, because the rework runner hands back no remainder of its own.
+    private function withRemainder(JobRunner $inner, string $remainder): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec, ?JobWatcher $watcher = null) use ($inner, $remainder): JobResult {
+            $result = $inner->run($spec, $watcher);
+
+            return new JobResult($result->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $result->output->contents(RunBuildJob::BUNDLE), RunBuildJob::PULL_REQUEST_TEXT => (string) $result->output->contents(RunBuildJob::PULL_REQUEST_TEXT), RunBuildJob::REMAINDER => $remainder]));
+        });
+
+        return $runner;
+    }
+
+    /**
+     * @return list<array{number: int, title: string, body: string, marker: string, labels: list<string>}>
+     */
+    private function filedIssues(): array
+    {
+        return $this->filedParts instanceof FiledParts ? $this->filedParts->filed : [];
     }
 
     private function reworkOf(InMemoryLedger $ledger): BuildTask
@@ -2315,7 +2445,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

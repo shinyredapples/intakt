@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
@@ -66,6 +68,17 @@ final readonly class InstanceDatabase
     public function holdsNoMessage(): bool
     {
         return false === $this->connection->fetchOne(QueueReadHook::PRESENCE_QUERY, [self::QUEUE]);
+    }
+
+    // Compared as the table's own text, in UTC at whole seconds, because that is how the transport writes available_at and compares it when it fetches.
+    public function rowsAt(DateTimeImmutable $now): QueueRows
+    {
+        $moment = $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        $rows = $this->connection->fetchAllAssociative('SELECT available_at, delivered_at FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]);
+        $waiting = array_filter($rows, static fn (array $row): bool => null === $row['delivered_at']);
+        $future = array_filter($waiting, static fn (array $row): bool => $row['available_at'] > $moment);
+
+        return new QueueRows(count($rows) - count($waiting), count($waiting) - count($future), count($future));
     }
 
     /**

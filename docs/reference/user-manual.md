@@ -32,7 +32,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   - A check suite of no workflow run that is still queued with no check run is also ignored before those 30 minutes, as soon as every other run on the head has finished, because a suite that never starts is not CI; such suites alone on a head keep it waiting until the 30 minutes pass
   - Before a cancelled run makes a head red, its pull request is read again, and a head a push moved on or whose pull request closed waits instead; the review lane does the same.
 - Project mode per project: `live`, the default, or `reviewer-for-loop`; `mode: shadow` is no longer a mode and stops Intakt from starting (see [below](#project-mode))
-- Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's Claude reviewer; its verdicts count, and the only thing it writes to the forge is its verdict on each head, as a commit status `intakt/review`, one pull request comment, the `status:` label of the pull request and, only when someone changed that label, one restoration comment (see [below](#reviewer-for-loop-mode))
+- Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's own reviewers; its verdicts count, and the only thing it writes to the forge is its verdict on each head, as a commit status `intakt/review`, one pull request comment, the `status:` label of the pull request and, only when someone changed that label, one restoration comment (see [below](#reviewer-for-loop-mode))
 - Running a job in a fresh container of its own, with its own memory limit and a check at start that its folders and allowed hosts work, and cleaning up after a crash with `intakt:job:sweep`, which the Docker image also runs at every start with `INTAKT_CONTAINER_ENGINE=docker`; `intakt:check:run` runs the check before a push in one, with `INTAKT_CONTAINER_ENGINE` set so does every review on the `claude_code` provider, and no build runs in one yet (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
@@ -613,6 +613,10 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each has `run` (GitHub's run id), `attempt`, `completed_at` and `seconds` (whole seconds from the job's start to its end, also for a job that failed or hit its time limit).
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
+    - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
+    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
+    - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
+    - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
@@ -963,7 +967,13 @@ A head from a fork is never booted, also when a trusted author opened it and als
 
 For a trusted author's head, a head goes back, like red CI, only when it fails while main boots: no review starts, the ledger records `head_red` with the cause `boot_failed` and the reason, and a review already made on that same head is withdrawn (its status on the forge becomes `failure`, see below), so an approved head that does not boot keeps no approval.
 
-A head that fails to boot before any review of it goes to the Maintainer: `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix. The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
+A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+
+A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
+
+A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
+
+The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
 
 When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
@@ -1109,6 +1119,12 @@ Because the test workers need processors too, the `tests` gate counts for as man
 When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `container`, `routes` and `registration` gates beside it run at the lowest processor priority, so they only use processor time the test workers leave idle; every other gate (and every gate with `--only=phpstan`, or `INTAKT_GATE_SLOTS=1`) keeps its usual priority.
 
 Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once; only the order of the gate lines can differ, because each gate's line is printed as soon as that gate ends.
+
+Set `INTAKT_PHPSTAN_WORKERS` to cap how many analysis workers the `phpstan` gate lets PHPStan start (a whole number from 1 to 9999), for a run that must stay within a memory limit: each worker may use up to 2 GiB, and `INTAKT_GATE_SLOTS` does not limit them.
+
+The number is a ceiling, not a count: PHPStan still starts fewer workers when the files or the processors call for fewer (it plans one worker per 40 files at most, and never more than the processors).
+
+Unset, PHPStan chooses its workers itself, as before. Any other value fails the `phpstan` gate with a message that names the setting, and never falls back to automatic; the other gates are not affected. For example, `INTAKT_PHPSTAN_WORKERS=2 bin/check --only=phpstan`.
 
 Set `INTAKT_CHECK_FAILURES_ONLY=1` to see only the gates that fail: a passing gate's line and its error output are left out. The result line, its `failed` list, the full report it names and the exit code stay the same. A build job sets it for the Developer, because everything a check prints stays in the build's context. Any other value shows every gate.
 
@@ -1564,6 +1580,12 @@ An escaped backtick (`` \` ``) or a backtick without its closing run does not co
 
 Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
 
+### References to other projects in pull request text
+
+The workflow `.github/workflows/pull-request-text.yml` applies the same rule to a pull request's title and description, and runs again when you edit either. Each finding names `title` or `description`, the line and the repository and number or hash.
+
+Fix it as for a commit: put the reference in backticks, or add `<!-- upstream-link: <reason> -->` on its line where a real link absolutely makes sense. An entry GitHub already put on the other project's timeline stays. Pull requests from forks and from Dependabot are not checked.
+
 ## Running a probe against an install
 
 `php bin/probe tests/Probe/NAME.php` boots the same scratch instance and runs one small PHPUnit test (a name ending in `Test.php`) or PHP script against it, with the network cut, so anything that reaches for the network fails. The script or test finds the instance's address in the environment variable `INTAKT_INSTANCE_URL`. Its output is printed, followed by a line `exit code: N`, and the command exits with that code. A probe still running after 60 seconds is stopped with exit code 124. The instance, its files and anything the probe started are removed afterwards. It needs Linux with `unshare` and `ip`, which cut the network for the run.
@@ -1744,6 +1766,10 @@ A head still missing after the fetch (the fetch failed, or the commit is no long
 
 The board shows it as a quiet banner, "waits for its head", with the time it started waiting. Each try is logged as info, with the fetch error when the fetch failed. Once the head has waited more than 30 minutes since its first wait, each further try is logged as a warning, so a wait that never ends stands out.
 
+A head whose newest state line is `head_pending` for its CI, due, with its stored retry (the `watcher_pending_head` row) gone, is read again on the next tick, also when GitHub's listing is unchanged (304). Its finished CI then queues a round (`round_queued`) or records `head_red`.
+
+Intakt logs a warning, "A head waited for its CI without a pending row, so it is read again.", with `cause` `pending_row_missing`, the change, the head and whether the listing was `unchanged` or `changed`. A head waiting for its commit (`head_not_fetched`) is not restored this way, and neither is a head whose review round already started.
+
 Before each round reads a pull request's diff, Intakt also fetches the watch's `base` branch from `origin` into `refs/remotes/origin/<base>` and diffs the head against that, so the diff holds only the pull request's own commits however far the clone's local base branch has fallen behind. The local branch itself is never moved, so a clone with it checked out or with your own commits on it is safe.
 
 For an SSH `origin`, Intakt diffs against `refs/remotes/origin/<base>` as your own fetch job left it, or against the local base branch when the clone has no such ref. When the base fetch fails, no round starts: the head waits as described above, with no failure counted.
@@ -1835,7 +1861,7 @@ A repeat of an open proposal is accepted with or without the `Proposal:` marker 
 
 ### Reviewer-for-loop mode
 
-A project with `mode: reviewer-for-loop` is one whose pull requests a build loop builds and merges, where Intakt's panel takes the place of the loop's own Claude reviewer.
+A project with `mode: reviewer-for-loop` is one whose pull requests a build loop builds and merges, where Intakt's panel takes the place of the loop's own reviewers.
 
 With a `watch` section, Intakt reviews every new head of the project's open pull requests once the review lane picks it, with the whole panel and the Code reviewers' verdict step, as for a live project. Its verdicts are recorded in the ledger with `"mode":"reviewer-for-loop"` and count like a live project's; the dashboard shows them without a mark.
 
@@ -1926,7 +1952,21 @@ The status and the comment always tell the same verdict, as the loop reads it. T
 
 An approval with only P2 or P3 findings lists them under a `Follow-ups:` line, which the loop reads as an approval with follow-ups. A reviewer that asked for changes only with P3 findings the Code reviewers' verdict step deferred or rejected counts as approving here too, so it is among the approvals the comment counts (`2 of 2 Code reviewers approve`).
 
-Each finding line is redacted like a review, as a whole and on its own, so a redaction that runs to the end of its text (an unclosed credential header, for example, even one that starts in the file and ends in the text) ends at that line; the heading and the `json` block hold no reviewer text and are not redacted, so a posted comment always ends with its `json` block and the hidden marker after it. Then the comment is scanned with `gitleaks`; if the scan still finds a secret, no comment is posted and the status is `error` with the description "Intakt could not publish its review of this head." A review stored as a replay (see [Recording a review for the demo](#recording-a-review-for-the-demo)) gets no comment and the status `error` with the description "Intakt does not count a replay as a review of this head.", whatever its reviewers decided, also when it is marked stale (see below), because a replay was never published as a review. A round of a local branch (not a GitHub pull request address) publishes nothing and logs a warning. When GitHub refuses or cannot be reached, the worker tries the publication again later; before posting the comment it reads the pull request's comments, and when one posted by Intakt's own GitHub App already ends with the round's marker (an earlier attempt posted it; a marker quoted inside a finding of another round's comment does not count) it posts only the status; a comment by anyone else that holds the marker does not count. Only one worker publishes a round at a time: a second one finds the round busy and tries again later. So each round leaves one comment. The App needs write access to commit statuses and to pull requests (`statuses:write` and `pull_requests:write` in `GITHUB_APP_PERMISSIONS` when you check the installation). Apart from this (and the owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt)), Intakt writes nothing to the forge in this mode: it never merges, pushes, labels or approves a head, and it posts no review. The loop keeps building, merging and asking you as before. To roll back, switch the loop back to its own Claude reviewer and set the project to `live` (which publishes nothing on the loop's own pull requests; a pull request [handed to Intakt](#pull-requests-handed-to-intakt) still gets its verdict published in a `live` project). The watch reads the open pull requests and their CI from GitHub through the App identity, so it needs the GitHub App settings and a `github` repository in the `watch` section; without it the tick fails for that project with a clear message.
+Each finding line is redacted like a review, as a whole and on its own, so a redaction that runs to the end of its text (an unclosed credential header, for example, even one that starts in the file and ends in the text) ends at that line; the heading and the `json` block hold no reviewer text and are not redacted, so a posted comment always ends with its `json` block and the hidden marker after it.
+
+Then the comment is scanned with `gitleaks`; if the scan still finds a secret, no comment is posted and the status is `error` with the description "Intakt could not publish its review of this head."
+
+A review stored as a replay (see [Recording a review for the demo](#recording-a-review-for-the-demo)) gets no comment and the status `error` with the description "Intakt does not count a replay as a review of this head.", whatever its reviewers decided, also when it is marked stale (see below), because a replay was never published as a review. A round of a local branch (not a GitHub pull request address) publishes nothing and logs a warning.
+
+When GitHub refuses or cannot be reached, the worker tries the publication again later; before posting the comment it reads the pull request's comments, and when one posted by Intakt's own GitHub App already ends with the round's marker (an earlier attempt posted it; a marker quoted inside a finding of another round's comment does not count) it posts only the status; a comment by anyone else that holds the marker does not count.
+
+Only one worker publishes a round at a time: a second one finds the round busy and tries again later. So each round leaves one comment. The App needs write access to commit statuses and to pull requests (`statuses:write` and `pull_requests:write` in `GITHUB_APP_PERMISSIONS` when you check the installation).
+
+Apart from this (and the owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt)), Intakt writes nothing to the forge in this mode: it never merges, pushes, labels or approves a head, and it posts no review. The loop keeps building, merging and asking you as before.
+
+To roll back, switch the loop back to its own reviewers and set the project to `live` (which publishes nothing on the loop's own pull requests; a pull request [handed to Intakt](#pull-requests-handed-to-intakt) still gets its verdict published in a `live` project).
+
+The watch reads the open pull requests and their CI from GitHub through the App identity, so it needs the GitHub App settings and a `github` repository in the `watch` section; without it the tick fails for that project with a clear message.
 
 Since #4609, the open P2 section, when there is one, is scanned with the comment, and a secret found posts no section either. The section is one more write Intakt makes to the pull request, next to the comment and the status (see the list above).
 
@@ -2702,6 +2742,14 @@ Intakt measures the head a build hands back itself, the same way, against main a
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
 
+A build that finds its change growing past the target finishes a smaller part and writes the rest to `REMAINDER.json` in the checkout: a JSON object with a one-line `title` (at most 200 bytes) and a `body` (at most 8192 bytes).
+
+After the smaller head passes the hand-back, pre-push and text checks, and before the push, Intakt files one issue with that title and body, marked `ready`, naming the issue it is the remainder of. A head that fails a check files nothing. A rework hands off its remainder the same way and updates the open pull request.
+
+If the issue cannot be filed, the `push` step fails with `the remainder was not filed as a follow-up issue, so nothing is pushed`; the next run finds an issue it already filed by its marker and files no second one.
+
+A `REMAINDER.json` that breaks the rules, or that Intakt cannot read back from the job, fails the `build_job` step. One whose title or body holds a secret fails the `hand_back_check` step. In each case nothing is filed and nothing is pushed.
+
 Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
 
 Object ids keep the clone's default length, so the count can differ by a few characters between clones; the review's own size check stays the real limit.
@@ -3103,7 +3151,11 @@ A pull request whose labeling run failed, or that was retitled before this rule 
 
 ## The weekly report: the loop's reviews and Intakt's
 
-When Intakt reviews for the loop, the loop's GPT reviewer and Intakt both post their review on the same heads of a pull request. `php bin/console intakt:reviewer-for-loop:weekly-report <folder>` compares them, from recorded pull requests: the folder holds one JSON file per pull request with `pullRequest` (its number), `loop` (the loop's account), `intakt` (Intakt's App account) and `comments`, each with `author`, `head`, `postedAt` (a moment with its offset, as GitHub writes it, for example `2026-11-03T09:12:00Z`) and `body`; see `tests/Fixtures/ReviewerForLoop/weekly/`. Every file ending in `.json` is read, in name order; other files and subfolders are skipped. Nothing fetches the comments from GitHub yet, so the folder has to be recorded first.
+When Intakt reviews beside the loop's GPT reviewer, both post their review on the same heads of a pull request. `php bin/console intakt:reviewer-for-loop:weekly-report <folder>` compares them, from recorded pull requests.
+
+The folder holds one JSON file per pull request with `pullRequest` (its number), `loop` (the loop's account), `intakt` (Intakt's App account) and `comments`, each with `author`, `head`, `postedAt` (a moment with its offset, as GitHub writes it, for example `2026-11-03T09:12:00Z`) and `body`; see `tests/Fixtures/ReviewerForLoop/weekly/`.
+
+Every file ending in `.json` is read, in name order; other files and subfolders are skipped. Nothing fetches the comments from GitHub yet, so the folder has to be recorded first.
 
 The week is the seven days before `--until` (a moment with its offset; without it, now). Only reviews are compared: on the loop's side, a comment whose `Reviewer:` line names `gpt` (the loop's other reviewers and its ordinary messages are left out), and on Intakt's side, a comment with a verdict block (a JSON line or a json fence, even one that cannot be read). A head belongs to the week in which the last of these reviews on it was posted: a review posted exactly at the end of the week belongs to the next week. Comments by other accounts are ignored. Both sides are read with the rules for the loop's reviews above (Intakt publishes its review in the same shape). The command prints the week, then a table with one row per head (pull request, head, each side's decision per reviewer, the agreement, the matched findings, and the findings only the loop or only Intakt raised, by severity, file and line), then a summary line. The agreement is:
 
@@ -3625,7 +3677,9 @@ Before the landing step hands a head off, it reads main, CI on exactly that head
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch, in the project's mirror only. It is handed off only when it already holds main. A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), a head that would need the merged commit pushed (`merge_needs_publication`) and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. Pushing the merged head and moving main come later.
+A head that passes has main merged into its branch, in the project's mirror only. A head that already holds main is handed off. A clean merge keeps the slot and records `landing_merge_prepared`: when the forge later shows exactly that merged commit, the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+
+A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused. Nothing is pushed: pushing the merged head and moving main come later, so today the slot is given back at the 20-minute wait ceiling.
 
 Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 

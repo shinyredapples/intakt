@@ -35,7 +35,9 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\RecordedListing;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -189,6 +191,9 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
             new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $logger, new NothingLands()),
             $cleanup ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger),
             new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
+            new StartedRounds($this->entities, new PendingHeads($this->entities, $clock), new DiscardedRounds(new RecordingCommandBus(), $logger)),
+            $clock,
+            $logger,
             $this->events,
         );
     }

@@ -19,9 +19,10 @@ final readonly class StartingEntry
     /** @var array<string, mixed> */
     public array $values;
 
-    public function __construct(PushedHead $pushed, DateTimeImmutable $at)
+    // A head handed back after a failed boot starts with its reason, because its entry may be missing (a round start takes it) and the Maintainer must never find a parked head without one.
+    public function __construct(PushedHead $pushed, DateTimeImmutable $at, ?string $bootFailure = null)
     {
-        $this->values = ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0, 'blocker' => false, 'boot_failure' => null, 'held_by' => null];
+        $this->values = ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0, 'blocker' => false, 'boot_failure' => $bootFailure, 'held_by' => null];
     }
 
     /**

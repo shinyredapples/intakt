@@ -47,7 +47,7 @@ final readonly class RetryVerdictStore implements MiddlewareInterface
         $pending = array_first($locked)->pending;
         $alone = new Envelope($envelope->getMessage(), [new RedeliveryStamp($pending->stores - 1)]);
         $outcome = $this->strategy->isRetryable($alone)
-            ? VerdictStoreRetried::in($this->strategy->getWaitingTime($alone))
+            ? VerdictStoreRetried::in($this->strategy->getWaitingTime($alone), $pending)
             : VerdictStoreStayedLocked::after($pending->stores);
 
         return new HandlerFailedException(

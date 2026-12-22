@@ -61,7 +61,7 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working". Its **Check times** list recent `check` durations of main and open pull requests, a warning before CI cancels slow runs.
+Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working". **Check times** list recent `check` durations of main and pull requests; a main check over 17 minutes files an issue.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
@@ -99,7 +99,7 @@ Open **Projects** in the menu: every project you configured or that has had a re
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
 6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   A branch lacking main loses the slot.
+   Merging main in cleanly keeps the place.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 

@@ -93,6 +93,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
@@ -111,6 +112,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
@@ -128,6 +130,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckAlerts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckDurations;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusLabels;
@@ -198,6 +201,15 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private string $firstHeadRuns = 'runs_in_progress.json';
 
+    private bool $listingUnchanged = false;
+
+    /** @var list<string> */
+    private array $answered = [];
+
+    private MockClock $tickClock;
+
+    private RecordingLogger $tickLog;
+
     private string $listing = 'pulls_open.json';
 
     private ?ChangeLabels $steering = null;
@@ -229,6 +241,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private string $jobsOf = 'main';
 
+    private ?MainCheckAlerts $alerts = null;
+
     // Off by default, because most tests count every line and every read a tick makes.
     private bool $measuresPullRequests = false;
 
@@ -243,6 +257,28 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         self::assertSame([['run' => 31, 'attempt' => 2, 'completed_at' => '2026-11-02T09:26:20+00:00', 'seconds' => 1475]], $this->statusOf('alpha')['main_checks']);
         self::assertSame(2, preg_match_all('/ main_check_measured /', $this->recordedEvents()));
+    }
+
+    // Evidence E2 of #5429 over recorded GitHub answers, the SQLite ledger and a local forge double, because a build has no forge access: main's first slow check files one issue and the next slow run updates it.
+    public function testASlowMainCheckFilesOneIssueThatTheNextSlowRunUpdates(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+        $this->listing = 'pulls_none.json';
+        $this->mainRuns = 'main_ci_runs.json';
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $this->mainRuns = 'main_ci_runs_newer.json';
+
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        $writes = array_values(array_filter($tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
+        self::assertSame(['POST https://api.github.com/repos/acme/widgets/issues', 'PATCH https://api.github.com/repos/acme/widgets/issues/1'], $writes);
+        self::assertSame('CI: the check on main runs over 17 minutes', $tracker->issues[0]['title'] ?? null);
+        $body = $tracker->issues[0]['body'] ?? null;
+        self::assertIsString($body);
+        self::assertStringStartsWith('The `check` job of CI run 32 (attempt 1) on `main` took 17m 01s, over the 17-minute warning.', $body);
+        self::assertSame(2, preg_match_all('/ slow_main_check_reported /', $this->recordedEvents()));
     }
 
     // Evidence E1 of #5288 over recorded GitHub answers and the SQLite ledger, because a build has no forge access: the first tick lists the open pull requests, the second records the check of #8's head once, and the status command shows it beside main's.
@@ -510,6 +546,46 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         yield 'owner-only finding under an approval' => [HeadStatus::Success, BoardColumn::Done];
         // In review after the approval, because the builder takes over the request for changes once the owner settled the floor.
         yield 'owner floor finding under a request for changes' => [HeadStatus::Failure, BoardColumn::InReview];
+    }
+
+    // Evidence E1 of #5195 over recorded GitHub answers and the SQLite ledger, because a build has no forge access: the listing answers 304, the pending head's scheduled row is gone, and its finished CI is read again.
+    #[DataProvider('finishedCiOfAPendingHead')]
+    public function testAPendingHeadWhoseCiFinishesIsReadAgainOnAnUnchangedListingAndRecordsItsOutcome(string $runs, string $line, int $rounds): void
+    {
+        $commands = new RecordingCommandBus();
+        $handler = $this->handler($commands);
+        $handler(new WatchPullRequests('alpha'));
+        $this->entities->getConnection()->executeStatement('DELETE FROM watcher_pending_head');
+        $this->entities->clear();
+        $this->listingUnchanged = true;
+        $this->firstHeadRuns = $runs;
+        $this->tickClock->modify('+61 seconds');
+        $this->answered = [];
+
+        $handler(new WatchPullRequests('alpha'));
+
+        $listed = $this->firstAnswerLike('#^304 .*/pulls\?#');
+        $ciRead = $this->firstAnswerLike('#^200 .*/actions/runs\?.*head_sha='.self::CANCELLED.'#');
+        self::assertIsInt($listed);
+        self::assertIsInt($ciRead);
+        self::assertLessThan($ciRead, $listed);
+        $events = $this->recordedEvents();
+        self::assertSame(1, preg_match_all('/ head_pending \{[^}]*pull\\\\\/7/', $events));
+        self::assertSame(1, preg_match_all('/ '.$line.' \{[^}]*pull\\\\\/7/', $events));
+        self::assertMatchesRegularExpression('/ head_pending \{[^}]*pull\\\\\/7.* '.$line.' \{[^}]*pull\\\\\/7/s', $events);
+        self::assertCount(1 + $rounds, $commands->started);
+        $logged = array_find($this->tickLog->logged, static fn (array $record): bool => 'A head waited for its CI without a pending row, so it is read again.' === $record[0]);
+        self::assertIsArray($logged);
+        self::assertSame(['pending_row_missing', 'unchanged'], [$logged[1]['cause'], $logged[1]['listing']]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, int}>
+     */
+    public static function finishedCiOfAPendingHead(): iterable
+    {
+        yield 'green' => ['runs_green.json', 'round_queued', 1];
+        yield 'red' => ['runs_failed.json', 'head_red', 0];
     }
 
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void
@@ -786,9 +862,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private function handler(RecordingCommandBus $commands): WatchPullRequestsHandler
     {
-        $clock = new MockClock('2026-11-02T10:00:00+00:00');
+        $clock = $this->tickClock = new MockClock('2026-11-02T10:00:00+00:00');
         $locks = new LockFactory(new InMemoryStore());
-        $logger = new RecordingLogger();
+        $logger = $this->tickLog = new RecordingLogger();
         $ledgerStore = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledgerStore);
         $ledger = new WatcherLedger($ledgerStore);
@@ -833,7 +909,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($this->alerts ?? self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
@@ -901,6 +977,11 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return $tester->getDisplay();
     }
 
+    private function firstAnswerLike(string $pattern): ?int
+    {
+        return array_find_key($this->answered, static fn (string $answer): bool => 1 === preg_match($pattern, $answer));
+    }
+
     private function reads(MockClock $clock): GitHubWatchReads
     {
         $http = new MockHttpClient(fn (string $method, string $url): ResponseInterface => $this->answer($url), 'https://api.github.com');
@@ -916,10 +997,21 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private function answer(string $url): MockResponse
     {
+        $response = $this->responseTo($url);
+        $status = $response->getInfo('http_code');
+        self::assertIsInt($status);
+        $this->answered[] = $status.' '.$url;
+
+        return $response;
+    }
+
+    private function responseTo(string $url): MockResponse
+    {
         return match (true) {
             1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/actions/workflows/ci.yml/runs?') => new MockResponse($this->fixture($this->mainRuns)),
             1 === preg_match('#/actions/runs/(\d+)/attempts/(\d+)/jobs\?#', $url, $attempt) => new MockResponse($this->fixture(sprintf('%s_ci_jobs_%d_%d.json', $this->jobsOf, $attempt[1], $attempt[2]))),
+            str_contains($url, '/pulls') && $this->listingUnchanged => new MockResponse('', ['http_code' => 304]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture($this->greenHeadRuns)),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),

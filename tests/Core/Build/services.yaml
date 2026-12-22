@@ -61,3 +61,11 @@ services:
         autowire: true
         arguments:
             $jobs: '@Intakt\Tests\Core\Build\ScriptedJobRunner'
+    # Only the build's remainder filing, so a build that leaves work out for size files its follow-up in the double and never reaches a forge; public, so a test reads what was filed.
+    Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts:
+        autowire: true
+        public: true
+    Intakt\Core\Build\UseCase\BuildTask\FileBuildRemainder:
+        autowire: true
+        arguments:
+            $parts: '@Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts'
