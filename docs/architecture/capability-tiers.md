@@ -75,7 +75,7 @@ Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` h
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 
-The published verdict is the only thing it writes: nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has two callers, `PublishVerdictHandler` and the watcher's `CancelledHeadStatus` (below), so Intakt never merges, pushes, labels or approves a protected head in this mode (D2).
+It writes the published verdict and the [`status:` label](forge-contract.md#status-label-from-the-round-state). Nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has three callers, `PublishVerdictHandler`, `PublishReviewCyclesHandOverHandler` and the watcher's `CancelledHeadStatus` (below). So Intakt never merges, pushes or approves a protected head in this mode (D2), and the only label it sets is `status:`.
 
 **A cancelled head** (#4793, part 2 of #4748). A head whose CI run was cancelled and not replaced gets no round, so no verdict names it. `Watcher/UseCase/WatchPullRequests/CancelledHeadStatus` publishes one for it, through `SettleHead`, under the head's watcher lock.
 

@@ -35,7 +35,7 @@
 
    As reviewer for the loop, Intakt is the loop's whole review panel and its reviews count from the first day, without a shadow period or a measured exit. If Intakt's verdict is missing, the loop records the delay and keeps waiting. Elapsed time alone never transfers a review. The loop can review a green head when Intakt explicitly hands it back after exhausting its review cycles.
 
-   The loop keeps building and merging; Intakt never merges, pushes, labels or approves protected heads.
+   The loop keeps building and merging; Intakt never merges, pushes or approves protected heads, and the only label it sets is `status:`.
 
    Intakt publishes its verdict on each exact head under its App identity as a commit status `intakt/review`: `success` for approve, `failure` for changes and `error` when it could not review.
 
