@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -21,11 +22,10 @@ final class EmptyDatabase
         new SchemaTool($manager)->dropDatabase();
 
         $connection = $container->get('doctrine.dbal.default_connection');
-        $connection->executeStatement('DROP TABLE IF EXISTS reviewer_conversation');
-        $connection->executeStatement('DROP TABLE IF EXISTS messenger_messages');
+        self::dropUnmappedTables($connection);
     }
 
-    // Recreating the schema per test costs a synced transaction per DDL statement on SQLite; the other engines keep the rebuild.
+    // Recreating the schema per test costs a synced transaction per DDL statement on SQLite and took half the time of a MySQL run; PostgreSQL keeps the rebuild.
     public static function rowsIn(ContainerInterface $container): void
     {
         $manager = $container->get('doctrine')->getManager();
@@ -34,6 +34,12 @@ final class EmptyDatabase
         $metadata = $manager->getMetadataFactory()->getAllMetadata();
         $connection = $container->get('doctrine.dbal.default_connection');
         $platform = $connection->getDatabasePlatform();
+        if ($platform instanceof AbstractMySQLPlatform) {
+            self::rowsInMysql($container, $manager);
+
+            return;
+        }
+
         $sqlite = $platform instanceof SQLitePlatform;
         $stored = $sqlite ? $connection->fetchOne('PRAGMA user_version') : null;
         $tool = new SchemaTool($manager);
@@ -64,6 +70,32 @@ final class EmptyDatabase
         }
 
         self::deleteRows($connection, array_map(static fn ($class): string => $class->getTableName(), $metadata));
+        self::dropUnmappedTables($connection);
+    }
+
+    private static function rowsInMysql(ContainerInterface $container, EntityManagerInterface $manager): void
+    {
+        $metadata = $manager->getMetadataFactory()->getAllMetadata();
+        $tool = new SchemaTool($manager);
+        $connection = $manager->getConnection();
+        $schema = new KeptMysqlSchema($connection, $tool->getCreateSchemaSql($metadata));
+        $definitions = $schema->definitions();
+        if ($schema->isTheOneLastBuilt($definitions)) {
+            $schema->emptyTables($definitions);
+            self::dropUnmappedTables($connection);
+
+            return;
+        }
+
+        SchemaRebuildTime::ofThisRun()->measure(static function () use ($container, $tool, $metadata): void {
+            self::in($container);
+            $tool->createSchema($metadata);
+        });
+        $schema->remember();
+    }
+
+    private static function dropUnmappedTables(Connection $connection): void
+    {
         $connection->executeStatement('DROP TABLE IF EXISTS reviewer_conversation');
         $connection->executeStatement('DROP TABLE IF EXISTS messenger_messages');
     }

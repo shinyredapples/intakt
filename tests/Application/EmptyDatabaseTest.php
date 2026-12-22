@@ -63,6 +63,28 @@ final class EmptyDatabaseTest extends KernelTestCase
         self::assertFalse($this->exists('messenger_messages'));
     }
 
+    public function testAResetGivesTheIdsFromOneAgainAfterTheWrittenRowsWereDeleted(): void
+    {
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->writeCooldown();
+        $this->connection()->executeStatement('DELETE FROM budget_account_cooldown');
+
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->writeCooldown();
+
+        self::assertEquals(1, $this->connection()->fetchOne('SELECT MIN(position) FROM budget_account_cooldown'));
+    }
+
+    public function testAResetAfterAColumnWasDroppedRestoresTheMappedColumn(): void
+    {
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->connection()->executeStatement('ALTER TABLE watcher_boot_result DROP COLUMN alert_pending');
+
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        self::assertSame([], $this->connection()->fetchFirstColumn('SELECT alert_pending FROM watcher_boot_result'));
+    }
+
     private function writeCooldown(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
