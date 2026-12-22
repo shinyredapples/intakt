@@ -1010,7 +1010,9 @@ Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` a
 
 The refusal itself happens in the watcher, before a round of the head opens, or when a head with a round is listed again: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
-A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418), unless it waits for its [one retry](boot-step.md#the-one-retry): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten. A withdrawal Review refuses stays owed and is sent again on the next try, and the hand-back still happens.
+A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418), unless it waits for its [one retry](boot-step.md#the-one-retry): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten.
+
+A withdrawal Review refuses stays owed and is sent again on the next try, and the hand-back still happens.
 
 One transaction stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. The round start took the head's entry, so a head without one gets a new parked entry with the reason (issue #5419).
 

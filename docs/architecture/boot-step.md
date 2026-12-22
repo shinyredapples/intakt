@@ -4,7 +4,9 @@
 
 The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair.
 
-`BootGate` runs before the round of a green head or of a pending head the review lane admitted by age: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start, except after the [one retry](#the-one-retry) of a boot that timed out with an empty log. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
+`BootGate` runs before the round of a green head or of a pending head the review lane admitted by age: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
+
+A boot that timed out with an empty log gets [one retry](#the-one-retry), and then only a pass lets the round start.
 
 ## Details
 
@@ -75,7 +77,7 @@ The table and the rule above judge a head no retry is owed to. A head whose CI i
 | exhausted | after the owed line, a `boot_failed` line without a `read_again_at` | sent back with that line's reason, not booted |
 | spent | after the owed line, a `round_queued` line; or only `boot_failed` lines without a `read_again_at` | the head is judged as above, without another retry |
 
-While a retry is owed, a second failure, a crash, a gate that throws, main not booting, an untrusted author and an admission by age all send the head back. Its reason is then the first one, `; its one retry did not recover it: ` and the second. A head the clone cannot fetch yet keeps its retry.
+While a retry is owed, a second failure, a crash, a gate that throws, main not booting, an untrusted author and an admission by age all send the head back. Its reason is then the first one, `; its one retry did not recover it: ` and the second. A head the clone cannot fetch yet keeps its retry. `BootGateTest` covers these answers, and `WatchTickWithFailedBootTest` runs the retry through whole ticks.
 
 Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persistence` group; also an untrusted author's head booted neither with main nor alone, also when it would fail to boot, its `head_boot_skipped` line, a trust check that throws booting nothing, a skipped boot the ledger refuses booting nothing, a trusted author's head booted, and the container's `HeadGate` being `BootGate`), `tests/Core/Watcher/Domain/HeadDecisionTest.php` and the main commit case of `tests/Plugin/LocalGitForge/BootHeadHandlersTest.php`.
 
