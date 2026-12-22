@@ -1,0 +1,304 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
+
+use DateTimeImmutable;
+use Intakt\Core\Maintainer\Domain\Advisory;
+use Intakt\Core\Maintainer\Domain\FailingAudit;
+use Intakt\Core\Maintainer\Domain\MainAudit;
+use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AuditFailureOnMain;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
+use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditNotRecorded;
+use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
+use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
+use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\FailedCiGate;
+use Intakt\Plugin\Forge\Contract\FileContent;
+use Intakt\Plugin\Forge\Contract\FilesAtCommit;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBranches;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+
+// The forge is a stub and Composer a script of its name, because a test reaches neither GitHub nor Packagist.
+#[CoversClass(AuditMain::class)]
+#[CoversClass(AuditFailureOnMain::class)]
+#[CoversClass(TrustedAudit::class)]
+#[CoversClass(MainLooks::class)]
+#[CoversClass(MainAuditRecords::class)]
+#[CoversClass(MainAuditNotRecorded::class)]
+#[CoversClass(ComposerAudit::class)]
+#[CoversClass(MainAudit::class)]
+#[CoversClass(FailingAudit::class)]
+#[CoversClass(Advisory::class)]
+#[CoversClass(ForgeBranch::class)]
+#[CoversClass(FailedCiGate::class)]
+final class AuditMainTest extends TestCase
+{
+    private const string FOUND = '{"advisories":{"twig/twig":[{"advisoryId":"PKSA-aaaa"},{"advisoryId":"PKSA-bbbb"}]},"abandoned":[]}';
+    private const string NOTHING = '{"advisories":[],"abandoned":[]}';
+
+    private string $folder;
+    private string|false $path;
+    private InMemoryLedger $ledger;
+    private MockClock $clock;
+    private RecordingLogger $logger;
+    private LockFactory $locks;
+    private ArrayAdapter $looks;
+    private CommitId $main;
+
+    /** @var list<FailedCiGate> */
+    private array $failures;
+
+    /** @var array<string, string> */
+    private array $files = ['composer.json' => '{"name":"acme/widget"}', 'composer.lock' => '{"packages":[]}'];
+
+    private bool $forgeRefusesFiles = false;
+
+    public function testAnAuditFailureInMainsOwnCiRecordsTheAdvisoriesOfTheTrustedAuditOfThatCommit(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+
+        $this->look();
+
+        self::assertSame([[
+            'project' => 'alpha',
+            'main' => $this->main->hash,
+            'failed_at' => '2026-12-21T09:00:00+00:00',
+            'state' => 'advisories',
+            'advisories' => [['id' => 'PKSA-aaaa', 'package' => 'twig/twig'], ['id' => 'PKSA-bbbb', 'package' => 'twig/twig']],
+            'cause' => null,
+        ]], $this->ledger->payloads());
+        self::assertSame($this->files['composer.lock'], file_get_contents($this->folder.'/composer.lock'));
+    }
+
+    public function testAnAuditThatFindsNoAdvisoryIsRecordedApartFromAnUnknownOne(): void
+    {
+        $this->composerAnswers(self::NOTHING, 0);
+
+        $this->look();
+
+        self::assertSame(['no_advisories'], $this->recorded('state'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function auditsThatCannotRun(): iterable
+    {
+        yield 'Composer cannot reach its repository' => ['echo "curl error 7" >&2; exit 100', 'no_valid_report'];
+        yield 'a project setting hides the unreachable repository' => ['echo \'{"advisories":[],"unreachable-repositories":["curl error 7"]}\'', 'repository_unreachable'];
+        yield 'Composer cannot be executed' => ['exit 126', 'composer_not_run'];
+        yield 'Composer does not end in time' => ['exec sleep 5', 'timed_out'];
+        yield 'an advisory without an id' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":""}]}}\'', 'no_valid_report'];
+        yield 'an id with a line break' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":"a\\\\nb"}]}}\'', 'no_valid_report'];
+    }
+
+    #[DataProvider('auditsThatCannotRun')]
+    public function testAnAuditThatCannotRunIsRecordedAsUnknownWithItsCauseAndNoAdvisory(string $script, string $cause): void
+    {
+        $this->composer($script);
+
+        $this->look();
+
+        self::assertSame([['unknown'], [$cause], [[]]], [$this->recorded('state'), $this->recorded('cause'), $this->recorded('advisories')]);
+        self::assertStringContainsString('so its state is unknown', $this->logger->logged[0][0]);
+    }
+
+    public function testAMissingComposerIsRecordedAsUnknown(): void
+    {
+        putenv('PATH='.$this->folder.'/none');
+
+        $this->look();
+
+        self::assertSame(['composer_not_run'], $this->recorded('cause'));
+    }
+
+    public function testMainsFilesThatCannotBeReadOrAreMissingAreRecordedAsUnknown(): void
+    {
+        $this->composerAnswers(self::NOTHING, 0);
+        $this->forgeRefusesFiles = true;
+        $this->look();
+        $this->forgeRefusesFiles = false;
+        unset($this->files['composer.lock']);
+        $this->failures = [$this->failure('2026-12-21T10:00:00Z')];
+        $this->nextLook();
+
+        self::assertSame(['files_unreadable', 'files_unreadable'], $this->recorded('cause'));
+    }
+
+    public function testAFailureOfAnotherGateAnotherHeadOrAPullRequestStartsNoAudit(): void
+    {
+        $at = new DateTimeImmutable('2026-12-21T09:00:00Z');
+        $push = new CiRunOrigin('1', 'push', null);
+        $this->failures = [
+            new FailedCiGate('tests', $this->main, $push, $at),
+            new FailedCiGate('audit', new CommitId(str_repeat('b', 40)), $push, $at),
+            new FailedCiGate('audit', $this->main, new CiRunOrigin('1', 'pull_request', null), $at),
+        ];
+
+        $this->look();
+
+        self::assertSame([], $this->ledger->payloads());
+    }
+
+    public function testAnAnsweredFailureIsNotAuditedAgainAndALaterFailureOfTheSameMainIs(): void
+    {
+        $this->composerAnswers(self::NOTHING, 0);
+        $this->look();
+        $this->composerAnswers(self::FOUND, 1);
+        $this->nextLook();
+        self::assertSame(['no_advisories'], $this->recorded('state'));
+
+        $this->failures = [$this->failure('2026-12-21T09:00:01Z')];
+        $this->nextLook();
+
+        self::assertSame(['no_advisories', 'advisories'], $this->recorded('state'));
+    }
+
+    public function testAnUnknownAuditIsWrittenOnceAndTriedAgainOnlyAfterTheWait(): void
+    {
+        $this->composer('exit 100');
+        $this->look();
+        $this->nextLook();
+        $this->composerAnswers(self::FOUND, 1);
+        $this->clock->sleep(MainLooks::SECONDS - 1);
+        $this->look();
+        self::assertSame(['unknown'], $this->recorded('state'));
+
+        $this->clock->sleep(1);
+        $this->look();
+
+        self::assertSame(['unknown', 'advisories'], $this->recorded('state'));
+    }
+
+    // Forced in the order that would audit twice without the lock: the other tick holds it when this one starts.
+    public function testATickThatFindsTheLockHeldStartsNoSecondAudit(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+        $held = $this->locks->createLock('main-audit-'.hash('sha256', 'alpha'));
+        self::assertTrue($held->acquire(false));
+
+        $this->look();
+        self::assertSame([], $this->ledger->payloads());
+        $held->release();
+        $this->look();
+
+        self::assertCount(1, $this->ledger->payloads());
+    }
+
+    public function testComposerGetsAnEmptyHomeAndNoVariableOfThisInstall(): void
+    {
+        $this->composer('env > "$(dirname "$0")/env"; echo \''.self::NOTHING.'\'');
+        putenv('INTAKT_AUDIT_TEST=held by the install');
+
+        try {
+            $this->look();
+        } finally {
+            putenv('INTAKT_AUDIT_TEST');
+        }
+
+        $environment = (string) file_get_contents($this->folder.'/env');
+        self::assertStringNotContainsString('held by the install', $environment);
+        self::assertMatchesRegularExpression('#^COMPOSER_HOME=.*/intakt-main-audit-[0-9a-f]+/home$#m', $environment);
+    }
+
+    public function testARefusedLedgerWriteIsLoggedAndTheTickGoesOn(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+        $this->ledger = new InMemoryLedger(0);
+
+        $this->look();
+
+        self::assertInstanceOf(MainAuditNotRecorded::class, $this->logger->logged[0][1]['exception'] ?? null);
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/intakt-audit-main-test-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->folder);
+        $this->path = getenv('PATH');
+        putenv('PATH='.$this->folder.':/usr/bin:/bin');
+        $this->ledger = new InMemoryLedger();
+        $this->clock = new MockClock('2026-12-21T09:05:00Z');
+        $this->logger = new RecordingLogger();
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->looks = new ArrayAdapter(clock: $this->clock);
+        $this->main = new CommitId(str_repeat('a', 40));
+        $this->failures = [$this->failure('2026-12-21T09:00:00Z'), $this->failure('2026-12-21T08:00:00Z')];
+    }
+
+    protected function tearDown(): void
+    {
+        putenv(false === $this->path ? 'PATH' : 'PATH='.$this->path);
+        new Filesystem()->remove($this->folder);
+    }
+
+    private function failure(string $at): FailedCiGate
+    {
+        return new FailedCiGate('audit', $this->main, new CiRunOrigin('1', 'push', null), new DateTimeImmutable($at));
+    }
+
+    private function composerAnswers(string $report, int $exitCode): void
+    {
+        $this->composer('cp composer.lock "$(dirname "$0")/composer.lock"; echo \''.$report.'\'; exit '.$exitCode);
+    }
+
+    private function composer(string $script): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/composer', "#!/bin/sh\n".$script."\n");
+        new Filesystem()->chmod($this->folder.'/composer', 0o755);
+    }
+
+    private function nextLook(): void
+    {
+        $this->clock->sleep(MainLooks::SECONDS);
+        $this->look();
+    }
+
+    private function look(): void
+    {
+        $branches = self::createStub(ForgeBranches::class);
+        $branches->method('branches')->willReturn([new ForgeBranch('feature', new CommitId(str_repeat('c', 40)), false, false, false), new ForgeBranch('main', $this->main, true, true, false)]);
+        $elsewhere = self::createStub(ProjectForgeBranches::class);
+        $elsewhere->method('of')->willReturn(null);
+        $forge = self::createStub(ProjectForgeBranches::class);
+        $forge->method('of')->willReturn($branches);
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('failedGatesOnBranch')->willReturn($this->failures);
+        $files = self::createStub(FilesAtCommit::class);
+        $files->method('fileAt')->willReturnCallback(function (string $project, CommitId $commit, string $path): ?FileContent {
+            if ($this->forgeRefusesFiles) {
+                throw new ForgeReadFailed('GitHub answered 502 to a read.');
+            }
+
+            return $commit->equals($this->main) && isset($this->files[$path]) ? new FileContent($path, $commit, $this->files[$path]) : null;
+        });
+
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit(new Filesystem(), 1.0)), new MainAuditRecords($this->ledger), $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function recorded(string $field): array
+    {
+        return array_column($this->ledger->payloads(), $field);
+    }
+}
