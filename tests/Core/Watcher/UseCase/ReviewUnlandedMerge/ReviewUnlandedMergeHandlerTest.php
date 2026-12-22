@@ -24,7 +24,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// Change 7 was listed at the merge and taken as queued, as a listing during the landing turn leaves it.
+// Change 7 starts listed at the merge and marked queued, because that is how a listing during the landing turn leaves it.
 #[Group('persistence')]
 #[CoversClass(ReviewUnlandedMergeHandler::class)]
 #[CoversClass(UnlandedMergeWaits::class)]
