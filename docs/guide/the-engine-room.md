@@ -33,11 +33,11 @@ Developers on one machine share its processors. What keeps them apart today is e
 
 To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. It builds fresh tasks; rework is planned.
 
-A pause or drain stops new slot assignments, urgent ones too; an occupied slot stays taken after its build.
+A pause or drain stops new slot assignments, urgent ones too; a slot whose build ends then stays free.
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. A built task keeps its slot: freeing it after the build is not built yet.
+Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. When a build ends, passed or failed, its slot goes to the next task.
 
 ## Time limits: one command and the whole session
 
@@ -183,7 +183,7 @@ flowchart LR
   s -. "no way to split,<br/>second hand-over" .-> o[It comes to you]
 ```
 
-A slot taking a task without an open pull request starts its build and stays taken afterwards ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
+A slot taking a task without an open pull request starts its build and is free again when that build ends ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
 
 - A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row.
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.

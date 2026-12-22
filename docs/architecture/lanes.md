@@ -390,19 +390,23 @@ Issue #5497 (part 1 of #4502). The Build module names the claim and how its buil
 | it handed the task over with a stored question | `Asked` | `parked` |
 | it recorded no step: no repository or job image, a refused push remote, or its retries ran out | `NotStarted` | `parked` |
 
-**A run that returned.** `BuildClaimedTaskHandler` queues the release before it writes the finished mark, so a worker killed between the two leaves the release queued. A release that cannot be queued still gets the mark and fails the message for good, with the end kept in `ClaimedTaskNotBuilt::$unreleased`.
+**A run that ended.** For a run that returned, crashed after a step or met a refused push remote, `BuildClaimedTaskHandler` queues the release before it writes the finished mark, so a worker killed between the two leaves the release queued. A release that cannot be queued still gets the mark and fails the message for good, with the end kept in `ClaimedTaskNotBuilt::$unreleased`.
 
 **A message that failed for good.** `Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild` listens to the worker's `WorkerMessageFailedEvent`, after the retry decision and before the message is parked in the `failed` transport. It releases the slot with the end the failure kept, or as `NotStarted` for any other failure, because the handler wraps whatever a started build threw.
 
-It does nothing while the message will be retried, when the release was queued already, or while another delivery of the claim still builds (`RunningBuildClaims`). A release it cannot queue is logged as an error and the slot stays held; `intakt:lanes:release` frees it.
+It takes the per-task lock every delivery builds under, checks that the claim has no finished mark, and writes the mark and the queued release in one transaction (`FinishedClaims::markFinishedWith()`). A delivery that comes in before a worker handled the release therefore finds the mark and builds nothing. For a claim marked already it only queues the end its own failure kept.
+
+It does nothing while the message will be retried, when the release was queued already, or while another delivery holds the lock: that one releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, the failure is logged as an error and the slot stays held; `intakt:lanes:release` frees it.
+
+**One claim only.** The release of a build carries the claim's `claimedAt`, and `BuildSlots::releaseClaim()` frees the slot only while it holds that claim. So a late or repeated release leaves the same task in place when the slot claimed it again since.
 
 **No retry.** `failed` is an end place and nothing resumes a parked task yet, so the lane picks neither again. A project without a repository or an image therefore parks its waiting tasks one after the other, each with the reason `the build could not start`.
 
-**Slots that stay held.** A claimed rework (#4688), a task no longer eligible (#4689), and a claim whose worker was killed before it queued a build or, once the build was marked, its release (part 2 of #4502).
+**Slots that stay held.** A claimed rework (#4688), a task no longer eligible (#4689), a claim whose worker was killed before it queued a build, and a marked build whose release the queue refused, when its worker was killed before the listener tried again (part 2 of #4502).
 
-**Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without an end parks its task.
+**Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end` and no `claimedAt`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without them parks its task, whichever claim holds it.
 
-Tests: `BuildClaimedTaskHandlerTest` (each end of a returned run, a release that is not queued, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while the build runs, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
+Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
 ## Weekly shares and the build-start ledger
 
@@ -426,11 +430,11 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 ## Release and recovery
 
-**A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason, no end) to the `async` transport.
+**A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason, no end and no claim time) to the `async` transport.
 
-Two other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), and every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)).
+Two other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), and every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)). Both name the claim they release by its `claimedAt`.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` (`releaseClaim()` for a message with a claim time) empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
 Then the task's row is read again under the row lock, and the transition of the message's end (`push`, `fail` or `park`; `park` without an end) is applied when it is enabled, a park with its reason recorded, and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
@@ -536,7 +540,7 @@ A claim whose write fails after the append (the task transition's flush, the slo
 
 `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotsCommandTest.php` covers one fill per slot for each project with a share. `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotHandlerTest.php` covers the park with its reason, the next task taken, one fill per project with a share queued inside the release's transaction, a release handed out again, another slot untouched, a task not building and a move not stored, on SQLite.
 
-It also covers each `BuildEnd` with the place its task moves to, a second release after the slot took its next task, and a message queued before it named an end. `QueuedSlotReleaseTest` covers the message each end queues.
+It also covers each `BuildEnd` with the place its task moves to, a second release after the slot took its next task, a release of an earlier claim of the same task, and a message queued before it named an end. `QueuedSlotReleaseTest` covers the message each end queues.
 
 `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotCommandTest.php`, and `tests/Core/Lanes/UseCase/KilledLaneConsumerTest.php` (a forked consumer killed with SIGKILL inside a claim, after a commit, inside a release and while the release queues its fill, also on a Doctrine transport on the consumer's own connection, then the message handled again; on a SQLite file).
 
