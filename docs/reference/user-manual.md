@@ -2400,7 +2400,9 @@ A skipped file, a refused or failed read, a read on another server, a changed te
 
 ### The review size limit
 
-The size check does not use this setting yet, so changing it does not change what a review accepts today; a later part of the work makes the check use it. Each project can already set how large a change a review will take, as the number of characters of diff, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
+The largest change the review lane takes, as a number of characters. A pushed head whose whole change measures more is neither reviewed nor sent back: it goes to the Maintainer for a split ([how it is measured](../architecture/lanes.md#size-screening-of-a-pushed-head)).
+
+Each project can set its own limit in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
 
 ```yaml
 projects:
@@ -3463,7 +3465,9 @@ The review lane's queue hands a change at its review cycle limit to the Maintain
 
 It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `past_split_tier`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
 
-`past_split_tier` means the whole change is longer than the project's `review_size_limit`: it is too long for one review, and the Developer cannot split a pull request that is already pushed. The refusal counts no run and hands the task over like a refusal at the limit (below), so split the pull request, or raise the limit and ask again.
+`past_split_tier` means the whole change is longer than the project's `review_size_limit`: it is too long for one review, and the Developer cannot split a pull request that is already pushed. The refusal counts no run and hands the task over like a refusal at the limit (below).
+
+Split the pull request, or [raise the limit](#the-review-size-limit), put the head back with `php bin/console intakt:lanes:handed-over <project> <change>` and ask again. A head that is not put back stays handed over, so the request is refused again also under the higher limit.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
