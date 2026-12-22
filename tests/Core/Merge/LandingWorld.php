@@ -86,7 +86,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var list<BranchMerge> */
     public array $prepared = [];
 
-    // Null means the push reached the branch; a test of the push swaps in real git or a failure.
+    // Null means the push reached the branch, because most cases test what follows it; a test of the push swaps in real git or a failure.
     /** @var (Closure(PreparedMerge): void)|null */
     public ?Closure $publishing = null;
 
@@ -197,7 +197,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         $this->showOnThePullRequest($merge);
     }
 
-    // As the forge does once the push arrived, also for a push whose answer was lost.
+    // Public, because a push whose answer was lost still shows on the pull request.
     public function showOnThePullRequest(PreparedMerge $merge): void
     {
         $this->published[] = $merge;

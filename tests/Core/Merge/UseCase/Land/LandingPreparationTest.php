@@ -257,7 +257,7 @@ final class LandingPreparationTest extends KernelTestCase
 
         self::assertNotNull($this->rig->deliver(new Land('alpha', '7', $head, 1)));
 
-        return$this->rig->slots()->readyAtOf('alpha', '7', $head) ?? self::fail('The approved head is ready.');
+        return $this->rig->slots()->readyAtOf('alpha', '7', $head) ?? self::fail('The approved head is ready.');
     }
 
     private function laneHeads(): ReviewLaneHeads

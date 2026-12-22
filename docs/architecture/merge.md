@@ -79,7 +79,7 @@ The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBr
 
 `UseCase\CheckLandingSlots\LandingSchedule` sends `CheckLandingSlots` every minute. The image consumes `scheduler_landing` alongside `scheduler_watcher` and `scheduler_retention`.
 
-`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`). Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release and reads the start mark again under the slot lock, so a job that began to wait for its merged head (which clears the mark) after the first read keeps its turn. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
+`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`). Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release and reads the start mark again under the slot lock, so a job that meanwhile began to wait for its merged head keeps its turn. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
 
 The handler logs a failed release with project, change and head, continues with other projects and retries next minute.
 

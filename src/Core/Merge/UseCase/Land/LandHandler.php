@@ -97,7 +97,7 @@ final readonly class LandHandler
         $this->giveTheSlotBack($land, $outcome);
     }
 
-    // Null when nothing is left to publish: the head was handed off or refused, or its turn ended during the slow reads and the branch belongs to the next holder.
+    // Null when nothing is left to publish, because the head was handed off or refused, or its turn ended during the slow reads and the slot belongs to the next holder.
     private function mergeMainInLast(Land $land, DateTimeImmutable $readyAt): ?string
     {
         $merge = $this->readiness->mergeOf($land, $readyAt);
