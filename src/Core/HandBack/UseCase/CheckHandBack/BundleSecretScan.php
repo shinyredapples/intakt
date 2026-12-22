@@ -59,7 +59,7 @@ final readonly class BundleSecretScan
      */
     public function refusalOfRemainder(string $remainder, string $repository, JobCredentials $credentials): ?HandBackRefusal
     {
-        // Refused, not redacted, for the same reason as the pull request text.
+        // Refused, not redacted, because the builder can write it again without the value, as it can the pull request text.
         if ($this->holdsAny($remainder, $credentials)) {
             return HandBackRefusal::RemainderHoldsCredential;
         }
