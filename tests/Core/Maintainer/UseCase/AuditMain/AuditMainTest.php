@@ -198,7 +198,7 @@ final class AuditMainTest extends TestCase
         $this->composerAnswers(self::FOUND, 1);
         $this->filesystem = new class extends Filesystem {
             /**
-             * @param string|iterable<string> $files
+             * @param string|iterable<mixed> $files
              */
             #[Override]
             public function remove(string|iterable $files): void
