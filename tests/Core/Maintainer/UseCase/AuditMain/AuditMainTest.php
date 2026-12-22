@@ -133,7 +133,7 @@ final class AuditMainTest extends TestCase
         self::assertSame(['composer_not_run'], $this->recorded('cause'));
     }
 
-    // The stand-in finds nothing where the manifest still holds a setting that hides findings, as Composer does.
+    // The stand-in finds nothing while the manifest holds one of the two sections, because the real Composer applies both.
     public function testAnAdvisoryThatMainsOwnSettingsHideIsRecorded(): void
     {
         $this->files['composer.json'] = '{"name":"acme/widget","require":{},"config":{"audit":{"ignore":["PKSA-aaaa"]},"policy":{"advisories":{"ignore-id":["PKSA-bbbb"]}},"platform":{"php":"8.5.12"}}}';
@@ -197,6 +197,9 @@ final class AuditMainTest extends TestCase
     {
         $this->composerAnswers(self::FOUND, 1);
         $this->filesystem = new class extends Filesystem {
+            /**
+             * @param string|iterable<string> $files
+             */
             #[Override]
             public function remove(string|iterable $files): void
             {
