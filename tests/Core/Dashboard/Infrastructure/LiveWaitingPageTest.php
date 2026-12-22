@@ -428,7 +428,7 @@ final class LiveWaitingPageTest extends KernelTestCase
     /** @return list<list<string>> */
     private function meanwhileLinesOfEachPush(): array
     {
-        return array_map(static fn (LiveEvent $event): array => array_values(new Crawler($event->turboStream)->filter('turbo-stream[target="waiting-side"] template li a')->each(static fn (Crawler $line): string => $line->text())), $this->live->events);
+        return array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('turbo-stream[target="waiting-side"] template li a')->each(static fn (Crawler $line): string => $line->text()), $this->live->events);
     }
 
     /** @return array<array{}|array{mixed, mixed}> */

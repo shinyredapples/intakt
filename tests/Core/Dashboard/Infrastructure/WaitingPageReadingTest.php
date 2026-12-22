@@ -173,14 +173,9 @@ final class WaitingPageReadingTest extends TestCase
         $this->marks = new ReplayMarkBus(stored: ['round-replayed' => ReplayMark::Replay]);
     }
 
-    /**
-     * @param list<MeanwhileLine> $lines
-     *
-     * @return list<array{string, string}>
-     */
-    private function textsAndLinksOf(array $lines): array
+    private function pages(): LedgerReviewPages
     {
-        return array_map(static fn (MeanwhileLine $line): array => [$line->text, $line->round], $lines);
+        return new LedgerReviewPages(new MockClock('2026-10-28 12:30:00 UTC'), $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), $this->endings(), new ReplayMarks($this->marks), statuses: $this->statuses);
     }
 
     private function readingOf(LedgerReviewPages $pages): WaitingPageReading
@@ -191,9 +186,14 @@ final class WaitingPageReadingTest extends TestCase
         return new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, new MockClock('2026-10-28 12:30:00 UTC'), []);
     }
 
-    private function pages(): LedgerReviewPages
+    /**
+     * @param list<MeanwhileLine> $lines
+     *
+     * @return list<array{string, string}>
+     */
+    private function textsAndLinksOf(array $lines): array
     {
-        return new LedgerReviewPages(new MockClock('2026-10-28 12:30:00 UTC'), $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), $this->endings(), new ReplayMarks($this->marks), statuses: $this->statuses);
+        return array_map(static fn (MeanwhileLine $line): array => [$line->text, $line->round], $lines);
     }
 
     private function endings(): RoundEndings
