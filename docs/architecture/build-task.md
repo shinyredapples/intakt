@@ -163,11 +163,11 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The push step
 
-The push step files the build's remainder first (#5411). When the build job's outcome carries a `BuildRemainder`, `UseCase/BuildTask/FileBuildRemainder::filed(<project>, <task>, <remainder>)` calls `GitHubForge\Contract\TaskParts::fileOnce()` with a `PartIssue`: the remainder's title, its body under a line naming the task's issue, the label `ready` (`FileBuildRemainder::LABEL`, fixed in code), a marker and the task's `updatedAt` as the search bound.
+The push step files the build's remainder first (#5411). When the build job's outcome carries a `BuildRemainder`, `UseCase/BuildTask/FileBuildRemainder::filed(<project>, <task>, <remainder>)` calls `GitHubForge\Contract\TaskParts::fileOnce()` with a `PartIssue`: the remainder's title, its body under a line naming the task's issue, the label `ready` (`FileBuildRemainder::LABEL`, fixed in code), a marker and the task's `updatedAt` as the search bound of the first attempt.
 
 The marker is `<!-- intakt:remainder <sha256 of [project, issue, title] as JSON> -->`. Filing runs after the hand-back, size, pre-push and text checks passed, so a head that fails one files nothing, and before `PushStep`, so a failed filing (`ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited`) fails the push step with `the remainder was not filed as a follow-up issue, so nothing is pushed: <reason>`.
 
-A retry finds an issue whose create answer was lost by the marker and files no second one. The filed issue counts as a filed part, so sizing never splits it again. A rework files its remainder the same way, then pushes onto the open pull request.
+A retry finds an issue whose create answer was lost by the marker and files no second one, also when the task was updated in between: the search then starts at the first attempt, which the ledger keeps ([Filing split parts](forge-contract.md#filing-split-parts)). The filed issue counts as a filed part, so sizing never splits it again. A rework files its remainder the same way, then pushes onto the open pull request.
 
 `UseCase/BuildTask/PushStep::outcomeOf(BuildTaskRequest, AcceptedChange): PushedBranch|EndedStep|string` (#2352, part 1 of #2315) pushes the task's branch signed; #2353 (part 2) made it the `BuildStep` case `push`, after the pre-push check and before the pull request step.
 
