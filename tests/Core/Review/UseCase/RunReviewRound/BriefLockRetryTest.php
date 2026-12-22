@@ -13,7 +13,6 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Domain\ReviewerState;
-use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
@@ -32,6 +31,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\Vendor;
+use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
 use Intakt\Tests\Support\KernelTestCase;
 use PDOException;
@@ -342,6 +342,14 @@ final class BriefLockRetryTest extends KernelTestCase
         self::assertSame([ReviewerState::Queued], $this->states());
     }
 
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+        $this->vendor = $this->reviewers = new VerdictPerRole();
+        $this->queue = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
+        $this->failed = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
+    }
+
     /**
      * @param Closure(): TextResult $answer
      */
@@ -350,14 +358,6 @@ final class BriefLockRetryTest extends KernelTestCase
         $platform = MockPlatformFactory::createPlatform($answer, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
 
         return new ScriptedDemoVendor($this->fixture, self::createStub(ReviewServerAccesses::class))->of($platform, null, $usage);
-    }
-
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-        $this->vendor = $this->reviewers = new VerdictPerRole();
-        $this->queue = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
-        $this->failed = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
     }
 
     // Sleeps longer than the transport's first and second delay, because the strategy adds up to a tenth of jitter to each.
