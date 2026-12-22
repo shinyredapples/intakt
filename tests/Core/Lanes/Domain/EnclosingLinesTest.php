@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Domain;
 
 use Intakt\Core\Lanes\Domain\EnclosingLines;
+use Intakt\Core\Lanes\Domain\MarkdownCodeSpan;
 use Intakt\Core\Lanes\Domain\MarkdownScope;
 use Intakt\Core\Lanes\Domain\MarkdownVerbatim;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(EnclosingLines::class)]
 #[CoversClass(MarkdownScope::class)]
+#[CoversClass(MarkdownCodeSpan::class)]
 #[CoversClass(MarkdownVerbatim::class)]
 final class EnclosingLinesTest extends TestCase
 {
@@ -56,8 +59,38 @@ final class EnclosingLinesTest extends TestCase
         yield 'a fence that ends with its quote' => ["> ```\n> x\n\nmoved", []];
         yield 'a heading in a comment' => ["# A\n<!-- note\n# no heading\n-->\nmoved", ['# A']];
         yield 'a heading in <pre>' => ["# A\n<pre>\n# no heading\n</pre>\nmoved", ['# A']];
+        yield 'a heading in <div>, up to the blank line' => ["# A\n<div>\n# no heading\n</div>\n# none either\n\nmoved", ['# A']];
+        yield 'a heading after the blank line in <details>' => ["# A\n<details><summary>s</summary>\n\n## B\n\nmoved", ['# A', '## B']];
+        yield 'a <div> right under a paragraph' => ["# A\ntext\n<DIV class=\"x\">\n# no heading\n\nmoved", ['# A']];
+        yield 'a <div> that ends with its item' => ["- <div>\n  # no heading\n\n# A\nmoved", ['# A']];
+        yield 'a lone tag of another name' => ["# A\n\n<my-tag a=1 b='2' c>\n# no heading\n\nmoved", ['# A']];
+        yield 'a lone closing tag' => ["# A\n\n</span>\n# no heading\n\nmoved", ['# A']];
+        yield 'a lone tag that goes on with a paragraph' => ["# A\ntext\n<b>\n## B\nmoved", ['# A', '## B']];
+        yield 'a lone tag that goes on with a quote without its marker' => ["> first\n<b>\nmoved", ['> first']];
+        yield 'a tag with text after it' => ["# A\n\n<b>text</b>\n## B\nmoved", ['# A', '## B']];
+        yield 'a processing instruction, a declaration and CDATA' => ["# A\n<?php\n# none\n?>\n<!DOCTYPE\n# none\n>\n<![CDATA[\n# none >\n]]>\nmoved", ['# A']];
         yield 'indented code' => ["# A\n\n    # code\n\nmoved", ['# A']];
         yield 'a page with Windows line ends' => ["# A\r\n\r\n- b\r\n  moved\r", ["# A\r", "- b\r"]];
+    }
+
+    /**
+     * @param list<int> $without
+     */
+    #[TestWith(["[a](b)\n\n# [a](b)\n| [a](b) |\n|---|\n| [a](b) |", []])]
+    #[TestWith(["```[a](b)\n[a](b)\n```\n[a](b)", [0, 1, 2]])]
+    #[TestWith(["<!-- [a](b) -->\n[a](b)", [0]])]
+    #[TestWith(["<!--\n[a](b)\n--> [a](b)\n[a](b)", [0, 1, 2]])]
+    #[TestWith(["    [a](b)\n[a](b)\n    [a](b)", [0]])]
+    #[TestWith(["- [a](b)\n\n      [a](b)\n\n  [a](b)", [2]])]
+    #[TestWith(["`` [a](b)\n[a](b) `\n[a](b) ``\n[a](b)", [0, 1, 2]])]
+    #[TestWith(["\\` [a](b)\n[a](b)", []])]
+    #[TestWith(["\\`` [a](b)\n[a](b)\\` [a](b)\n[a](b)", [0, 1]])]
+    #[TestWith(["` [a](b)\n\n[a](b)", [0]])]
+    public function testLinesOfCodeOrRawHtmlHoldNoLink(string $page, array $without): void
+    {
+        $lines = explode("\n", $page);
+
+        self::assertSame($without, array_values(array_filter(EnclosingLines::linesWithoutLinks($lines), static fn (int $at): bool => '' !== $lines[$at])));
     }
 
     public function testAMovedHeadingEnclosesTheMovedTextUnderItAndEachLineIsNamedOnce(): void

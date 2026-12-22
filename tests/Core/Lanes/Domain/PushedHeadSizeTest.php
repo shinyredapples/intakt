@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Lanes\Domain;
 
 use Intakt\Core\Lanes\Domain\ChangeBlock;
 use Intakt\Core\Lanes\Domain\EnclosingLines;
+use Intakt\Core\Lanes\Domain\MarkdownCodeSpan;
 use Intakt\Core\Lanes\Domain\MarkdownScope;
 use Intakt\Core\Lanes\Domain\MarkdownVerbatim;
 use Intakt\Core\Lanes\Domain\MatchingWork;
@@ -32,6 +33,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MovedLineBudget::class)]
 #[CoversClass(EnclosingLines::class)]
 #[CoversClass(MarkdownScope::class)]
+#[CoversClass(MarkdownCodeSpan::class)]
 #[CoversClass(MarkdownVerbatim::class)]
 #[CoversClass(MatchingWork::class)]
 #[CoversClass(WordDiffSize::class)]
@@ -154,6 +156,38 @@ final class PushedHeadSizeTest extends TestCase
         $patch = self::fileDiff('docs/a.md', [$old], []).self::fileDiff('docs/b.md', [], [$new]);
 
         self::assertSame(0, PushedHeadSize::ofPatch($patch)->characters);
+    }
+
+    #[TestWith(["~~~js\n", "\n~~~", 0])]
+    #[TestWith(["- item\n\n  ```\n  ", "\n  ```", 10])]
+    #[TestWith(["<div>\n", "\n</div>", 0])]
+    #[TestWith(["Text.\n\n    ", '', 0])]
+    #[TestWith(["Text `starts\n", "\nends` here.", 0])]
+    public function testACodeSampleEditedWhileItsPageMovedCountsWholeOnBothPages(string $before, string $after, int $enclosing): void
+    {
+        $sample = str_repeat('example ', 15_000);
+        [$old, $new] = ['const result = [fn](oldValue); // '.$sample, 'const result = [fn](newValue); // '.$sample];
+        $page = static fn (string $line): array => explode("\n", $before.$line.$after);
+        $patch = self::fileDiff('docs/a.md', $page($old), []).self::fileDiff('docs/b.md', [], $page($new));
+
+        self::assertSame(mb_strlen(str_replace(' ', '', $old.$new)) + $enclosing, PushedHeadSize::ofPatch($patch)->characters);
+    }
+
+    public function testARewrittenLinkBesideACodeSampleStillCountsAsMoved(): void
+    {
+        $page = static fn (string $target): array => ['Text with `code`,', 'and [a link]('.$target.').', '', '~~~', 'sample', '~~~', '', 'See [the page]('.$target.').'];
+        $patch = self::fileDiff('docs/a.md', $page('old.md'), []).self::fileDiff('docs/b.md', [], $page('../new/page.md'));
+
+        self::assertSame(2 * strlen('~~~'), PushedHeadSize::ofPatch($patch)->characters);
+    }
+
+    public function testAHeadingLikeLineInAnHtmlBlockLeavesTheRealHeadingAboveMovedTextInTheMeasure(): void
+    {
+        $context = ' # '.str_repeat('a', 100_001)."\n \n <div>\n # example\n </div>\n \n";
+        $patch = "diff --git a/docs/a.md b/docs/a.md\n@@ -1,7 +1,6 @@\n".$context."-Moved paragraph.\n"
+            ."diff --git a/docs/b.md b/docs/b.md\n@@ -1,6 +1,7 @@\n".$context."+Moved paragraph.\n";
+
+        self::assertSame(2 * 100_002, PushedHeadSize::ofPatch($patch)->characters);
     }
 
     #[TestWith(["a/docs/my page.md\t", "b/docs/my page.md\t"])]

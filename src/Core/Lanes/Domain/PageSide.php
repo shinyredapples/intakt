@@ -27,7 +27,7 @@ final readonly class PageSide
     public static function of(Closure $side, array $whole, array $unmoved): self
     {
         $left = array_map($side, $unmoved);
-        $lines = array_merge(...array_map(static fn (int $at, ChangeBlock $block): array => self::linesOf($at, $block->before, $side($block)), array_keys($whole), $whole));
+        $lines = self::linesOfPage($side, $whole);
         $moved = array_filter($lines, static fn (array $line): bool => null !== $line[1] && !isset($left[$line[1][0]][$line[1][1]]));
 
         $enclosing = [];
@@ -40,6 +40,38 @@ final readonly class PageSide
         }
 
         return new self($enclosing, $left);
+    }
+
+    /**
+     * @param Closure(ChangeBlock): array<int, string> $side
+     * @param list<ChangeBlock>                        $whole
+     * @param list<ChangeBlock>                        $unmoved
+     *
+     * @return array<int, array<int, string>>
+     */
+    public static function withLinks(Closure $side, array $whole, array $unmoved): array
+    {
+        $left = array_map($side, $unmoved);
+        $lines = self::linesOfPage($side, $whole);
+        foreach (EnclosingLines::linesWithoutLinks(array_column($lines, 0)) as $at) {
+            $place = $lines[$at][1];
+            if (null !== $place) {
+                unset($left[$place[0]][$place[1]]);
+            }
+        }
+
+        return $left;
+    }
+
+    /**
+     * @param Closure(ChangeBlock): array<int, string> $side
+     * @param list<ChangeBlock>                        $whole
+     *
+     * @return list<array{string, array{int, int}|null}>
+     */
+    private static function linesOfPage(Closure $side, array $whole): array
+    {
+        return array_merge(...array_map(static fn (int $at, ChangeBlock $block): array => self::linesOf($at, $block->before, $side($block)), array_keys($whole), $whole));
     }
 
     /**

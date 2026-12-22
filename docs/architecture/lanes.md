@@ -1126,6 +1126,10 @@ What encloses a moved line stays in the measure, on the old page and on the new 
 
 Each such line counts whole and once per page, also when it moved too or did not change. A page without moved text counts only its edits.
 
+A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div>` or `<details>` up to its blank line, and a comment or `<pre>` up to its end mark.
+
+A line that moved to another page with only a link target rewritten counts as moved too. In a fence, indented code, raw HTML or a code span over several lines, brackets are no link, so there only an identical line does.
+
 A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
 
 A head that waits for its split is not read at all until the Maintainer returns it. For any other measured head the clone is asked only for its merge base (`MergeBaseAt`, after a fetch of the base).

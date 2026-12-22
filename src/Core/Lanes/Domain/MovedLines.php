@@ -14,7 +14,9 @@ final class MovedLines
      */
     public static function leftOut(array $files): array
     {
-        $left = self::withoutPairs(self::withoutPairs($files, MovedLineMatch::Identical), MovedLineMatch::RewrittenLink);
+        $unmatched = self::withoutPairs($files, MovedLineMatch::Identical);
+        $linking = array_map(self::withLinks(...), $files, $unmatched);
+        $left = array_map(self::withoutMoved(...), $unmatched, $linking, self::withoutPairs($linking, MovedLineMatch::RewrittenLink));
 
         return array_map(self::withWhatEncloses(...), $files, $left);
     }
@@ -103,6 +105,32 @@ final class MovedLines
         }
 
         return $shared;
+    }
+
+    // Only the lines Markdown reads links on, because an edited code sample is no link that a move rewrote.
+    private static function withLinks(PatchedFile $whole, PatchedFile $left): PatchedFile
+    {
+        if (!$whole->canHoldMovedText()) {
+            return $left;
+        }
+
+        $removed = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks);
+        $added = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks);
+
+        return $left->withBlocks(array_map(static fn (array $old, array $new): ChangeBlock => new ChangeBlock($old, $new), $removed, $added));
+    }
+
+    private static function withoutMoved(PatchedFile $left, PatchedFile $linking, PatchedFile $unpaired): PatchedFile
+    {
+        return $left->withBlocks(array_map(
+            static fn (ChangeBlock $block, ChangeBlock $links, ChangeBlock $kept): ChangeBlock => new ChangeBlock(
+                array_diff_key($block->removed, array_diff_key($links->removed, $kept->removed)),
+                array_diff_key($block->added, array_diff_key($links->added, $kept->added)),
+            ),
+            $left->blocks,
+            $linking->blocks,
+            $unpaired->blocks,
+        ));
     }
 
     private static function withWhatEncloses(PatchedFile $whole, PatchedFile $left): PatchedFile

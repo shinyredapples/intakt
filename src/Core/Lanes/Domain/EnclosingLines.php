@@ -40,6 +40,25 @@ final class EnclosingLines
         return array_keys($found);
     }
 
+    /**
+     * @param list<string> $page
+     *
+     * @return list<int>
+     */
+    public static function linesWithoutLinks(array $page): array
+    {
+        $scan = new self();
+        $found = [];
+        foreach ($page as $at => $line) {
+            $scan->read(self::withTabsAsColumns(rtrim($line)), $at);
+            if (!array_last($scan->scopes)->holdsLinks) {
+                $found[] = $at;
+            }
+        }
+
+        return $found;
+    }
+
     // To the next multiple of four, as Markdown reads a tab, because an item's text is told by its column.
     private static function withTabsAsColumns(string $line): string
     {

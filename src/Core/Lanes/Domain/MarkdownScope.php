@@ -17,11 +17,15 @@ final class MarkdownScope
     private const string RULE = '/^ {0,3}(?:(?:\* *){3,}|(?:- *){3,}|(?:_ *){3,})$/';
     private const string DELIMITER_ROW = '/^(?=.*\|)(?=.*-)[ |:-]+$/';
 
+    // Of the line read last: false for code and raw HTML, because brackets there are no link.
+    public private(set) bool $holdsLinks = false;
+
     /** @var array<int, list<int>> */
     private array $headings = [];
 
     /** @var list<int> */
     private array $paragraph = [];
+    private int $openSpan = 0;
     private ?int $tableHeader = null;
     private ?MarkdownVerbatim $verbatim = null;
 
@@ -93,19 +97,21 @@ final class MarkdownScope
     public function endParagraph(): void
     {
         $this->paragraph = [];
+        $this->openSpan = 0;
         $this->tableHeader = null;
     }
 
     public function read(string $line, int $at): void
     {
+        $this->holdsLinks = !$this->isVerbatim() && ([] !== $this->paragraph || !str_starts_with($line, '    '));
         if ($this->verbatim instanceof MarkdownVerbatim) {
             $this->verbatim = $this->verbatim->endsWith($line) ? null : $this->verbatim;
         } elseif ('' === $line) {
             $this->endParagraph();
         } elseif (str_starts_with($line, '    ')) {
-            $this->goOn($at);
+            $this->readIndented($line, $at);
         } elseif (!$this->readBlockStart($line, $at) && null === $this->tableHeader) {
-            $this->paragraph[] = $at;
+            $this->goOn($line, $at);
         }
     }
 
@@ -133,11 +139,20 @@ final class MarkdownScope
     }
 
     // Only an open paragraph, because a line indented this far is code otherwise.
-    private function goOn(int $at): void
+    private function readIndented(string $line, int $at): void
     {
         if ([] !== $this->paragraph) {
-            $this->paragraph[] = $at;
+            $this->goOn($line, $at);
         }
+    }
+
+    // A line on which a code span starts or ends counts as code whole, because a size may come out too large but never too small.
+    private function goOn(string $line, int $at): void
+    {
+        $this->paragraph[] = $at;
+        $openAbove = $this->openSpan;
+        $this->openSpan = MarkdownCodeSpan::openAfter($line, $openAbove);
+        $this->holdsLinks = 0 === $openAbove && 0 === $this->openSpan;
     }
 
     private function readBlockStart(string $line, int $at): bool
@@ -177,12 +192,13 @@ final class MarkdownScope
 
     private function readOpening(string $line, int $at): bool
     {
-        $verbatim = MarkdownVerbatim::openedBy($line, $at);
+        $verbatim = MarkdownVerbatim::openedBy($line, $at) ?? ([] === $this->paragraph ? MarkdownVerbatim::openedByLoneTag($line) : null);
         if (!$verbatim instanceof MarkdownVerbatim && !self::isRule($line)) {
             return false;
         }
 
         $this->endParagraph();
+        $this->holdsLinks = false;
         $this->verbatim = null === $verbatim?->fenceLine && true === $verbatim?->endsWith($line) ? null : $verbatim;
 
         return true;
