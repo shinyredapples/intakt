@@ -227,7 +227,7 @@ final class ScriptedIssueTracker
         $payload = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
         $labels = is_array($payload['labels'] ?? null) ? $payload['labels'] : [];
         // Stamped with the App's id, because GitHub stamps an issue created with an installation token so.
-        $stored = [...$payload, 'number' => count($this->issues) + 1, 'state' => 'open','labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
+        $stored = [...$payload, 'number' => count($this->issues) + 1, 'state' => 'open', 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
         $this->issues[] = $stored;
 
         if (null !== $this->answerToAStoredCreate) {

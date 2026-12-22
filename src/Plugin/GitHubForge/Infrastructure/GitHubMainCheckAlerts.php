@@ -122,7 +122,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     {
         $body = $issue['body'] ?? null;
 
-        return 'open' === ($issue['state'] ?? null) &&!array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
+        return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
     }
 
     /**
