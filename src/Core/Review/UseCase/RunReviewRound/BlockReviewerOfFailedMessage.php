@@ -51,11 +51,15 @@ final readonly class BlockReviewerOfFailedMessage
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
     }
 
-    // A result that stayed locked names its own reason, because the reviewer finished and only the store failed; any other failure keeps the general one.
+    // A lock that outlasted its retries names its own reason, because it tells a reviewer that finished from one whose model was never asked; any other failure keeps the general one.
     private function reasonOf(Throwable $failure): string
     {
-        $locked = $failure instanceof HandlerFailedException ? $failure->getWrappedExceptions(VerdictStoreStayedLocked::class) : [$failure];
+        $causes = $failure instanceof HandlerFailedException ? $failure->getWrappedExceptions() : [$failure];
 
-        return array_any($locked, static fn (Throwable $wrapped): bool => $wrapped instanceof VerdictStoreStayedLocked) ? VerdictStoreStayedLocked::REASON : ReviewerLeases::MESSAGE_FAILED;
+        return match (true) {
+            array_any($causes, static fn (Throwable $cause): bool => $cause instanceof VerdictStoreStayedLocked) => VerdictStoreStayedLocked::REASON,
+            array_any($causes, static fn (Throwable $cause): bool => $cause instanceof BriefStayedLocked) => BriefStayedLocked::REASON,
+            default => ReviewerLeases::MESSAGE_FAILED,
+        };
     }
 }

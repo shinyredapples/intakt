@@ -116,12 +116,13 @@ final readonly class ReviewerLeases
         $this->recordEnd($reviewer, PendingReviewerEnd::blocked($reason));
     }
 
-    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
+    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone. After the write lock, because the lock that used up the retries may still be held, and a block refused at once would leave the round waiting for good.
     public function recordBlocked(string $reviewerId, string $reason = self::MESSAGE_FAILED, ?PendingVerdict $answered = null): Uuid
     {
         $row = Uuid::fromString($reviewerId);
 
         return $this->inOneTransaction(function () use ($row, $reason, $answered): Uuid {
+            $this->takeTheWriteLockFirstOnSqlite();
             $reviewer = $this->lockedRow($row);
 
             if (PendingVerdict::leavesBlockable($reviewer, $answered)) {
@@ -172,10 +173,11 @@ final readonly class ReviewerLeases
         }, $reviewer->id()));
     }
 
-    // Not counted as a restart, because only a stopped worker may use the one retry.
+    // Not counted as a restart, because only a stopped worker may use the one retry. After the write lock, because a locked brief hands its reviewer back while another writer may still hold the database, and a hand-back refused at once would leave the reviewer held for the rest of its hour.
     public function handBack(RoundReviewer $reviewer): void
     {
         $this->inOneTransaction(function () use ($reviewer): void {
+            $this->takeTheWriteLockFirstOnSqlite();
             $stored = $this->lockedRow($reviewer->id());
 
             if ($this->isStillHeldBy($reviewer, $stored)) {

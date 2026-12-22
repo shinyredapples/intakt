@@ -1,0 +1,284 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
+use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
+use Intakt\Core\Review\UseCase\RunReviewRound\BriefLocked;
+use Intakt\Core\Review\UseCase\RunReviewRound\BriefRetried;
+use Intakt\Core\Review\UseCase\RunReviewRound\BriefStayedLocked;
+use Intakt\Core\Review\UseCase\RunReviewRound\LockedBriefs;
+use Intakt\Core\Review\UseCase\RunReviewRound\RetryLockedBrief;
+use Intakt\Core\Review\UseCase\RunReviewRound\RetryVerdictStore;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
+use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Messenger\Worker;
+
+// A real worker over a serializing in-memory queue on the fixture's clock, so the retry stamps, the delays and the failure listeners run as messenger:consume runs them.
+#[Group('persistence')]
+#[CoversClass(RetryLockedBrief::class)]
+#[CoversClass(LockedBriefs::class)]
+#[CoversClass(BriefLocked::class)]
+#[CoversClass(BriefRetried::class)]
+#[CoversClass(BriefStayedLocked::class)]
+#[CoversClass(ReviewWithReviewerHandler::class)]
+#[CoversClass(BlockReviewerOfFailedMessage::class)]
+#[UsesClass(ReviewerLeases::class)]
+#[UsesClass(RetryVerdictStore::class)]
+final class BriefLockRetryTest extends KernelTestCase
+{
+    // The async transport's max_retries in config/packages/messenger.yaml, because a delivery that already came back that often has no ordinary retry left.
+    private const int MAX_RETRIES = 2;
+    private RoundFixture $fixture;
+    private VerdictPerRole $reviewers;
+    private InMemoryTransport $queue;
+    private InMemoryTransport $failed;
+
+    public function testAReviewerWhoseBriefMeetsALockOnceRunsAgainAndTheRoundIsJudgedWithBothVotes(): void
+    {
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $entities = new LockedFirstBriefs($this->fixture->entities, 1);
+
+        $this->consume($entities);
+
+        $sentBack = $this->queue->getSent()[2];
+        self::assertSame([1, 1], [$sentBack->last(LockedBriefs::class)?->count, $sentBack->last(RedeliveryStamp::class)?->getRetryCount()]);
+        // Within a tenth of the transport's first delay, because the strategy adds up to that much jitter.
+        self::assertEqualsWithDelta(1000, $sentBack->last(DelayStamp::class)?->getDelay(), 100);
+        self::assertSame([ReviewerState::Queued, ReviewerState::Verdict], $this->states());
+        self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
+        // No judging yet, because only a judged round is published, so nothing can publish error while the reviewer waits.
+        self::assertSame([], $this->fixture->judgings());
+        self::assertSame(1, $this->reviewers->calls);
+
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($entities);
+
+        self::assertSame([2, 1], [$this->reviewers->calls, $entities->refused]);
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Verdict], $this->states());
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::ReviewerFailed));
+        self::assertSame([], $this->failed->getSent());
+        $votes = $this->judged($round)['votes'];
+        self::assertIsArray($votes);
+        self::assertCount(2, $votes);
+        self::assertSame(HeadStatus::Success, $this->publication($round));
+    }
+
+    public function testABriefThatStaysLockedPastTheRetriesEndsTheReviewerWithItsReasonAndPublishesError(): void
+    {
+        $round = $this->fixture->start(1)->id()->toRfc4122();
+        $entities = new LockedFirstBriefs($this->fixture->entities, 3);
+
+        $this->consumeThreeTimes($entities);
+
+        self::assertSame([0, 3], [$this->reviewers->calls, $entities->refused]);
+        self::assertSame([ReviewerState::Blocked], $this->states());
+        self::assertCount(1, $this->failed->getSent());
+        self::assertSame([BriefStayedLocked::REASON], array_column($this->payloadsOf(LedgerEventKind::ReviewerBlocked), 'reason'));
+        $this->judged($round);
+        self::assertSame(HeadStatus::Error, $this->publication($round));
+        self::assertSame([], $this->fixture->log->cleanLogs());
+    }
+
+    public function testABriefLockedAsOftenAsTheRetriesAllowStillReachesTheModel(): void
+    {
+        $this->fixture->start(1);
+        $entities = new LockedFirstBriefs($this->fixture->entities, 2);
+
+        // Already at the transport's max_retries, as after held or rate-limited deliveries, so only the briefs' own bound can let the reviewer come back.
+        $this->queue->send(new Envelope($this->fixture->bus->messages[0], [new RedeliveryStamp(self::MAX_RETRIES)]));
+        $this->consumeThreeTimes($entities);
+
+        self::assertSame([1, 2], [$this->reviewers->calls, $entities->refused]);
+        self::assertSame([ReviewerState::Verdict], $this->states());
+        self::assertSame([], $this->failed->getSent());
+        // Within a tenth of the second delay, because the strategy adds up to that much jitter.
+        self::assertEqualsWithDelta(2000, $this->queue->getSent()[2]->last(DelayStamp::class)?->getDelay(), 200);
+    }
+
+    public function testABriefThatFailsForAnotherReasonIsStillRecordedAsFailedAtOnce(): void
+    {
+        $round = $this->fixture->start(1);
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE review_round SET open_findings = ?', ['no JSON']);
+
+        $this->consume($this->fixture->entities);
+
+        self::assertSame(0, $this->reviewers->calls);
+        self::assertCount(1, $this->queue->getSent());
+        self::assertSame([ReviewerState::Failed], $this->states());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::ReviewerFailed));
+        self::assertSame(RoundState::Complete, $this->fixture->round($round->id()->toRfc4122())->state());
+    }
+
+    public function testAHandBackThatMeetsTheLockTooLeavesTheReviewerToRunAgainAfterItsHold(): void
+    {
+        $this->fixture->start(1);
+        $entities = new LockedFirstBriefs($this->fixture->entities, 1, RoundReviewer::class);
+
+        $this->consume($entities);
+
+        self::assertTrue($entities->hasRefusedTheNextStep());
+        self::assertSame([ReviewerState::Running], $this->states());
+        self::assertSame(1, $this->queue->getSent()[1]->last(LockedBriefs::class)?->count);
+
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($entities);
+        self::assertSame(0, $this->reviewers->calls);
+
+        $this->fixture->clock->sleep(RoundReviewer::REVIEW_CEILING_SECONDS);
+        $this->consume($entities);
+
+        self::assertSame(1, $this->reviewers->calls);
+        self::assertSame([ReviewerState::Verdict], $this->states());
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::ReviewerFailed));
+        self::assertSame([], $this->failed->getSent());
+    }
+
+    public function testALockOnTheProgressAfterTheHandBackStillCountsAsALockedBrief(): void
+    {
+        $this->fixture->start(1);
+        $entities = new LockedFirstBriefs($this->fixture->entities, 1, ReviewRound::class);
+
+        $this->consume($entities);
+
+        self::assertTrue($entities->hasRefusedTheNextStep());
+        self::assertSame([ReviewerState::Queued], $this->states());
+        self::assertSame(1, $this->queue->getSent()[1]->last(LockedBriefs::class)?->count);
+    }
+
+    public function testALockedBriefOfADirectCallReachesItsCallerBecauseNoQueueCouldBringItBack(): void
+    {
+        $this->fixture->start(1);
+        $bus = $this->bus(new LockedFirstBriefs($this->fixture->entities, 1));
+
+        try {
+            $bus->dispatch($this->fixture->bus->messages[0]);
+            self::fail('The lock did not reach the caller.');
+        } catch (HandlerFailedException $failed) {
+            self::assertCount(1, $failed->getWrappedExceptions(BriefLocked::class));
+        }
+
+        self::assertSame([ReviewerState::Queued], $this->states());
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+        $this->reviewers = new VerdictPerRole();
+        $this->queue = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
+        $this->failed = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
+    }
+
+    // Past the first and then the second delay of the transport's retry strategy, jitter included.
+    private function consumeThreeTimes(EntityManagerInterface $entities): void
+    {
+        $this->consume($entities);
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($entities);
+        $this->fixture->clock->sleep(2.5);
+        $this->consume($entities);
+    }
+
+    // Each run is a new worker process with its own handler; the reviewer messages are queued once, so a later run consumes what the retry listener sent back.
+    private function consume(EntityManagerInterface $entities): void
+    {
+        if ([] === $this->queue->getSent()) {
+            foreach ($this->fixture->bus->messages as $message) {
+                $this->queue->send(new Envelope($message));
+            }
+        }
+
+        $strategy = $this->strategy();
+        $events = new EventDispatcher();
+        $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->queue]), new ServiceLocator(['async' => static fn (): RetryStrategyInterface => $strategy])));
+        $events->addListener(WorkerMessageFailedEvent::class, $this->fixture->failedMessages());
+        $events->addSubscriber(new SendFailedMessageToFailureTransportListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->failed])));
+
+        new Worker(['async' => $this->queue], $this->bus($entities), $events, clock: $this->fixture->clock)->run(['sleep' => 0, 'stop_when_empty' => true]);
+    }
+
+    // With the verdict's middleware beside it, as on the application's bus, so neither takes the other's lock.
+    private function bus(EntityManagerInterface $entities): MessageBus
+    {
+        $handler = $this->fixture->worker($entities, $this->reviewers, $this->fixture->ledger());
+
+        return new MessageBus([new RetryVerdictStore($this->strategy()), new RetryLockedBrief($this->strategy()), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
+    }
+
+    private function strategy(): RetryStrategyInterface
+    {
+        return self::getContainer()->get('messenger.retry.multiplier_retry_strategy.async');
+    }
+
+    /**
+     * @return list<ReviewerState>
+     */
+    private function states(): array
+    {
+        return array_map(fn (ReviewWithReviewer $message): ReviewerState => $this->fixture->reviewer($message->reviewerId)->state(), $this->fixture->bus->messages);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function judged(string $round): array
+    {
+        self::assertSame(RoundState::Complete, $this->fixture->round($round)->state());
+        foreach ($this->fixture->judgings() as $judging) {
+            $this->fixture->judge(new VerdictPerRole())($judging);
+        }
+
+        $judged = $this->payloadsOf(LedgerEventKind::JudgeDone);
+        self::assertCount(1, $judged);
+
+        return $judged[0];
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function payloadsOf(LedgerEventKind $kind): array
+    {
+        return array_map(static function (RecordedEvent $event): array {
+            $payload = json_decode($event->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+
+            return $payload;
+        }, iterator_to_array($this->fixture->ledger()->readOfKind($kind), false));
+    }
+
+    private function publication(string $round): HeadStatus
+    {
+        return self::getContainer()->get(VerdictForTheLoop::class)->of($this->fixture->round($round))->status;
+    }
+}
