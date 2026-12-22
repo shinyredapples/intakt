@@ -38,6 +38,9 @@ final class DashboardLedger implements Ledger
     /** @var (Closure(self): void)|null */
     private ?Closure $beforeTheNextReadOfKinds = null;
 
+    /** @var (Closure(self): void)|null */
+    private ?Closure $afterTheNextReadOfKinds = null;
+
     public function failNextAppend(): void
     {
         $this->failNextAppend = true;
@@ -91,6 +94,15 @@ final class DashboardLedger implements Ledger
         $this->beforeTheNextReadOfKinds = $step;
     }
 
+    // Forces a row in once the next read of several kinds has taken its rows, so a test sees a reader that must read again to show it.
+    /**
+     * @param Closure(self): void $step
+     */
+    public function afterTheNextReadOfKinds(Closure $step): void
+    {
+        $this->afterTheNextReadOfKinds = $step;
+    }
+
     public function readsOfKind(LedgerEventKind $kind): int
     {
         return $this->readsOfKind[$kind->value] ?? 0;
@@ -134,7 +146,14 @@ final class DashboardLedger implements Ledger
             $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
         }
 
-        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+        $taken = new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+
+        if ($this->afterTheNextReadOfKinds instanceof Closure) {
+            [$step, $this->afterTheNextReadOfKinds] = [$this->afterTheNextReadOfKinds, null];
+            $step($this);
+        }
+
+        return $taken;
     }
 
     public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
