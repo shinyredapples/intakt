@@ -290,6 +290,8 @@ For each head its newest run and attempt with a duration decides, so attempts of
 
 After the reads, also when one failed, and while it still holds its lock, `PullRequestChecks` reports the newest such line that the newest `slow_pull_request_check_reported` line does not name. When two pull requests turn slow before a report, only the one recorded last is published. A failed publication is logged and tried again on the next tick.
 
+Before each publication it reads the pull request's measured lines again. When the newest measured run and attempt of either head is within the 17 minutes by then, the pair is not published. A rerun that finished while a publication waited is so taken into account.
+
 A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, so a later tick publishes again from the recorded duration without reading the jobs. The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
 
 `Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), so the alert is found even after someone removes its label. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
