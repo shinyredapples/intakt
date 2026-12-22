@@ -111,7 +111,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     // A file only the head carries, so the scripted engine tells the head's boot from main's.
     private const string BREAKAGE = 'broken-kernel.php';
     private const string HEAD_FAILURE = 'The kernel does not boot: broken-kernel.php has a syntax error.';
-    // As bin/instance words a boot that hung with a server log that is not empty.
+    // As bin/instance words a hung boot whose server log is not empty, because only that kind is never retried as an empty-log failure (issue #5419).
     private const string NO_ANSWER = 'no answer within 30 seconds: PHP Fatal error: the cache cannot be warmed up.';
 
     private TemporaryRepository $repository;
@@ -242,7 +242,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertStringNotContainsString($this->head, $this->handedOverHeads());
     }
 
-    // The order of issue #5419: as #5418, but the round start took the lane row and nothing queued A again, and the boot gave no answer within 30 seconds with a log.
+    // The order of issue #5419, two ticks after the failure because a second one would show a retry or a second receipt: as #5418, but the round start took the lane row and nothing queued A again.
     public function testAReviewedHeadWhoseLaneRowWasTakenIsWithdrawnAtOnceAndReachesTheMaintainerOnceWithItsHeadAndReason(): void
     {
         $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
@@ -472,7 +472,9 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
             $this->carriedBreakage[] = is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE);
             $meanwhile = $this->whileTheHeadBoots;
             $this->whileTheHeadBoots = null;
-            $meanwhile instanceof Closure && $meanwhile();
+            if ($meanwhile instanceof Closure) {
+                $meanwhile();
+            }
 
             return end($this->carriedBreakage) && !$this->headBoots
             ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
@@ -590,14 +592,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return $this->laneRows()[0] ?? self::fail('The head has no lane entry.');
     }
 
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function laneRows(): array
-    {
-        return $this->connection()->fetchAllAssociative('SELECT project, change_id, head, look_again_at, ci_finished_at, handed_over_at, boot_failure FROM review_lane_head');
-    }
-
     // Opt-in like exportEvidence(), so the pull request's evidence shows what the Maintainer received and how the lane parked the head.
     /**
      * @param array<string, mixed> $lane
@@ -629,6 +623,14 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->relistAReviewedHeadThatStoppedBooting();
     }
 
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function laneRows(): array
+    {
+        return $this->connection()->fetchAllAssociative('SELECT project, change_id, head, look_again_at, ci_finished_at, handed_over_at, boot_failure FROM review_lane_head');
+    }
+
     private function relistAReviewedHeadThatStoppedBooting(): void
     {
         $this->headBoots = true;
@@ -636,12 +638,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->storedTasks());
         $this->headBoots = false;
         $this->relistAt('2026-11-02T00:00:00+00:00');
-    }
-
-    private function relistAt(string $updatedAt): void
-    {
-        $this->pull['updated_at'] = $updatedAt;
-        $this->dumpRecording();
     }
 
     // A commit on top of the reviewed head, listed as the pull request's new head; its CI has no run unless the test records one.
@@ -794,6 +790,12 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertInstanceOf(WatchPullRequestsHandler::class, $handler);
 
         $handler(new WatchPullRequests(self::PROJECT));
+    }
+
+    private function relistAt(string $updatedAt): void
+    {
+        $this->pull['updated_at'] = $updatedAt;
+        $this->dumpRecording();
     }
 
     /**

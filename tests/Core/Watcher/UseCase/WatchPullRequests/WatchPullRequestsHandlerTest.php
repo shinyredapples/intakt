@@ -2769,7 +2769,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame('The server did not start.', $this->queuedInTheReviewLane('7')->bootFailure);
     }
 
-    // The round start took the lane row and a relisted head at the same commit is not queued again (issue #5419).
+    // No lane row, because the round start took it and a head relisted at the same commit is not queued again (issue #5419).
     public function testAReviewedHeadWithoutALaneEntryThatFailsToBootIsWithdrawnAndHandedBackOnce(): void
     {
         $this->relistAReviewedHeadWithoutALaneEntryThatFailsToBoot();

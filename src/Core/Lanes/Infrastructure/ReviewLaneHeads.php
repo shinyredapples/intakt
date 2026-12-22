@@ -447,18 +447,6 @@ final readonly class ReviewLaneHeads
         return 1 === $this->connection()->executeStatement('DELETE FROM review_lane_head WHERE '.$eligible, $parameters, $types);
     }
 
-    // Conditional in the same statement, so an entry of any commit already queued for the change is never replaced.
-    private function insertUnlessQueued(StartingEntry $entry): void
-    {
-        [$expressions, $params, $types] = $entry->expressions();
-
-        $this->connection()->executeStatement(
-            'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
-            [...$params, $entry->values['project'], $entry->values['change_id']],
-            [...$types, Types::STRING, Types::STRING],
-        );
-    }
-
     private function choose(LookedHead $looked): ?AdmittedHead
     {
         $head = $looked->head;
@@ -601,6 +589,18 @@ final readonly class ReviewLaneHeads
     private function connection(): Connection
     {
         return $this->manager->getConnection();
+    }
+
+    // Conditional in the same statement, so an entry of any commit already queued for the change is never replaced.
+    private function insertUnlessQueued(StartingEntry $entry): void
+    {
+        [$expressions, $params, $types] = $entry->expressions();
+
+        $this->connection()->executeStatement(
+            'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
+            [...$params, $entry->values['project'], $entry->values['change_id']],
+            [...$types, Types::STRING, Types::STRING],
+        );
     }
 
     /**
