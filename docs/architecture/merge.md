@@ -59,7 +59,7 @@ A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `Landing
 
 `MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. While it shows the approved head, an edit since the hand-off is refused, the turn is checked again and `publishMerge()` pushes. A turn that ended by then raises `LandingTurnEnded`: the job stops without reading CI or coming back.
 
-The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`). The push itself moves the pull request's update time, so the first time past the hand-off seen with the merged commit is kept in `merge_shown_at`. Any later time is an edit and refused (`pull_request_edited`).
+The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`). The push itself moves the pull request's update time, so the first time seen with the merged commit is kept in `merge_shown_at`. Any later time is an edit and refused (`pull_request_edited`).
 
 It then reads CI on exactly the merged commit. Green reads the task and pull request once more and hands off; failed releases as `merged_head_ci_failed`; cancelled is `ci_not_green`.
 

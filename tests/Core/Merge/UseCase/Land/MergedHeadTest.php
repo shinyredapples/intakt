@@ -201,11 +201,20 @@ final class MergedHeadTest extends KernelTestCase
         self::assertSame([...self::WAITING, 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
-    // The forge shows the new time only on a later read, because that read must still take it for the push.
-    public function testAPullRequestUpdatedByThePushStillLands(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function timesThePushGivesThePullRequest(): iterable
     {
+        yield 'after the hand-off' => ['2026-12-19T10:00:01+00:00'];
+        yield 'before the hand-off, by a forge clock that runs behind' => ['2026-12-19T09:59:58+00:00'];
+    }
+
+    #[DataProvider('timesThePushGivesThePullRequest')]
+    public function testAPullRequestUpdatedByThePushStillLands(string $pushedAt): void
+    {
+        $this->rig->world->publishing = function () use ($pushedAt): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable($pushedAt); };
         $this->rig->deliver($this->job);
-        $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00');
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
 
         $this->rig->deliver($this->job);
@@ -213,9 +222,10 @@ final class MergedHeadTest extends KernelTestCase
         self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
     }
 
-    public function testAPullRequestEditedAfterThePushIsNotHandedOff(): void
+    #[DataProvider('timesThePushGivesThePullRequest')]
+    public function testAPullRequestEditedAfterThePushIsNotHandedOff(string $pushedAt): void
     {
-        $this->rig->world->publishing = function (): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); };
+        $this->rig->world->publishing = function () use ($pushedAt): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable($pushedAt); };
         $this->rig->deliver($this->job);
         $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:30+00:00');
         $this->rig->world->mergedCi = [CiRunState::Succeeded];

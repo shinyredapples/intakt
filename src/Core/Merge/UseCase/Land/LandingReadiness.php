@@ -140,7 +140,7 @@ final readonly class LandingReadiness
         };
     }
 
-    // Until the pull request shows the merge, an edit is anything after the hand-off. The push of the merge updates the pull request too, so from then on only a time later than the first one shown with the merge counts; a time not past the hand-off is still from before the push.
+    // Until the pull request shows the merge, an edit is anything after the hand-off. The push of the merge updates the pull request too, so from then on only a time later than the first one shown with the merge counts, whatever that first one is, because the forge's clock can run behind the one that stamped the hand-off.
     private function isEdited(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
     {
         $holder = $this->slots->holderOf($land->project);
@@ -148,12 +148,12 @@ final readonly class LandingReadiness
             return $pull->updatedAt > $readyAt;
         }
 
-        if (!$holder->mergeShownAt instanceof DateTimeImmutable && $pull->updatedAt > $readyAt) {
-            $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
-
-            return false;
+        if ($holder->mergeShownAt instanceof DateTimeImmutable) {
+            return $pull->updatedAt > $holder->mergeShownAt;
         }
 
-        return $holder->mergeShownAt instanceof DateTimeImmutable && $pull->updatedAt > $holder->mergeShownAt;
+        $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
+
+        return false;
     }
 }
