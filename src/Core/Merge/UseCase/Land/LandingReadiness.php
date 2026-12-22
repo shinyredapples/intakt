@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 
 // The re-reads right before a merge (docs/design/05-architecture/08-merge.md, steps 1 and 2): a head that fails one is no longer ready, and an answer that cannot be read fails it too.
@@ -45,6 +46,20 @@ final readonly class LandingReadiness
                 ?? $this->taskRefusal($land, $readyAt)
                 ?? $this->pullRequestMerge($land, $readyAt, $main);
         } catch (ChangeNotFound|ForgeReadFailed) {
+            return LandingRefusal::Unreadable;
+        }
+    }
+
+    // For a head whose clean merge of main is recorded: the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    public function branchOfTheMerge(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
+    {
+        try {
+            return $this->taskRefusal($land, $readyAt) ?? $this->mergedBranch($land, $readyAt, $merged);
+        } catch (ChangeNotFound) {
             return LandingRefusal::Unreadable;
         }
     }
@@ -79,16 +94,25 @@ final readonly class LandingReadiness
     private function pullRequestMerge(Land $land, DateTimeImmutable $readyAt, BranchTip $main): BranchMerge|LandingRefusal
     {
         $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
+        $refusal = $this->pullRequestRefusal($pull, $main->name, $land->head);
         $branch = $pull->branch;
 
         return match (true) {
-            BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
-            $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
-            $pull->head->hash !== $land->head => LandingRefusal::HeadMoved,
-            $pull->base !== $main->name => LandingRefusal::BaseNotMain,
+            $refusal instanceof LandingRefusal => $refusal,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
+        };
+    }
+
+    private function pullRequestRefusal(LandingPullRequest $pull, string $mainBranch, string ...$heads): ?LandingRefusal
+    {
+        return match (true) {
+            BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
+            $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
+            !in_array($pull->head->hash, $heads, true) => LandingRefusal::HeadMoved,
+            $pull->base !== $mainBranch => LandingRefusal::BaseNotMain,
+            default => null,
         };
     }
 
@@ -97,5 +121,21 @@ final readonly class LandingReadiness
         $after = $this->forge->mainOf($land->project);
 
         return $after->name === $before->name && $after->head->hash === $before->head->hash ? null : LandingRefusal::MainMoved;
+    }
+
+    // An edit counts only until the push, because the push of the merge itself updates the pull request.
+    private function mergedBranch(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
+    {
+        $main = $this->forge->mainOf($land->project);
+        $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
+        $refusal = $this->pullRequestRefusal($pull, $main->name, $land->head, $merged);
+        $branch = $pull->branch;
+
+        return match (true) {
+            $refusal instanceof LandingRefusal => $refusal,
+            $pull->head->hash === $land->head && $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
+            null === $branch => LandingRefusal::BranchUnavailable,
+            default => new BranchTip($branch, $pull->head),
+        };
     }
 }

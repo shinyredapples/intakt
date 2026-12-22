@@ -22,7 +22,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Symfony\Component\Clock\ClockInterface;
 
-// Re-reads, merges main into the branch and records the hand-off or the prepared merge, because part 4 of #5315 adds the publication of that merge and the fast-forward.
+// One delivery takes the head as far as the forge allows and a held job comes back for the rest, because CI on the merged head outlasts any worker's turn; the fast-forward of main comes with part 4 of #344.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {
@@ -34,6 +34,7 @@ final readonly class LandHandler
         private StartGuard $guard,
         private LandingReadiness $readiness,
         private LandingBranches $branches,
+        private MergedHead $mergedHead,
     ) {
     }
 
@@ -51,7 +52,8 @@ final readonly class LandHandler
     // The forge reads run outside the transaction, so a slow forge never holds the project's row lock; the turn check at the end keeps a stale job off a newer turn.
     private function land(Land $land): void
     {
-        if (!$this->holdsTheTurn($land)) {
+        $holder = $this->slots->holderOf($land->project);
+        if ($holder?->turn !== $land->turn) {
             return;
         }
 
@@ -62,22 +64,12 @@ final readonly class LandHandler
             return;
         }
 
-        $merge = $this->readAgain($land, $readyAt);
-        // The reads are slow, so a job whose turn ended meanwhile leaves the branch to the next holder.
-        if (!$this->holdsTheTurn($land)) {
-            return;
+        try {
+            $this->landInItsTurn($land, $readyAt, $holder->mergeOfThisTurn());
+        } catch (ForgeRateLimited $limit) {
+            // Kept in the slot, because a rate limit says nothing about the head.
+            $this->comeBackLater($land, LandingHeld::untilReset($limit, $land->project, $this->clock->now()));
         }
-
-        $outcome = $merge instanceof BranchMerge ? $this->mergeMainIn($merge) : $merge;
-        $this->slots->inTurnOf($land->project, fn () => $outcome instanceof PreparedMerge ? $this->keepTheTurnForTheMerge($land, $outcome) : $this->recordTheOutcomeAndGiveTheSlotBack($land, $outcome));
-    }
-
-    // A turn that already prepared its merge of main waits for that merge, so a redelivered job neither merges again nor counts as started.
-    private function holdsTheTurn(Land $land): bool
-    {
-        $holder = $this->slots->holderOf($land->project);
-
-        return $holder?->turn === $land->turn && null === $holder->mergeOfThisTurn();
     }
 
     // Before the job counts as started, so the timed check never takes a held job for a dead one.
@@ -89,20 +81,42 @@ final readonly class LandHandler
         }
     }
 
-    // A rate limit says nothing about the head, so the head keeps the slot and the job waits for the reset instead of being refused.
-    private function readAgain(Land $land, DateTimeImmutable $readyAt): BranchMerge|LandingRefusal
+    // A turn that already recorded its merge goes on with it, so a job delivered again never merges main twice.
+    private function landInItsTurn(Land $land, DateTimeImmutable $readyAt, ?string $merged): void
     {
-        try {
-            return $this->readiness->mergeOf($land, $readyAt);
-        } catch (ForgeRateLimited $limit) {
-            $this->slots->markJobWaiting($land->project, $land->turn);
-
-            throw LandingHeld::untilReset($limit, $land->project, $this->clock->now());
+        $merged ??= $this->mergeMainInLast($land, $readyAt);
+        if (null === $merged) {
+            return;
         }
+
+        $outcome = $this->mergedHead->outcomeOf($land, $readyAt, $merged);
+        if (null === $outcome) {
+            $this->comeBackLater($land, LandingHeld::untilTheMergedHeadIsDecided($land->project));
+        }
+
+        $this->giveTheSlotBack($land, $outcome);
     }
 
-    // Null when the head already holds main, so it is handed off as it is; no registry list is configured yet, so every conflict is refused.
-    private function mergeMainIn(BranchMerge $merge): PreparedMerge|LandingRefusal|null
+    // Null when nothing is left to publish: the head was handed off or refused, or its turn ended during the slow reads and the branch belongs to the next holder.
+    private function mergeMainInLast(Land $land, DateTimeImmutable $readyAt): ?string
+    {
+        $merge = $this->readiness->mergeOf($land, $readyAt);
+        if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
+            return null;
+        }
+
+        $outcome = $merge instanceof BranchMerge ? $this->mergeMainIn($merge) : $merge;
+        if ($outcome instanceof PreparedMerge) {
+            return $this->keepTheTurnForTheMerge($land, $outcome);
+        }
+
+        $this->giveTheSlotBack($land, $outcome);
+
+        return null;
+    }
+
+    // A head that already holds main is handed off as it is; no registry list is configured yet, so every conflict is refused.
+    private function mergeMainIn(BranchMerge $merge): PreparedMerge|LandingRefusal|LandingRelease
     {
         try {
             $prepared = $this->branches->prepareMerge($merge);
@@ -113,36 +127,54 @@ final readonly class LandHandler
         return match (true) {
             $prepared instanceof MainConflicts => LandingRefusal::MainConflicts,
             $prepared->isNeeded() => $prepared,
-            default => null,
+            default => LandingRelease::Merged,
         };
     }
 
-    // The head keeps the slot for its clean merge, because publishing it, CI on it and the fast-forward come with part 4 of #5315; recorded against this turn before anything is pushed, so the forge showing that commit keeps the verdicts, approval and place.
-    private function keepTheTurnForTheMerge(Land $land, PreparedMerge $prepared): void
+    // Committed against this turn before the push, so the forge showing that commit keeps the verdicts, approval and place; null when the turn ended while git merged.
+    private function keepTheTurnForTheMerge(Land $land, PreparedMerge $prepared): ?string
     {
-        if (!$this->slots->keepPreparedMerge($land->project, $land->turn, $prepared->merged)) {
-            return;
-        }
+        return $this->slots->inTurnOf($land->project, function () use ($land, $prepared): ?string {
+            if (!$this->slots->keepPreparedMerge($land->project, $land->turn, $prepared->merged)) {
+                return null;
+            }
 
-        $this->turns->record(LedgerEventKind::LandingMergePrepared, $land->project, ['change' => $land->change, 'head' => $land->head, 'merged' => $prepared->merged]);
+            $this->turns->record(LedgerEventKind::LandingMergePrepared, $land->project, ['change' => $land->change, 'head' => $land->head, 'merged' => $prepared->merged]);
+
+            return $prepared->merged;
+        });
     }
 
     // Commit the record and release together so a retry after a crash cannot record the outcome twice.
-    private function recordTheOutcomeAndGiveTheSlotBack(Land $land, ?LandingRefusal $refusal): void
+    private function giveTheSlotBack(Land $land, LandingRefusal|LandingRelease $outcome): void
     {
-        if (!$this->slots->freeTurn($land->project, $land->turn)) {
-            return;
+        $this->slots->inTurnOf($land->project, function () use ($land, $outcome): void {
+            if (!$this->slots->freeTurn($land->project, $land->turn)) {
+                return;
+            }
+
+            $this->recordTheOutcome($land, $outcome);
+            $this->turns->handOnFreed(new ChangeHead($land->project, $land->change, $land->head), $outcome instanceof LandingRefusal ? LandingRelease::NoLongerReady : $outcome);
+        });
+    }
+
+    // A failed merged head has no line of its own, because its release already names the reason.
+    private function recordTheOutcome(Land $land, LandingRefusal|LandingRelease $outcome): void
+    {
+        if ($outcome instanceof LandingRefusal) {
+            $this->turns->record(LedgerEventKind::LandingRefused, $land->project, ['change' => $land->change, 'head' => $land->head, 'cause' => $outcome->value]);
         }
 
-        $landing = new ChangeHead($land->project, $land->change, $land->head);
-        if ($refusal instanceof LandingRefusal) {
-            $this->turns->record(LedgerEventKind::LandingRefused, $land->project, ['change' => $land->change, 'head' => $land->head, 'cause' => $refusal->value]);
-            $this->turns->handOnFreed($landing, LandingRelease::NoLongerReady);
-
-            return;
+        if (LandingRelease::Merged === $outcome) {
+            $this->turns->record(LedgerEventKind::LandingHandedOff, $land->project, ['change' => $land->change, 'head' => $land->head]);
         }
+    }
 
-        $this->turns->record(LedgerEventKind::LandingHandedOff, $land->project, ['change' => $land->change, 'head' => $land->head]);
-        $this->turns->handOnFreed($landing, LandingRelease::Merged);
+    // The start mark goes first, because a waiting job holds no lock and the timed check would take it for a dead one.
+    private function comeBackLater(Land $land, LandingHeld $held): never
+    {
+        $this->slots->markJobWaiting($land->project, $land->turn);
+
+        throw $held;
     }
 }

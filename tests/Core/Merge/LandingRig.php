@@ -20,7 +20,9 @@ use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -105,7 +107,24 @@ final class LandingRig implements MessageBusInterface
 
     public function land(?StartGuard $guard = null): LandHandler
     {
-        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world);
+        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world, $this->mergedHead($this->slots()));
+    }
+
+    public function mergedHead(LandingSlots $slots): MergedHead
+    {
+        return new MergedHead($this->readiness(), $this->world, $this->world, $slots);
+    }
+
+    // One delivery as Messenger makes it; a held job is answered instead of thrown, so a test decides when it comes back.
+    public function deliver(Land $job, ?StartGuard $guard = null): ?LandingHeld
+    {
+        try {
+            $this->land($guard)($job);
+        } catch (LandingHeld $held) {
+            return $held;
+        }
+
+        return null;
     }
 
     public function readiness(): LandingReadiness

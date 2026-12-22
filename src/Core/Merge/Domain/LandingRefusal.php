@@ -11,6 +11,7 @@ enum LandingRefusal: string
     case BranchUnavailable = 'branch_unavailable';
     case MainConflicts = 'main_conflicts';
     case MergeNotPrepared = 'merge_not_prepared';
+    case MergeNotPublished = 'merge_not_published';
     case Unreadable = 'unreadable';
     case TaskClosed = 'task_closed';
     case TaskHandsOff = 'task_hands_off';

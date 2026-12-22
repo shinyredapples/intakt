@@ -163,11 +163,11 @@ final readonly class LandingSlots
         );
     }
 
-    // Only once per turn, so a redelivered job cannot record a second merge; the start mark goes, because the turn now waits without a running job and the timed check would take it for a dead one.
+    // Only once per turn, so a redelivered job cannot record a second merge; the start mark stays, because the same job goes on to publish it and its death must still free the slot.
     public function keepPreparedMerge(string $project, int $turn, string $merged): bool
     {
         return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET merged = ?, merged_turn = turn, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL AND (merged_turn IS NULL OR merged_turn <> turn)',
+            'UPDATE landing_slot SET merged = ?, merged_turn = turn WHERE project = ? AND turn = ? AND change_id IS NOT NULL AND (merged_turn IS NULL OR merged_turn <> turn)',
             [$merged, $project, $turn],
             [Types::STRING, Types::STRING, Types::INTEGER],
         );

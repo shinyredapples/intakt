@@ -9,7 +9,7 @@ use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 
-// Retried, because a drain, halt, failure back-off or forge rate limit holds merges for a while and the head stays approved; the wait ceiling frees the slot if the hold outlasts it.
+// Retried, because a drain, halt, failure back-off, forge rate limit or CI on the merged head holds the landing for a while and the head stays approved; the wait ceiling frees the slot if the hold outlasts it.
 final class LandingHeld extends RecoverableMessageHandlingException
 {
     private const int RETRY_AFTER_MILLISECONDS = 60_000;
@@ -19,6 +19,12 @@ final class LandingHeld extends RecoverableMessageHandlingException
     public static function by(StartDecision $decision, string $project): self
     {
         return new self(sprintf('Merges of project %s are held (%s).', $project, $decision->value), 0, null, self::RETRY_AFTER_MILLISECONDS);
+    }
+
+    // A retry instead of a wait inside the worker, because CI runs for minutes and other projects need the worker.
+    public static function untilTheMergedHeadIsDecided(string $project): self
+    {
+        return new self(sprintf('The merged head of project %s waits for its CI.', $project), 0, null, self::RETRY_AFTER_MILLISECONDS);
     }
 
     // At the reset the forge named, because no read of the same pool can be answered before it (docs/design/05-architecture/08-merge.md, rate-limit aware).

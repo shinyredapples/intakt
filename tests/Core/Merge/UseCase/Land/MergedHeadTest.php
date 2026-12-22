@@ -1,0 +1,378 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Merge\UseCase\Land;
+
+use Closure;
+use DateTimeImmutable;
+use Intakt\Core\Budget\Contract\Holds;
+use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingHeld;
+use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Review\Contract\Labels;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Tests\Core\Merge\LandingRig;
+use Intakt\Tests\Core\Merge\LandingWorld;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
+use Symfony\Component\Clock\ClockInterface;
+
+// Change 7 is behind main and holds the slot while change 8 waits, because each answer about the merged head decides which of the two the slot belongs to.
+#[Group('persistence')]
+#[CoversClass(MergedHead::class)]
+#[CoversClass(LandHandler::class)]
+#[CoversClass(LandingReadiness::class)]
+#[CoversClass(LandingHeld::class)]
+#[CoversClass(LandingRefusal::class)]
+#[UsesClass(LandingSlots::class)]
+#[UsesClass(Land::class)]
+#[UsesClass(BranchMerge::class)]
+#[UsesClass(PreparedMerge::class)]
+#[UsesClass(BranchNotPushed::class)]
+final class MergedHeadTest extends KernelTestCase
+{
+    private const array WAITING = ['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'];
+
+    private LandingRig $rig;
+
+    private Land $job;
+
+    public function testACleanMergeOfMainIsPublishedAsTheApprovedHeadsOwnMerge(): void
+    {
+        $this->rig->deliver($this->job);
+
+        self::assertEquals([new PreparedMerge('alpha', 'task', LandingRig::FIRST, LandingRig::THIRD)], $this->rig->world->published);
+    }
+
+    /**
+     * @return iterable<string, array{list<CiRunState>}>
+     */
+    public static function undecidedCi(): iterable
+    {
+        yield 'no run yet' => [[]];
+        yield 'a queued run' => [[CiRunState::Queued]];
+        yield 'a run still going' => [[CiRunState::Unfinished]];
+        yield 'one green run and one still going' => [[CiRunState::Succeeded, CiRunState::Unfinished]];
+    }
+
+    // CI of the approved head is green all along, so these also show that it never decides for the merged one.
+    /**
+     * @param list<CiRunState> $ci
+     */
+    #[DataProvider('undecidedCi')]
+    public function testUndecidedCiOnTheMergedHeadKeepsTheSlotAndRetriesTheJobAMinuteLater(array $ci): void
+    {
+        $this->rig->world->mergedCi = $ci;
+
+        $held = $this->rig->deliver($this->job);
+
+        $holder = $this->rig->slots()->holderOf('alpha');
+        self::assertSame(60_000, $held?->getRetryDelay());
+        self::assertSame(['7', 1, LandingRig::THIRD, null, ['8']], [$holder?->change, $holder?->turn, $holder?->merged, $holder?->jobStartedAt, $this->rig->waitingIn('alpha')]);
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testGreenCiOfAnotherCommitDoesNotLandTheMergedHead(): void
+    {
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->rig->world->publishing = function (): void { $this->rig->world->ciHead = LandingRig::SECOND; };
+
+        self::assertNotNull($this->rig->deliver($this->job));
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testAJobThatWaitsForCiOnTheMergedHeadIsNotTakenForADeadOne(): void
+    {
+        $this->rig->deliver($this->job);
+
+        $this->rig->check()();
+
+        self::assertSame('7', $this->rig->holderOf('alpha'));
+    }
+
+    public function testGreenCiOnTheMergedHeadHandsItOffAndPromotesTheNextHead(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([...self::WAITING, 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testFailedCiOnTheMergedHeadReleasesTheSlotAndPromotesTheNextHead(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Failed, CiRunState::Unfinished];
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([...self::WAITING, 'landing_slot_released alpha 7 merged_head_ci_failed', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testCancelledCiOnTheMergedHeadReleasesTheSlotWithoutCallingItFailed(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Cancelled];
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 ci_not_green', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testAJobDeliveredAgainWhileCiRunsNeitherMergesNorPushesAgain(): void
+    {
+        $this->rig->deliver($this->job);
+
+        $this->rig->deliver($this->job);
+
+        self::assertSame([1, 1], [count($this->rig->world->prepared), count($this->rig->world->published)]);
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testAJobStoppedBetweenTheRecordAndThePushPublishesTheSameMergeOnTheNextDelivery(): void
+    {
+        $this->stopTheJobBeforeThePush();
+
+        self::assertNotNull($this->rig->deliver($this->job));
+
+        self::assertCount(1, $this->rig->world->prepared);
+        self::assertEquals([new PreparedMerge('alpha', 'task', LandingRig::FIRST, LandingRig::THIRD)], $this->rig->world->published);
+    }
+
+    public function testAJobThatDiesWhileItPublishesGivesTheSlotToTheNextHead(): void
+    {
+        $this->stopTheJobBeforeThePush();
+
+        $this->rig->check()();
+
+        self::assertSame([...self::WAITING, 'landing_slot_released alpha 7 job_died', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LandingWorld): void, string}>
+     */
+    public static function reasonsNotToPublish(): iterable
+    {
+        yield 'a task a person took over' => [static function (LandingWorld $world): void { $world->taskLabels = new Labels('ready', 'hands-off'); }, 'task_hands_off'];
+        yield 'a pull request a person took over' => [static function (LandingWorld $world): void { $world->pullLabels = new Labels('hands-off'); }, 'pull_request_hands_off'];
+        yield 'an edited pull request' => [static function (LandingWorld $world): void { $world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'pull_request_edited'];
+        yield 'a closed pull request' => [static function (LandingWorld $world): void { $world->pullOpen = false; }, 'pull_request_not_open'];
+        yield 'a pull request retargeted to another branch' => [static function (LandingWorld $world): void { $world->base = 'release'; }, 'base_not_main'];
+        yield 'a push to the pull request' => [static function (LandingWorld $world): void { $world->pullHeads['7'] = LandingRig::SECOND; }, 'head_moved'];
+        yield 'a head whose repository is gone' => [static function (LandingWorld $world): void { $world->pullBranch = null; }, 'branch_unavailable'];
+        yield 'a pull request the forge no longer has' => [static function (LandingWorld $world): void { $world->pullMissing = true; }, 'unreadable'];
+    }
+
+    /**
+     * @param Closure(LandingWorld): void $change
+     */
+    #[DataProvider('reasonsNotToPublish')]
+    public function testARecordedMergeIsNotPublishedOnceThePullRequestOrItsTaskChanged(Closure $change, string $cause): void
+    {
+        $this->stopTheJobBeforeThePush();
+        $change($this->rig->world);
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([], $this->rig->world->published);
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    // The push of the merge moves the pull request's update time, so an edit cannot be told apart from it anymore.
+    public function testAPullRequestUpdatedByThePushStillLands(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00');
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+
+        $this->rig->deliver($this->job);
+
+        self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LandingWorld): void, string}>
+     */
+    public static function changesWhileCiIsRead(): iterable
+    {
+        yield 'a task a person took over' => [static function (LandingWorld $world): void { $world->taskLabels = new Labels('ready', 'hands-off'); }, 'task_hands_off'];
+        yield 'a push to the pull request' => [static function (LandingWorld $world): void { $world->pullHeads['7'] = LandingRig::SECOND; }, 'head_moved'];
+    }
+
+    // Forced while the green answer is read, because only a second look at the pull request and the task can see it.
+    /**
+     * @param Closure(LandingWorld): void $change
+     */
+    #[DataProvider('changesWhileCiIsRead')]
+    public function testAChangeWhileGreenCiOfTheMergedHeadIsReadStopsTheHandOff(Closure $change, string $cause): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->rig->world->duringCiRead = fn () => $change($this->rig->world);
+
+        $this->rig->deliver($this->job);
+
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testAPullRequestThatStillShowsTheApprovedHeadKeepsWaiting(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->rig->world->duringCiRead = function (): void { $this->rig->world->pullHeads['7'] = LandingRig::FIRST; };
+
+        self::assertNotNull($this->rig->deliver($this->job));
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testARefusedPushReleasesTheSlotAndPromotesTheNextHead(): void
+    {
+        $this->rig->world->publishing = static fn (): never => throw BranchNotPushed::because('the remote branch task moved since the merge was prepared');
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 merge_not_published', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testAPushWhoseAnswerWasLostCountsOnceThePullRequestShowsTheMerge(): void
+    {
+        $this->rig->world->publishing = function (PreparedMerge $merge): never {
+            $this->rig->world->showOnThePullRequest($merge);
+
+            throw BranchNotPushed::because('the remote cannot be read back');
+        };
+
+        self::assertNotNull($this->rig->deliver($this->job));
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testARateLimitWhileTheMergedHeadWaitsRetriesTheJobAtTheReset(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->rateLimitedUntil = $this->rig->clock->now()->modify('+90 seconds');
+
+        $held = $this->rig->deliver($this->job);
+
+        self::assertSame([90_000, '7', null], [$held?->getRetryDelay(), $this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->jobStartedAt]);
+    }
+
+    // One failed read must not cost a published merge its turn, because the head would then need its reviews again.
+    public function testAFailedReadWhileTheMergedHeadWaitsKeepsTheSlot(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->unreachable = true;
+
+        self::assertNotNull($this->rig->deliver($this->job));
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    // Forced in the last read before the push, because the turn check has to come after it.
+    public function testATurnThatEndsRightBeforeThePushPublishesNothing(): void
+    {
+        $this->stopTheJobBeforeThePush();
+        $this->rig->world->mainTip = function (): string {
+            if ('7' === $this->rig->holderOf('alpha')) {
+                $this->endTheTurnAtTheCeiling();
+            }
+
+            return LandingWorld::MAIN;
+        };
+
+        $this->rig->deliver($this->job);
+
+        self::assertSame([[], '8'], [$this->rig->world->published, $this->rig->holderOf('alpha')]);
+    }
+
+    public function testATurnThatEndsWhileGreenCiIsReadLeavesTheNextHeadHoldingTheSlot(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->rig->world->duringCiRead = $this->endTheTurnAtTheCeiling(...);
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame(['8', 2], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn]);
+        self::assertSame([...self::WAITING, 'landing_slot_released alpha 7 wait_ceiling', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testAMergedHeadWhoseCiNeverEndsGivesTheSlotBackAtTheWaitCeiling(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->endTheTurnAtTheCeiling();
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([...self::WAITING, 'landing_slot_released alpha 7 wait_ceiling', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testADrainWhileTheMergedHeadWaitsAsksTheForgeNothing(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->merges = StartDecision::Draining;
+        $this->rig->world->reads = [];
+
+        self::assertNotNull($this->rig->deliver($this->job));
+        self::assertSame([[], '7'], [$this->rig->world->reads, $this->rig->holderOf('alpha')]);
+    }
+
+    public function testABudgetBackOffStillPublishesTheMergeAndHandsTheMergedHeadOff(): void
+    {
+        $container = self::getContainer();
+        $container->get(Holds::class)->hold(SharedHold::BudgetBackOff, $container->get(ClockInterface::class)->now()->modify('+1 hour'));
+        $guard = $container->get(StartGuard::class);
+        $this->rig->deliver($this->job, $guard);
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+
+        $this->rig->deliver($this->job, $guard);
+
+        self::assertContains(SharedHold::BudgetBackOff, $container->get(Holds::class)->sharedInEffect());
+        self::assertCount(1, $this->rig->world->published);
+        self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
+    }
+
+    protected function setUp(): void
+    {
+        $this->rig = new LandingRig(self::getContainer());
+        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, LandingRig::THIRD);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->job = new Land('alpha', '7', LandingRig::FIRST, 1);
+    }
+
+    // An exception no step expects, because it ends the job at that exact point as a killed worker would.
+    private function stopTheJobBeforeThePush(): void
+    {
+        $this->rig->world->publishing = static fn (): never => throw new RuntimeException('killed');
+
+        try {
+            $this->rig->deliver($this->job);
+            self::fail('The job must stop before the push.');
+        } catch (RuntimeException $killed) {
+            self::assertSame('killed', $killed->getMessage());
+        }
+
+        $this->rig->world->publishing = null;
+    }
+
+    private function endTheTurnAtTheCeiling(): void
+    {
+        $this->rig->clock->sleep(20 * 60);
+        $this->rig->check()();
+    }
+}
