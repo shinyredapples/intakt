@@ -202,18 +202,18 @@ final class MergedHeadTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{DateTimeImmutable}>
      */
     public static function timesThePushGivesThePullRequest(): iterable
     {
-        yield 'after the hand-off' => ['2026-12-19T10:00:01+00:00'];
-        yield 'before the hand-off, by a forge clock that runs behind' => ['2026-12-19T09:59:58+00:00'];
+        yield 'after the hand-off' => [new DateTimeImmutable('2026-12-19T10:00:01+00:00')];
+        yield 'before the hand-off, by a forge clock that runs behind' => [new DateTimeImmutable('2026-12-19T09:59:58+00:00')];
     }
 
     #[DataProvider('timesThePushGivesThePullRequest')]
-    public function testAPullRequestUpdatedByThePushStillLands(string $pushedAt): void
+    public function testAPullRequestUpdatedByThePushStillLands(DateTimeImmutable $pushedAt): void
     {
-        $this->rig->world->publishing = function () use ($pushedAt): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable($pushedAt); };
+        $this->rig->world->publishing = function () use ($pushedAt): void { $this->rig->world->pullUpdatedAt = $pushedAt; };
         $this->rig->deliver($this->job);
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
 
@@ -223,9 +223,9 @@ final class MergedHeadTest extends KernelTestCase
     }
 
     #[DataProvider('timesThePushGivesThePullRequest')]
-    public function testAPullRequestEditedAfterThePushIsNotHandedOff(string $pushedAt): void
+    public function testAPullRequestEditedAfterThePushIsNotHandedOff(DateTimeImmutable $pushedAt): void
     {
-        $this->rig->world->publishing = function () use ($pushedAt): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable($pushedAt); };
+        $this->rig->world->publishing = function () use ($pushedAt): void { $this->rig->world->pullUpdatedAt = $pushedAt; };
         $this->rig->deliver($this->job);
         $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:30+00:00');
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
