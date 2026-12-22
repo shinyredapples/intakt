@@ -19,6 +19,8 @@ The dates in those parts are worked out too, so the words and the numbers cannot
 
 Each generated part sits between two hidden markers in the page. The program rewrites only what is between them and leaves every other line exactly as it was, so a hand-written sentence is never overwritten. When nothing changed, it writes nothing.
 
+The story grows with events, not with the calendar. A new chapter is written when a milestone closes or something happens for the first time, such as the day Intakt became the whole review panel of the build loop. It starts as an issue, like any other change to the docs.
+
 ```mermaid
 flowchart LR
   gh[GitHub: milestones,<br/>issues, pull requests] --> j[bin/journey]

@@ -36,7 +36,7 @@ final readonly class ConflictingFiles
      */
     public function of(ReviewLaneHead $conflicting): ?ComparedFiles
     {
-        $main = $this->mainOf($conflicting->project);
+        $main = ForgeBranch::mainOf($conflicting->project, $this->forges);
         if (!$main instanceof ForgeBranch) {
             return null;
         }
@@ -53,23 +53,7 @@ final readonly class ConflictingFiles
      */
     public function isMainStillAt(string $project, CommitId $compared): bool
     {
-        return $this->mainOf($project)?->head->hash === $compared->hash;
-    }
-
-    /**
-     * @throws ForgeReadFailed
-     */
-    private function mainOf(string $project): ?ForgeBranch
-    {
-        foreach ($this->forges as $forge) {
-            $branches = $forge->of($project);
-
-            if (null !== $branches) {
-                return array_find($branches->branches(), static fn (ForgeBranch $branch): bool => $branch->isDefault);
-            }
-        }
-
-        return null;
+        return ForgeBranch::mainOf($project, $this->forges)?->head->hash === $compared->hash;
     }
 
     /**

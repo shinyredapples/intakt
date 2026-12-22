@@ -1,6 +1,6 @@
 # Working on Intakt
 
-Intakt is a loop runner for AI coding agents on PHP 8.5 (8.5.12 or later), Symfony 8 and Symfony AI. The design in `docs/design/` is the authority (start at `docs/design/README.md`); the current release is `docs/spec.md` and `docs/plan.md`. This file is the short version.
+Intakt is a loop runner for AI coding agents on PHP 8.5 (8.5.12 or later), Symfony 8 and Symfony AI. The design in `docs/design/` is the authority (start at `docs/design/README.md`). The current milestone plan (M6 to M8) is [Replacing the earlier loop](docs/plan.md#replacing-the-earlier-loop) in `docs/plan.md`; `docs/spec.md` and the plan's M1 to M5 are the first release's record. This file is the short version.
 
 ## How code reads ([principles](docs/design/02-principles.md#how-code-reads))
 
