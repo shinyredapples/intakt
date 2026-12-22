@@ -8,7 +8,7 @@ namespace Intakt\Core\Lanes\Domain;
 final readonly class MarkdownVerbatim
 {
     private const string FENCE = '/^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/s';
-    // Markdown's names for the elements that start a block, also right under a paragraph.
+    // A closed list, because Markdown lets a tag of any other name start a block only alone on its line and outside a paragraph.
     private const string BLOCK_TAGS = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
     private const string BLANK = '/^$/';
     private const array RAW = [

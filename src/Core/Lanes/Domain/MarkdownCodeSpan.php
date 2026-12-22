@@ -7,11 +7,7 @@ namespace Intakt\Core\Lanes\Domain;
 // Tells whether a code span goes on past the end of a line, because what looks like a link in one is code.
 final readonly class MarkdownCodeSpan
 {
-    /**
-     * @param int $open the backticks that opened a span above the line, 0 for none
-     *
-     * @return int the backticks of the span still open after the line, 0 for none
-     */
+    // In backticks, 0 for no open span, because only a run as long as the one that opened a span ends it.
     public static function openAfter(string $line, int $open): int
     {
         preg_match_all('/(\\\\*+)(`++)/', $line, $runs, PREG_SET_ORDER);

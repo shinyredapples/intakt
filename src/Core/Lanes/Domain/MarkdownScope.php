@@ -103,8 +103,9 @@ final class MarkdownScope
 
     public function read(string $line, int $at): void
     {
-        $this->holdsLinks = !$this->isVerbatim() && ([] !== $this->paragraph || !str_starts_with($line, '    '));
+        $this->holdsLinks = true;
         if ($this->verbatim instanceof MarkdownVerbatim) {
+            $this->holdsLinks = false;
             $this->verbatim = $this->verbatim->endsWith($line) ? null : $this->verbatim;
         } elseif ('' === $line) {
             $this->endParagraph();
@@ -141,18 +142,13 @@ final class MarkdownScope
     // Only an open paragraph, because a line indented this far is code otherwise.
     private function readIndented(string $line, int $at): void
     {
-        if ([] !== $this->paragraph) {
-            $this->goOn($line, $at);
-        }
-    }
+        if ([] === $this->paragraph) {
+            $this->holdsLinks = false;
 
-    // A line on which a code span starts or ends counts as code whole, because a size may come out too large but never too small.
-    private function goOn(string $line, int $at): void
-    {
-        $this->paragraph[] = $at;
-        $openAbove = $this->openSpan;
-        $this->openSpan = MarkdownCodeSpan::openAfter($line, $openAbove);
-        $this->holdsLinks = 0 === $openAbove && 0 === $this->openSpan;
+            return;
+        }
+
+        $this->goOn($line, $at);
     }
 
     private function readBlockStart(string $line, int $at): bool
@@ -202,5 +198,14 @@ final class MarkdownScope
         $this->verbatim = null === $verbatim?->fenceLine && true === $verbatim?->endsWith($line) ? null : $verbatim;
 
         return true;
+    }
+
+    // A line on which a code span starts or ends counts as code whole, because a size may come out too large but never too small.
+    private function goOn(string $line, int $at): void
+    {
+        $this->paragraph[] = $at;
+        $openAbove = $this->openSpan;
+        $this->openSpan = MarkdownCodeSpan::openAfter($line, $openAbove);
+        $this->holdsLinks = 0 === $openAbove && 0 === $this->openSpan;
     }
 }
