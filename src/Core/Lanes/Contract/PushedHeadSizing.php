@@ -10,9 +10,9 @@ use Throwable;
 
 interface PushedHeadSizing
 {
-    // The whole change is read once per commit and merge base, because the measurement is recorded with both; the answer is decided on every call from today's merge base, today's limit and the lane's entry. An oversize head is handed over to the Maintainer with a split request.
+    // The whole change is read once per commit and merge base, because the measurement is recorded with both; the answer is decided on every call from today's merge base, today's limit and the lane's entry. An oversize head is handed over to the Maintainer with a split request. A head that cannot be measured throws the read's own failure and not the bus's wrapper, so the caller can tell a wait from a failure.
     /**
-     * @throws Throwable when the head cannot be measured, with the read's own failure and not the bus's wrapper, so the caller can tell a wait from a failure
+     * @throws Throwable
      */
     public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening;
 }

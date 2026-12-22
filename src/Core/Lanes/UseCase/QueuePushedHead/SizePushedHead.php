@@ -212,16 +212,6 @@ final readonly class SizePushedHead implements PushedHeadSizing
         return $recorded->succeeded() ? true : throw SplitRequestNotRecorded::because((string) $recorded->failure);
     }
 
-    private function isRecorded(LedgerEvent $event, PushedHead $pushed): bool
-    {
-        $recorded = $this->ledger->append($event);
-        if (!$recorded->succeeded()) {
-            $this->logger->warning('The size of a pushed head was not recorded, so the next tick screens it again.', ['kind' => $event->kind->value, 'project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $recorded->failure]);
-        }
-
-        return $recorded->succeeded();
-    }
-
     // Decided again under the entry's lock, so no push replaces the head between the check and the record, and once more after the commit, because a change without an entry has no row to lock and a push may have added one meanwhile.
     private function allowed(PushedHead $pushed, MeasuredHead $measured, int $limit): PushedHeadScreening
     {
@@ -238,5 +228,15 @@ final readonly class SizePushedHead implements PushedHeadSizing
         $newest = $this->newestRowOf($pushed);
 
         return LedgerEventKind::HeadSized === $newest?->event->kind && PayloadFields::of($newest)->text('base') === $measured->mergeBase->hash;
+    }
+
+    private function isRecorded(LedgerEvent $event, PushedHead $pushed): bool
+    {
+        $recorded = $this->ledger->append($event);
+        if (!$recorded->succeeded()) {
+            $this->logger->warning('The size of a pushed head was not recorded, so the next tick screens it again.', ['kind' => $event->kind->value, 'project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'reason' => $recorded->failure]);
+        }
+
+        return $recorded->succeeded();
     }
 }

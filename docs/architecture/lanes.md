@@ -1128,7 +1128,7 @@ Each such line counts whole and once per page, also when it moved too or did not
 
 A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div>` or `<details>` up to its blank line, and a comment or `<pre>` up to its end mark.
 
-A patch longer than 4 MB is not split into lines: its size is its own length, which is never less than its lines measure. The head is then handed over like any other past the limit, and the watcher never runs out of memory on it.
+A patch of more than 4 MB or 250,000 lines is not read line by line: its size is its own length, which is never less than its lines measure. So a head whose change is that large is handed over like any other past the limit, and the watcher does not run out of memory on it.
 
 The Markdown scan for enclosing lines and links has an allowance (`MatchingWork`), one step for each level a line is read at and one for each line named. Once it is used up, no line of the change counts as moved, which only counts more.
 
@@ -1154,12 +1154,15 @@ A head that cannot be measured leaves `screen()` as the read's own exception, wi
 
 The entry is checked and `head_sized` recorded in one transaction that first takes the entry's row lock (`ReviewLaneHeads::heldForWriting()`), so no push replaces the head in between. After the commit the entry is read once more, because a change without an entry has no row to lock.
 
-`DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, leaves one that cannot be measured undecided, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
+`DecideRework` asks the same question under its decision lock. It leaves a head that cannot be measured undecided and refuses one past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
 
 Tests:
 
-- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`: the limit boundary, a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, a moved merge base, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, a failed read without the bus's wrapper and read again on the next screening, a split request the ledger refuses, one hand-over and one read for a head seen twice, a project that is not or no longer watched.
+- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`:
+  - the limit boundary, a changed limit, a moved merge base, a head without an entry, a returned head, one hand-over and one read for a head seen twice;
+  - a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, and two screenings at once;
+  - an answer of another commit, a failed read and the next one, a split request the ledger refuses, a project that is not or no longer watched.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/MergeBaseAtHandlerTest.php`: the merge base before and after the base moved.
-- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, the 4 MB ceiling and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, and that a long heading is named once.
+- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, the ceilings on bytes and lines and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, and that a long heading is named once.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round; four failed reads hand it over, a head not fetched waits, one failed screening leaves the next head its round, and an owed withdrawal is still sent.

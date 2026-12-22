@@ -16,7 +16,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
 
 - `rework accepted: run <n> of 3`;
 - `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`), `past_split_tier` (`ReworkDecision::pastSplitTier()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
-- `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, or the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`), or the head's size cannot be measured (`PushedHeadSizing::screen()` throws, and the message ends with the reason, or answers `Unread`) (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
+- `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`), or the head's size cannot be measured (`PushedHeadSizing::screen()` throws or answers `Unread`) (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
 ## The checks
 
@@ -43,7 +43,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
 
 Under the decision lock, before step 3, the Counting limits or a [merge of main after a blocker](#after-a-blocker) decides anything, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit.
 
-A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided`, never accepted unmeasured.
+A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided` with the reason, never accepted unmeasured.
 
 `Review/Infrastructure/StoredChangeRequests` answers `ChangeRequests`: of the change's rounds, newest first (`ReviewRounds::ofEverySpelling()`), the first decided round of exactly that head whose publication is recorded (`ReviewRound::publishedAt()`, set after a forge write that took), and the verdict the loop publishes for it (`VerdictForTheLoop::of()`): a `failure` with a comment asks for changes.
 

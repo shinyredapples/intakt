@@ -6,85 +6,100 @@ namespace Intakt\Core\Lanes\Domain;
 
 use Closure;
 
-// The old or the new page of a file as far as the patch shows it. A line that encloses moved text counts whole, also when it moved or did not change, so it leaves its block, because no word of it may count twice.
+// The old or the new page of a file as far as the patch shows it. In flat lists, because a page can have millions of lines and an array for each would not fit the worker's memory.
 final readonly class PageSide
 {
     /**
-     * @param list<string>                   $enclosing
-     * @param array<int, array<int, string>> $left
+     * @param list<string>          $lines
+     * @param list<array{int, int}> $changed
      */
     private function __construct(
-        public array $enclosing,
-        public array $left,
+        private array $lines,
+        // For each block the page line its changed lines start at, and how many they are.
+        private array $changed,
     ) {
     }
 
     /**
      * @param Closure(ChangeBlock): array<int, string> $side
      * @param list<ChangeBlock>                        $whole
-     * @param list<ChangeBlock>                        $unmoved
      */
-    public static function of(Closure $side, array $whole, array $unmoved, MatchingWork $scan): self
+    public static function of(Closure $side, array $whole): self
     {
-        $left = array_map($side, $unmoved);
-        $lines = self::linesOfPage($side, $whole);
-        $moved = array_filter($lines, static fn (array $line): bool => null !== $line[1] && !isset($left[$line[1][0]][$line[1][1]]));
-
-        $enclosing = [];
-        foreach ([] === $moved ? [] : EnclosingLines::of(array_column($lines, 0), array_fill_keys(array_keys($moved), true), $scan) as $at) {
-            [$text, $place] = $lines[$at];
-            $enclosing[] = $text;
-            if (null !== $place) {
-                unset($left[$place[0]][$place[1]]);
-            }
+        $parts = [];
+        $changed = [];
+        $at = 0;
+        foreach ($whole as $block) {
+            $lines = $side($block);
+            $start = $at + count($block->before);
+            $at = $start + count($lines);
+            $changed[] = [$start, count($lines)];
+            array_push($parts, $block->before, $lines);
         }
 
-        return new self($enclosing, $left);
+        return new self(array_merge(...$parts), $changed);
+    }
+
+    // What encloses moved text, and the lines left without it. A line that encloses moved text counts whole, also when it moved or did not change, so it leaves its block, because no word of it may count twice.
+    /**
+     * @param array<int, array<int, string>> $unmoved
+     *
+     * @return array{list<string>, array<int, array<int, string>>}
+     */
+    public function withWhatEncloses(array $unmoved, MatchingWork $scan): array
+    {
+        $moved = $this->movedLines($unmoved);
+        $enclosing = [] === $moved ? [] : EnclosingLines::of($this->lines, $moved, $scan);
+
+        return [array_map(fn (int $at): string => $this->lines[$at], $enclosing), $this->without($enclosing, $unmoved)];
     }
 
     /**
-     * @param Closure(ChangeBlock): array<int, string> $side
-     * @param list<ChangeBlock>                        $whole
-     * @param list<ChangeBlock>                        $unmoved
+     * @param array<int, array<int, string>> $unmoved
      *
      * @return array<int, array<int, string>>
      */
-    public static function withLinks(Closure $side, array $whole, array $unmoved, MatchingWork $scan): array
+    public function withLinks(array $unmoved, MatchingWork $scan): array
     {
-        $left = array_map($side, $unmoved);
-        $lines = self::linesOfPage($side, $whole);
-        foreach (EnclosingLines::linesWithoutLinks(array_column($lines, 0), $scan) as $at) {
-            $place = $lines[$at][1];
-            if (null !== $place) {
-                unset($left[$place[0]][$place[1]]);
+        return $this->without(EnclosingLines::linesWithoutLinks($this->lines, $scan), $unmoved);
+    }
+
+    /**
+     * @param array<int, array<int, string>> $unmoved
+     *
+     * @return array<int, true>
+     */
+    private function movedLines(array $unmoved): array
+    {
+        $moved = [];
+        foreach ($this->changed as $block => [$start, $count]) {
+            for ($line = 0; $line < $count; ++$line) {
+                if (!isset($unmoved[$block][$line])) {
+                    $moved[$start + $line] = true;
+                }
             }
         }
 
-        return $left;
+        return $moved;
     }
 
     /**
-     * @param Closure(ChangeBlock): array<int, string> $side
-     * @param list<ChangeBlock>                        $whole
+     * @param list<int>                      $lines
+     * @param array<int, array<int, string>> $unmoved
      *
-     * @return list<array{string, array{int, int}|null}>
+     * @return array<int, array<int, string>>
      */
-    private static function linesOfPage(Closure $side, array $whole): array
+    private function without(array $lines, array $unmoved): array
     {
-        return array_merge(...array_map(static fn (int $at, ChangeBlock $block): array => self::linesOf($at, $block->before, $side($block)), array_keys($whole), $whole));
-    }
+        $gone = array_fill_keys($lines, true);
+        foreach ($this->changed as $block => [$start]) {
+            foreach (array_keys($unmoved[$block]) as $line) {
+                if (isset($gone[$start + $line])) {
+                    unset($unmoved[$block][$line]);
+                }
+            }
+        }
 
-    /**
-     * @param list<string>       $before
-     * @param array<int, string> $changed
-     *
-     * @return list<array{string, array{int, int}|null}>
-     */
-    private static function linesOf(int $block, array $before, array $changed): array
-    {
-        return [
-            ...array_map(static fn (string $text): array => [$text, null], $before),
-            ...array_map(static fn (int $line, string $text): array => [$text, [$block, $line]], array_keys($changed), $changed),
-        ];
+        return $unmoved;
     }
 }

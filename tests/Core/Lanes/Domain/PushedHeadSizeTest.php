@@ -332,6 +332,14 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame([4_000_000, 6, 4_000_001], [strlen($atTheCeiling), PushedHeadSize::ofPatch($atTheCeiling)->characters, PushedHeadSize::ofPatch($aboveIt)->characters]);
     }
 
+    public function testAPatchOfMoreLinesThanTheCeilingIsNotReadAndMeasuresItsOwnLength(): void
+    {
+        $patch = self::fileDiff('src/Thing.php', [], ['new']);
+        $atTheCeiling = $patch.str_repeat(" \n", 250_000 - substr_count($patch, "\n"));
+
+        self::assertSame([3, strlen($atTheCeiling) + 2], [PushedHeadSize::ofPatch($atTheCeiling)->characters, PushedHeadSize::ofPatch($atTheCeiling." \n")->characters]);
+    }
+
     public function testNoLineCountsAsMovedOnceTheMarkdownScanUsedItsAllowanceUp(): void
     {
         $files = PatchReader::read(self::fileDiff('docs/a.md', ['A paragraph that moves.'], []).self::fileDiff('docs/b.md', [], ['A paragraph that moves.']));

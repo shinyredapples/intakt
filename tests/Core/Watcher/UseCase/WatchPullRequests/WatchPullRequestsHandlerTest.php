@@ -6,7 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use DateTimeImmutable;
-use Doctrine\DBAL\Driver\PDO\Exception as PdoFailure;
+use Doctrine\DBAL\Driver\PDO\Exception;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -3633,7 +3633,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAHeadWhoseScreeningFailsBacksOffAloneAndTheNextHeadStartsItsRoundInTheSameTick(): void
     {
-        $this->screeningWith(static fn (CommitId $asked): PushedHeadScreening => str_repeat(self::GREEN, 40) === $asked->hash ? throw new LockWaitTimeoutException(PdoFailure::new(new PDOException('database is locked')), null) : PushedHeadScreening::Within);
+        $answers = [static fn (): PushedHeadScreening => throw new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null), static fn (): PushedHeadScreening => PushedHeadScreening::Within];
+        $this->screeningWith(static function () use (&$answers): PushedHeadScreening {
+            return array_shift($answers)();
+        });
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
 
         $this->tick();
@@ -4423,7 +4426,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // Chained under the read failure, because LocalGitForge throws the wait so.
-    // Rebuilds the handler, because it takes the measurement when it is built.
     /**
      * @param Closure(CommitId): PushedHeadScreening $screen
      */

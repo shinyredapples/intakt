@@ -25,6 +25,7 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\QueryMessage;
 use Intakt\Core\Review\Contract\ProjectSizeLimit;
@@ -247,7 +248,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $this->queue(self::HEAD);
         $this->ledger = self::createStub(Ledger::class);
-        $this->ledger->method('readOfKindsMentioning')->willReturn([]);
+        $this->ledger->method('readOfKindsMentioning')->willReturn(self::getContainer()->get(Ledger::class)->readOfKindsMentioning(new Mentions('none'), LedgerEventKind::HeadSized));
         $this->ledger->method('append')->willReturn(AppendResult::failed('the disk is full'));
 
         try {

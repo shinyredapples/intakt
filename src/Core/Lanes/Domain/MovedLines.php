@@ -117,8 +117,9 @@ final class MovedLines
             return $left;
         }
 
-        $removed = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks, $scan);
-        $added = PageSide::withLinks(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks, $scan);
+        [$old, $new] = [static fn (ChangeBlock $block): array => $block->removed, static fn (ChangeBlock $block): array => $block->added];
+        $removed = PageSide::of($old, $whole->blocks)->withLinks(array_map($old, $left->blocks), $scan);
+        $added = PageSide::of($new, $whole->blocks)->withLinks(array_map($new, $left->blocks), $scan);
 
         return $left->withBlocks(array_map(static fn (array $old, array $new): ChangeBlock => new ChangeBlock($old, $new), $removed, $added));
     }
@@ -142,13 +143,10 @@ final class MovedLines
             return $left;
         }
 
-        $removed = PageSide::of(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks, $scan);
-        $added = PageSide::of(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks, $scan);
+        [$old, $new] = [static fn (ChangeBlock $block): array => $block->removed, static fn (ChangeBlock $block): array => $block->added];
+        [$aboveRemoved, $removed] = PageSide::of($old, $whole->blocks)->withWhatEncloses(array_map($old, $left->blocks), $scan);
+        [$aboveAdded, $added] = PageSide::of($new, $whole->blocks)->withWhatEncloses(array_map($new, $left->blocks), $scan);
 
-        return new PatchedFile(
-            $whole->path,
-            array_map(static fn (int $at, ChangeBlock $block): ChangeBlock => new ChangeBlock($removed->left[$at], $added->left[$at]), array_keys($left->blocks), $left->blocks),
-            [...$removed->enclosing, ...$added->enclosing],
-        );
+        return new PatchedFile($whole->path, array_map(static fn (array $gone, array $come): ChangeBlock => new ChangeBlock($gone, $come), $removed, $added), [...$aboveRemoved, ...$aboveAdded]);
     }
 }
