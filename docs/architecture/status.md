@@ -4,7 +4,7 @@
 
 `StatusReadModel::json()` builds one JSON document per install, valid against `docs/user/status.schema.json`: the install-wide holds, the message queues and, per project, its replay mark, the review and build lanes, the watcher's guard decisions, the changes waiting for the owner, the Needs-you items and the last outcomes. It reads the ledger once and hands that snapshot to every section, and sends nothing to a transport (its only dispatches are synchronous queries), so a stopped `messenger:consume` still yields a status. Failure causes are redacted. `intakt:status --format=json` prints it as one line, and `GET /status` answers the same bytes on the loopback-only dashboard port.
 
-Each project also carries `main_checks` and `pull_request_checks`: the check durations of main's last CI runs (#5287) and of each open pull request's (#5288), which the watcher recorded in the ledger. The status reads them from the same snapshot and never asks the forge. `overdue_green_heads` lists heads green for 20 minutes whose verdict Intakt still has to publish.
+Each project also carries `main_checks` and `pull_request_checks`: the check durations of main's last CI runs (#5287) and of each open pull request's (#5288), which the watcher recorded in the ledger. The status reads them from the same snapshot and never asks the forge. `overdue_green_heads` lists heads green for 20 minutes whose verdict Intakt still has to publish; only its check for a pull request handed to Intakt reads the ledger apart from the snapshot.
 
 ## Details
 
