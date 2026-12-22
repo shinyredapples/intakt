@@ -1283,14 +1283,14 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->blockerState = ['state' => 'closed', 'merged' => true, 'merge_commit_sha' => self::MERGE_COMMIT];
     }
 
-    // As the work source asks before it ranks a pull request's merge of main, so the test reads what the builder would pick.
+    // As the rework reads the hand-over it spends, so the test sees which merges of main a build still owes.
     /**
      * @return list<bool>
      */
     private function outstanding(): array
     {
         $merges = self::getContainer()->get(BlockerMerges::class);
-        self::assertInstanceOf(BlockerMerges::class, $merges);
+        self::assertInstanceOf(BlockerMergeRequests::class, $merges);
 
         return array_map(
             static fn (string $change, string $head): bool => $merges->isOutstanding('widget', new OpenChange(new ChangeId($change), new CommitId($head), new DateTimeImmutable('2026-12-11T09:00:00Z'))),

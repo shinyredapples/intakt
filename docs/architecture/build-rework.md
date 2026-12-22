@@ -14,7 +14,7 @@ For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project
 
 It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
 
-- `rework accepted: run <n> of 3`;
+- `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` ([After a blocker](#after-a-blocker));
 - `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
 - `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, or the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`) (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
 
@@ -111,7 +111,9 @@ A rework that changes nothing while a finding needs something outside the pull r
 
 ### After a blocker
 
-Before `nothing_to_rework` and run counting, accept the [held head](lanes.md#holding-red-heads-for-an-open-blocker). Its red audit alone starts no other rework; any other failure or a change request does once the merge is spent (`SentBackHead::failsUnexcused()`, with `CiGateEvidence::soleFailedGateOf()`). Print `rework accepted: a merge of main ..., counted as no run`. The `rework_accepted` row spends the hand-over (`release`) and names the commit (`blocker_merge`). Without a push, hand over for `blocker_merge` and exit 1; the lane hands over a killed run.
+A [held head](lanes.md#holding-red-heads-for-an-open-blocker) gets one merge of main. Its red audit alone starts no other rework. Any other failure (`SentBackHead::failsUnexcused()`, with `CiGateEvidence::soleFailedGateOf()`) goes first, as a counted run that leaves the hand-over unspent. A change request waits until the merge is spent.
+
+Print `rework accepted: a merge of main ..., counted as no run`. The `rework_accepted` row spends the hand-over (`release`) and names the commit (`blocker_merge`). Without a push, hand over for `blocker_merge` and exit 1; the lane hands over a killed run.
 
 ## Counting
 
@@ -119,17 +121,17 @@ Before `nothing_to_rework` and run counting, accept the [held head](lanes.md#hol
 
 Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Then a held head is refused with `held` ([Holds](#holds)). Only then does a head without red CI or a request for changes get `nothing_to_rework`.
 
-Then `ReworkRuns::countOf()` counts the `rework_accepted` rows of this pull request. Below 3 it records the next run; at 3 `ReworkRuns::recordLimitReached()` records the refusal. A held lock answers `rework not decided` and records nothing.
+Then `ReworkRuns::countOf()` counts the `rework_accepted` rows of this pull request without a `blocker_merge`. Below 3 it records the next run; at 3 `ReworkRuns::recordLimitReached()` records the refusal. A held lock answers `rework not decided` and records nothing.
 
 `ReworkRuns::subjectOf()` is `rework-` and the SHA-256 of the pull request's canonical address (`ChangeAddress::canonical()`), so the count follows the pull request, not the project name and number: a project pointed at another repository starts a new count, and another spelling of the same address shares it. Every row about a listed pull request carries it as its subject.
 
-A `not_open` row carries `ReworkRequest::key()` instead, `rework-` and the SHA-256 of the length-prefixed project, the project and the number. Refusals are not counted, and a run counts an accepted decision, whether its rework run then pushes or fails.
+A `not_open` row carries `ReworkRequest::key()` instead, `rework-` and the SHA-256 of the length-prefixed project, the project and the number. Refusals are not counted, and a run counts an accepted decision other than a [merge of main after a blocker](#after-a-blocker), whether its rework run then pushes or fails.
 
 ## The ledger
 
 Each decision is one row, and an assembled input adds one more, so a ledger that refuses it leaves no part of it. Each payload holds `project`, `number` (as text), `change` and `head` (both null for `not_open`), plus:
 
-- `rework_accepted`: `run`, the run number, and `release`, the id of the `rework_hold_released` row the run spends, only on the run a release lets through.
+- `rework_accepted`: `run`, the run number; `release`, only on a run that spends one, the id of the `rework_hold_released` or `blocker_merge_handed_over` row; and `blocker_merge`, only on a merge of main after a blocker, the blocker's merge commit.
 - `rework_refused`: `reason`, the `ReworkRefusal` value.
 - `rework_input_assembled`: the counts `act_list`, `other_reviews` and `failed_checks`, never the texts, which are outside text. Appended with the pull request's rework subject after the accepted decision, so a failed append makes the command fail with `ReworkInputNotAssembled`.
 - `task_needs_person`: `reason` (`run_limit_reached`), `cause` (`review_cycles`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.

@@ -13,7 +13,6 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
-use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\Contract\FinishedSplit;
 use Intakt\Core\Build\Contract\FinishedSplits;
 use Intakt\Core\Build\Contract\SentBackHeads;
@@ -356,7 +355,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #7')]);
         $conflicts = self::createStub(BaseConflicts::class);
         $conflicts->method('conflictsWithBase')->willThrowException(new ForgeReadFailed('GitHub answered 404 to a read.'));
-        $this->kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts, self::createStub(BlockerMerges::class));
+        $this->kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts);
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free, new PassedOverTasks(7));
 
@@ -368,7 +367,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->reads->lists([Issues::task(7), Issues::task(8), Issues::pullRequest(12, 'Closes #7')]);
         $conflicts = self::createStub(BaseConflicts::class);
         $conflicts->method('conflictsWithBase')->willThrowException(new ForgeReadFailed('GitHub answered 404 to a read.'));
-        $this->kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts, self::createStub(BlockerMerges::class));
+        $this->kinds = new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts);
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free);
 
@@ -1429,7 +1428,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $conflicts = self::createStub(BaseConflicts::class);
         $conflicts->method('conflictsWithBase')->willThrowException(new ForgeReadFailed('GitHub answered 404 to a read.'));
 
-        return new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts, self::createStub(BlockerMerges::class));
+        return new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts);
     }
 
     private function storeOnAFileThatRefusesBusyReads(string $file): IntakeStore

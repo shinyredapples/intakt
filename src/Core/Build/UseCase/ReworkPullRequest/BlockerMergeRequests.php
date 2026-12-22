@@ -60,7 +60,6 @@ final readonly class BlockerMergeRequests implements BlockerMerges
         return $handOver instanceof RecordedEvent ? PayloadFields::of($handOver)->text('gate') : null;
     }
 
-    #[Override]
     public function isOutstanding(string $project, OpenChange $change): bool
     {
         return $this->unspentOf($project, $change) instanceof RecordedEvent;

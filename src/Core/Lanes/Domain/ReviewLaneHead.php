@@ -60,7 +60,7 @@ final readonly class ReviewLaneHead
         // The redacted reason of a failed boot the watcher handed back on a head without a review round, kept only for this head, so the Maintainer reads who must fix what until a push replaces it.
         #[ORM\Column(name: 'boot_failure', type: 'text', nullable: true)]
         public ?string $bootFailure = null,
-        // The open blocker's pull request that held this red head until a look handed it on, so a later look can tell a blocker that merged (the head takes one merge of main) from one that closed (the head goes back): see docs/design/05-architecture/08-merge.md#blockers.
+        // The blocker's pull request that held this red head, so a later look can tell whether it merged or closed: see docs/design/05-architecture/08-merge.md#blockers.
         #[ORM\Column(name: 'held_by', length: 255, nullable: true)]
         public ?string $heldBy = null,
     ) {

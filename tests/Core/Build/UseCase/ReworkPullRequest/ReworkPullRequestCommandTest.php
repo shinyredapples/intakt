@@ -681,6 +681,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
     }
 
+    public function testAHandedOnHeadThatFailsMoreThanTheAuditBeforeItsMergeOfMainTakesACountedRunAndKeepsTheHandOver(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->soleFailedGate = null;
+
+        self::assertTrue($this->isSentBackInThePick());
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
+        self::assertSame([[null], [null]], [$this->fieldsOf(LedgerEventKind::ReworkAccepted, 'release'), $this->fieldsOf(LedgerEventKind::ReworkAccepted, 'blocker_merge')]);
+        self::assertTrue(new BlockerMergeRequests($this->runsLedger)->isOutstanding('acme', $this->change(self::PULL, self::HEAD)));
+    }
+
     public function testAHeadThatGotOnlyTheNoticeIsRankedAndReworkedForAChangeRequestButNotForItsOldRedRuns(): void
     {
         $this->openedHere();
@@ -698,8 +710,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $this->handedOnAfterTheBlockerMerged();
-        $this->rework();
         $this->changesAsked = true;
+        self::assertStringStartsWith('rework accepted: a merge of main', $this->decisionOf($this->rework()));
 
         $tester = $this->rework();
 

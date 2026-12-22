@@ -58,8 +58,11 @@ final readonly class DecideRework
         return $this->underDecisionLock(
             $request,
             $change,
-            fn (): ReworkDecision => $this->mergeAfterBlocker($request, $change)
-                ?? ($this->sentBack->failsUnexcused($request->project, $change, $failedChecks) || $this->sentBack->isAskedToChange($request->project, $change) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
+            // The order SentBackHead::owesMergeOfMain() ranks by: a failure of the head's own goes before its merge of main, a change request after it.
+            fn (): ReworkDecision => $this->sentBack->failsUnexcused($request->project, $change, $failedChecks)
+                ? $this->nextRun($request, $change, $failedChecks)
+                : $this->mergeAfterBlocker($request, $change)
+                    ?? ($this->sentBack->isAskedToChange($request->project, $change) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
         );
     }
 
@@ -85,6 +88,27 @@ final readonly class DecideRework
         return ReworkDecision::refused($refusal);
     }
 
+    /**
+     * @param list<FailedCheck> $failedChecks
+     *
+     * @throws ReworkNotDecided
+     */
+    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
+    {
+        $runs = $this->runs->countOf($change);
+
+        if ($runs >= self::MAX_RUNS) {
+            $this->runs->recordLimitReached($request, $change, $runs);
+
+            return ReworkDecision::limitReached($change);
+        }
+
+        $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
+        $this->runs->recordAccepted($request, $change, $accepted);
+
+        return $accepted;
+    }
+
     // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main.
     /**
      * @throws ReworkNotDecided
@@ -102,27 +126,6 @@ final readonly class DecideRework
         $running = $this->locks->createLock(BlockerMergeRequests::runLockOf($handOver), ttl: null);
         $running->acquire(blocking: true);
         $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit)->runningUnder($running);
-        $this->runs->recordAccepted($request, $change, $accepted);
-
-        return $accepted;
-    }
-
-    /**
-     * @param list<FailedCheck> $failedChecks
-     *
-     * @throws ReworkNotDecided
-     */
-    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
-    {
-        $runs = $this->runs->countOf($change);
-
-        if ($runs >= self::MAX_RUNS) {
-            $this->runs->recordLimitReached($request, $change, $runs);
-
-            return ReworkDecision::limitReached($change);
-        }
-
-        $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
         $this->runs->recordAccepted($request, $change, $accepted);
 
         return $accepted;

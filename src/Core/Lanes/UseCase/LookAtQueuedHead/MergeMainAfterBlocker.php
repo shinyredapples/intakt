@@ -70,7 +70,7 @@ final readonly class MergeMainAfterBlocker
         $this->interrupted->handOver($handedOn->project, new ChangeId($handedOn->change), $handedOn->commitId());
     }
 
-    // Only for a held head that still fails only the audit. True keeps it queued: it was handed on, another look holds the claim, or a push replaces it; false sends it back as usual, because nothing else may excuse its red CI.
+    // True keeps the held head queued; false sends it back as usual, because nothing but the merged blocker may excuse its red CI.
     #[NoDiscard]
     public function __invoke(ReviewLaneHead $held, int $look): bool
     {
@@ -120,7 +120,7 @@ final readonly class MergeMainAfterBlocker
         return ['project' => $red->project, 'change' => $red->change, 'head' => $red->head];
     }
 
-    // This very head on this pull request's own branch, because a commit someone else put there, also one Intakt pushed to another branch, is no head its builder may take over.
+    // On this pull request's own branch, because a commit someone else put there is no head its builder may take over.
     private function isPushedHere(ReviewLaneHead $held, BlockerMerge $merge): bool
     {
         $branch = null === $this->issues->issueOf($held->project, $merge->change) ? null : $this->branchOf($held);
@@ -131,7 +131,7 @@ final readonly class MergeMainAfterBlocker
         );
     }
 
-    // The newest opening's, because the rework that merges main builds on that one; none without a `created` one, because the rework refuses a pull request this install only updated, and a merge handed to it would stay outstanding for good.
+    // The newest opening's, because the rework builds on that one; none without a `created` one, because the rework refuses such a pull request and its merge would stay outstanding for good.
     private function branchOf(ReviewLaneHead $held): ?string
     {
         $openings = array_filter(
@@ -166,7 +166,7 @@ final readonly class MergeMainAfterBlocker
         return true;
     }
 
-    // Under a lock of the head from the check to the claim, because two looks could both find the keyed comment absent; not waited for, because the look that holds it decides, and this one finds the head due again next turn.
+    // Under a lock of the head, because two looks could both find the keyed comment absent; not waited for, because the look that holds it decides.
     private function noticed(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
     {
         $lock = $this->locks->createLock(self::NOTICE_LOCK.hash('sha256', json_encode([$held->project, $held->change, $held->head], JSON_THROW_ON_ERROR)));
@@ -181,7 +181,7 @@ final readonly class MergeMainAfterBlocker
         }
     }
 
-    // Keyed by the head and posted before the claim, so a look that fails after the post posts nothing again and a notice that cannot be posted leaves the head held for the next look; never by an outrun look, because the newer one may have found another failure.
+    // Posted before the claim, so a notice that cannot be posted leaves the head held for the next look; never by an outrun look, because the newer one may have found another failure.
     private function noticedAlone(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
     {
         if (!$this->heads->isLatestLook($held, $look)) {

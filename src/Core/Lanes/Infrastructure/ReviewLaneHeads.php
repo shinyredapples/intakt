@@ -193,7 +193,7 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Only while no later look started, so an older look that read the blocker open never names it again after a newer look handed the head on for its merge.
+    // Only while no later look started, so an older look never names the blocker again after a newer one handed the head on.
     public function recordHold(ReviewLaneHead $red, int $look, ChangeId $blocker): void
     {
         $this->connection()->executeStatement(
@@ -203,7 +203,7 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Only by the latest look and only while the entry still names the blocker that merged, so of two looks that read the same hold only one hands it on; the head stays queued, because the hand-over's record, not this row, keeps it from going back.
+    // Only by the latest look and while the entry still names the merged blocker, so of two looks that read the same hold only one hands it on.
     #[NoDiscard]
     public function claimBlockerMerge(ReviewLaneHead $held, int $look): bool
     {

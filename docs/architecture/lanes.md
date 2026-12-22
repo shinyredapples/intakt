@@ -931,7 +931,7 @@ The memory holds 1,000 heads; past that it forgets only the head looked at longe
 - Otherwise the latest look's `Notice` asks its author to merge main (`blocker-merged-<head>`), under a lock of the head it does not wait for, so overlapping looks post one. A failed comment keeps the hold.
 - In one transaction `ReviewLaneHeads::claimBlockerMerge(entry, look)` clears `held_by` only if `looks` and the blocker still match and no hand-over exists. `BlockerMerges::record()` appends `blocker_merge_handed_over` (project, change, head, blocker, merge_commit, route, gate). A lost claim or failed write rolls both back. Return true either way.
 
-**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain`. `DecideRework` [takes it first](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix.
+**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain` (`SentBackHeads::owesMergeOfMain()`). As in `DecideRework`, a failure beyond the audit goes before it and a change request [after it](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix.
 
 Operators run `intakt:build:rework` until the build lane runs reworks. If nothing is pushed, the task goes to the Maintainer once.
 

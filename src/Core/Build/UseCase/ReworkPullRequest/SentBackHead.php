@@ -49,7 +49,13 @@ final readonly class SentBackHead implements SentBackHeads
         return $this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change)) || $this->isAskedToChange($project, $change);
     }
 
-    // One rule for the pick and the decision, because a handed-on head's red audit tested a main without the fix, and a pick that counted it would rank a rework the decision refuses; any other failure is the head's own.
+    // The hand-over first, because most heads have none and need no second read of their CI.
+    public function owesMergeOfMain(string $project, OpenChange $change): bool
+    {
+        return $this->blockerMerges->isOutstanding($project, $change) && !$this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change));
+    }
+
+    // One rule for the pick and the decision, because a handed-on head's red audit tested a main without the fix; any other failure is the head's own.
     /**
      * @param list<FailedCheck> $failedChecks
      *

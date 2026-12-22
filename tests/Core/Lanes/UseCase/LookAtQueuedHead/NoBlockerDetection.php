@@ -44,7 +44,7 @@ final class NoBlockerDetection
         return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger());
     }
 
-    // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence is read; the queue answers no row and has no table to write to, because nothing here may write a hold.
+    // No blocker ever held a head, so a red head goes back as usual; the queue has no table, because nothing here may write a hold.
     public static function holding(): HoldForOpenBlocker
     {
         $empty = new class(['memory' => true], new Driver()) extends Connection {
