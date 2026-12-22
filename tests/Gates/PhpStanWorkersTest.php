@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\ContainerDumpingGate;
+use Intakt\Gates\GatesCache;
 use Intakt\Gates\PhpStanWorkers;
 use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\ScopeFailure;
@@ -15,12 +16,15 @@ use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(PhpStanWorkers::class)]
 #[CoversClass(ContainerDumpingGate::class)]
+#[UsesClass(GatesCache::class)]
 #[UsesClass(ProcessRunner::class)]
 final class PhpStanWorkersTest extends SandboxTestCase
 {
     private const string INCLUDE = __DIR__.'/../../config/gates/phpstan-workers.php';
 
-    private const string PLAN = __DIR__.'/Fixtures/phpstan-scheduler/plan.php';
+    private const string CACHE = __DIR__.'/../../config/gates/phpstan-cache.php';
+
+    private const string PLAN= __DIR__.'/Fixtures/phpstan-scheduler/plan.php';
 
     private string|false $before = false;
 
@@ -66,21 +70,19 @@ final class PhpStanWorkersTest extends SandboxTestCase
         self::assertSame(5, $this->workersPlannedFor(200, 8, null));
     }
 
-    public function testACapOfTwoStartsExactlyTwoRealWorkersOnTwoAllowedProcessors(): void
+    public function testACapSetOnAWarmGatesCacheAppliesToThatRunOnly(): void
     {
         $processors = $this->twoAllowedProcessors();
         $tree = $this->emptySandbox();
-        $configuration = "includes:\n    - ".realpath(self::INCLUDE)."\nparameters:\n    level: 0\n    tmpDir: ".$tree->root."/cache\n    paths:\n        - src\n";
-        $tree->write('phpstan.neon', $configuration);
+        $tree->write('phpstan.neon', "includes:\n    - ".realpath(self::CACHE)."\n    - ".realpath(self::INCLUDE)."\nparameters:\n    level: 0\n    paths:\n        - src\n");
 
-        foreach (range(1, 200) as $number) {
-            $tree->write('src/File'.$number.'.php', "<?php\n");
-        }
+        $started = [
+            'unset, cold cache' => $this->workersStartedAfterChangingEveryFile($tree, $processors, false),
+            'capped at 1, warm cache' => $this->workersStartedAfterChangingEveryFile($tree, $processors, '1'),
+            'unset again, warm cache' => $this->workersStartedAfterChangingEveryFile($tree, $processors, false),
+        ];
 
-        $command = ['taskset', '--cpu-list', $processors, PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/phpstan', 'analyse', '-vvv', '--no-progress', '--no-interaction', '--memory-limit=1G', '--configuration=phpstan.neon'];
-        $result = new ProcessRunner()->run($command, $tree->root, [PhpStanWorkers::VARIABLE => '2']);
-
-        self::assertMatchesRegularExpression('/# of spawned processes:\s+2\n/', $result->errors);
+        self::assertSame(['unset, cold cache' => 2, 'capped at 1, warm cache' => 1, 'unset again, warm cache' => 2], $started);
     }
 
     #[DataProvider('invalidValues')]
@@ -188,5 +190,24 @@ final class PhpStanWorkersTest extends SandboxTestCase
         }
 
         return $allowed[0].','.$allowed[1];
+    }
+
+    // Because the result cache answers for an unchanged file, every run gets 200 files it has not seen, so the worker count shows only the setting.
+    private function workersStartedAfterChangingEveryFile(Sandbox $tree, string $processors, string|false $cap): int
+    {
+        $content = "<?php\n\n\$run = '".bin2hex(random_bytes(8))."';\n";
+
+        foreach (range(1, 200) as $number) {
+            $tree->write('src/File'.$number.'.php', $content);
+        }
+
+        $command = ['taskset', '--cpu-list', $processors, PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/phpstan', 'analyse', '-vvv', '--no-progress', '--no-interaction', '--memory-limit=1G', '--configuration=phpstan.neon'];
+        $result = new ProcessRunner()->run($command, $tree->root, [GatesCache::VARIABLE => $tree->root.'/gates-cache', PhpStanWorkers::VARIABLE => $cap]);
+
+        if (0 !== $result->exitCode || 1 !== preg_match('/# of spawned processes:\s+(\d+)\n/', $result->errors, $spawned)) {
+            self::fail($result->output.$result->errors);
+        }
+
+        return (int) $spawned[1];
     }
 }
