@@ -1114,4 +1114,9 @@ A project that is not watched starts nothing and hands nothing over, also when i
 
 `DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
 
-Tests: `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php` (the limit boundary, a push during the read and after the measurement, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not watched), `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php` (the clone's change at the asked commit, not at the branch's newer head) `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`, and `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php` (a green and a red head past the limit or unmeasured gets no CI read, send-back or round).
+Tests:
+
+- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`: the limit boundary, a push during the read and after the measurement, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not or no longer watched.
+- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head.
+- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round.
