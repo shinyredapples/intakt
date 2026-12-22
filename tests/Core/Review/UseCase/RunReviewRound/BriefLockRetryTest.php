@@ -199,7 +199,7 @@ final class BriefLockRetryTest extends KernelTestCase
         $this->failed = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
     }
 
-    // Past the first and then the second delay of the transport's retry strategy, jitter included.
+    // Sleeps longer than the transport's first and second delay, because the strategy adds up to a tenth of jitter to each.
     private function consumeThreeTimes(EntityManagerInterface $entities): void
     {
         $this->consume($entities);
