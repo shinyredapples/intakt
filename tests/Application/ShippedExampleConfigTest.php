@@ -62,8 +62,8 @@ final class ShippedExampleConfigTest extends TestCase
 
         self::assertSame(
             [
-                'strong' => ['provider' => 'anthropic', 'model' => 'claude-opus-5-5'],
-                'standard' => ['provider' => 'anthropic', 'model' => 'claude-sonnet-5-5'],
+                'strong' => ['provider' => 'anthropic', 'model' => 'claude-opus-5-6'],
+                'standard' => ['provider' => 'anthropic', 'model' => 'claude-sonnet-5-6'],
                 'light' => ['provider' => 'anthropic', 'model' => 'claude-haiku-5-5'],
             ],
             $this->at($config, 'projects', 'alpha', 'tiers'),
