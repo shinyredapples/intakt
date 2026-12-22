@@ -520,7 +520,7 @@ A round start on a head the review lane admitted by age is a further case that k
 
 For every decision that goes back, `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit, so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-A failed boot uses `handBackFailedBoot()`, with or without a round on the head, which also parks the entry and stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
+A failed boot uses `handBackFailedBoot()`, with or without a round on the head, which also parks the entry (a new one when the change has none) and stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 Right after `HeadsWithoutRound` recorded a cancelled head, and before the stale check and the settling, `SettleHead` has `CancelledHeadStatus` publish its failed `intakt/review` status until GitHub takes it (#4793), so a loop that waits for that status gets one ([Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 
