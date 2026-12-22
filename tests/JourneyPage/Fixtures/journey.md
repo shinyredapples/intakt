@@ -1,5 +1,9 @@
 # Journey
 
+<!-- journey:begin this-week -->
+old week
+<!-- journey:end this-week -->
+
 Hand-written intro.
 
 <!-- journey:begin glance -->
@@ -8,11 +12,11 @@ old glance
 
 Story between.
 
-<!-- journey:begin merges-per-day -->
-```
-untouched chart
-```
-<!-- journey:end merges-per-day -->
+<!-- journey:begin merges-per-week -->
+<!-- journey:end merges-per-week -->
+
+<!-- journey:begin token-totals -->
+<!-- journey:end token-totals -->
 
 Tokens by lane:
 

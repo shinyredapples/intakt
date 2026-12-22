@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(MilestoneTable::class)]
+#[CoversClass(ForgeText::class)]
 #[UsesClass(MarkedRegions::class)]
 #[UsesClass(JourneyDates::class)]
 #[UsesClass(Issue::class)]

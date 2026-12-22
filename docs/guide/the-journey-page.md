@@ -4,7 +4,9 @@ The [journey page](../journey.md) tells how Intakt was built: from an empty repo
 
 ## Two kinds of text on one page
 
-Most of the page is written by hand: what was planned, what happened, what was learned, and the timeline of key days. The figures at a glance, the milestone table and the picture charts are not typed by hand: a small program, `bin/journey`, works them out again from two sources:
+Most of the page is written by hand: what was planned, what happened, what was learned, and the timeline of key days. The line "Where we are this week" at the top, the figures at a glance, the merges per week, the token totals, the milestone table and the picture charts are not typed by hand.
+
+The dates in those parts are worked out too, so the words and the numbers cannot disagree. The tokens per merged pull request use the merges of the same days as the tokens. A small program, `bin/journey`, works all of this out again from two sources:
 
 - **GitHub**: the milestones, issues and pull requests of the project, read when the program runs;
 - **the usage file** `docs/journey/usage.jsonl`: how many tokens the AI accounts used each day, as the AI companies reported them.
