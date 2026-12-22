@@ -32,6 +32,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -62,6 +63,7 @@ final class AuditMainTest extends TestCase
     private LockFactory $locks;
     private ArrayAdapter $looks;
     private CommitId $main;
+    private Filesystem $filesystem;
 
     /** @var list<FailedCiGate> */
     private array $failures;
@@ -148,6 +150,18 @@ final class AuditMainTest extends TestCase
         $this->nextLook();
 
         self::assertSame(['files_unreadable', 'files_unreadable'], $this->recorded('cause'));
+    }
+
+    public function testAScratchFolderThatCannotBeRemovedIsRecordedAsUnknownAndTheTickGoesOn(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+        $busy = self::createStub(Filesystem::class);
+        $busy->method('remove')->willThrowException(new IOException('The folder is busy.'));
+        $this->filesystem = $busy;
+
+        $this->look();
+
+        self::assertSame(['composer_not_run'], $this->recorded('cause'));
     }
 
     public function testAFailureOfAnotherGateAnotherHeadOrAPullRequestStartsNoAudit(): void
@@ -242,6 +256,7 @@ final class AuditMainTest extends TestCase
         new Filesystem()->mkdir($this->folder);
         $this->path = getenv('PATH');
         putenv('PATH='.$this->folder.':/usr/bin:/bin');
+        $this->filesystem = new Filesystem();
         $this->ledger = new InMemoryLedger();
         $this->clock = new MockClock('2026-12-21T09:05:00Z');
         $this->logger = new RecordingLogger();
@@ -298,7 +313,7 @@ final class AuditMainTest extends TestCase
             return $commit->equals($this->main) && isset($this->files[$path]) ? new FileContent($path, $commit, $this->files[$path]) : null;
         });
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit(new Filesystem(), 1.0)), new MainAuditRecords($this->ledger), $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, 1.0)), new MainAuditRecords($this->ledger), $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
     }
 
     /**

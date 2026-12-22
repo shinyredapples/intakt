@@ -33,7 +33,13 @@ final readonly class GitHubForges
         private LoggerInterface $verdictLog = new NullLogger(),
         private LockFactory $locks = new LockFactory(new InMemoryStore()),
         private GitHubAppSetting $app = new GitHubAppSetting(self::APP_ID, new NullLogger()),
+        private WatchedRepositories $repositories = new WatchedRepositories([]),
     ) {
+    }
+
+    public function watching(WatchedRepositories $repositories): self
+    {
+        return clone($this, ['repositories' => $repositories]);
     }
 
     public function loggingVerdictsTo(LoggerInterface $log): self
@@ -64,7 +70,7 @@ final readonly class GitHubForges
             $this->app,
             new PullRequestOpenFindings($calls, $checked),
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
-            new WatchedRepositories([]),
+            $this->repositories,
         );
     }
 

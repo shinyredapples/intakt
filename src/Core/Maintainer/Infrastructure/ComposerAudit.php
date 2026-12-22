@@ -35,14 +35,22 @@ final readonly class ComposerAudit
     {
         $folder = sys_get_temp_dir().'/intakt-main-audit-'.bin2hex(random_bytes(8));
 
+        // Around the removal too, because a folder that cannot be removed must not stop the watcher's tick.
+        try {
+            return $this->auditedInScratch($folder, $manifest, $lock);
+        } catch (IOException $failure) {
+            return MainAudit::unknown(UnknownCause::ComposerNotRun, $failure->getMessage());
+        }
+    }
+
+    private function auditedInScratch(string $folder, string $manifest, string $lock): MainAudit
+    {
         try {
             $this->filesystem->mkdir([$folder, $folder.'/project', $folder.'/home'], 0o700);
             $this->filesystem->dumpFile($folder.'/project/composer.json', $manifest);
             $this->filesystem->dumpFile($folder.'/project/composer.lock', $lock);
 
             return $this->auditedIn($folder);
-        } catch (IOException $failure) {
-            return MainAudit::unknown(UnknownCause::ComposerNotRun, $failure->getMessage());
         } finally {
             $this->filesystem->remove($folder);
         }

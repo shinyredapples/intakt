@@ -42,6 +42,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Plugin\Forge\CommitIdCheckThatThrows;
 use InvalidArgumentException;
 use LogicException;
@@ -307,6 +308,25 @@ final class GitHubForgeTest extends TestCase
         $this->expectException(FileNotFoundAtHead::class);
 
         $forge->fileAtHead($change, 'src/Missing.php');
+    }
+
+    public function testItReadsAProjectsFileAtTheGivenCommitWithoutAPullRequest(): void
+    {
+        $file = $this->forge()->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock');
+
+        self::assertSame(self::fixture('contents_widget.txt'), $file?->content);
+        self::assertSame(['GET '.self::API.'/contents/composer.lock?ref='.self::HEAD], $this->requested);
+    }
+
+    public function testAFileTheCommitDoesNotHoldIsNullAndAFailedReadIsNot(): void
+    {
+        $missing = $this->forge($this->contentsAnswer(new MockResponse(self::fixture('not_found.json'), ['http_code' => 404])));
+        self::assertNull($missing->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock'));
+
+        $refused = $this->forge($this->contentsAnswer(new MockResponse('', ['http_code' => 403])));
+        $this->expectException(ForgeReadFailed::class);
+
+        (void) $refused->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock');
     }
 
     /**
@@ -636,7 +656,7 @@ final class GitHubForgeTest extends TestCase
         $calls = new GitHubCalls($http, $readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return new GitHubForges()->over($calls, $checked);
+        return new GitHubForges()->watching(new WatchedRepositories(['widgets' => ['github' => 'acme/widgets']]))->over($calls, $checked);
     }
 
     /**
