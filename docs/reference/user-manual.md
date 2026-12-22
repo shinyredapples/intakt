@@ -907,7 +907,7 @@ When the third store also meets a lock, the reviewer is blocked with the reason 
 
 A reviewer that meets such a lock while Intakt still gathers what it will be told goes back to the queue too, because its model was not asked yet. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
 
-When the third try also meets a lock, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry of building its brief". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
+When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry of building its brief". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
 
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 

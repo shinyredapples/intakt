@@ -758,7 +758,7 @@ The queue retries it like any other failure (the `async` transport's `max_retrie
 
 `BoundTransientEscalationFailures`, a middleware of `command.bus` (`#[AsMessageMiddleware]`), counts those failures in its own stamp, `TransientEscalationFailures`, because the `RedeliveryStamp` also counts the forced retries.
 
-It asks the `async` transport's retry strategy (injected as `messenger.retry.multiplier_retry_strategy.async`) as if that count were the only retries: below the bound the failure becomes `EscalationLimited::retriedIn()`, forced, with the strategy's delay (about 1 and 2 seconds); at the bound it becomes an `UnrecoverableMessageHandlingException`, so the message is parked.
+Through `CountedRetries`, which the locked reviewer retries share ([Review rounds](review-rounds.md)), it asks the `async` transport's retry strategy (injected as `messenger.retry.multiplier_retry_strategy.async`) as if that count were the only retries: below the bound the failure becomes `EscalationLimited::retriedIn()`, forced, with the strategy's delay (about 1 and 2 seconds); at the bound it becomes an `UnrecoverableMessageHandlingException`, so the message is parked.
 
 `RecordRecurringP1s` queues each `EscalateRecurringP1` with a `DispatchOnFailureStamp` (Messenger 8.2) carrying `RecordFailedEscalation` (`round`, `finding`, `key`), routed to `async`.
 
