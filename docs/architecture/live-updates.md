@@ -84,6 +84,7 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
   - Tests: `tests/Core/Dashboard/Infrastructure/LiveWaitingPageTest.php` covers the page on its own topic, the three morphed targets, each waiting notice in the list, and a failed publish logged as a warning and not thrown.
   - The same test covers a taken lock marking the page out of date so its holder publishes once more, also after its own render failed, and, in a forced order, a notice opened while another worker publishes that is in the last page published.
   - It also covers a mark that cannot be saved: the worker publishes after the holder let go (a fiber holds it paused), and without the lock when the holder never does, again when a change came during that push.
+  - A round that starts and a judge's call that arrives, both after the holder's read took its rows, are in the last page published, in a forced order (#5451).
   - And a page that keeps changing: three pushes, then a hand-off, whose turn publishes the last change; one the queue refuses is logged once.
   - `WaitingPageRoundUpdatesTest.php`: an opened round publishes its Meanwhile line and a judged one removes it, after the round's own update; every other round event reaches only the round's updates.
   - `WaitingPageHubTest.php` (group `hub`, the real built-in hub): the published page reaches a subscriber holding `listenerGrants()` and not one granted only the shell topic.
