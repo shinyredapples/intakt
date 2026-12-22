@@ -606,7 +606,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame([3, [1, 0]], [$this->headBoots(), array_column($this->storedRounds(), 'verdicts_stale')]);
     }
 
-    // The other side of the test above: the round the retry itself started, whose own line the ledger refused at first.
+    // The other side of the test above, because a round the retry itself started also stands while its line is not in the ledger yet.
     public function testARoundStartedByTheRetryIsNotWithdrawnWhileItsQueuedLineIsOwed(): void
     {
         $this->failWithAnEmptyLog();
@@ -938,9 +938,26 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->connection()->executeStatement(sprintf("CREATE TRIGGER refuse_write %s BEGIN SELECT RAISE(ABORT, 'review unavailable'); END", $write));
     }
 
+    private function owedWithdrawals(): int
+    {
+        $owed = $this->connection()->fetchFirstColumn('SELECT withdrawal_owed FROM watcher_started_round');
+
+        return count(array_filter($owed, static fn (mixed $flag): bool => 1 === self::staleFlag($flag)));
+    }
+
     private function stopRefusing(): void
     {
         $this->connection()->executeStatement('DROP TRIGGER refuse_write');
+    }
+
+    private function receiptsIn(string $received): int
+    {
+        return $this->receiptsOf($received, $this->headFailure);
+    }
+
+    private function receiptsOf(string $received, string $reason): int
+    {
+        return substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s ', $this->head, $reason));
     }
 
     private function tickWhoseQueuedLineIsRefused(): void
@@ -953,23 +970,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         self::assertLoggedError('error', 'A head failed; it backs off alone.');
         self::assertSame([[], 1], [$this->payloadsOf(LedgerEventKind::RoundQueued), count($this->storedRounds())]);
-    }
-
-    private function owedWithdrawals(): int
-    {
-        $owed = $this->connection()->fetchFirstColumn('SELECT withdrawal_owed FROM watcher_started_round');
-
-        return count(array_filter($owed, static fn (mixed $flag): bool => 1 === self::staleFlag($flag)));
-    }
-
-    private function receiptsIn(string $received): int
-    {
-        return $this->receiptsOf($received, $this->headFailure);
-    }
-
-    private function receiptsOf(string $received, string $reason): int
-    {
-        return substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s ', $this->head, $reason));
     }
 
     // The clock stands still from here, because a test must decide when the retry is due.
