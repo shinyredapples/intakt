@@ -8,7 +8,9 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
+use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
+use Intakt\Core\Lanes\Contract\EndedBuilds;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
@@ -42,6 +44,7 @@ final readonly class BuildClaimedTaskHandler
         private FinishedClaims $finished,
         private NewestBuildStep $steps,
         private ClaimRunLock $running,
+        private EndedBuilds $ended,
         private Filesystem $files = new Filesystem(),
     ) {
     }
@@ -150,11 +153,12 @@ final readonly class BuildClaimedTaskHandler
     private function run(BuildClaimedTask $claimed, BuildTaskRequest $request, ?string $newestBefore): void
     {
         try {
-            (void) $this->buildTask->run($request);
+            $outcome = $this->buildTask->run($request);
         } catch (PushRemoteRefused $refused) {
-            $this->markFinished($claimed, $request, $refused);
+            $stop = ClaimedTaskNotBuilt::refused($claimed, $refused);
+            $this->markFinished($claimed, $request, $stop);
 
-            throw ClaimedTaskNotBuilt::stopped($claimed, $refused);
+            throw $stop;
         }
         // Boundary: whatever the build threw, because only a step in the ledger tells a run that started from one that never did.
         catch (Throwable $failure) {
@@ -165,17 +169,43 @@ final readonly class BuildClaimedTaskHandler
                 throw $failure;
             }
 
-            $this->markFinished($claimed, $request, $failure);
+            $stop = ClaimedTaskNotBuilt::stopped($claimed, $failure, $noStep instanceof Throwable ? $noStep : null);
+            $this->markFinished($claimed, $request, $stop);
 
-            throw ClaimedTaskNotBuilt::stopped($claimed, $failure, $noStep instanceof Throwable ? $noStep : null);
+            throw $stop;
         }
 
-        // Outside the try, so a mark that could not be written is never taken for a failure of the build.
-        $this->markFinished($claimed, $request, null);
+        // Outside the try, so a release or a mark that could not be written is never taken for a failure of the build. Released before the mark, so a worker killed between the two leaves a queued release, never a marked build that nothing releases.
+        $kept = $this->keptSlotAfter($claimed, $outcome);
+        $this->markFinished($claimed, $request, $kept);
+
+        if ($kept instanceof ClaimedTaskNotBuilt) {
+            throw $kept;
+        }
+    }
+
+    // Returned instead of thrown, because the mark still has to be written; the failed message's listener then tries the release again.
+    private function keptSlotAfter(BuildClaimedTask $claimed, BuildTaskOutcome $outcome): ?ClaimedTaskNotBuilt
+    {
+        $end = match (true) {
+            $outcome->parked() => BuildEnd::Asked,
+            $outcome->failed() => BuildEnd::Failed,
+            default => BuildEnd::Pushed,
+        };
+
+        try {
+            $this->ended->release($this->slotClaimOf($claimed), $end);
+        }
+        // Boundary: the send of the release, whatever it threw, because a retry of the message would build nothing and leave the slot held.
+        catch (Throwable $failure) {
+            return ClaimedTaskNotBuilt::keepingItsSlot($claimed, $end, $failure);
+        }
+
+        return null;
     }
 
     // An unwritten mark fails for good, because a retry would build again. The clone goes after the mark, so a worker dying in the removal leaves the build marked.
-    private function markFinished(BuildClaimedTask $claimed, BuildTaskRequest $request, ?Throwable $stop): void
+    private function markFinished(BuildClaimedTask $claimed, BuildTaskRequest $request, ?ClaimedTaskNotBuilt $stop): void
     {
         try {
             $this->finished->markFinished($claimed);

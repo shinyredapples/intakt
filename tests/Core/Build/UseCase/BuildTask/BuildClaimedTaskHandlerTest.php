@@ -73,6 +73,7 @@ use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
@@ -97,6 +98,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
@@ -262,6 +264,91 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
     /** @var list<bool> */
     private array $runningWhileCloned = [];
+
+    private RecordingEndedBuilds $ended;
+
+    private ListedIssue $issue;
+
+    private bool $cloneFails = false;
+
+    private string $remoteCheckedAgainst = 'acme/alpha';
+
+    public function testABuildThatOpenedItsPullRequestReleasesItsSlotAsPushed(): void
+    {
+        $this->handler(new InMemoryLedger())(new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
+
+        self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::Pushed]], $this->ended->releases);
+    }
+
+    public function testABuildThatStoppedAtAFailedStepReleasesItsSlotAsFailed(): void
+    {
+        $this->cloneFails = true;
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
+
+        self::assertSame(['passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
+        self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::Failed]], $this->ended->releases);
+    }
+
+    public function testABuildThatAskedAQuestionReleasesItsSlotAsAsked(): void
+    {
+        // A bug task without its four parts, because the build asks for them before any job runs.
+        $this->issue = Issues::task(7, ['intakt', 'bug']);
+        $ledger = new InMemoryLedger();
+
+        $this->handler($ledger)(new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
+
+        self::assertContains('asked', array_column($ledger->payloads(), 'outcome'));
+        self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::Asked]], $this->ended->releases);
+    }
+
+    public function testACopyHandedOutAfterTheBuildRanReleasesNothingAgain(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+        $handler = $this->handler(new InMemoryLedger());
+
+        $handler($claimed);
+        $handler($claimed);
+
+        self::assertCount(1, $this->ended->releases);
+    }
+
+    // The failed message's listener tries the release again, so the failure keeps the end the build had.
+    public function testABuildWhoseReleaseIsNotQueuedIsStillMarkedFinishedAndFailsForGoodWithItsEnd(): void
+    {
+        $this->ended->failingSends = 1;
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+
+        $thrown = $this->failureOf($this->handler(new InMemoryLedger()), $claimed);
+
+        self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
+        self::assertSame('The build of issue 7 of project "alpha" in slot 2 ended, but the release of its slot could not be queued: The transport refused the send.', $thrown->getMessage());
+        self::assertSame(BuildEnd::Pushed, $thrown->unreleased);
+        self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
+    }
+
+    public function testABuildWhosePushRemoteIsRefusedIsMarkedFinishedAndFailsAsNotStarted(): void
+    {
+        $this->remoteCheckedAgainst = 'acme/beta';
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+        $ledger = new InMemoryLedger();
+
+        $thrown = $this->failureOf($this->handler($ledger), $claimed);
+
+        self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 2 stopped: ', $thrown->getMessage());
+        self::assertSame(BuildEnd::NotStarted, $thrown->unreleased);
+        self::assertSame([], $ledger->payloads());
+        self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
+    }
+
+    public function testABuildThatCrashedAfterAStepFailsWithItsSlotLeftToTheFailedMessage(): void
+    {
+        $thrown = $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
+
+        self::assertSame(BuildEnd::Failed, $thrown->unreleased);
+        self::assertSame([], $this->ended->releases);
+    }
 
     public function testAClaimedTaskRecordsTheSameStepsInTheLedgerAsABuildStartedByHand(): void
     {
@@ -628,6 +715,19 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
         self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 ran, but its end could not be recorded, so it is not retried:', $thrown->getMessage());
         self::assertContains('build_job', array_column($ledger->payloads(), 'step'));
+        self::assertNull($thrown->unreleased);
+        self::assertCount(1, $this->ended->releases);
+    }
+
+    public function testACrashedBuildWhoseFinishedMarkIsNotWrittenNamesBothFailuresAndStaysUnreleased(): void
+    {
+        $this->finishedClaims->executeStatement(sprintf("CREATE TRIGGER refuse_mark BEFORE INSERT ON %s BEGIN SELECT RAISE(FAIL, 'disk full'); END", FinishedBuildClaim::TABLE));
+
+        $thrown = $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 1, $this->claimedAt()));
+
+        self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 stopped: ', $thrown->getMessage());
+        self::assertStringContainsString(', but its end could not be recorded, so it is not retried:', $thrown->getMessage());
+        self::assertSame(BuildEnd::Failed, $thrown->unreleased);
     }
 
     public function testTheBuildMarksItsExactClaimRunningWhileItRunsAndFreesItAfter(): void
@@ -664,6 +764,8 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->finishedClaims->executeStatement(sprintf('CREATE TABLE %s (claim VARCHAR(64) NOT NULL, finished_at DATETIME NOT NULL, PRIMARY KEY (claim))', FinishedBuildClaim::TABLE));
         $this->log = new BufferingLogger();
         $this->jobImages = new ArrayObject();
+        $this->ended = new RecordingEndedBuilds();
+        $this->issue = Issues::task(7);
     }
 
     protected function tearDown(): void
@@ -694,7 +796,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
             return $standing ?? new DateTimeImmutable('2026-11-10T10:00:00Z');
         });
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), new ClaimRunLock($this->locks), $this->files);
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), new ClaimRunLock($this->locks), $this->ended, $this->files);
     }
 
     private function claimedAt(): DateTimeImmutable
@@ -703,7 +805,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     }
 
     // The same parts as BuildTaskCommandTest's, with a checkout and a job runner that keep what they were given.
-    private function buildTask(InMemoryLedger $ledger, ConfiguredRepositories $repositories): BuildTask
+    private function buildTask(InMemoryLedger $ledger): BuildTask
     {
         $checkout = $this->recordingCheckout();
         $routing = self::createStub(BuildRouting::class);
@@ -729,11 +831,13 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $forge = self::createStub(OpenChanges::class);
         $forge->method('listOpen')->willReturn(OpenChangeListing::listed([], null));
+        $checkedAgainst = self::createStub(ConfiguredRepositories::class);
+        $checkedAgainst->method('nameOf')->willReturn($this->remoteCheckedAgainst);
         $issues = self::createStub(IssueReads::class);
-        $issues->method('readOpen')->willReturnCallback(fn (): ListedIssue => 1 === ++$this->reads && $this->firstReadFails ? throw new RuntimeException('Transient local read failure') : Issues::task(7));
+        $issues->method('readOpen')->willReturnCallback(fn (): ListedIssue => 1 === ++$this->reads && $this->firstReadFails ? throw new RuntimeException('Transient local read failure') : $this->issue);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps), new FileBuildRemainder(self::createStub(TaskParts::class)));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($checkedAgainst), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps), new FileBuildRemainder(self::createStub(TaskParts::class)));
     }
 
     private function recordingCheckout(): BuildCheckout
@@ -743,6 +847,10 @@ final class BuildClaimedTaskHandlerTest extends TestCase
             $this->mirroredFrom[] = $remote;
         });
         $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch, string $directory): void {
+            if ($this->cloneFails) {
+                throw BuildCheckoutFailed::because(new RuntimeException('The remote hung up.'));
+            }
+
             $this->clonedInto[] = [$branch instanceof BranchHead ? $branch->branch : $branch, $directory];
             $this->runningWhileCloned = array_map(fn (SlotClaim $claim): bool => new ClaimRunLock($this->locks)->isRunning($claim), $this->probedWhileCloned);
             new Filesystem()->mkdir($directory);
