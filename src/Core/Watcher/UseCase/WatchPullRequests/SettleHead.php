@@ -25,6 +25,9 @@ final readonly class SettleHead
     {
         // First, because a fresh round replaces the stale row of a head that boots again, so the withdrawal it still owes must be taken before.
         $this->stale->withdrawOwed($project, $decision->change);
+        // Before a retry can be promised, because a line of the old round written after the promise would pass for the round the retry started.
+        $this->starts->recordQueuedAt($project, $decision->change);
+        $this->withdrawBeforeTheRetry($project, $decision);
         $decision = $this->bootedIfGreen($project, $decision, $admitted);
         // One task for the whole settling, so the stale check and the round start see the same title read.
         $task = $project->taskAt($decision->change);
@@ -55,6 +58,17 @@ final readonly class SettleHead
     {
         $this->stale->withdrawOwed($project, $head);
         $this->stale->noteMovedHead($project, $head, $project->taskAt($head));
+    }
+
+    // Owed again here, because the promise is stored before the withdrawal, so a settling that stopped between the two left the approval standing and no round start would replace it; once withdrawn, the retry starts a fresh round like any other.
+    private function withdrawBeforeTheRetry(WatchedProject $project, HeadDecision $decision): void
+    {
+        $retry = $this->retries->of($project->name, $decision->change);
+
+        if (BootRetryState::Owed === $retry->state) {
+            $this->stale->noteRefusedHead($project, $decision->sentBackFor($retry->failure()));
+            $this->stale->withdrawOwed($project, $decision->change);
+        }
     }
 
     // Booted also when the head already has a round, because a head that stopped booting must lose its approvals; a fresh head waiting for a slot holds none, so the admission boots it.

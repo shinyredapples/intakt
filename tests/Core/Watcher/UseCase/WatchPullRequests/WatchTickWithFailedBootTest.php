@@ -56,6 +56,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
@@ -300,13 +301,13 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     public function testAHeadWhoseLaneRowWasTakenIsHandedBackOnceAlthoughReviewRefusesItsWithdrawalAtFirst(): void
     {
         $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
-        $this->refuseWithdrawals();
+        $this->refuse('BEFORE UPDATE OF verdicts_stale ON review_round');
         $this->tick();
         self::assertLoggedError('error', 'A head failed; it backs off alone.');
         $whileRefused = [$this->receiptsIn($this->handedOverHeads()), $this->owedWithdrawals(), $this->storedRounds()];
         $this->exportReviewedHandBack('owed-withdrawal-refused.txt', $this->handedOverHeads());
 
-        $this->connection()->executeStatement('DROP TRIGGER refuse_withdrawal');
+        $this->stopRefusing();
         $this->relistAt('2026-11-03T00:00:00+00:00');
         $this->tick();
 
@@ -559,11 +560,87 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->tickAfter(60);
         $this->tickAfter(60);
         $whileFull = $this->headBoots();
-        $this->connection()->executeStatement('DELETE FROM watcher_started_round WHERE project = ?', ['gadgets']);
+        $this->emptyTheReviewSlots();
         $this->tickAfter(60);
 
         self::assertSame([2, 3], [$whileFull, $this->headBoots()]);
         self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the slots fill while the retry boots, so a boot that passed starts no round and must not count as the recovery.
+    public function testARetryThatBootsWithoutStartingARoundStaysOwedSoItsNextCrashHandsTheHeadBack(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->headBoots = true;
+        $this->whileTheHeadBoots = $this->fillTheReviewSlots(...);
+        $this->tickAfter(60);
+        $afterThePass = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), $this->receiptsIn($this->handedOverHeads())];
+
+        $this->emptyTheReviewSlots();
+        $this->bootStepCrashes = true;
+        $this->tickAfter(60);
+
+        self::assertSame([2, [], 0], $afterThePass);
+        self::assertSame([3, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertSame(1, $this->receiptsOf($this->handedOverHeads(), self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.'the boot step crashed: The boot job could not place the snapshot or the harness in its work area.'));
+    }
+
+    // Forced order: the first settling fails between its two writes, so the retry is promised while the approval still stands.
+    public function testAReviewedHeadWhoseWithdrawalWasLostAfterThePromiseIsWithdrawnBeforeItsRetry(): void
+    {
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAReviewedHeadThatStoppedBooting();
+        $this->refuse('BEFORE UPDATE OF withdrawal_owed ON watcher_started_round');
+        $this->tick();
+        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+        $lost = [count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->owedWithdrawals(), $this->storedRounds()];
+
+        $this->stopRefusing();
+        $this->headBoots = true;
+        $this->tickAfter(600);
+        $withdrawn = [$this->headBoots(), $this->storedRounds()];
+        $this->tickAfter(60);
+
+        self::assertSame([1, 0, [['verdicts_stale' => 0, 'stale_cause' => null]]], $lost);
+        self::assertSame([2, [['verdicts_stale' => 1, 'stale_cause' => 'failed_check']]], $withdrawn);
+        self::assertSame([3, [1, 0]], [$this->headBoots(), array_column($this->storedRounds(), 'verdicts_stale')]);
+    }
+
+    // The other side of the test above: the round the retry itself started, whose own line the ledger refused at first.
+    public function testARoundStartedByTheRetryIsNotWithdrawnWhileItsQueuedLineIsOwed(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->headBoots = true;
+        $this->refuse("BEFORE INSERT ON ledger_event WHEN NEW.kind = 'round_queued'");
+        $this->tickWhoseQueuedLineIsRefused();
+
+        $this->stopRefusing();
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(600);
+
+        self::assertSame([['verdicts_stale' => 0, 'stale_cause' => null]], $this->storedRounds());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the reviewed round still owes its queued line when its head fails, and that line must not pass for the round of the retry.
+    public function testAnOwedQueuedLineOfTheOldRoundDoesNotSettleTheRetry(): void
+    {
+        self::mockTime();
+        $this->headBoots = true;
+        $this->refuse("BEFORE INSERT ON ledger_event WHEN NEW.kind = 'round_queued'");
+        $this->tickWhoseQueuedLineIsRefused();
+        $this->stopRefusing();
+        $this->headBoots = false;
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->tickAfter(600);
+
+        $this->bootStepCrashes = true;
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+
+        self::assertSame(1, $this->receiptsOf($this->handedOverHeads(), self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.'the boot step crashed: The boot job could not place the snapshot or the harness in its work area.'));
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
     public function testAFailedBootInTheTickQueuesNoRound(): void
@@ -852,13 +929,30 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return $replacement;
     }
 
-    private function refuseWithdrawals(): void
+    private function refuse(string $write): void
     {
         if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('The trigger that refuses the withdrawal is written in SQLite.');
+            self::markTestSkipped('The trigger that refuses the write is written in SQLite.');
         }
 
-        $this->connection()->executeStatement("CREATE TRIGGER refuse_withdrawal BEFORE UPDATE OF verdicts_stale ON review_round BEGIN SELECT RAISE(ABORT, 'review unavailable'); END");
+        $this->connection()->executeStatement(sprintf("CREATE TRIGGER refuse_write %s BEGIN SELECT RAISE(ABORT, 'review unavailable'); END", $write));
+    }
+
+    private function stopRefusing(): void
+    {
+        $this->connection()->executeStatement('DROP TRIGGER refuse_write');
+    }
+
+    private function tickWhoseQueuedLineIsRefused(): void
+    {
+        try {
+            $this->tickAfter(60);
+            self::fail('The ledger took the queued line.');
+        } catch (WatcherEventNotRecorded) {
+        }
+
+        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+        self::assertSame([[], 1], [$this->payloadsOf(LedgerEventKind::RoundQueued), count($this->storedRounds())]);
     }
 
     private function owedWithdrawals(): int
@@ -929,6 +1023,11 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
             $entities->persist(new StartedRound('gadgets', new OpenChange(new ChangeId((string) $number), new CommitId(str_repeat('d', 40)), $this->now()), Uuid::v7()->toRfc4122()));
             $entities->flush();
         }
+    }
+
+    private function emptyTheReviewSlots(): void
+    {
+        $this->connection()->executeStatement('DELETE FROM watcher_started_round WHERE project = ?', ['gadgets']);
     }
 
     private function connection(): Connection
