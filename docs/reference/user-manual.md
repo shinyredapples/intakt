@@ -613,6 +613,10 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each has `run` (GitHub's run id), `attempt`, `completed_at` and `seconds` (whole seconds from the job's start to its end, also for a job that failed or hit its time limit).
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
+    - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
+    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
+    - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
+    - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
@@ -966,6 +970,8 @@ For a trusted author's head, a head goes back, like red CI, only when it fails w
 A head that fails to boot goes to the Maintainer, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
+
+A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
 
 The head is not booted again, and the review lane leaves it for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
 
@@ -2733,6 +2739,14 @@ Both builds are told, before the task, to keep the change at or below 120000 cha
 Intakt measures the head a build hands back itself, the same way, against main and with the commits of earlier builds of the branch. A head above 120000 characters fails the `hand_back_check` step with `the change is <n> characters of diff against main, above the build size target of 120000, so nothing is pushed`: nothing is pushed and no pull request opens. A head it cannot measure fails the same step and is not pushed either.
 
 A change planned larger is split when its issue is written, into separate issues with their own outcomes, not during review.
+
+A build that finds its change growing past the target finishes a smaller part and writes the rest to `REMAINDER.json` in the checkout: a JSON object with a one-line `title` (at most 200 bytes) and a `body` (at most 8192 bytes).
+
+After the smaller head passes the hand-back, pre-push and text checks, and before the push, Intakt files one issue with that title and body, marked `ready`, naming the issue it is the remainder of. A head that fails a check files nothing. A rework hands off its remainder the same way and updates the open pull request.
+
+If the issue cannot be filed, the `push` step fails with `the remainder was not filed as a follow-up issue, so nothing is pushed`; the next run finds an issue it already filed by its marker and files no second one.
+
+A `REMAINDER.json` that breaks the rules, or that Intakt cannot read back from the job, fails the `build_job` step. One whose title or body holds a secret fails the `hand_back_check` step. In each case nothing is filed and nothing is pushed.
 
 Both are also told to measure their change while they work with `sh /input/precheck.sh size 120000`. It counts what the checkout holds against main, uncommitted and new files included: the rendered diff text, headers, context and line ends included, as the review counts it (`.md` files as a word diff, other files as the plain diff, a renamed file as a rename, but a move between a `.md` name and another name as a deletion and an addition).
 

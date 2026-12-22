@@ -66,6 +66,7 @@ final readonly class BuildTask
         private PushRemoteCheck $remoteCheck,
         private LockFactory $locks,
         private EarlierBuildJobs $earlierJobs,
+        private FileBuildRemainder $remainders,
     ) {
     }
 
@@ -174,9 +175,9 @@ final readonly class BuildTask
                 BuildStep::Mirror => $this->updateMirror($request),
                 BuildStep::Clone => $this->makeClone($request),
                 BuildStep::BuildJob => $this->runBuildJob($request, $run, $task),
-                BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results)),
+                BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results), $this->builtIn($results)->remainder),
                 BuildStep::PrePushCheck => $this->prePushCheck($request, $task, $results),
-                BuildStep::Push => $this->push($request, $results),
+                BuildStep::Push => $this->push($request, $task, $results),
                 BuildStep::PullRequest => $this->pullRequest($request, $results),
             };
 
@@ -318,11 +319,15 @@ final readonly class BuildTask
     /**
      * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null> $results
      */
-    private function push(BuildTaskRequest $request, array $results): PushedBranch|EndedStep|string
+    private function push(BuildTaskRequest $request, ListedIssue $task, array $results): PushedBranch|EndedStep|string
     {
         $change = $this->changeOf($results);
 
-        return $change instanceof AcceptedChange ? $this->pushes->outcomeOf($request, $change) : $change;
+        if (!$change instanceof AcceptedChange) {
+            return $change;
+        }
+
+        return $this->remainders->filed($request->project, $task, $this->builtIn($results)->remainder) ?? $this->pushes->outcomeOf($request, $change);
     }
 
     // With the branch the push step returned, because the pull request belongs to exactly the head this run pushed.

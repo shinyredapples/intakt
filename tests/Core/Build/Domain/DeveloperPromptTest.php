@@ -223,6 +223,16 @@ final class DeveloperPromptTest extends TestCase
         }
     }
 
+    public function testAFirstBuildAndAReworkAreToldToWriteTheLeftOutWorkToTheRemainderFileAndNotToCommitIt(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+
+            self::assertStringContainsString('write the file REMAINDER.json in the checkout root and do not commit it: a JSON object with "title"', $prompt);
+            self::assertStringContainsString('Intakt files it as a new issue marked ready once your smaller change passes its checks.', $prompt);
+        }
+    }
+
     public function testAFirstBuildAndAReworkAreToldThatAHeadAboveTheTargetIsNotPushedAndToStopAtIt(): void
     {
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {

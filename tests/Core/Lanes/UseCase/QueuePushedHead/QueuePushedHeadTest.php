@@ -235,6 +235,37 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertSame([self::HEAD], array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->handedBackAfterFailedBoot()));
     }
 
+    public function testAFailedBootOfAHeadWithoutALaneEntryIsParkedForAYearWithItsReason(): void
+    {
+        $this->pushedHeads()->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame([self::HEAD, self::REASON, '2027-12-07 10:00:00', null], [$queued?->head, $queued?->bootFailure, $queued?->lookAgainAt->format('Y-m-d H:i:s'), $queued?->ciFinishedAt]);
+    }
+
+    public function testAFailedBootHandedBackTwiceWithoutALaneEntryIsListedOnce(): void
+    {
+        $queue = $this->pushedHeads();
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+
+        self::assertSame([self::HEAD], array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->handedBackAfterFailedBoot()));
+    }
+
+    public function testAHandBackOfAHeadTheLaneHandedOverLeavesItsEntryHandedOverWithoutAReason(): void
+    {
+        $queue = $this->pushedHeads();
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queued = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
+        self::assertTrue($this->heads()->handOver($queued, $queued->looks, $this->clock->now()));
+        $before = $this->heads()->queued('alpha', new ChangeId('7'));
+
+        $queue->handBackFailedBoot('alpha', $this->change(self::HEAD), self::REASON);
+
+        self::assertEquals($before, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
     public function testAHandBackOfAnOlderCommitLeavesTheHeadPushedSinceDueWithoutAReason(): void
     {
         $queue = $this->pushedHeads();
