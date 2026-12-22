@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Doctrine\DBAL\Driver\PDO\Exception as DriverException;
+use Doctrine\DBAL\Driver\PDO\Exception;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingReviewerEnd;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingVerdict;
@@ -21,14 +21,14 @@ $handler = static function (ReviewWithReviewer $message, ?PendingVerdict $pendin
     $answer = $pending?->afterAnotherStore() ?? new PendingVerdict(PendingReviewerEnd::failed('the answer of the first delivery'), 'first-attempt');
 
     if ('always-locked' === $message->reviewerId || !$pending instanceof PendingVerdict) {
-        VerdictStoreLocked::raisedBy($answer, static fn () => throw new LockWaitTimeoutException(DriverException::new(new PDOException('database is locked')), null));
+        VerdictStoreLocked::raisedBy($answer, static fn () => throw new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null));
     }
 
     return $answer->review instanceof PendingReviewerEnd ? $answer->review->reason : 'another answer';
 };
 $container = new Container();
 $container->set('messenger.routable_message_bus', new MessageBus([
-    // As config/packages/messenger.yaml has it, without jitter.
+    // The bound of config/packages/messenger.yaml, without its jitter, because the test sleeps just past each delay.
     new RetryVerdictStore(new MultiplierRetryStrategy(2, 1000, 2, 60000, 0.0)),
     new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]])),
 ]));

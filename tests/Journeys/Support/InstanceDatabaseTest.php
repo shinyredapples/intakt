@@ -247,7 +247,7 @@ final class InstanceDatabaseTest extends KernelTestCase
         self::assertTrue($this->records()->holdsNoMessage());
     }
 
-    // A second apart on both sides of the moment, in another time zone than the table's UTC, and one row of the failure queue, which no worker of the queue runs.
+    // A second apart on both sides of the moment and in another time zone, because the table holds whole seconds in UTC; the row of the failure queue is no message of this queue.
     public function testTheRowsAreCountedAsDeliveredAvailableOrFutureAtTheGivenMoment(): void
     {
         $this->insertRow('default', '2026-12-22 08:59:59', '2026-12-22 08:59:59');
@@ -261,7 +261,7 @@ final class InstanceDatabaseTest extends KernelTestCase
 
     public function testAnEmptyQueueHasNoRowsOfAnyKind(): void
     {
-        self::assertTrue($this->records()->rowsAt(new DateTimeImmutable('2026-12-22 09:00:00 UTC'))->areNone());
+        self::assertTrue($this->records()->rowsAt(new DateTimeImmutable('2026-12-22 09:00:00', new DateTimeZone('UTC')))->areNone());
     }
 
     protected function setUp(): void

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -92,7 +91,7 @@ final class QuietQueueTest extends TestCase
     {
         $opened = 0;
 
-        $this->quietQueue($this->clockWhoseSleepEmptiesTheQueueAt('1090.000000'), 90.0)->opened(static function () use (&$opened): void {
+        $this->quietQueue($this->clockWhoseSleepEmptiesTheQueueAfter(90.0), 90.0)->opened(static function () use (&$opened): void {
             ++$opened;
         });
 
@@ -103,7 +102,7 @@ final class QuietQueueTest extends TestCase
     {
         self::assertSame(
             'The queue was seen empty only after 90.001 seconds, later than the 90 it may take, so no round was opened.',
-            $this->refusalOf($this->quietQueue($this->clockWhoseSleepEmptiesTheQueueAt('1090.001000'), 90.0)),
+            $this->refusalOf($this->quietQueue($this->clockWhoseSleepEmptiesTheQueueAfter(90.001), 90.0)),
         );
     }
 
@@ -202,19 +201,17 @@ final class QuietQueueTest extends TestCase
         return 'is still running';
     }
 
-    // Its one sleep ends at the given moment and the worker finishes during it, because a real clock can sleep past the deadline and a mock clock never does.
-    private function clockWhoseSleepEmptiesTheQueueAt(string $wokenAt): ClockInterface
+    // Its one sleep takes the given seconds whatever was asked, and the worker finishes during it, because a real clock can sleep past the deadline and a mock clock never does.
+    private function clockWhoseSleepEmptiesTheQueueAfter(float $seconds): ClockInterface
     {
         $taken = $this->aWorkerWritingForTheMessageItTook();
-        $now = new DateTimeImmutable('@1000');
+        $time = new MockClock('@1000');
         $clock = self::createStub(ClockInterface::class);
-        $clock->method('now')->willReturnCallback(static function () use (&$now): DateTimeImmutable {
-            return $now;
-        });
-        $clock->method('sleep')->willReturnCallback(function () use (&$now, $taken, $wokenAt): void {
+        $clock->method('now')->willReturnCallback($time->now(...));
+        $clock->method('sleep')->willReturnCallback(function () use ($time, $taken, $seconds): void {
             $this->worker->commit();
             array_walk($taken, $this->queue->ack(...));
-            $now = new DateTimeImmutable('@'.$wokenAt);
+            $time->sleep($seconds);
         });
 
         return $clock;

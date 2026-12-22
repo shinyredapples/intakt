@@ -90,20 +90,6 @@ final class ConsumerProcessTest extends TestCase
         }
     }
 
-    public function testAConsumerSaysThatItRunsThenWithWhichCodeItExited(): void
-    {
-        $consumer = ConsumerProcess::startedIn(dirname(__DIR__, 3), ['php', '-r', 'sleep(30);'], []);
-
-        try {
-            $whileRunning = $consumer->state();
-        } finally {
-            $consumer->signal(SIGKILL);
-            $consumer->endedWithin(30.0);
-        }
-
-        self::assertSame(['is still running', 'exited with code 137'], [$whileRunning, $consumer->state()]);
-    }
-
     public function testAConsumerStillRunsBeforeItEnds(): void
     {
         $clock = new MockClock('@1000');

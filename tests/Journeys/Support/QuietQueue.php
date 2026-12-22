@@ -12,8 +12,9 @@ final readonly class QuietQueue
 {
     private const float POLL_SECONDS = 0.2;
 
+    // The consumer's state as a closure, because the failure text must tell it as it is at the end of the wait.
     /**
-     * @param Closure(): string $consumerState asked only when the wait fails, so the text tells the consumer's state at the end of it
+     * @param Closure(): string $consumerState
      */
     public function __construct(
         private InstanceDatabase $database,
@@ -63,6 +64,11 @@ final readonly class QuietQueue
         }
     }
 
+    private function seconds(): float
+    {
+        return (float) $this->clock->now()->format('U.u');
+    }
+
     // Returns when the count finds no row, because the queue then emptied since the last look and is late, not occupied.
     private function refuseWhileOccupied(): void
     {
@@ -71,10 +77,5 @@ final readonly class QuietQueue
         if (!$rows->areNone()) {
             throw QueueStayedBusy::stillOccupied($this->budgetSeconds, $rows, ($this->consumerState)());
         }
-    }
-
-    private function seconds(): float
-    {
-        return (float) $this->clock->now()->format('U.u');
     }
 }

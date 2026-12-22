@@ -136,7 +136,7 @@ final class VerdictStoreRetryInParallelWorkerTest extends TestCase
         $strategy = new MultiplierRetryStrategy(2, 1000, 2, 60000, 0.0);
         $events = new EventDispatcher();
         $events->addSubscriber(new StopWorkerOnMessageLimitListener(1));
-        // Above the retry listener's 100, the place its attribute asks the container for.
+        // Above the retry listener's 100, because its attribute asks the container for a place before that listener.
         $events->addListener(WorkerMessageFailedEvent::class, new KeepPendingVerdictForRetry(), 101);
         $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->queue]), new ServiceLocator(['async' => static fn (): MultiplierRetryStrategy => $strategy])));
         $events->addListener(WorkerMessageFailedEvent::class, function (WorkerMessageFailedEvent $event): void {
