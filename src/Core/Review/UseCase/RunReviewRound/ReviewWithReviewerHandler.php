@@ -133,7 +133,7 @@ final readonly class ReviewWithReviewerHandler
         } catch (LockedBeforeTheCall $locked) {
             // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
             throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
-        } catch (ProviderRateLimited $limited) {
+        } catch (ProviderRateLimited|NoProviderLeft $limited) {
             $this->limits->end($this->leases, $reviewer, $limited);
 
             return;
@@ -141,10 +141,6 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->handBack($reviewer);
 
             throw ReviewerRateLimited::after(null);
-        } catch (NoProviderLeft $outage) {
-            $this->limits->end($this->leases, $reviewer, $outage);
-
-            return;
         } catch (VendorAccountOut) {
             $this->leases->handBack($reviewer);
 

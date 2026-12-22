@@ -16,7 +16,7 @@ use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 use PDOException;
 
-// A vendor whose first reviews meet a lock before any model is asked; the later ones go on to the vendor behind it.
+// A vendor whose first reviews meet a lock before any model is asked, so a test can force how often a reviewer is locked out.
 final class LockedFirstCalls implements Vendor
 {
     public private(set) int $refused = 0;

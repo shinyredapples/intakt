@@ -26,9 +26,9 @@ final class InMemoryLedger implements Ledger
 
     private int $appends = 0;
 
-    // With a clock, each line is recorded at its moment, so a test can force the order of lines; without one all lines share a moment.
+    // Locked-out appends are counted from 1 and a clock dates each line, so a test can refuse one step or force the order of lines.
     /**
-     * @param list<int> $lockedOut the appends another writer's lock refuses, counted from 1
+     * @param list<int> $lockedOut
      */
     public function __construct(private readonly int $accepted = PHP_INT_MAX, private readonly ?ClockInterface $clock = null, private readonly array $lockedOut = [])
     {

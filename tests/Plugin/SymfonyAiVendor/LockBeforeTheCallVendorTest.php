@@ -34,6 +34,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\LockAwareUsage;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\TierRoutedPlatform;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
@@ -68,6 +69,7 @@ use Throwable;
 
 // Every order is forced by a double that raises the lock at one named step, so no case depends on timing.
 #[CoversClass(SymfonyAiVendor::class)]
+#[CoversClass(LockAwareUsage::class)]
 #[CoversClass(TierRoutedPlatform::class)]
 #[CoversClass(UsageLedger::class)]
 #[CoversClass(LockedBeforeTheCall::class)]
@@ -80,6 +82,12 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
     private const string UNREADABLE = 'I approve the first change, but not the second one.';
 
     private int $asked = 0;
+
+    private ?Closure $answer = null;
+
+    private Provider $provider = Provider::Anthropic;
+
+    private ?ReviewServerAccesses $servers = null;
 
     public function testAReservationTheLedgerIsLockedOutOfIsToldApartAndTheCallIsNeverSent(): void
     {
@@ -131,11 +139,12 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
 
     public function testALockWhileTheReviewServerAccessIsReadIsToldApartAndItsReservationCountsNoUsage(): void
     {
+        $this->provider = Provider::ClaudeCode;
         $ledger = new InMemoryLedger();
-        $servers = self::createStub(ReviewServerAccesses::class);
+        $this->servers = $servers = self::createStub(ReviewServerAccesses::class);
         $servers->method('forRound')->willThrowException(self::lock());
 
-        $thrown = $this->failureOf($this->subscriptionVendor($ledger, $servers), $this->request(round: new UuidV7()));
+        $thrown = $this->failureOf($this->vendor($ledger), $this->request(round: new UuidV7()));
 
         self::assertInstanceOf(LockedBeforeTheCall::class, $thrown);
         self::assertSame([['started', null], ['settled', []]], self::rows($ledger));
@@ -143,10 +152,11 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
 
     public function testALockedSettlementOfAReviewThatGetsNoReviewServerIsToldApart(): void
     {
-        $servers = self::createStub(ReviewServerAccesses::class);
+        $this->provider = Provider::ClaudeCode;
+        $this->servers = $servers = self::createStub(ReviewServerAccesses::class);
         $servers->method('forRound')->willThrowException(NoReviewServerAccess::because(new RuntimeException('no server')));
 
-        $thrown = $this->failureOf($this->subscriptionVendor(new InMemoryLedger(lockedOut: [2]), $servers), $this->request(round: new UuidV7()));
+        $thrown = $this->failureOf($this->vendor(new InMemoryLedger(lockedOut: [2])), $this->request(round: new UuidV7()));
 
         self::assertInstanceOf(LockedBeforeTheCall::class, $thrown);
         self::assertInstanceOf(UsageNotRecorded::class, $thrown->lock);
@@ -167,8 +177,9 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
     {
         $ledger = new InMemoryLedger();
         $lock = self::lock();
+        $this->answer = static fn (): never => throw $lock;
 
-        $thrown = $this->failureOf($this->vendor($ledger, answer: static fn (): never => throw $lock));
+        $thrown = $this->failureOf($this->vendor($ledger));
 
         self::assertSame($lock, $thrown);
         self::assertSame(['started', 'unsettled'], array_column(self::rows($ledger), 0));
@@ -184,7 +195,9 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
 
     public function testALockedReservationOfTheSecondTryIsNotToldApartBecauseTheFirstAskedAModel(): void
     {
-        $thrown = $this->failureOf($this->vendor(new InMemoryLedger(lockedOut: [3]), answer: static fn (): string => self::UNREADABLE));
+        $this->answer = static fn (): string => self::UNREADABLE;
+
+        $thrown = $this->failureOf($this->vendor(new InMemoryLedger(lockedOut: [3])));
 
         self::assertInstanceOf(UsageNotRecorded::class, $thrown);
         self::assertSame(1, $this->asked);
@@ -192,7 +205,8 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
 
     public function testALockWhileTheSecondTrysConversationIsSavedReachesTheRoundAsTheLockItself(): void
     {
-        $vendor = $this->vendor(new InMemoryLedger(), $this->reviewerWhoseConversationsStayLockedAfter(1), static fn (): string => self::UNREADABLE);
+        $this->answer = static fn (): string => self::UNREADABLE;
+        $vendor = $this->vendor(new InMemoryLedger(), $this->reviewerWhoseConversationsStayLockedAfter(1));
 
         $thrown = $this->failureOf($vendor);
 
@@ -202,10 +216,11 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
 
     public function testALockInsideAReviewJobReachesTheRoundAsItIs(): void
     {
+        $this->provider = Provider::ClaudeCode;
         $lock = self::lock();
         $jobs = self::createStub(JobReviewer::class);
         $jobs->method('review')->willThrowException($lock);
-        $vendor = $this->subscriptionVendor(new InMemoryLedger(), self::createStub(ReviewServerAccesses::class));
+        $vendor = $this->vendor(new InMemoryLedger());
 
         $thrown = $this->failureOf($vendor, $this->request(job: new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs)));
 
@@ -214,26 +229,45 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
 
     public function testAReservationOfAReviewJobTheLedgerIsLockedOutOfNeverStartsTheJob(): void
     {
+        $this->provider = Provider::ClaudeCode;
         $jobs = $this->createMock(JobReviewer::class);
         $jobs->expects(self::never())->method('review');
-        $vendor = $this->subscriptionVendor(new InMemoryLedger(lockedOut: [1]), self::createStub(ReviewServerAccesses::class));
+        $vendor = $this->vendor(new InMemoryLedger(lockedOut: [1]));
 
         $thrown = $this->failureOf($vendor, $this->request(job: new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs)));
 
         self::assertInstanceOf(LockedBeforeTheCall::class, $thrown);
     }
 
-    private static function lock(): LockWaitTimeoutException
+    private function vendor(InMemoryLedger $ledger, ?Reviewer $reviewer = null, ?TierInvoker $tiers = null): SymfonyAiVendor
     {
-        return new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null);
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => $this->provider->value, 'model' => 'big']]]], []);
+        $clock = new MockClock('2026-10-28 12:00:00');
+        $usage = new UsageLedger($ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
+        $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
+        $servers = $this->servers ?? self::createStub(ReviewServerAccesses::class);
+
+        return new SymfonyAiVendor($tiers ?? $this->tiersAnswering(), $resolver, $reviewer ?? $this->reviewer(new InMemoryMessageStore()), self::createStub(VerdictStep::class), $usage, $limit, $clock, $servers);
     }
 
-    /**
-     * @return list<array{mixed, mixed}>
-     */
-    private static function rows(InMemoryLedger $ledger): array
+    private function tiersAnswering(): TierInvoker
     {
-        return array_map(static fn (array $row): array => [$row['phase'], $row['usages'] ?? null], $ledger->payloads());
+        $answer = $this->answer ?? static fn (): string => VerdictDocument::fromTheDesign()->json();
+        $platform = MockPlatformFactory::createPlatform(function () use ($answer): mixed {
+            ++$this->asked;
+
+            return $answer();
+        }, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('answering')->willReturn(new ResolvedModel($this->provider, 'big'));
+        $tiers->method('invoke')->willReturnCallback(static fn (ResolvedModel $model, TierRequest $request): DeferredResult => $request->invokeOn($platform, $model->model));
+
+        return $tiers;
+    }
+
+    private function reviewer(MessageStoreInterface $conversations): ReviewerAgent
+    {
+        return new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns($conversations, new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
     }
 
     private function failureOf(SymfonyAiVendor $vendor, ?ReviewRequest $request = null): Throwable
@@ -247,53 +281,9 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
         self::fail(sprintf('The review ended with a verdict: %s.', $reviewed->verdict->verdict->value));
     }
 
-    private function request(?UuidV7 $round = null, ?JobReview $job = null): ReviewRequest
+    private static function lock(): LockWaitTimeoutException
     {
-        return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7(), $round), job: $job);
-    }
-
-    private function vendor(InMemoryLedger $ledger, ?Reviewer $reviewer = null, ?Closure $answer = null, ?TierInvoker $tiers = null): SymfonyAiVendor
-    {
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::Anthropic->value, 'model' => 'big']]]], []);
-
-        return $this->vendorOn($tiers ?? $this->tiersAnswering(Provider::Anthropic, $answer), $resolver, $reviewer ?? $this->reviewer(new InMemoryMessageStore()), $ledger, self::createStub(ReviewServerAccesses::class));
-    }
-
-    // The subscription CLI is the provider given the review server and review jobs.
-    private function subscriptionVendor(InMemoryLedger $ledger, ReviewServerAccesses $servers): SymfonyAiVendor
-    {
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::ClaudeCode->value, 'model' => 'big']]]], []);
-
-        return $this->vendorOn($this->tiersAnswering(Provider::ClaudeCode, null), $resolver, $this->reviewer(new InMemoryMessageStore()), $ledger, $servers);
-    }
-
-    private function vendorOn(TierInvoker $tiers, ConfiguredTierResolver $resolver, Reviewer $reviewer, InMemoryLedger $ledger, ReviewServerAccesses $servers): SymfonyAiVendor
-    {
-        $clock = new MockClock('2026-10-28 12:00:00');
-        $usage = new UsageLedger($ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
-        $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
-
-        return new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(VerdictStep::class), $usage, $limit, $clock, $servers);
-    }
-
-    private function tiersAnswering(Provider $provider, ?Closure $answer): TierInvoker
-    {
-        $answer ??= static fn (): string => VerdictDocument::fromTheDesign()->json();
-        $platform = MockPlatformFactory::createPlatform(function () use ($answer): mixed {
-            ++$this->asked;
-
-            return $answer();
-        }, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
-        $tiers = self::createStub(TierInvoker::class);
-        $tiers->method('answering')->willReturn(new ResolvedModel($provider, 'big'));
-        $tiers->method('invoke')->willReturnCallback(static fn (ResolvedModel $model, TierRequest $request): DeferredResult => $request->invokeOn($platform, $model->model));
-
-        return $tiers;
-    }
-
-    private function reviewer(MessageStoreInterface $conversations): ReviewerAgent
-    {
-        return new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns($conversations, new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
+        return new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null);
     }
 
     // Counted by conversation and not by save, because the agent saves its own conversation again after each answer.
@@ -331,5 +321,18 @@ final class LockBeforeTheCallVendorTest extends KernelTestCase
                 $this->inner->delete($id);
             }
         });
+    }
+
+    /**
+     * @return list<array{mixed, mixed}>
+     */
+    private static function rows(InMemoryLedger $ledger): array
+    {
+        return array_map(static fn (array $row): array => [$row['phase'], $row['usages'] ?? null], $ledger->payloads());
+    }
+
+    private function request(?UuidV7 $round = null, ?JobReview $job = null): ReviewRequest
+    {
+        return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7(), $round), job: $job);
     }
 }
