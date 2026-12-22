@@ -176,13 +176,13 @@ A pull request is a **blocker** when the gate it fixes fails on main's own head:
   - *The open blocker is the forge's label.* The lane's own record leaves with the fix's queue entry when the fix enters review, so only the label on an open pull request shows the blocker is still open. An issue's label alone may be half of a pair, and a head's own label holds nothing. Only Intakt's own mark counts (the latest `labeled` event is by its App); a hand-added label or an unreadable history holds nothing.
   - *The sole failure is proven.* Every failure of the head's runs, old or new, must be a failed gate step of `.github/workflows/ci.yml` whose vouched summaries name only `audit`. Another workflow's failure, a cancel, a failed job without such a summary or another failed step is a failure of its own, and the head goes back as usual. The summary comes from the head's own code, so a head can claim an audit-only failure; that only keeps it waiting.
   - *Decided at each look.* A held head stays due, so every turn looks again, and the head's entry records which blocker held it. A read that fails sends the red CI back on the ordinary path.
-- **A held head takes one merge of main once the blocker merges** (#5168, part 2 of #4884). Once no blocker is open, the look reads the pull request that held the head. Merged: the head is handed to a merge of main instead of a rework, the narrow exception to "Main is merged in last" (above). Closed unmerged, still open without its mark, or a head that now fails more than the audit: the head goes back as usual.
+- **One merge of main after a blocker** (#5168, part 2 of #4884). When none is open, apply the exception above if the recorded blocker merged and only the audit fails. An unmerged close, a lost mark or another failure sends the head back.
 
-  Reason: a rerun or a reopened pull request can test the same old merge again, but a head that has the blocker's merge commit as an ancestor tests the fix by construction.
-  - *One hand-over per hold.* It is claimed and recorded in one transaction, only by the latest look and only while the entry still names that blocker. The old red result then never sends the head back.
-  - *Only a head this install pushed is merged*, by the existing finish-first build kind: no rework run counted, and a push without the blocker's merge commit is refused. The new head then follows the ordinary path.
-  - *A failed merge goes to the Maintainer once* and is never tried again for the same hold.
-  - *Another head gets one notice*, keyed by the head, asking its author to merge main. Intakt never closes, reopens, reruns or pushes to it.
+  A rerun or reopening can test the old merge. A head descended from the fix includes it.
+  - Only the latest look still naming that blocker claims and records the hand-over atomically. Old red results cannot send the head back.
+  - Only heads this install pushed get a finish-first merge. It counts as no rework run. Reject pushes missing the fix. Resume normal checks.
+  - A failed merge goes to the Maintainer once. Never retry that hold.
+  - For other heads, ask the author once per head to merge main. Never close, reopen, rerun or push to them.
 - **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' merge priority (#5147, after the merge step #344) and the Maintainer's stall check are planned parts of #4880.
 
 ## Hands-off and take-over

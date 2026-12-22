@@ -111,7 +111,7 @@ A rework that changes nothing while a finding needs something outside the pull r
 
 ### After a blocker
 
-A head the review lane [handed on](lanes.md#holding-red-heads-for-an-open-blocker) is accepted before `nothing_to_rework` and the run count, and its old red runs start no rework. The command prints `rework accepted: a merge of main ..., counted as no run`; the `rework_accepted` row names the hand-over in `release`, which spends it, and the commit in `blocker_merge`. When no head is pushed, the task is handed over with cause `blocker_merge`, exit 1.
+Before `nothing_to_rework` and run counting, accept the [held head](lanes.md#holding-red-heads-for-an-open-blocker). Ignore old red runs. Print `rework accepted: a merge of main ..., counted as no run`. The `rework_accepted` row spends the hand-over (`release`) and names the commit (`blocker_merge`). Without a push, hand over for `blocker_merge` and exit 1.
 
 ## Counting
 
