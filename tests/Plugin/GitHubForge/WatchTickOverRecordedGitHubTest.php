@@ -254,7 +254,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testASlowMainCheckFilesOneIssueThatTheNextSlowRunUpdates(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), ScriptedIssueTracker::APP_ID);
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
         $this->listing = 'pulls_none.json';
         $this->mainRuns = 'main_ci_runs.json';
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));

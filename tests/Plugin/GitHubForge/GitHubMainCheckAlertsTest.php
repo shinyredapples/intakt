@@ -8,6 +8,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckAlerts;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\ThisApp;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GitHubMainCheckAlerts::class)]
+#[UsesClass(GitHubMoments::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(ThisApp::class)]
 #[UsesClass(WatchedRepositories::class)]
@@ -122,12 +124,64 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
         $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'));
         $this->tracker->afterAListing = function (): void {
-            $this->tracker->issues[0]['state'] = 'closed';
+            $this->tracker->changed(0, ['state' => 'closed']);
         };
 
         $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'));
 
         self::assertSame([101, 1], [$issue, count($this->tracker->filed())]);
+    }
+
+    // Forced for the same reason: an unrelated issue leaves the label's list between the two reads, so everything behind it moves up a place.
+    public function testAnIssueThatLosesTheLabelBetweenTwoReadsDoesNotHideTheStandingAlert(): void
+    {
+        for ($number = 1; $number <= 100; ++$number) {
+            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+        }
+
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'));
+        $this->tracker->afterAListing = function (): void {
+            $this->tracker->changed(0, ['labels' => []]);
+        };
+
+        $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'));
+
+        self::assertSame([101, 1], [$issue, count($this->tracker->filed())]);
+    }
+
+    public function testAnAlertUpdatedInTheSameSecondAsTheLastIssueOfAReadIsFoundByTheNextRead(): void
+    {
+        for ($number = 1; $number <= 100; ++$number) {
+            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+        }
+
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'));
+        $this->tracker->issues[100]['updated_at'] = $this->tracker->issues[99]['updated_at'];
+
+        $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'));
+
+        self::assertSame([101, 1], [$issue, count($this->tracker->filed())]);
+    }
+
+    public function testMoreIssuesUpdatedInOneSecondThanAReadHoldsFileNothing(): void
+    {
+        for ($number = 1; $number <= 101; ++$number) {
+            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->issues[$number - 1]['updated_at'] = '2026-11-28T12:00:00Z';
+        }
+
+        $this->assertNothingIsFiled();
+    }
+
+    public function testAReadWithMoreToComeWhoseLastIssueHasNoUpdateMomentFilesNothing(): void
+    {
+        for ($number = 1; $number <= 101; ++$number) {
+            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+        }
+
+        $this->tracker->listed = '[{"number":1,"state":"open","body":null,"performed_via_github_app":null}]';
+
+        $this->assertNothingIsFiled();
     }
 
     #[DataProvider('entriesThatCannotTellWhoseTheyAre')]
@@ -169,28 +223,23 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertCount(1, $this->tracker->filed());
     }
 
-    public function testAFullTenthPageWithoutANextPageEndsTheSearchAndFilesTheAlert(): void
+    // 991 and not 1000, because each read after the first lists the last issue of the one before again.
+    public function testAFullTenthReadWithNothingBehindItEndsTheSearchAndFilesTheAlert(): void
     {
-        for ($number = 1; $number <= 1000; ++$number) {
+        for ($number = 1; $number <= 991; ++$number) {
             $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
         }
 
-        self::assertSame(1001, $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.')));
+        self::assertSame(992, $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.')));
     }
 
-    public function testMoreLabelledIssuesThanTenPagesFileNothing(): void
+    public function testMoreLabelledIssuesThanTenReadsHoldFileNothing(): void
     {
-        for ($number = 1; $number <= 1001; ++$number) {
+        for ($number = 1; $number <= 992; ++$number) {
             $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
         }
 
-        try {
-            $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'));
-            self::fail('A search that cannot reach every open issue must fail.');
-        } catch (ForgeReadFailed) {
-        }
-
-        self::assertSame([], $this->tracker->filed());
+        $this->assertNothingIsFiled();
     }
 
     public function testAnUpdateGitHubDoesNotKeepFails(): void
@@ -208,9 +257,20 @@ final class GitHubMainCheckAlertsTest extends TestCase
         $this->tracker = new ScriptedIssueTracker();
     }
 
+    private function assertNothingIsFiled(): void
+    {
+        try {
+            $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'));
+            self::fail('A search that cannot reach every labelled issue must fail.');
+        } catch (ForgeReadFailed) {
+        }
+
+        self::assertSame([], $this->tracker->filed());
+    }
+
     private function alerts(): GitHubMainCheckAlerts
     {
-        return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), ScriptedIssueTracker::APP_ID);
+        return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
     }
 
     private function alert(string $body): MainCheckAlert

@@ -18,14 +18,15 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
 {
     private const int PAGE_SIZE = 100;
-    // A search of more pages than this fails, because an alert listed past them would be filed a second time.
-    private const int MAX_PAGES = 10;
-    // The search asks for this label, because every state of every issue of a repository would not fit in those pages.
+    // A search of more reads than this fails, because an alert listed past them would be filed a second time.
+    private const int MAX_READS = 10;
+    // The search asks for this label, because every state of every issue of a repository would not fit in those reads.
     private const string LABEL = 'intakt:slow-main-check';
 
     public function __construct(
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
+        private GitHubMoments $moments,
         #[Autowire(env: 'GITHUB_APP_ID')]
         private string $appId,
     ) {
@@ -55,9 +56,11 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
      */
     private function standingIssue(string $path, string $marker): ?int
     {
-        for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
-            // Every state, told apart here, because a list of open issues moves up a place when one closes between two pages, and the next page would skip the alert.
-            $answer = $this->calls->read($path, ['state' => 'all', 'labels' => self::LABEL, 'sort' => 'created', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE, 'page' => $page]);
+        $from = [];
+
+        for ($read = 1; $read <= self::MAX_READS; ++$read) {
+            // From a moment on and never by page number, because an issue that leaves the list between two reads moves the rest up a place, and the next page would skip the alert; every state, so closing one takes none out.
+            $answer = $this->calls->read($path, ['state' => 'all', 'labels' => self::LABEL, 'sort' => 'updated', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE] + $from);
             $listed = $this->listIn($answer->body);
             $found = array_find($listed, fn (array $issue): bool => $this->isThisAppsAlert($issue, $marker));
 
@@ -69,6 +72,8 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             if (!$answer->hasNextPage) {
                 return null;
             }
+
+            $from = ['since' => $this->momentAfter($listed, $from['since'] ?? '')];
         }
 
         throw new ForgeReadFailed('GitHub lists more issues under the slow-check label than this forge reads.');
@@ -112,6 +117,20 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $app = $issue['performed_via_github_app'];
 
         return (null === $issue['body'] || is_string($issue['body'])) && (null === $app || (is_array($app) && is_int($app['id'] ?? null)));
+    }
+
+    // A second before the last issue listed, because `updated_at` counts whole seconds and the alert may share that one; an update only moves an issue later, so no unread one falls behind this moment.
+    /**
+     * @param list<array<mixed>> $listed
+     *
+     * @throws ForgeReadFailed
+     */
+    private function momentAfter(array $listed, string $before): string
+    {
+        $updated = array_last($listed)['updated_at'] ?? null;
+        $next = $this->moments->parse(is_string($updated) ? $updated : '')->modify('-1 second')->format('Y-m-d\TH:i:s\Z');
+
+        return $next > $before ? $next : throw new ForgeReadFailed('GitHub lists more slow-check issues updated within one second than one read holds.');
     }
 
     // Open, not a pull request, made through this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
