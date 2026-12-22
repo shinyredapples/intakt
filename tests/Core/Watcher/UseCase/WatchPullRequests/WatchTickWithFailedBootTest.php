@@ -436,7 +436,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame([], $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
-    // The other side of the test above: without an earlier failure the same crash still admits the head.
+    // The other side of the test above, because only an earlier failure may keep the same crash from admitting the head.
     public function testAFirstBootThatCrashesStillGetsItsRound(): void
     {
         $this->bootStepCrashes = true;
@@ -474,7 +474,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame(3, $this->headBoots());
     }
 
-    // As decision 6 of issue #5401 asks of a nonempty log, for the hand-back that follows the retry: the round start took the lane row, and neither a passing status nor the old round's end may take the receipt.
+    // The lane row is gone, because the round start took it, and neither a passing status nor the old round's end may take the receipt (decision 6 of issue #5401, here after a retry).
     public function testAReviewedHeadWhoseRetryFailsIsHandedBackOnceAndKeepsItsReceipt(): void
     {
         $this->headFailure = self::EMPTY_LOG_TIMEOUT;
@@ -878,17 +878,11 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s ', $this->head, $reason));
     }
 
-    // The clock stands still from here, so a test decides when the retry is due.
+    // The clock stands still from here, because a test must decide when the retry is due.
     private function failWithAnEmptyLog(): void
     {
         self::mockTime();
         $this->headFailure = self::EMPTY_LOG_TIMEOUT;
-        $this->tick();
-    }
-
-    private function tickAfter(int $seconds): void
-    {
-        self::mockTime($this->now()->modify(sprintf('+%d seconds', $seconds)));
         $this->tick();
     }
 
@@ -897,25 +891,10 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return count(array_filter($this->carriedBreakage));
     }
 
-    // The canary cannot run here, because the recorded repository has no bin/probe, so each one that was tried left one line.
-    /**
-     * @return list<array<mixed>>
-     */
-    private function probesOfTheHead(): array
+    private function tickAfter(int $seconds): void
     {
-        return $this->payloadsOf(LedgerEventKind::ProbesUnavailable);
-    }
-
-    // Rounds of another project hold every slot, as when other pull requests are under review.
-    private function fillTheReviewSlots(): void
-    {
-        $entities = $this->service(EntityManagerInterface::class);
-        $slots = $this->service(ReviewSlots::class);
-
-        for ($number = 1; $slots->free() > 0; ++$number) {
-            $entities->persist(new StartedRound('gadgets', new OpenChange(new ChangeId((string) $number), new CommitId(str_repeat('d', 40)), $this->now()), Uuid::v7()->toRfc4122()));
-            $entities->flush();
-        }
+        self::mockTime($this->now()->modify(sprintf('+%d seconds', $seconds)));
+        $this->tick();
     }
 
     // Opt-in like exportEvidence(), so the pull request's evidence shows each path of the retry as the installed ticks ran it.
@@ -929,6 +908,27 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $lines = array_map(static fn (LedgerEventKind $kind, array $payloads): string => sprintf("%s lines: %d\n%s", $kind->value, count($payloads), implode('', array_map(static fn (array $payload): string => '  '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $payloads))), $kinds = [LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued, LedgerEventKind::ProbesUnavailable], array_map($this->payloadsOf(...), $kinds));
         new Filesystem()->dumpFile($folder.'/'.$file, sprintf("boot jobs of heads: %d\ncanary probes at heads: %d\n%s\n$ bin/console intakt:lanes:handed-over\n%s", $this->headBoots(), count($this->probesOfTheHead()), implode('', $lines), $this->handedOverHeads()));
+    }
+
+    // The canary cannot run here, because the recorded repository has no bin/probe, so each one that was tried left one line.
+    /**
+     * @return list<array<mixed>>
+     */
+    private function probesOfTheHead(): array
+    {
+        return $this->payloadsOf(LedgerEventKind::ProbesUnavailable);
+    }
+
+    // With rounds of another project, because the slots are install-wide and a round of the watched one would change what its own tick does.
+    private function fillTheReviewSlots(): void
+    {
+        $entities = $this->service(EntityManagerInterface::class);
+        $slots = $this->service(ReviewSlots::class);
+
+        for ($number = 1; $slots->free() > 0; ++$number) {
+            $entities->persist(new StartedRound('gadgets', new OpenChange(new ChangeId((string) $number), new CommitId(str_repeat('d', 40)), $this->now()), Uuid::v7()->toRfc4122()));
+            $entities->flush();
+        }
     }
 
     private function connection(): Connection

@@ -105,7 +105,7 @@ final readonly class BootGate implements HeadGate
         }
     }
 
-    // Null when the head booted.
+    // Null when the head booted, because only then is there nothing to hand back.
     private function whyNotBooted(WatchedProject $project, HeadDecision $green): ?string
     {
         if (!$this->authorTrusted($green)) {
@@ -217,7 +217,7 @@ final readonly class BootGate implements HeadGate
         return BootState::Failed === $head?->state ? $this->refused($green, new FailedBoot($head->reason), $retry) : $green;
     }
 
-    // Retried only for the one failure that says nothing of the head's code, on a head whose CI passed and that no boot failed before; every other failure has an owner at once.
+    // Retried only for an empty-log timeout on a head whose CI passed and that no boot failed before, because only that failure says nothing of the head's code; every other one has an owner at once.
     private function refused(HeadDecision $green, FailedBoot $boot, BootRetry $retry): HeadDecision
     {
         if (BootRetryState::Available === $retry->state && $green->hasGreenCi() && $boot->isEmptyLogTimeout()) {

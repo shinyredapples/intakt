@@ -98,7 +98,7 @@ final class HeadDecisionTest extends TestCase
         self::assertSame(1, preg_match('/const int BOOT_SECONDS = (\d+);/', $harness, $seconds));
         self::assertSame(1, preg_match("/failed\\('(no answer within )'\\.self::BOOT_SECONDS\\.'( seconds: )'\\.\\\$this->logSummary\\(\\)\\)/", $harness, $answer));
         self::assertSame(1, preg_match("/if \\(\\[\\] === \\\$lines\\) \\{\\s+return '([^']+)';/", $harness, $empty));
-        self::assertTrue(new FailedBoot($answer[1].$seconds[1].$answer[2].$empty[1])->isEmptyLogTimeout());
+        self::assertTrue(new FailedBoot(($answer[1] ?? '').($seconds[1] ?? '').($answer[2] ?? '').($empty[1] ?? ''))->isEmptyLogTimeout());
     }
 
     private function green(): HeadDecision

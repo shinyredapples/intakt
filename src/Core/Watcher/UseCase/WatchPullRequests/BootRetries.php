@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -23,7 +24,7 @@ final readonly class BootRetries
     ) {
     }
 
-    // One indexed read for a head that never failed to boot, and a second one only after a promised retry.
+    // Read by the subject index and not by the payload, because every green head asks on every tick; the second read runs only after a promised retry.
     public function of(string $project, OpenChange $head): BootRetry
     {
         $failures = array_filter([...$this->ledger->readOfKindAbout(LedgerEventKind::HeadRed, WatcherLineSubject::of($project, $head->id->value))], fn (RecordedEvent $line): bool => $this->isFailedBootOf($line, $project, $head));
@@ -74,7 +75,7 @@ final readonly class BootRetries
     // The line's own moment for a time that cannot be read, because a promise without a readable time must be kept now and not wait for good.
     private function dueAtOf(RecordedEvent $promise): DateTimeImmutable
     {
-        $dueAt = DateTimeImmutable::createFromFormat(DATE_ATOM, PayloadFields::of($promise)->text('read_again_at') ?? '');
+        $dueAt = DateTimeImmutable::createFromFormat(DATE_ATOM, PayloadFields::of($promise)->text('read_again_at') ?? '', new DateTimeZone('UTC'));
 
         return false === $dueAt ? $promise->recordedAt : $dueAt;
     }

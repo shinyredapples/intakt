@@ -255,7 +255,7 @@ final class BootGateTest extends KernelTestCase
         $this->assertHandedBackBecause('HTTP 500: PHP Fatal error', $this->gate()->admit($this->project(), $this->green()));
     }
 
-    // Forced order of decision 3 of issue #5401: the crash is a returned outcome, which admits a head on its first boot.
+    // Forced order of decision 3 of issue #5401, because a returned crash admits a head on its first boot.
     public function testARetryThatCrashesDoesNotAdmitTheHead(): void
     {
         $this->failWithAnEmptyLogAndWait();
@@ -265,7 +265,7 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([], $this->canariesAt(str_repeat('b', 40)));
     }
 
-    // Forced order of the other half of decision 3: the exception reaches the gate's own fallback, which admits a head on its first boot.
+    // Forced order of the other half of decision 3, because the gate's own fallback admits a head whose first boot throws.
     public function testARetryOnWhichTheGateThrowsDoesNotAdmitTheHead(): void
     {
         $this->failWithAnEmptyLogAndWait();
@@ -391,7 +391,7 @@ final class BootGateTest extends KernelTestCase
         $unreadable->method('readOfKindAbout')->willThrowException(new RuntimeException('The database is locked.'));
         $this->ledger = $unreadable;
 
-        $this->expectExceptionMessage('The database is locked.');
+        $this->expectException(RuntimeException::class);
 
         $this->gate()->admit($this->project(), $this->green());
     }
@@ -828,7 +828,7 @@ final class BootGateTest extends KernelTestCase
         $this->headCanary = $this->mainCanary;
     }
 
-    // As the watcher does with the first failure: recorded in the ledger, then read again once the wait is over.
+    // Recorded as the watcher records the first failure, because the gate reads an owed retry only from the ledger.
     private function failWithAnEmptyLogAndWait(int $seconds = 60): void
     {
         $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);

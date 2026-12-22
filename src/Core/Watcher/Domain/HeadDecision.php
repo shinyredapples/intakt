@@ -14,7 +14,7 @@ final readonly class HeadDecision
     public function __construct(
         public OpenChange $change,
         public HeadAdmission $admission,
-        // Only a pending or red head, a head started by age and a head that waits for its one boot retry have one; it holds no lock and no lane.
+        // Only a pending or red head, a head started by age and a head that waits for its one boot retry have one, because nothing read again can change any other; it holds no lock and no lane.
         public ?DateTimeImmutable $readAgainAt = null,
         // Only a head sent back by the boot gate has one, because it carries the reason shown for it.
         public ?FailedBoot $failedBoot = null,
