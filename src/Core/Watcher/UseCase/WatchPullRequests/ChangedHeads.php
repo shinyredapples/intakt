@@ -115,7 +115,7 @@ final readonly class ChangedHeads
         $now = $this->clock->now();
 
         foreach ($this->pending->withoutRow($project, $open) as $head) {
-            if ($this->ledger->waitsForItsCi($project, $head, $now)&& !$this->rounds->hasStartedAt($project, $head) && $this->pending->restoreMissing($project, $head)) {
+            if ($this->ledger->waitsForItsCi($project, $head, $now) && !$this->rounds->hasStartedAt($project, $head) && $this->pending->restoreMissing($project, $head)) {
                 $this->logger->warning('A head waited for its CI without a pending row, so it is read again.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'cause' => 'pending_row_missing', 'listing' => $listing->isUnchanged() ? 'unchanged' : 'changed']);
             }
         }
