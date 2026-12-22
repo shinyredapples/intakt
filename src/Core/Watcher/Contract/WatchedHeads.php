@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\Contract;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -34,6 +35,27 @@ final readonly class WatchedHeads
     {
         return $this->redAfter(ChangeMentions::of($listed->project, $listed->change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $listed->project, $listed->change)
             && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
+    }
+
+    // True while the head's newest CI line says its CI had not finished and the next read is still to come. The read-again time decides, because no line says that CI turned green, so a pending line whose time has passed no longer speaks for the head.
+    public function isCiRunningOn(ListedHead $listed, DateTimeImmutable $now): bool
+    {
+        $newest = null;
+
+        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), ...self::CI_LINES) as $line) {
+            if ($this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head')) {
+                $newest = $line;
+            }
+        }
+
+        if (!$newest instanceof RecordedEvent || LedgerEventKind::HeadPending !== $newest->event->kind) {
+            return false;
+        }
+
+        $fields = PayloadFields::of($newest);
+        $readAgainAt = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('read_again_at') ?? '', $now->getTimezone());
+
+        return $readAgainAt instanceof DateTimeImmutable && $readAgainAt > $now && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause');
     }
 
     // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.
