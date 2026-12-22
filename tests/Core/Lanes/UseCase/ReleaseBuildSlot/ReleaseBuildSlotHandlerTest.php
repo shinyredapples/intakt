@@ -243,7 +243,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(['pushed', 'building'], [$this->placeOf(7), $this->placeOf(8)]);
     }
 
-    // Forced order: the slot claimed the same task again, microseconds later, before the release of its earlier claim arrived.
+    // Forced order: the slot claimed the same task again before the release of its earlier claim arrived, microseconds apart because the slot stores its claim to the microsecond.
     public function testAReleaseOfAnEarlierClaimLeavesTheSameTaskClaimedAgainInItsSlot(): void
     {
         $this->theOrderIs(new Task(7, 'Task 7', null, null));

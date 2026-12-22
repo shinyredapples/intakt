@@ -183,7 +183,7 @@ flowchart LR
   s -. "no way to split,<br/>second hand-over" .-> o[It comes to you]
 ```
 
-A slot taking a task without an open pull request starts its build and is free again when that build ends ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
+A slot taking a task without an open pull request starts its build and is freed afterwards ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
 
 - A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row.
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.

@@ -39,7 +39,7 @@ final readonly class ReleaseSlotOfFailedBuild
 
         $notBuilt = $this->notBuiltOf($event->getThrowable());
 
-        // Released by the handler already, and a second release could overtake that one.
+        // Not released again, because the handler queued the release already and a second one could overtake it.
         if ($notBuilt instanceof ClaimedTaskNotBuilt && !$notBuilt->unreleased instanceof BuildEnd) {
             return;
         }

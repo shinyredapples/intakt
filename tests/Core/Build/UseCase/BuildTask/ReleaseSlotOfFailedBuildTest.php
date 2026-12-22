@@ -50,10 +50,6 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
 
     private LockFactory $locks;
 
-    // Kept, because a lock frees itself once nothing refers to it.
-    /** @var list<LockInterface> */
-    private array $heldLocks = [];
-
     private Connection $database;
 
     private FinishedClaims $finished;
@@ -230,9 +226,14 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
         return new ReleaseSlotOfFailedBuild($this->ended, $this->finished, $this->locks, $this->log);
     }
 
+    // Not released on its own, because a test keeps no reference to a lock another delivery is to hold.
     private function taskLock(): LockInterface
     {
-        return $this->heldLocks[] = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(self::claimed()), ttl: null);
+        return $this->locks->createLock(
+            BuildClaimedTaskHandler::runLockKeyOf(self::claimed()),
+            ttl: null,
+            autoRelease: false,
+        );
     }
 
     private function failed(object $message, Throwable $failure): WorkerMessageFailedEvent
