@@ -72,6 +72,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
@@ -228,7 +229,10 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $latest->method('of')->willReturn(ReviewStatus::InReview);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), new OwnerApprovedHeads(new WatchedHeads(new InMemoryLedger()), self::createStub(OwnerApprovals::class), self::createStub(PublicationHolds::class), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
-        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $ledger, new LockFactory(new InMemoryStore()), $logger), $ledger, $logger)), new PullRequestChecks(self::createStub(MainCheckDurations::class), $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks(new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $ledger, new LockFactory(new InMemoryStore()), $logger), $ledger, $logger)), self::createStub(ReworkHolds::class));
+        $slowChecks = new SlowCheckLedger($ledgerStore);
+        $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);
+
+        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks($slowCheckIssue, $slowChecks, $logger)), new PullRequestChecks(self::createStub(MainCheckDurations::class), $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowChecks, $logger)), self::createStub(ReworkHolds::class));
     }
 
     private function tick(): void

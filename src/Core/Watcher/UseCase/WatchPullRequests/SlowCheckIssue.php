@@ -25,7 +25,7 @@ final readonly class SlowCheckIssue
 
     public function __construct(
         private MainCheckAlerts $alerts,
-        private WatcherLedger $ledger,
+        private SlowCheckLedger $ledger,
         private LockFactory $locks,
         private LoggerInterface $logger,
     ) {

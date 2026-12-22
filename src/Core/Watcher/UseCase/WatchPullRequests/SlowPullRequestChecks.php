@@ -18,7 +18,7 @@ final readonly class SlowPullRequestChecks
 {
     public function __construct(
         private SlowCheckIssue $issue,
-        private WatcherLedger $ledger,
+        private SlowCheckLedger $ledger,
         private LoggerInterface $logger,
     ) {
     }

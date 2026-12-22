@@ -15,6 +15,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\MeasuredHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks;
@@ -52,6 +53,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PullRequestChecks::class)]
 #[UsesClass(PullRequestAttempt::class)]
 #[UsesClass(SlowCheckIssue::class)]
+#[UsesClass(SlowCheckLedger::class)]
 #[UsesClass(MainChecks::class)]
 #[UsesClass(SlowMainChecks::class)]
 #[UsesClass(WatcherLedger::class)]
@@ -89,6 +91,8 @@ final class SlowPullRequestChecksTest extends KernelTestCase
     private array $runsByHead = [];
 
     private bool $rateLimited = false;
+
+    private string $change = '7';
 
     public function testASecondConsecutiveHeadOfSeventeenMinutesAndOneSecondFilesAnIssueNamingBothHeads(): void
     {
@@ -146,8 +150,9 @@ final class SlowPullRequestChecksTest extends KernelTestCase
 
     public function testSlowHeadsOfTwoDifferentPullRequestsFileNothing(): void
     {
-        $this->measuredOn('7', 'a', new MainCiRun(61, 1), 1500);
-        $this->measuredOn('8', 'b', new MainCiRun(62, 1), 1500);
+        $this->measured('a', new MainCiRun(61, 1), 1500);
+        $this->change = '8';
+        $this->measured('b', new MainCiRun(62, 1), 1500);
 
         self::assertSame([], $this->alerts->published);
     }
@@ -322,7 +327,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
 
     public function testALockOfTheIssueThatCannotBeTriedIsLoggedInsteadOfFailingTheTick(): void
     {
-        $ledger = new WatcherLedger($this->ledger);
+        $ledger = new SlowCheckLedger($this->ledger);
         $check = new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1500);
         $ledger->slowPullRequestCheckMeasured('alpha', new SlowHeads('7', new MeasuredHead('b', new MainCiRun(62, 1), $check), new MeasuredHead('a', new MainCiRun(61, 1), $check)));
 
@@ -345,18 +350,13 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         $this->listingPool = new ArrayAdapter();
     }
 
-    private function measured(string $head, MainCiRun $run, ?int $seconds): void
-    {
-        $this->measuredOn('7', $head, $run, $seconds);
-    }
-
     // Past the listing interval first, because a rerun of a head already listed is seen only then.
-    private function measuredOn(string $change, string $head, MainCiRun $run, ?int $seconds): void
+    private function measured(string $head, MainCiRun $run, ?int $seconds): void
     {
         $this->checkSecondsByRun[$run->id] = $seconds;
         $this->runsByHead[$head] = [$run];
         $this->clock->sleep(PullRequestChecks::LISTING_SECONDS);
-        $this->tick($change, $head);
+        $this->tick($this->change, $head);
     }
 
     private function tick(string $change, string $head): void
@@ -369,11 +369,11 @@ final class SlowPullRequestChecksTest extends KernelTestCase
     private function mainMeasured(MainCiRun $run): void
     {
         $this->checkSecondsByRun[$run->id] = 1500;
-        $ledger = new WatcherLedger($this->ledger);
+        $slowChecks = new SlowCheckLedger($this->ledger);
         $durations = $this->durations();
         $durations->method('completedRunsOn')->willReturn([$run]);
 
-        new MainChecks($durations, $ledger, $this->locks, $this->logger, new SlowMainChecks($this->issue($ledger), $ledger, $this->logger))->recordNewOf($this->project());
+        new MainChecks($durations, new WatcherLedger($this->ledger), $this->locks, $this->logger, new SlowMainChecks($this->issue($slowChecks), $slowChecks, $this->logger))->recordNewOf($this->project());
     }
 
     private function durations(): MainCheckDurations&Stub
@@ -391,13 +391,13 @@ final class SlowPullRequestChecksTest extends KernelTestCase
 
     private function checks(MainCheckDurations $durations): PullRequestChecks
     {
-        $ledger = new WatcherLedger($this->ledger);
+        $slowChecks = new SlowCheckLedger($this->ledger);
         $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
 
-        return new PullRequestChecks($durations, $find, $ledger, $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks($this->issue($ledger), $ledger, $this->logger));
+        return new PullRequestChecks($durations, $find, new WatcherLedger($this->ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks($this->issue($slowChecks), $slowChecks, $this->logger));
     }
 
-    private function issue(WatcherLedger $ledger): SlowCheckIssue
+    private function issue(SlowCheckLedger $ledger): SlowCheckIssue
     {
         return new SlowCheckIssue($this->alerts, $ledger, $this->locks, $this->logger);
     }

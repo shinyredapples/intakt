@@ -282,7 +282,7 @@ Still under that lock, after the reads and also when one failed, it takes the ne
 
 When the project's newest `slow_main_check_reported` line does not name that attempt, it builds a `Plugin/Forge/Contract/MainCheckAlert` (title and body naming the base branch, run, attempt, duration and end) and calls `MainCheckAlerts::publish(project, alert, recorded)`, `recorded` being the issue number of the newest report of main or of a pull request (null without one). It returns the issue number, which a new line keeps (see [Ledger](ledger.md)).
 
-`SlowCheckIssue` (#5430) holds the 17-minute warning and makes that call for main and for pull requests. It reads the recorded issue, publishes and records the report under one more per-project lock, tried without waiting, because the two are measured under locks of their own. A busy lock leaves the report to the next tick.
+`SlowCheckIssue` (#5430) holds the 17-minute warning and makes that call for main and for pull requests. It reads the recorded issue, publishes and records the report under one more per-project lock, tried without waiting, because the two are measured under locks of their own. A busy lock leaves the report to the next tick. `SlowCheckLedger` writes and reads the lines about slow checks; it dispatches no `WatcherLineRecorded`, because no page shows them.
 
 `SlowPullRequestChecks` (#5430, part 2 of #5283) takes each pull request duration before its `pull_request_check_measured` line. One over 17 minutes is compared with the head of the same pull request measured last before it. When that head was over 17 minutes too, both go into one `slow_pull_request_check_measured` line.
 
@@ -302,7 +302,7 @@ It updates (`PATCH`) the open one that is not a pull request, was made through t
 
 Filing and updating the alert needs the GitHub App installation's `issues:write`; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
 
-Tests: `SlowMainChecksTest`, `SlowPullRequestChecksTest`, `SlowCheckIssueTest`, `GitHubMainCheckAlertsTest`, `WatchTickOverRecordedGitHubTest`.
+Tests: `SlowMainChecksTest`, `SlowPullRequestChecksTest`, `SlowCheckIssueTest`, `SlowCheckLedgerTest`, `GitHubMainCheckAlertsTest`, `WatchTickOverRecordedGitHubTest`.
 
 Right after it, `Watcher/UseCase/WatchPullRequests/PullRequestChecks` does the same for each pull request the last listing recorded as open (`FindChangedPullRequests::openOf()`, no listing of its own), under its own per-project lock, and appends `pull_request_check_measured` lines. A failed listing of one pull request's runs (`ForgeReadFailed` or `ChangeNotFound`) is logged and leaves only that pull request for the next tick; a `ForgeRateLimited` or a failed append ends the reads.
 

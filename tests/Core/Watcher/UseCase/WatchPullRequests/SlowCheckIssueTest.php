@@ -7,8 +7,8 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MeasuredHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowHeads;
-use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
@@ -22,7 +22,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(SlowCheckIssue::class)]
-#[UsesClass(WatcherLedger::class)]
+#[UsesClass(SlowCheckLedger::class)]
 #[UsesClass(SlowHeads::class)]
 #[UsesClass(MeasuredHead::class)]
 #[UsesClass(MainCheckAlert::class)]
@@ -34,7 +34,7 @@ final class SlowCheckIssueTest extends TestCase
 
     private MockClock $clock;
 
-    private WatcherLedger $ledger;
+    private SlowCheckLedger $ledger;
 
     /** @var list<int> */
     private array $recorded = [];
@@ -91,7 +91,14 @@ final class SlowCheckIssueTest extends TestCase
     {
         $this->alerts = new PublishedMainCheckAlerts();
         $this->clock = new MockClock('2026-11-02 10:00:00 UTC');
-        $this->ledger = new WatcherLedger(new InMemoryLedger(clock: $this->clock));
+        $this->ledger = new SlowCheckLedger(new InMemoryLedger(clock: $this->clock));
+    }
+
+    private function slowHeads(): SlowHeads
+    {
+        $check = new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1500);
+
+        return new SlowHeads('7', new MeasuredHead('b', new MainCiRun(62, 1), $check), new MeasuredHead('a', new MainCiRun(61, 1), $check));
     }
 
     private function publishOver(LockFactory $locks): RecordingLogger
@@ -102,12 +109,5 @@ final class SlowCheckIssueTest extends TestCase
         });
 
         return $logger;
-    }
-
-    private function slowHeads(): SlowHeads
-    {
-        $check = new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1500);
-
-        return new SlowHeads('7', new MeasuredHead('b', new MainCiRun(62, 1), $check), new MeasuredHead('a', new MainCiRun(61, 1), $check));
     }
 }
