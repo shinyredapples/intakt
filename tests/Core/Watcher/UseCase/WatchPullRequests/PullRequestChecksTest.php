@@ -427,7 +427,7 @@ final class PullRequestChecksTest extends KernelTestCase
     {
         $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
 
-        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger);
+        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks(new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue(self::createStub(\Intakt\Plugin\Forge\Contract\MainCheckAlerts::class), new WatcherLedger($ledger), $this->locks, $this->logger), new WatcherLedger($ledger), $this->logger));
     }
 
     private function project(): WatchedProject

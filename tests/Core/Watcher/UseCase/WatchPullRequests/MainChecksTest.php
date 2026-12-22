@@ -194,7 +194,7 @@ final class MainChecksTest extends TestCase
     // Under the warning in every test here, so no test files an issue; `SlowMainChecksTest` covers the issue.
     private function slowChecks(InMemoryLedger $ledger): SlowMainChecks
     {
-        return new SlowMainChecks(self::createStub(MainCheckAlerts::class), new WatcherLedger($ledger), $this->logger);
+        return new SlowMainChecks(new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue(self::createStub(MainCheckAlerts::class), new WatcherLedger($ledger), $this->locks, $this->logger), new WatcherLedger($ledger), $this->logger);
     }
 
     private function project(string $base = 'main'): WatchedProject

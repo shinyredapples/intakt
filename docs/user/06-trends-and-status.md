@@ -61,7 +61,7 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working". **Check times** list recent `check` durations of main and pull requests; a main check over 17 minutes files an issue.
+Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working". **Check times** list recent `check` durations of main and pull requests; over 17 minutes on main, or on two pull request heads in a row, files an issue.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
