@@ -67,7 +67,13 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             return $failure->getPrevious() instanceof IssueNotThere ? null : throw $failure;
         }
 
-        return $this->isThisAppsAlert($this->entryOf($this->decoded($body)), $marker) ? $recorded : null;
+        $issue = $this->entryOf($this->decoded($body));
+
+        if ($this->numberOf($issue) !== $recorded) {
+            throw new ForgeReadFailed(sprintf('GitHub answered the read of slow-check issue #%d with another issue.', $recorded));
+        }
+
+        return $this->isThisAppsAlert($issue, $marker) ? $recorded : null;
     }
 
     /**
@@ -220,6 +226,11 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     {
         $issue = $this->calls->written('PATCH', $url, $fields);
 
-        return $this->numberOf($issue) === $standing && ($issue['body'] ?? null) === $fields['body'] ? $standing : throw new ForgeWriteFailed(sprintf('GitHub did not keep the update of slow-check issue #%d.', $standing));
+        // Open too, because an alert closed since the lookup would count as reported while no open issue names the slow run.
+        if ($this->numberOf($issue) !== $standing || 'open' !== ($issue['state'] ?? null) || ($issue['body'] ?? null) !== $fields['body']) {
+            throw new ForgeWriteFailed(sprintf('GitHub did not keep the update of slow-check issue #%d.', $standing));
+        }
+
+        return $standing;
     }
 }
