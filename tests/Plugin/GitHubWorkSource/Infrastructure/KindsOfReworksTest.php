@@ -156,6 +156,14 @@ final class KindsOfReworksTest extends TestCase
         return new KindsOfReworks($heads, $base);
     }
 
+    private function checksShowing(CiRunState $state): HeadChecks
+    {
+        $checks = self::createStub(HeadChecks::class);
+        $checks->method('ciStateOf')->willReturn($this->ciStateOfPullSeven($state));
+
+        return $checks;
+    }
+
     // With the rework's own rule, because the pick and the decision must rank one hand-over alike.
     private function kindOfHandedOnHead(HeadChecks $checks, ?string $soleFailedGate, bool $asked): OpenPullRequestWork
     {
@@ -169,14 +177,6 @@ final class KindsOfReworksTest extends TestCase
         $evidence->method('soleFailedGateOf')->willReturn($soleFailedGate);
 
         return new KindsOfReworks(new SentBackHead($checks, $requests, $merges, $evidence), self::createStub(BaseConflicts::class))->of('app', [3 => $pull])[3];
-    }
-
-    private function checksShowing(CiRunState $state): HeadChecks
-    {
-        $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturn($this->ciStateOfPullSeven($state));
-
-        return $checks;
     }
 
     private function ciStateOfPullSeven(CiRunState $state): CiState
