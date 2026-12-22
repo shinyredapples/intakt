@@ -31,7 +31,7 @@ final readonly class IssueTotals
         $opened = count($issues);
 
         return new PageRegion(self::NAME, implode("\n\n", [
-            'From '.$first->format('Y-m-d').' to '.$this->today->format('Y-m-d').', '.$this->counted($opened).' issues were opened: '.$this->counted($done).' are done, '.$this->counted($opened - $done - $open).' dropped and '.$this->counted($open).' open.',
+            'From '.$first->format('Y-m-d').' to '.$this->today->format('Y-m-d').', the number of issues opened is '.$this->counted($opened).'. By their state today, done: '.$this->counted($done).', dropped: '.$this->counted($opened - $done - $open).', open: '.$this->counted($open).'.',
             new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists')->line(),
         ]));
     }

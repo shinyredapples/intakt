@@ -19,7 +19,7 @@ final readonly class AccountDays
         ], static fn (string $sentence): bool => '' !== $sentence);
 
         if ([] === $sentences) {
-            return new PageRegion(self::NAME, 'No use of the Claude API key and no building by GPT is recorded yet.');
+            return new PageRegion(self::NAME, 'No measured tokens of the Claude API key or of GPT building are recorded yet.');
         }
 
         return new PageRegion(self::NAME, implode(' ', $sentences)."\n\n".new FigureSource(FigureKind::Measured, TokenCharts::USAGE)->line());

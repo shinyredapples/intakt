@@ -64,7 +64,17 @@ final class AccountDaysTest extends TestCase
     {
         $text = $this->text($this->gpt(new DateTimeImmutable('2026-11-04T00:00:00Z'), UsageLane::Review, 6_000_000));
 
-        self::assertSame('No use of the Claude API key and no building by GPT is recorded yet.', $text);
+        self::assertSame('No measured tokens of the Claude API key or of GPT building are recorded yet.', $text);
+    }
+
+    public function testReservedTokensAloneAreNotCalledNoUse(): void
+    {
+        $text = $this->text(
+            $this->apiKey(new DateTimeImmutable('2026-11-07T00:00:00Z'), 0, 9_000_000),
+            new TokenUsage(new DateTimeImmutable('2026-12-07T00:00:00Z'), UsageVendor::Gpt, UsageAccount::GptSubscription, UsageLane::Build, 0, 4_000_000),
+        );
+
+        self::assertSame('No measured tokens of the Claude API key or of GPT building are recorded yet.', $text);
     }
 
     private function apiKey(DateTimeImmutable $day, int $tokens, int $reserved = 0): TokenUsage

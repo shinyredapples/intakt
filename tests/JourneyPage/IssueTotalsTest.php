@@ -28,7 +28,7 @@ final class IssueTotalsTest extends TestCase
 
         self::assertSame('issue-totals', $region->name);
         self::assertSame(<<<'MD'
-            From 2026-10-27 to 2026-11-13, 4 counted issues were opened: 2 counted are done, 1 counted dropped and 1 counted open.
+            From 2026-10-27 to 2026-11-13, the number of issues opened is 4 counted. By their state today, done: 2 counted, dropped: 1 counted, open: 1 counted.
 
             Counted: from the issues the GitHub API lists.
             MD, $region->text);
@@ -38,7 +38,7 @@ final class IssueTotalsTest extends TestCase
     {
         $region = $this->region([new Issue(null, new DateTimeImmutable('2026-10-27T09:00:00Z'), null, true)]);
 
-        self::assertStringContainsString('1 counted issues were opened: 0 counted are done, 0 counted dropped and 1 counted open.', $region->text);
+        self::assertStringContainsString('the number of issues opened is 1 counted. By their state today, done: 0 counted, dropped: 0 counted, open: 1 counted.', $region->text);
     }
 
     public function testWithoutAnyIssueNoFigureIsClaimed(): void

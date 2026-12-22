@@ -78,7 +78,7 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString('The token figures and the merges they are divided by run from 2026-10-26 to 2026-10-28', $page);
         self::assertStringContainsString('From 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens', $page);
         self::assertStringContainsString('The Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.', $page);
-        self::assertMatchesRegularExpression('/^From 2026-10-27 to \d{4}-\d{2}-\d{2}, 7 counted issues were opened: /m', $page);
+        self::assertMatchesRegularExpression('/^From 2026-10-27 to \d{4}-\d{2}-\d{2}, the number of issues opened is 7 counted\. /m', $page);
     }
 
     public function testEveryDrawingLiesBesideTheJourneyPage(): void

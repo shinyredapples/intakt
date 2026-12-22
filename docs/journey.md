@@ -261,7 +261,7 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 ## Issues created and closed
 
 <!-- journey:begin issue-totals -->
-From 2026-10-27 to 2026-12-13, 2782 counted issues were opened: 2338 counted are done, 145 counted dropped and 299 counted open.
+From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By their state today, done: 2338 counted, dropped: 145 counted, open: 299 counted.
 
 Counted: from the issues the GitHub API lists.
 <!-- journey:end issue-totals -->
