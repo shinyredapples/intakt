@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
+use Doctrine\DBAL\Driver\PDO\Exception;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
@@ -25,11 +30,17 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
+use Intakt\Plugin\Vendor\Contract\Vendor;
+use Intakt\Tests\Core\Review\Contract\VerdictDocument;
 use Intakt\Tests\Support\KernelTestCase;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\AI\Platform\Result\TextResult;
+use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Messenger\Envelope;
@@ -57,6 +68,7 @@ use Symfony\Component\Messenger\Worker;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
 #[CoversClass(ReviewerLeases::class)]
+#[CoversClass(LockedBeforeTheCall::class)]
 #[UsesClass(CountedRetries::class)]
 #[UsesClass(RetryVerdictStore::class)]
 final class BriefLockRetryTest extends KernelTestCase
@@ -65,6 +77,7 @@ final class BriefLockRetryTest extends KernelTestCase
     private const int MAX_RETRIES = 2;
     private RoundFixture $fixture;
     private VerdictPerRole $reviewers;
+    private Vendor $vendor;
     private InMemoryTransport $queue;
     private InMemoryTransport $failed;
 
@@ -198,6 +211,86 @@ final class BriefLockRetryTest extends KernelTestCase
         self::assertSame(RoundState::Complete, $this->fixture->round($round->id()->toRfc4122())->state());
     }
 
+    // The real vendor down to a scripted platform, because only it knows that the refused row is the usage reservation and that no model was asked.
+    public function testAReviewerLockedOutAtItsUsageReservationRunsAgainAndTheRoundIsJudgedWithBothVotes(): void
+    {
+        $round = $this->fixture->startOnTheSampleProject(2)->id()->toRfc4122();
+        $asked = 0;
+        $usage = RefusingVerdictsFirst::lockedOut($this->fixture->ledger(), 1, LedgerEventKind::UsageRecorded);
+        $this->vendor = $this->realVendor(static function () use (&$asked): TextResult {
+            ++$asked;
+
+            return new TextResult(VerdictDocument::fromTheDesign()->with('verdict', 'approve')->with('resolved', [])->with('findings', [])->json());
+        }, $usage);
+
+        $this->consume($this->fixture->entities);
+
+        self::assertSame([1, 1], [$usage->refused, $asked]);
+        self::assertSame([ReviewerState::Queued, ReviewerState::Verdict], $this->states());
+        self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
+        self::assertSame([], $this->fixture->judgings());
+        self::assertSame(1, $this->queue->getSent()[2]->last(LockedBriefs::class)?->count);
+
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($this->fixture->entities);
+
+        // One call per reviewer, so the locked one asked its model once in total.
+        self::assertSame(2, $asked);
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Verdict], $this->states());
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::ReviewerFailed));
+        self::assertSame([], $this->failed->getSent());
+        $votes = $this->judged($round)['votes'];
+        self::assertIsArray($votes);
+        self::assertCount(2, $votes);
+        self::assertSame(HeadStatus::Success, $this->publication($round));
+    }
+
+    public function testALockAfterTheModelCallStartedIsRecordedAsAFailureAndTheModelIsNotAskedAgain(): void
+    {
+        $this->fixture->startOnTheSampleProject(1);
+        $asked = 0;
+        $this->vendor = $this->realVendor(static function () use (&$asked): never {
+            ++$asked;
+
+            throw new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null);
+        });
+
+        $this->consume($this->fixture->entities);
+
+        self::assertSame(1, $asked);
+        self::assertCount(1, $this->queue->getSent());
+        self::assertSame([ReviewerState::Failed], $this->states());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::ReviewerFailed));
+    }
+
+    public function testAReviewerLockedOutBeforeItsModelCallThroughEveryRetryIsBlockedWithItsReasonAndPublishesError(): void
+    {
+        $round = $this->fixture->start(1)->id()->toRfc4122();
+        $this->vendor = $locked = new LockedFirstCalls($this->reviewers, 3);
+
+        $this->consumeThreeTimes($this->fixture->entities);
+
+        self::assertSame([0, 3], [$this->reviewers->calls, $locked->refused]);
+        self::assertSame([ReviewerState::Blocked], $this->states());
+        self::assertCount(1, $this->failed->getSent());
+        self::assertSame([BriefStayedLocked::REASON], array_column($this->payloadsOf(LedgerEventKind::ReviewerBlocked), 'reason'));
+        $this->judged($round);
+        self::assertSame(HeadStatus::Error, $this->publication($round));
+    }
+
+    public function testALockedBriefAndALockBeforeTheModelCallShareOneBound(): void
+    {
+        $this->fixture->start(1);
+        $entities = new LockedFirstBriefs($this->fixture->entities, 1);
+        $this->vendor = $locked = new LockedFirstCalls($this->reviewers, 2);
+
+        $this->consumeThreeTimes($entities);
+
+        self::assertSame([1, 2, 0], [$entities->refused, $locked->refused, $this->reviewers->calls]);
+        self::assertSame([ReviewerState::Blocked], $this->states());
+        self::assertSame([BriefStayedLocked::REASON], array_column($this->payloadsOf(LedgerEventKind::ReviewerBlocked), 'reason'));
+    }
+
     public function testAHandBackThatMeetsTheLockTooLeavesTheReviewerToRunAgainAfterItsHold(): void
     {
         $this->fixture->start(1);
@@ -249,10 +342,20 @@ final class BriefLockRetryTest extends KernelTestCase
         self::assertSame([ReviewerState::Queued], $this->states());
     }
 
+    /**
+     * @param Closure(): TextResult $answer
+     */
+    private function realVendor(Closure $answer, ?Ledger $usage = null): Vendor
+    {
+        $platform = MockPlatformFactory::createPlatform($answer, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
+
+        return new ScriptedDemoVendor($this->fixture, self::createStub(ReviewServerAccesses::class))->of($platform, null, $usage);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
-        $this->reviewers = new VerdictPerRole();
+        $this->vendor = $this->reviewers = new VerdictPerRole();
         $this->queue = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
         $this->failed = new InMemoryTransport(new PhpSerializer(), $this->fixture->clock);
     }
@@ -294,7 +397,7 @@ final class BriefLockRetryTest extends KernelTestCase
     // With the verdict's middleware beside it, as on the application's bus, so neither takes the other's lock.
     private function bus(EntityManagerInterface $entities): MessageBus
     {
-        $handler = $this->fixture->worker($entities, $this->reviewers, $this->fixture->ledger());
+        $handler = $this->fixture->worker($entities, $this->vendor, $this->fixture->ledger());
         $retries = new CountedRetries($this->strategy());
 
         return new MessageBus([new RetryVerdictStore($retries), new RetryLockedBrief($retries), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
