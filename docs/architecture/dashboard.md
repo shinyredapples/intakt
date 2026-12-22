@@ -235,6 +235,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   <a id="shared-status-of-a-published-review"></a>**Shared status of a published review (#4932, part 1 of #4919):** `LedgerReviewPages` takes `Review\Contract\LatestRoundStatus` (autowired, `null` in tests that build it by hand) and hands it to each `LedgerRounds`. That reads it once per review of the current timeline (`Timeline::Current`; history kept apart gets none) in both `reviewOn()` and `cardOn()`, through `ofRound()` with the id of the review's latest round, so the board, its cards and a review page place a review by the same status.
 
+  Trends reads its reviews without it (`LedgerReviewPages::reviewsWithoutStatusOf()`, #5425), because its figures and Up next show no status, and one lookup per change was most of the read on a large ledger. The board and the review pages keep the lookup on the same service (test `testTheTrendsAskForNoStatusAndTheBoardOnTheSamePagesStillDoes`).
+
   A review page does not read the watcher's close lines (below), so it does not apply the closed rule.
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
