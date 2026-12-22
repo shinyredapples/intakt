@@ -35,7 +35,7 @@
 
    As reviewer for the loop, Intakt is the loop's whole review panel and its reviews count from the first day, without a shadow period or a measured exit.
 
-   If Intakt's verdict is missing, the loop records the delay and keeps waiting. Elapsed time alone never transfers a review. The loop can review a green head when Intakt explicitly hands it back after exhausting its review cycles. Apart from that, it reviews only pull requests that repair the review itself, which reach it by a separate route.
+   If Intakt's verdict is missing, the loop records the delay and keeps waiting. Elapsed time alone never transfers a review. The loop can review a green head when Intakt explicitly hands it back after exhausting its review cycles. It reviews no other head, except those of pull requests that repair the review itself, which reach it by a separate route.
 
    The loop keeps building and merging; Intakt never merges, pushes or approves protected heads, and the only label it sets is `status:`.
 
