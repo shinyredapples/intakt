@@ -10,11 +10,13 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
+use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
@@ -49,6 +51,8 @@ final readonly class RunBuildJob
 
     public const string QUESTION = 'question.json';
 
+    public const string REMAINDER = 'remainder.json';
+
     public const string LOG = 'build.log';
 
     // Apart from the log, because the log is printed when a build fails and the session's stream holds its tool results: the build script hands back only the id and usage of each message.
@@ -62,6 +66,9 @@ final readonly class RunBuildJob
 
     // An exit code, because a builder that can plant files in the output can plant any marker there too, but cannot set the script's exit code.
     public const int OUTPUT_NOT_CLEARED = 3;
+
+    // An exit code for the same reason: a remainder the script could not collect must not read as none, or the smaller bundle would be pushed and the work left out lost.
+    public const int REMAINDER_NOT_COLLECTED = 4;
 
     // Covers a failed listing too, because the exception does not say which refusal it was.
     private const string REFUSED_OUTPUT = "no result: the runner refused the job's output: it could not be listed, or an entry in it is not a plain file or could not be read, or it passed the limit on entries or bytes\n";
@@ -265,10 +272,12 @@ final readonly class RunBuildJob
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
             JobCause::TimedOut => new BuildJobOutcome(BuildVerdict::TimedOut, log: $log),
-            // The builder cannot set the script's exit code, so the one code that says its files may still be in the output is trusted; what a build hands back is read from the output only.
-            JobCause::Exited => self::OUTPUT_NOT_CLEARED === $result->end->exitCode
-                ? new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n")
-                : $this->handedBack($result->output, $log),
+            // The builder cannot set the script's exit code, so the two codes that say its files may still be in the output or its remainder was lost are trusted; what a build hands back is read from the output only.
+            JobCause::Exited => match ($result->end->exitCode) {
+                self::OUTPUT_NOT_CLEARED => new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n"),
+                self::REMAINDER_NOT_COLLECTED => new BuildJobOutcome(BuildVerdict::RemainderNotCollected, log: $log),
+                default => $this->handedBack($result->output, $log),
+            },
         };
     }
 
@@ -301,7 +310,10 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoPullRequestText, $bundle, log: $log);
         }
 
-        return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        $built = new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        $remainder = $output->contents(self::REMAINDER);
+
+        return null === $remainder ? $built : $this->withRemainder($built, $remainder);
     }
 
     private function asked(string $text, string $log): BuildJobOutcome
@@ -314,6 +326,16 @@ final readonly class RunBuildJob
             );
         } catch (QuestionRefused $refusal) {
             return new BuildJobOutcome(BuildVerdict::QuestionRefused, log: $log.'question refused: '.$refusal->getMessage()."\n");
+        }
+    }
+
+    // A refused remainder ends the job as refused, because a bundle whose left-out work cannot be filed would lose that work once it is pushed.
+    private function withRemainder(BuildJobOutcome $built, string $remainder): BuildJobOutcome
+    {
+        try {
+            return $built->withRemainder(BuildRemainder::fromHandedBack($remainder));
+        } catch (RemainderRefused $refusal) {
+            return new BuildJobOutcome(BuildVerdict::RemainderRefused, log: $built->log.'remainder refused: '.$refusal->getMessage()."\n");
         }
     }
 

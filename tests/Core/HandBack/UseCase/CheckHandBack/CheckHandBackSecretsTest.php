@@ -234,6 +234,32 @@ final class CheckHandBackSecretsTest extends TestCase
         self::assertEquals(new AcceptedHandBack(null, $head, 0), $result);
     }
 
+    public function testARemainderWithASecretIsRefusedWithoutItsValue(): void
+    {
+        $key = $this->fakeKey();
+
+        $refusal = $this->checker()->refusalOfRemainder($this->handBack('unused.bundle'), "Add the export\n\nUse the key ".$key);
+
+        self::assertSame(HandBackRefusal::RemainderHoldsSecret, $refusal);
+        self::assertStringNotContainsString($key, $refusal->reason());
+    }
+
+    public function testARemainderWithAMountedCredentialIsRefusedAndOneWithoutItIsNot(): void
+    {
+        $credential = $this->mountedCredential();
+        $handBack = $this->handBack('unused.bundle', $credential);
+
+        self::assertSame(HandBackRefusal::RemainderHoldsCredential, $this->checker()->refusalOfRemainder($handBack, "Read with {$credential}\n\nBuild it."));
+        self::assertNull($this->checker()->refusalOfRemainder($handBack, "Add the export\n\nBuild it."));
+    }
+
+    public function testARemainderIsNeverPassedByAMissingScanner(): void
+    {
+        $this->expectException(HandBackNotChecked::class);
+
+        (void) $this->checker('intakt-missing-scanner')->refusalOfRemainder($this->handBack('unused.bundle'), 'Add the export');
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();

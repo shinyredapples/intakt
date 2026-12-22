@@ -79,7 +79,7 @@ final class ScriptedIssueTracker
 
     public function byPerson(string $body, bool $pullRequest = false): void
     {
-        $issue = ['number' => count($this->issues) + 1, 'title' => 'By hand', 'body' => $body, 'user' => ['login' => 'stranger', 'type' => 'User'], 'performed_via_github_app' => null];
+        $issue = ['number' => count($this->issues) + 1, 'title' => 'By hand', 'body' => $body, 'user' => ['login' => 'stranger', 'type' => 'User'], 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
         $this->issues[] = $pullRequest ? [...$issue, 'pull_request' => ['url' => 'https://api.github.com/x']] : $issue;
     }
 
@@ -166,14 +166,17 @@ final class ScriptedIssueTracker
         return new MockResponse(json_encode($this->issues[$index], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
+    // Without the issues last updated before `since`, because GitHub leaves them out, and a search bound that is too late must miss a part here too.
     private function listing(string $url): ResponseInterface
     {
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
+        $since = is_string($query['since'] ?? null) ? $query['since'] : '';
+        $listed = array_values(array_filter($this->issues, static fn (array $issue): bool => $issue['updated_at'] >= $since));
 
-        $headers = $page * $this->served < count($this->issues) ? ['link: <https://api.github.com/repos/acme/widget/issues?page='.($page + 1).'>; rel="next"'] : [];
+        $headers = $page * $this->served < count($listed) ? ['link: <https://api.github.com/repos/acme/widget/issues?page='.($page + 1).'>; rel="next"'] : [];
 
-        return new MockResponse(json_encode(array_slice($this->issues, ($page - 1) * $this->served, $this->served), JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $headers]);
+        return new MockResponse(json_encode(array_slice($listed, ($page - 1) * $this->served, $this->served), JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $headers]);
     }
 
     /**
@@ -193,7 +196,7 @@ final class ScriptedIssueTracker
         $payload = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
         $labels = is_array($payload['labels'] ?? null) ? $payload['labels'] : [];
         // Stamped with the App's id, because GitHub stamps an issue created with an installation token so.
-        $stored = [...$payload, 'number' => count($this->issues) + 1, 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
+        $stored = [...$payload, 'number' => count($this->issues) + 1, 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
         $this->issues[] = $stored;
 
         if (null !== $this->answerToAStoredCreate) {
