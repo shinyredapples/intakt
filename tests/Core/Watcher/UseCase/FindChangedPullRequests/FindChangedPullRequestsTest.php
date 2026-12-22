@@ -351,7 +351,7 @@ final class FindChangedPullRequestsTest extends KernelTestCase
     }
 
     /**
-     * @param Closure(): void $step
+     * @param Closure(): void             $step
      * @param Closure(): list<OpenChange> $listing
      */
     private function betweenFlushAndClearing(Closure $step, Closure $listing): void
