@@ -76,7 +76,7 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value], $this->subjectOf($project, $head->id->value));
     }
 
-    // True when the head's newest state line is a pending line for this commit that waits for CI and whose read-again time has passed; a later line of any state kind, or one recorded at the same moment, settles the wait, so a tie never revives a head. Four indexed reads per head, none over the ledger's history.
+    // True when the head's newest state line is a pending line for this commit that waits for CI and whose read-again time has passed; a later line of any state kind, or one recorded at the same moment, settles the wait, so a tie never revives a head. At most one indexed read per state kind, because the listing's transaction holds the write lock and must not scan the ledger's history.
     public function waitsForItsCi(string $project, OpenChange $head, DateTimeImmutable $now): bool
     {
         $subject = $this->subjectOf($project, $head->id->value);

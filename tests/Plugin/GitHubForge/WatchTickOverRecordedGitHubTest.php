@@ -200,6 +200,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private bool $listingUnchanged = false;
 
+    /** @var list<string> */
+    private array $answered = [];
+
     private MockClock $tickClock;
 
     private RecordingLogger $tickLog;
@@ -530,12 +533,19 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->listingUnchanged = true;
         $this->firstHeadRuns = $runs;
         $this->tickClock->modify('+61 seconds');
+        $this->answered = [];
 
         $handler(new WatchPullRequests('alpha'));
 
+        $listed = array_find_key($this->answered, static fn (string $answer): bool => 1 === preg_match('#^304 .*/pulls\?#', $answer));
+        $ciRead = array_find_key($this->answered, static fn (string $answer): bool => 1 === preg_match('#^200 .*/actions/runs\?.*head_sha='.self::CANCELLED.'#', $answer));
+        self::assertIsInt($listed);
+        self::assertIsInt($ciRead);
+        self::assertLessThan($ciRead, $listed);
         $events = $this->recordedEvents();
         self::assertSame(1, preg_match_all('/ head_pending \{[^}]*pull\\\\\/7/', $events));
         self::assertSame(1, preg_match_all('/ '.$line.' \{[^}]*pull\\\\\/7/', $events));
+        self::assertMatchesRegularExpression('/ head_pending \{[^}]*pull\\\\\/7.* '.$line.' \{[^}]*pull\\\\\/7/s', $events);
         self::assertCount(1 + $rounds, $commands->started);
         $logged = array_find($this->tickLog->logged, static fn (array $record): bool => 'A head waited for its CI without a pending row, so it is read again.' === $record[0]);
         self::assertIsArray($logged);
@@ -954,6 +964,16 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     }
 
     private function answer(string $url): MockResponse
+    {
+        $response = $this->responseTo($url);
+        $status = $response->getInfo('http_code');
+        self::assertIsInt($status);
+        $this->answered[] = $status.' '.$url;
+
+        return $response;
+    }
+
+    private function responseTo(string $url): MockResponse
     {
         return match (true) {
             1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
