@@ -931,7 +931,7 @@ The memory holds 1,000 heads; past that it forgets only the head looked at longe
 
 **The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain`. `DecideRework` [takes it first](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix before writing (`BranchPushRequest::mustContain`).
 
-Operators run `intakt:build:rework` until the build lane runs reworks. If missing input, failure, a question or a hold prevents a push, the task goes to the Maintainer once.
+Operators run `intakt:build:rework` until the build lane runs reworks. If missing input, failure, a question or a hold prevents a push, the task goes to the Maintainer once. A run killed after `rework_accepted` hands nothing over: the head stays queued until someone pushes.
 
 Each held head costs, every turn, its CI read, one listing of the open `blocker` items, the event history of each listed pull request (one call per 100 events, at most 30) and, while one of them holds, its gate evidence reads: the runs at the head, the jobs and logs of the failed ones and, when one gate remains, the head's check suites.
 
