@@ -537,8 +537,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $handler(new WatchPullRequests('alpha'));
 
-        $listed = array_find_key($this->answered, static fn (string $answer): bool => 1 === preg_match('#^304 .*/pulls\?#', $answer));
-        $ciRead = array_find_key($this->answered, static fn (string $answer): bool => 1 === preg_match('#^200 .*/actions/runs\?.*head_sha='.self::CANCELLED.'#', $answer));
+        $listed = $this->firstAnswerLike('#^304 .*/pulls\?#');
+        $ciRead = $this->firstAnswerLike('#^200 .*/actions/runs\?.*head_sha='.self::CANCELLED.'#');
         self::assertIsInt($listed);
         self::assertIsInt($ciRead);
         self::assertLessThan($ciRead, $listed);
@@ -948,6 +948,11 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $tester->execute([]);
 
         return $tester->getDisplay();
+    }
+
+    private function firstAnswerLike(string $pattern): ?int
+    {
+        return array_find_key($this->answered, static fn (string $answer): bool => 1 === preg_match($pattern, $answer));
     }
 
     private function reads(MockClock $clock): GitHubWatchReads

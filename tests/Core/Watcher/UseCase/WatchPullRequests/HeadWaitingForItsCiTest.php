@@ -131,13 +131,13 @@ final class HeadWaitingForItsCiTest extends TestCase
         $this->lines->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), WatcherLineSubject::of('alpha', $head->id->value)));
     }
 
-    private function waits(OpenChange $head): bool
-    {
-        return new WatcherLedger($this->lines)->waitsForItsCi('alpha', $head, $this->clock->now());
-    }
-
     private function head(string $commit): OpenChange
     {
         return RecordedForge::change('1', $commit, '2026-11-02T09:00:00Z');
+    }
+
+    private function waits(OpenChange $head): bool
+    {
+        return new WatcherLedger($this->lines)->waitsForItsCi('alpha', $head, $this->clock->now());
     }
 }
