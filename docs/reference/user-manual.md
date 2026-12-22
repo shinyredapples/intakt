@@ -622,6 +622,7 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
   - `overdue_green_heads`: open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict.
     - Each has `change`, `head`, `green_since` and a `reason`: `waiting_to_start`, `queued`, `in_review`, `not_published` or `ended_without_verdict`.
+    - Only heads whose verdict Intakt publishes are listed: those of a project in [reviewer-for-loop mode](#reviewer-for-loop-mode), and in any mode those of a [pull request handed to Intakt](#pull-requests-handed-to-intakt).
     - A head leaves the list once its verdict is published, the pull request closes, it gets a new commit, or the watcher reads its CI no longer green.
     - A head whose review was already queued before this list existed appears only once the watcher reads it again.
 

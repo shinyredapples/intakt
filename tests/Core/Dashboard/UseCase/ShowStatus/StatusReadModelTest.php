@@ -56,7 +56,10 @@ use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\GreenHeads;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -881,7 +884,7 @@ final class StatusReadModelTest extends TestCase
         $pages = new LedgerReviewPages(new MockClock('2026-10-28T12:30:00+00:00'), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, $marks);
         $questions = self::createStub(ParkedQuestions::class);
         $questions->method('of')->willReturnCallback(fn (string $project, int $task): ?ParkedQuestion => 'alpha' === $project && 12 === $task ? $this->parked : null);
-        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), new LedgerMainChecks(), new LedgerPullRequestChecks(), new OverdueGreenHeads(self::createStub(GreenHeads::class), self::createStub(ReviewRetries::class)), ['alpha' => [], 'beta' => []]);
+        $projects = new ProjectStatuses($ledger, $pages, new LedgerFailingHeads($ledger), new LedgerWaitingHeads(), new LedgerBuildSteps(), new ParkedQuestionTexts($questions, $redactor), $redactor, $marks, new LedgerHandedOverTasks($ledger), new LedgerMainChecks(), new LedgerPullRequestChecks(), new OverdueGreenHeads(self::createStub(GreenHeads::class), new PublishedReviews(new ConfiguredProjectModes([]), new HandedOverChanges($ledger)), self::createStub(ReviewRetries::class)), ['alpha' => [], 'beta' => []]);
 
         return new StatusReadModel(new MockClock('2026-10-28T12:30:00+00:00'), $holds, new MessageQueues($this->receivers), $projects);
     }

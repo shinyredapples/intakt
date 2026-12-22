@@ -77,10 +77,10 @@ Run `php bin/console intakt:status --format=json`. It prints one line of JSON. F
 - tasks `intakt:build:task` worked on, with the latest run's last step and why it failed (a parked task shows `asked`, its question, choices and recommendation);
 - pull requests the watcher holds back, and why;
 - ones handed to you;
-- green pull requests with no verdict after 20 minutes (`overdue_green_heads`), and why;
+- green pull requests still owed Intakt's verdict after 20 minutes (`overdue_green_heads`), and why;
 - how long main's last `check` jobs took.
 
-It also shows pauses, drains and waiting background messages. It reads only Intakt's database, so it answers without workers; a growing `async` count means they stopped. It never shows a secret.
+It also shows pauses, drains and waiting background messages. It reads only Intakt's database, so it answers without workers; a growing `async` count means they stopped. It shows no secrets.
 
 The dashboard serves the same JSON at `http://localhost:7780/status` to scripts on this computer. See [the fields](../reference/user-manual.md#the-status-document).
 

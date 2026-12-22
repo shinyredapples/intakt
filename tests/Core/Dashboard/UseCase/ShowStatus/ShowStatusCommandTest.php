@@ -11,6 +11,9 @@ use Intakt\Core\Dashboard\UseCase\ShowStatus\ProjectStatuses;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\ShowStatusCommand;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\StatusFormat;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\StatusReadModel;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -162,8 +165,12 @@ final class ShowStatusCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
+    // Handed to Intakt, because the test's project has no mode, and a live project publishes only the verdicts of pull requests handed to it.
     private function greenHead(PinnableClock $clock, string $change): OpenChange
     {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => 'alpha', 'change' => $change, 'head' => SampleIdentity::HEAD], JSON_THROW_ON_ERROR)))->succeeded());
         $open = new OpenChange(new ChangeId($change), new CommitId(SampleIdentity::HEAD), $clock->now());
         $this->entities->persist(new SeenChange('alpha', $change, $open));
         $this->entities->flush();

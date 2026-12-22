@@ -225,7 +225,7 @@
                         }
                     },
                     "overdue_green_heads": {
-                        "description": "Open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict, with why each still waits, by project then change. A head leaves the list when its verdict is published, when the pull request closes or gets a new commit, or when the watcher reads its CI no longer green. A head already listed before the watcher began recording the moment shows only after its next green CI read, which a head whose round had started gets only when the watcher reads it again.",
+                        "description": "Open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict, with why each still waits, by project then change. Only heads whose verdict Intakt publishes are listed: those of a reviewer-for-loop project, and in any mode those of a pull request handed to Intakt. A head leaves the list when its verdict is published, when the pull request closes or gets a new commit, or when the watcher reads its CI no longer green. A head already listed before the watcher began recording the moment shows only after its next green CI read, which a head whose round had started gets only when the watcher reads it again.",
                         "type": "array",
                         "items": {
                             "type": "object",

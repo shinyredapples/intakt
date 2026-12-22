@@ -13,6 +13,7 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Watcher\Contract\GreenHead;
 use Intakt\Core\Watcher\Contract\GreenHeads;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
 // A head counts once it has been green for the whole wait and no verdict of that exact commit is published, so a verdict of an older commit of the pull request leaves it listed.
@@ -22,6 +23,7 @@ final readonly class OverdueGreenHeads
 
     public function __construct(
         private GreenHeads $green,
+        private PublishedReviews $published,
         private ReviewRetries $verdicts,
     ) {
     }
@@ -35,7 +37,7 @@ final readonly class OverdueGreenHeads
         $overdue = [];
 
         foreach ($this->green->since($now->modify(self::AFTER)) as $head) {
-            if (!$this->isPublished($head)) {
+            if ($this->awaitsPublication($head)) {
                 $overdue[$head->project][] = [
                     'change' => $head->change,
                     'head' => $head->head,
@@ -78,8 +80,10 @@ final readonly class OverdueGreenHeads
         return $byId;
     }
 
-    private function isPublished(GreenHead $head): bool
+    // Only where Intakt publishes, because a live project's own heads are judged and never published, so they would stay listed for good.
+    private function awaitsPublication(GreenHead $head): bool
     {
-        return $this->verdicts->verdictAt($head->project, $head->change, new CommitId($head->head))->published;
+        return $this->published->arePublishedFor($head->project, $head->change)
+            && !$this->verdicts->verdictAt($head->project, $head->change, new CommitId($head->head))->published;
     }
 }

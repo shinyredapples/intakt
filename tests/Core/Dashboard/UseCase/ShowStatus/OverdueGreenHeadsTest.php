@@ -13,13 +13,20 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\OverdueGreenHeads;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\GreenHead;
 use Intakt\Core\Watcher\Contract\GreenHeads;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -36,6 +43,9 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(RoundPlace::class)]
 #[UsesClass(RoundEnding::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(PublishedReviews::class)]
+#[UsesClass(HandedOverChanges::class)]
+#[UsesClass(ConfiguredProjectModes::class)]
 final class OverdueGreenHeadsTest extends TestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -49,6 +59,19 @@ final class OverdueGreenHeadsTest extends TestCase
 
     /** @var list<string> */
     private array $asked = [];
+
+    private ProjectMode $mode = ProjectMode::ReviewerForLoop;
+
+    public function testALiveProjectListsOnlyTheHeadHandedToIntaktBecauseNoOtherVerdictIsEverPublished(): void
+    {
+        $this->mode = ProjectMode::Live;
+        $this->green = [
+            $this->head('1', new DateTimeImmutable('2026-11-02T10:00:00+00:00')),
+            $this->head('2', new DateTimeImmutable('2026-11-02T10:00:00+00:00')),
+        ];
+
+        self::assertSame(['2'], $this->changesOf($this->overdue('2')));
+    }
 
     public function testAHeadGreenForTwentyMinutesIsListedAndOneSecondFewerIsNot(): void
     {
@@ -71,7 +94,7 @@ final class OverdueGreenHeadsTest extends TestCase
             return [];
         });
 
-        new OverdueGreenHeads($green, self::createStub(ReviewRetries::class))->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board());
+        new OverdueGreenHeads($green, $this->publishedReviews(), self::createStub(ReviewRetries::class))->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board());
 
         self::assertEquals(new DateTimeImmutable('2026-11-02T11:40:00+00:00'), $asked);
     }
@@ -94,7 +117,7 @@ final class OverdueGreenHeadsTest extends TestCase
     {
         $this->green = [new GreenHead('alpha', '1', self::HEAD, new DateTimeImmutable('2026-11-02T10:00:00+00:00'), self::ROUND)];
 
-        $listed = new OverdueGreenHeads($this->greenHeads(), $this->retries())->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board($round));
+        $listed = new OverdueGreenHeads($this->greenHeads(), $this->publishedReviews(), $this->retries())->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board($round));
 
         self::assertSame($reason->value, $listed['alpha'][0]['reason']);
     }
@@ -131,9 +154,20 @@ final class OverdueGreenHeadsTest extends TestCase
     /**
      * @return array<string, list<array{change: string, head: string, green_since: string, reason: string}>>
      */
-    private function overdue(): array
+    private function overdue(?string $handedToIntakt = null): array
     {
-        return new OverdueGreenHeads($this->greenHeads(), $this->retries())->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board());
+        return new OverdueGreenHeads($this->greenHeads(), $this->publishedReviews($handedToIntakt), $this->retries())->in(new DateTimeImmutable('2026-11-02T12:00:00+00:00'), $this->board());
+    }
+
+    private function publishedReviews(?string $handedToIntakt = null): PublishedReviews
+    {
+        $ledger = new InMemoryLedger();
+
+        if (null !== $handedToIntakt) {
+            $ledger->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => 'alpha', 'change' => $handedToIntakt], JSON_THROW_ON_ERROR)));
+        }
+
+        return new PublishedReviews(new ConfiguredProjectModes(['alpha' => $this->mode->value]), new HandedOverChanges($ledger));
     }
 
     private function greenHeads(): GreenHeads

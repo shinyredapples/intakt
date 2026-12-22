@@ -109,10 +109,10 @@ The cards and the project page update as reviews and pull requests change. If th
 
 ## Status for scripts
 
-Scripts can read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
+Scripts read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
 
 It lists running reviews, last outcomes, waiting jobs and CI `check` seconds, to compare with CI's time limit (`main_checks`: main's last ten runs; `pull_request_checks`: each open pull request's last five).
 
-`overdue_green_heads` names pull requests green for 20 minutes without a verdict, and why. It holds no secret. Fields: [status.schema.json](status.schema.json).
+`overdue_green_heads` names pull requests green for 20 minutes without the verdict Intakt owes them, and why. No secrets. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)
