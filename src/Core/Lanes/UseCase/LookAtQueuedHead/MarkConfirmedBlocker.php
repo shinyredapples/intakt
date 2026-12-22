@@ -12,7 +12,6 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
-use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -26,8 +25,8 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 // Only the audit is decided, because its verdict follows the lock files and the advisory database, so a head that passes it while main fails it changed what main locks; a test can fail on main by chance and pass on every head (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class MarkConfirmedBlocker
 {
-    // Named as the check's summary names the dependency audit, because the forge reports gates by that name; public, because only this gate's blockers hold red heads.
-    public const string ADVISORY_GATE = 'audit';
+    // Public, because only this gate's blockers hold red heads.
+    public const string ADVISORY_GATE = FailedCiGate::AUDIT;
 
     /**
      * @param iterable<ProjectForgeBranches> $forges
@@ -68,7 +67,7 @@ final readonly class MarkConfirmedBlocker
     {
         $change = new ChangeId($fix->change);
         $issue = $this->issues->issueOf($fix->project, $change);
-        $main = null === $issue ? null : $this->mainOf($fix->project);
+        $main = null === $issue ? null : ForgeBranch::mainOf($fix->project, $this->forges);
         $failure = $main instanceof ForgeBranch ? $this->auditFailureOf($fix, $main) : null;
 
         $passedAt = $failure instanceof GateFailureOnMain ? $this->evidence->gatePassStartedAt($fix->project, $change, $fix->commitId()) : null;
@@ -84,24 +83,6 @@ final readonly class MarkConfirmedBlocker
         return true;
     }
 
-    // Pinned to one commit, so the evidence speaks about the main the forge listed.
-    /**
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function mainOf(string $project): ?ForgeBranch
-    {
-        foreach ($this->forges as $forge) {
-            $branches = $forge->of($project);
-
-            if (null !== $branches) {
-                return array_find($branches->branches(), static fn (ForgeBranch $branch): bool => $branch->isDefault);
-            }
-        }
-
-        return null;
-    }
-
     // Main's own CI first, because it is the direct evidence; the other heads are read only when main's CI shows no failure.
     /**
      * @throws ForgeReadFailed
@@ -110,7 +91,7 @@ final readonly class MarkConfirmedBlocker
      */
     private function auditFailureOf(ReviewLaneHead $fix, ForgeBranch $main): ?GateFailureOnMain
     {
-        $onMain = $this->auditFailureOnMain($fix->project, $main);
+        $onMain = FailedCiGate::latestOn($main, self::ADVISORY_GATE, $this->evidence->failedGatesOnBranch($fix->project, $main));
         if ($onMain instanceof DateTimeImmutable) {
             return new GateFailureOnMain($onMain, 'main\'s own CI runs');
         }
@@ -118,20 +99,5 @@ final readonly class MarkConfirmedBlocker
         $onOtherHeads = $this->untouched->latestFailureOf(self::ADVISORY_GATE, $fix, $main);
 
         return $onOtherHeads instanceof DateTimeImmutable ? new GateFailureOnMain($onOtherHeads, 'other heads that leave its inputs untouched') : null;
-    }
-
-    // The head and the origin are checked again, because the forge's answer is untrusted and only main's own runs at its pinned head are main's evidence; the latest failure is kept, so the fix's pass must follow every one of them.
-    /**
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function auditFailureOnMain(string $project, ForgeBranch $main): ?DateTimeImmutable
-    {
-        $failures = array_filter(
-            $this->evidence->failedGatesOnBranch($project, $main),
-            static fn (FailedCiGate $failed): bool => self::ADVISORY_GATE === $failed->gate && $failed->head->equals($main->head) && !CiRunOrigin::isPullRequestEvent($failed->origin->event),
-        );
-
-        return [] === $failures ? null : max(array_map(static fn (FailedCiGate $failed): DateTimeImmutable => $failed->failedAt, $failures));
     }
 }
