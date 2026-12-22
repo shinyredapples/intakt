@@ -125,6 +125,29 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(2 * $counted, PushedHeadSize::ofPatch($edit('docs/a.md').$edit('docs/b.md'))->characters);
     }
 
+    #[TestWith(['Read items[0](old) first.', 'Read items[0](different) first.'])]
+    #[TestWith(['Read `[guide](old)` first.', 'Read `[guide](different)` first.'])]
+    #[TestWith(['Read `` a ` [guide](old)`` first.', 'Read `` a ` [guide](different)`` first.'])]
+    #[TestWith(['Call run()[0](old) first.', 'Call run()[0](different) first.'])]
+    #[TestWith(['Read \\[guide](old) first.', 'Read \\[guide](different) first.'])]
+    #[TestWith(['See [guide](a.md "old") now.', 'See [guide](b.md "different") now.'])]
+    public function testACodeSampleOrLinkTitleEditedOnAnotherPageIsNoMovedLine(string $old, string $new): void
+    {
+        $patch = self::fileDiff('docs/a.md', [$old], []).self::fileDiff('docs/b.md', [], [$new]);
+
+        self::assertSame(mb_strlen(str_replace(' ', '', $old.$new)), PushedHeadSize::ofPatch($patch)->characters);
+    }
+
+    #[TestWith(['See [`Foo[0]`](old.md) and [b](#c).', 'See [`Foo[0]`](../new/page.md) and [b](page.md#c).'])]
+    #[TestWith(['See `x[0]`, ([the page](old.md "Title")).', 'See `x[0]`, ([the page](../new/page.md "Title")).'])]
+    #[TestWith(['![A diagram](old.svg)', '![A diagram](../new/diagram.svg)'])]
+    public function testAMovedLineKeepsItsPartnerWhateverStandsBesideOrInsideItsRewrittenLinks(string $old, string $new): void
+    {
+        $patch = self::fileDiff('docs/a.md', [$old], []).self::fileDiff('docs/b.md', [], [$new]);
+
+        self::assertSame(0, PushedHeadSize::ofPatch($patch)->characters);
+    }
+
     #[TestWith(["a/docs/my page.md\t", "b/docs/my page.md\t"])]
     #[TestWith(['"a/docs/\303\251.md"', '"b/docs/\303\251.md"'])]
     #[TestWith(["\"a/docs/a \\\"b\\\".md\"\t", "\"b/docs/a \\\"b\\\".md\"\t"])]
@@ -200,6 +223,23 @@ final class PushedHeadSizeTest extends TestCase
         $steady = str_repeat(' steady', 3000);
 
         self::assertSame(2 * 1500 * 5 + 2, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', [$words('o', 1500).$steady.' b'], [$words('n', 1500).$steady.' c']))->characters);
+    }
+
+    public function testMoreWordsAddedInFrontThanOneSearchAllowsLeaveTheUnchangedWordsAfterThemUncharged(): void
+    {
+        $words = static fn (string $prefix, int $count): string => implode(' ', array_map(static fn (int $n): string => sprintf('%s%04d', $prefix, $n), range(1, $count)));
+        $kept = $words('k', 3000);
+        [$short, $long] = [$kept.' b', $words('n', 3000).' '.$kept.' c'];
+
+        self::assertSame(3000 * 5 + 2, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', [$short], [$long]))->characters);
+        self::assertSame(3000 * 5 + 2, PushedHeadSize::ofPatch(self::fileDiff('docs/x.md', [$long], [$short]))->characters);
+    }
+
+    public function testEveryEditOfAFileCountsWithUnchangedLinesOrAMissingLineEndBetweenThem(): void
+    {
+        $patch = self::fileDiff('src/Thing.php', [], []).str_repeat("-old\n\\ No newline at end of file\n+newer\n kept\n", 3).'+last';
+
+        self::assertSame(3 * (3 + 5) + 4, PushedHeadSize::ofPatch($patch)->characters);
     }
 
     public function testWordsLeftAfterTheAllowanceIsUsedUpCountAsChanged(): void

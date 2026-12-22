@@ -1110,7 +1110,7 @@ A head measured once is not read again: its `head_sized` or `head_split_requeste
 - a raised one lets it proceed once the Maintainer returned it;
 - a head returned unchanged and still past the limit is handed over again.
 
-A read that fails, that returns another commit, or of a project that is not watched leaves the head unstarted for a later tick, and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
+A project that is not watched starts nothing and hands nothing over, also when its head was measured while it was. A read that fails or that returns another commit leaves the head unstarted for a later tick, and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
 
 `DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
 

@@ -10,10 +10,13 @@ enum MovedLineMatch: string
     // Only between pages, because a move rewrites a link to point at the text's new page, and a target edited where the line stands moved nothing.
     case RewrittenLink = 'rewritten_link';
 
+    // A code span outside a link's text is skipped, and brackets right after a word are an index or a call and no link, because a code sample that changed moved nothing. Only the target goes, so an edited title still counts.
+    private const string LINK_TARGET = '/(?<!`)(`++).*?(?<!`)\1(?!`)(*SKIP)(*FAIL)|(?<![\w\])\\\\])(\[(?:[^\[\]`]++|`[^`]*+`)*+\])\([^()\s]*+(?=\)|\s+["\'])/';
+
     // Under a prefix, because PHP turns a numeric string key into an integer.
     public function keyOf(string $line): string
     {
-        return '='.(self::Identical === $this ? $line : preg_replace('/\]\([^)]*\)/', '](#)', $line) ?? $line);
+        return '='.(self::Identical === $this ? $line : preg_replace(self::LINK_TARGET, '$2(#', $line) ?? $line);
     }
 
     /**

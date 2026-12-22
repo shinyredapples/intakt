@@ -57,7 +57,13 @@ final readonly class SizePushedHead implements PushedHeadSizing
     public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
     {
         $pushed = new PushedHead($project, $change, $head);
-        $size = $this->recordedSize($pushed) ?? $this->measuredSize($pushed);
+        $source = $this->sourceOf($pushed);
+        // Before the recorded size, because a project taken out of the watched ones since the measurement starts nothing and hands nothing over.
+        if (!$source instanceof ChangeSource) {
+            return PushedHeadScreening::Unread;
+        }
+
+        $size = $this->recordedSize($pushed) ?? $this->measuredSize($pushed, $source);
         if (!$size instanceof PushedHeadSize) {
             return PushedHeadScreening::Unread;
         }
@@ -65,6 +71,18 @@ final readonly class SizePushedHead implements PushedHeadSizing
         $limit = $this->limits->for($project)->characters;
 
         return $size->isPast($limit) ? $this->requestedSplit($pushed, $size, $limit) : $this->allowed($pushed, $size, $limit);
+    }
+
+    private function sourceOf(PushedHead $pushed): ?ChangeSource
+    {
+        $project = $this->projects[$pushed->project] ?? null;
+        if (null === $project) {
+            $this->logger->warning('A pushed head of a project that is not watched is not measured, so it stays unstarted.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash]);
+
+            return null;
+        }
+
+        return new ChangeSource($project['repository'], $project['base']);
     }
 
     private function recordedSize(PushedHead $pushed): ?PushedHeadSize
@@ -90,25 +108,18 @@ final readonly class SizePushedHead implements PushedHeadSizing
     }
 
     // The forge is read before any write, so no transaction waits on it.
-    private function measuredSize(PushedHead $pushed): ?PushedHeadSize
+    private function measuredSize(PushedHead $pushed, ChangeSource $source): ?PushedHeadSize
     {
-        $change = $this->wholeChangeOf($pushed);
+        $change = $this->wholeChangeOf($pushed, $source);
 
         return $change instanceof Change ? PushedHeadSize::ofPatch($change->diff->patch) : null;
     }
 
     // A read of another commit proves nothing about this one, because a push may have replaced it meanwhile.
-    private function wholeChangeOf(PushedHead $pushed): ?Change
+    private function wholeChangeOf(PushedHead $pushed, ChangeSource $source): ?Change
     {
-        $project = $this->projects[$pushed->project] ?? null;
-        if (null === $project) {
-            $this->logger->warning('A pushed head of a project that is not watched is not measured, so it stays unstarted.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash]);
-
-            return null;
-        }
-
         try {
-            $change = $this->queries->dispatch(new WholeChangeAt(new ChangeSource($project['repository'], $project['base']), $pushed->change, $pushed->head))->last(HandledStamp::class)?->getResult();
+            $change = $this->queries->dispatch(new WholeChangeAt($source, $pushed->change, $pushed->head))->last(HandledStamp::class)?->getResult();
             // Boundary: any failure of the read (a clone that lacks the head, a git error, the bus's wrapper of either) leaves the head unmeasured, because a size that could not be read must never let a head start, and a later tick reads it again.
         } catch (Throwable $failure) {
             $this->logger->warning('Could not read the whole change of a pushed head, so it is not measured and stays unstarted until a later tick reads it.', ['project' => $pushed->project, 'change' => $pushed->change->value, 'head' => $pushed->head->hash, 'exception' => $failure]);

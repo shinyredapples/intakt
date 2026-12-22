@@ -29,6 +29,7 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
@@ -206,6 +207,18 @@ final class SizePushedHeadTest extends KernelTestCase
         self::assertSame(PushedHeadScreening::Unread, $this->sizing($bus)->screen('beta', new ChangeId('7'), new CommitId(self::HEAD)));
     }
 
+    #[TestWith([self::LIMIT])]
+    #[TestWith([self::LIMIT - 1])]
+    public function testAMeasuredHeadOfAProjectNoLongerWatchedIsUnreadAndNotHandedOver(int $limit): void
+    {
+        $this->queue(self::HEAD);
+        $first = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
+
+        $screening = $this->sizing($this->unasked(), $limit, [])->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame([PushedHeadScreening::Within, PushedHeadScreening::Unread, false, []], [$first, $screening, $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -241,11 +254,14 @@ final class SizePushedHeadTest extends KernelTestCase
         return $this->answeringAfter(fn (): Change => $this->changeAt($head, $addedLine));
     }
 
-    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT): SizePushedHead
+    /**
+     * @param array<string, array{repository: string, base: string, task: string}> $watched
+     */
+    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT, array $watched = ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']]): SizePushedHead
     {
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit($limit))]);
 
-        return new SizePushedHead($bus, ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], $limits, $this->heads(), self::getContainer()->get(Ledger::class), self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        return new SizePushedHead($bus, $watched, $limits, $this->heads(), self::getContainer()->get(Ledger::class), self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
     }
 
     private function changeAt(string $head, string $addedLine): Change

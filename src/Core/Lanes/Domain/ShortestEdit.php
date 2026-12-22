@@ -95,11 +95,16 @@ final class ShortestEdit
         $this->reached[$diagonal] = $at;
         $this->lengths[$diagonal] = $length;
 
-        // Of two paths as far, the one that read about as many old as new words, because a rewrite mostly replaces words and the next search then finds what follows it.
-        if ([2 * $at - $diagonal, -abs($diagonal)] > [$this->bestReach(), -abs($this->bestDiagonal)]) {
+        // Of two paths as far, the one nearer the diagonal both texts end on, because what follows a long insertion or a long rewrite is matched there and the next search then finds it.
+        if ([2 * $at - $diagonal, -$this->fromTheEnd($diagonal)] > [$this->bestReach(), -$this->fromTheEnd($this->bestDiagonal)]) {
             $this->bestOld = $at;
             $this->bestDiagonal = $diagonal;
         }
+    }
+
+    private function fromTheEnd(int $diagonal): int
+    {
+        return abs($diagonal - (count($this->old) - count($this->new)));
     }
 
     private function bestReach(): int

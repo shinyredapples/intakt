@@ -48,32 +48,20 @@ final readonly class PatchReader
         $blocks = [];
         $removed = [];
         $added = [];
-        foreach ($lines as $line) {
-            match ($line[0] ?? ' ') {
-                '+' => $added[] = substr($line, 1),
-                '-' => $removed[] = substr($line, 1),
-                '\\' => null,
-                default => [$blocks, $removed, $added] = self::closed($blocks, $removed, $added),
-            };
+        // With one unchanged line at the end, because the last block has nothing after it that closes it.
+        foreach ([...$lines, ' '] as $line) {
+            $sign = $line[0] ?? ' ';
+            if ('+' === $sign) {
+                $added[] = substr($line, 1);
+            } elseif ('-' === $sign) {
+                $removed[] = substr($line, 1);
+            } elseif ('\\' !== $sign && [[], []] !== [$removed, $added]) {
+                $blocks[] = new ChangeBlock($removed, $added);
+                [$removed, $added] = [[], []];
+            }
         }
 
-        return self::closed($blocks, $removed, $added)[0];
-    }
-
-    /**
-     * @param list<ChangeBlock> $blocks
-     * @param list<string>      $removed
-     * @param list<string>      $added
-     *
-     * @return array{list<ChangeBlock>, list<string>, list<string>}
-     */
-    private static function closed(array $blocks, array $removed, array $added): array
-    {
-        if ([] !== $removed || [] !== $added) {
-            $blocks[] = new ChangeBlock($removed, $added);
-        }
-
-        return [$blocks, [], []];
+        return $blocks;
     }
 
     private static function pathOf(string $line): string

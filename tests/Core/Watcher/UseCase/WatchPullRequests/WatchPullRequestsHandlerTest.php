@@ -34,6 +34,7 @@ use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
+use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
@@ -3419,6 +3420,32 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([0, 1], [$readsWhileHandedOver, count($this->commands->started)]);
+    }
+
+    #[TestWith([PushedHeadScreening::PastSplitTier, self::GREEN])]
+    #[TestWith([PushedHeadScreening::PastSplitTier, self::RED])]
+    #[TestWith([PushedHeadScreening::Unread, self::GREEN])]
+    #[TestWith([PushedHeadScreening::Unread, self::RED])]
+    public function testAHeadPastTheSplitTierOrUnmeasuredGetsNoCiReadSendBackOrRoundUntilItIsWithinTheLimit(PushedHeadScreening $screening, string $head): void
+    {
+        $sizing = self::createStub(PushedHeadSizing::class);
+        $sizing->method('screen')->willReturnCallback(static function () use (&$screening): PushedHeadScreening {
+            return $screening;
+        });
+        $this->sizing = $sizing;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', $head, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        $kept = [$this->checks->asked, $this->laneReads->asked, $this->commands->started, $this->ledger->kinds()];
+        $screening = PushedHeadScreening::Within;
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertSame([[[], [], [], []], true], [$kept, count($this->checks->asked) > 0]);
     }
 
     public function testAHandedOverHeadGetsNoCiReadButItsOwedWithdrawalIsStillSent(): void
