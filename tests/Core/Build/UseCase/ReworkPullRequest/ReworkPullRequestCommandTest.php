@@ -161,7 +161,6 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -1587,13 +1586,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
             $this->laneLooks();
             self::assertSame([], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'), 'The run is still alive.');
 
-            throw new LogicException('killed');
+            // Caught by nothing at the push, so the run ends there without a hand-over, as a killed one does.
+            throw new ForgeReadFailed('killed');
         };
 
         try {
             $this->rework();
             self::fail('The run was not killed.');
-        } catch (LogicException $killed) {
+        } catch (ForgeReadFailed $killed) {
             self::assertSame('killed', $killed->getMessage());
         }
     }

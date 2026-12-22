@@ -22,7 +22,7 @@ final readonly class ReworkDecision
         public ?OpenChange $change = null,
         public array $failedChecks = [],
         public ?string $release = null,
-        // Only for the merge of main a held head takes once its blocker merged: the blocker's merge commit, which the pushed head must contain.
+        // The blocker's merge commit, which the pushed head must contain, and the lock that says the run is alive.
         public ?CommitId $blockerMerge = null,
         public ?LockInterface $running = null,
     ) {
@@ -76,7 +76,7 @@ final readonly class ReworkDecision
         return new self(ReworkRefusal::ReviewBudgetReached, 0, $change);
     }
 
-    // The cause of a refusal that hands the task over, or of a failed merge of main after a blocker, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
+    // The cause of a refusal that hands the task over, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
     public function handOverCause(): ?OutcomeCause
     {
         return match ($this->refusal) {

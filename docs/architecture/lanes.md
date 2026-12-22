@@ -930,9 +930,9 @@ The memory holds 1,000 heads; past that it forgets only the head looked at longe
 - `BlockerMergeRoute::MergeMain` needs this install's pull request (`IssueOfChange`) and a `branch_pushed` row for this head on that pull request's branch (its newest `change_opened` row). Otherwise the latest look's `Notice` asks its author to merge main (`blocker-merged-<head>`). A failed comment keeps the hold.
 - In one transaction `ReviewLaneHeads::claimBlockerMerge(entry, look)` clears `held_by` only if `looks` and the blocker still match and no hand-over exists. `BlockerMerges::record()` appends `blocker_merge_handed_over` (project, change, head, blocker, merge_commit, route). A lost claim or failed write rolls both back. Return true either way.
 
-**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain`. `DecideRework` [takes it first](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix before writing (`BranchPushRequest::mustContain`).
+**The merge of main.** `KindsOfReworks` maps a current head's unspent `MergeMain` to `OpenPullRequestWork::MergeOfMain`. `DecideRework` [takes it first](build-rework.md#after-a-blocker). `PushBranch` refuses a head missing the fix.
 
-Operators run `intakt:build:rework` until the build lane runs reworks. If missing input, failure, a question or a hold prevents a push, the task goes to the Maintainer once.
+Operators run `intakt:build:rework` until the build lane runs reworks. If nothing is pushed, the task goes to the Maintainer once.
 
 A run holds a lock from before its `rework_accepted` row until it ends. When the lock is free, no newer head was pushed and nothing was handed over, the run was killed: the head's next look hands the task over (`InterruptedMergeOfMain`).
 

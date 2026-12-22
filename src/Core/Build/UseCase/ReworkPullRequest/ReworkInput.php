@@ -21,7 +21,6 @@ final readonly class ReworkInput
         public string $branch,
         public Rework $rework,
         public PullRequestHead $sentBack,
-        // Only for the merge of main after a blocker merged: the commit the pushed head must contain.
         public ?CommitId $blockerMerge = null,
     ) {
     }
