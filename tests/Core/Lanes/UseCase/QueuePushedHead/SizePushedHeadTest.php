@@ -433,6 +433,19 @@ final class SizePushedHeadTest extends KernelTestCase
         }, [...self::getContainer()->get(Ledger::class)->readOfKind($kind)]);
     }
 
+    private function queueOnTheSecondConnection(string $head): void
+    {
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        $this->second = DriverManager::getConnection($manager->getConnection()->getParams());
+        $platform = $this->second->getDatabasePlatform();
+        $this->second->executeStatement(match (true) {
+            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
+            $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
+            default => 'SET SESSION innodb_lock_wait_timeout = 1',
+        });
+        new ReviewLaneHeads(new EntityManager($this->second, $manager->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
+    }
+
     // By its SQL state on PostgreSQL, because DBAL has no exception of its own for a lock_timeout there.
     /**
      * @param Closure(): void $push
@@ -450,19 +463,6 @@ final class SizePushedHeadTest extends KernelTestCase
         }
 
         return false;
-    }
-
-    private function queueOnTheSecondConnection(string $head): void
-    {
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        $this->second = DriverManager::getConnection($manager->getConnection()->getParams());
-        $platform = $this->second->getDatabasePlatform();
-        $this->second->executeStatement(match (true) {
-            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
-            $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
-            default => 'SET SESSION innodb_lock_wait_timeout = 1',
-        });
-        new ReviewLaneHeads(new EntityManager($this->second, $manager->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
     }
 
     /**
