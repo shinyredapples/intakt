@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\Decorator\EntityManagerDecorator;
 use Intakt\Core\Build\Contract\InterruptedMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
@@ -29,7 +31,8 @@ use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use LogicException;
 use Psr\Log\NullLogger;
-use ReflectionClass;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // For the lane tests that judge admission only: no build of theirs opened a pull request, so blocker detection stops before any forge read, and a read or a write would fail the test loudly.
 final class NoBlockerDetection
@@ -39,10 +42,28 @@ final class NoBlockerDetection
         return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger());
     }
 
-    // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence is read; the queue throws at its first use, because nothing here may write a hold.
+    // No blocker is open and none ever held a head, so a red head goes back as usual and no gate evidence is read; the queue answers no row and has no connection to write to, because nothing here may write a hold.
     public static function holding(): HoldForOpenBlocker
     {
-        $heads = new ReflectionClass(ReviewLaneHeads::class)->newLazyGhost(static fn (): never => throw new LogicException('No hold is written while no blocker is open.'));
+        $heads = new ReviewLaneHeads(new class extends EntityManagerDecorator {
+            public function __construct()
+            {
+            }
+
+            public function getConnection(): Connection
+            {
+                return new class extends Connection {
+                    public function __construct()
+                    {
+                    }
+
+                    public function fetchAllAssociative(string $query, array $params = [], array $types = []): array
+                    {
+                        return [];
+                    }
+                };
+            }
+        });
 
         return new HoldForOpenBlocker(self::noMarks(), self::noEvidence(), new NullLogger(), $heads, self::afterMerge($heads, self::noMarks()));
     }
@@ -67,7 +88,7 @@ final class NoBlockerDetection
             }
         };
 
-        return new MergeMainAfterBlocker($marks, $never, self::noIssues(), new BlockerMergeRequests(new InMemoryLedger()), $never, $never, $heads, new NullLogger(), new InMemoryLedger());
+        return new MergeMainAfterBlocker($marks, $never, self::noIssues(), new BlockerMergeRequests(new InMemoryLedger()), $never, $never, $heads, new NullLogger(), new InMemoryLedger(), new LockFactory(new InMemoryStore()));
     }
 
     private static function noIssues(): IssueOfChange

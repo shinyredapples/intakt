@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BlockerMerge;
+use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -40,7 +45,20 @@ final class SentBackHeadTest extends TestCase
         self::assertFalse($this->sentBack(CiRunState::Succeeded, false)->isSentBack('app', $this->change()));
     }
 
-    private function sentBack(CiRunState $state, bool $asked): SentBackHead
+    public function testAHandedOnHeadWhoseFailedGatesCannotBeReadFailsTheReadInsteadOfCountingAsExcused(): void
+    {
+        $change = $this->change();
+        $ledger = new InMemoryLedger();
+        self::assertTrue(new BlockerMergeRequests($ledger)->record(new BlockerMerge('app', $change->id, $change->head, $change->id, $change->head, 'audit'), BlockerMergeRoute::Notice));
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('soleFailedGateOf')->willThrowException(ChangeNotFound::named($change->id));
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->sentBack(CiRunState::Failed, false, $ledger, $evidence)->isSentBack('app', $change);
+    }
+
+    private function sentBack(CiRunState $state, bool $asked, InMemoryLedger $ledger = new InMemoryLedger(), ?CiGateEvidence $evidence = null): SentBackHead
     {
         $head = new CommitId(str_repeat('a', 40));
         $checks = self::createStub(HeadChecks::class);
@@ -48,7 +66,7 @@ final class SentBackHeadTest extends TestCase
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('areAskedOn')->willReturn($asked);
 
-        return new SentBackHead($checks, $requests, new BlockerMergeRequests(new InMemoryLedger()));
+        return new SentBackHead($checks, $requests, new BlockerMergeRequests($ledger), $evidence ?? self::createStub(CiGateEvidence::class));
     }
 
     private function change(): OpenChange

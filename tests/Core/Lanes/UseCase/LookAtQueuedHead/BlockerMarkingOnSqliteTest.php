@@ -653,11 +653,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     // Scripted ticks instead of a running watcher, so the old red result is read again on every tick after the hand-over, in an order no timing can change.
     public function testRepeatedWatcherTicksHandNothingMoreOnAndNeverSendTheOldRedHeadsBack(): void
     {
-        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
-        $admission = $this->admission();
-        self::assertSame([], $this->tick($admission, '09:11'));
-        $this->blockerMerged();
-        self::assertSame([], $this->tick($admission, '09:12'));
+        $admission = $this->allHandedOn();
         $handedOn = $this->handOvers();
         self::assertCount(3, $handedOn);
 
@@ -677,11 +673,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     // The builder's merge of main pushed new heads of #4872 and #4873, which replace their entries; nothing about the hold is carried over, so their own CI decides.
     public function testTheMergedHeadsAreJudgedByTheirOrdinaryCiWhileTheForeignHeadStaysHeld(): void
     {
-        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
-        $admission = $this->admission();
-        $this->tick($admission, '09:11');
-        $this->blockerMerged();
-        $this->tick($admission, '09:12');
+        $admission = $this->allHandedOn();
 
         // The same recording with the two merged heads and their green runs in place of the old red ones, so nothing else differs.
         $merged = str_replace([self::BOARD_HEAD, self::GUIDE_HEAD], [self::MERGED_BOARD_HEAD, self::MERGED_GUIDE_HEAD], new Filesystem()->readFile($this->liveRecording));
@@ -704,11 +696,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     // Only the accepted row and no lock, because a killed run leaves nothing else.
     public function testAMergeOfMainKilledAfterItWasAcceptedGoesToTheMaintainerOnceOnTheNextTicks(): void
     {
-        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
-        $admission = $this->admission();
-        $this->tick($admission, '09:11');
-        $this->blockerMerged();
-        $this->tick($admission, '09:12');
+        $admission = $this->allHandedOn();
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
         $handOver = $ledger->newestOfKindAbout(LedgerEventKind::BlockerMergeHandedOver, ReworkRuns::subjectOfAddress(self::PULL_4872));
@@ -745,13 +733,41 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $admission = $this->admission();
         self::assertSame([], $admission(3), 'A red head takes no review slot.');
 
-        $this->answers['log/9873'] = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log') |> (static fn (string $log): string => str_replace('"failed":["audit"]', '"failed":["audit","tests"]', $log));
+        $this->testsFailTooOn4873();
         $this->blockerMerged();
         self::assertSame([], $admission(4), 'A red head takes no review slot.');
 
         self::assertSame([self::PULL_4872 => true, self::PULL_4873 => false, self::PULL_4874 => true], $this->stillQueued());
         self::assertSame([self::PULL_4873], $this->sentBack());
         self::assertSame([self::PULL_4872.' merge_main '.self::MERGE_COMMIT, self::PULL_4874.' notice '.self::MERGE_COMMIT], $this->handOvers());
+    }
+
+    // Unread evidence of #4872 too, because a forge that does not answer must not undo a hand-over.
+    public function testAHandedOnHeadThatFailsAnotherGateLaterGoesBackWhileTheOthersStayQueued(): void
+    {
+        $admission = $this->allHandedOn();
+
+        $this->testsFailTooOn4873();
+        $this->answers['jobs/872'] = '{}';
+        $this->tick($admission, '09:13');
+
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => false, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([self::PULL_4873], $this->sentBack());
+    }
+
+    // Forced order, because the watcher reads the entry before another look holds it and the blocker merges.
+    public function testALookAtAnEntryFetchedBeforeItsHoldWasRecordedHandsTheHeadOn(): void
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        $fetched = self::getContainer()->get(ReviewLaneHeads::class)->queued('widget', new ChangeId(self::PULL_4872));
+        self::assertInstanceOf(ReviewLaneHead::class, $fetched);
+        self::assertSame([], $admission(3));
+        $this->blockerMerged();
+
+        self::getContainer()->get(LookAtQueuedHead::class)->lookedAt($fetched);
+
+        self::assertSame([[], [self::PULL_4872.' merge_main '.self::MERGE_COMMIT]], [$this->sentBack(), $this->handOvers()]);
     }
 
     public function testAHeadsOwnBlockerMarkHoldsNothingButItHoldsTheOthers(): void
@@ -919,7 +935,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/comments$#', $path, $commented) => $this->commentsOf($method.' '.$path, (int) $commented[1], $this->bodyOf($options)),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method.' '.$path, (int) $issue[1], $this->bodyOf($options)),
-            null !== $this->scriptedPull($method, $path) => $this->pullRequest($this->scriptedPull($method, $path)),
+            // Only the blocker's read, because the conflict check's reads of the held heads go on to the recorded trust.
+            'GET /repos/acme/widget/pulls/4871' === $method.' '.$path => new MockResponse(json_encode(['number' => 4871, ...$this->blockerState], JSON_THROW_ON_ERROR)),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
     }
@@ -1008,21 +1025,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
 
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
-    }
-
-    // Only the blocker's read, because the conflict check's reads of the held heads go on to the recorded trust, as before.
-    private function scriptedPull(string $method, string $path): ?int
-    {
-        if (1 !== preg_match('#^/repos/acme/widget/pulls/(\d+)$#', $path, $pull)) {
-            return null;
-        }
-
-        return 'GET' === $method && '4871' === $pull[1] ? (int) $pull[1] : null;
-    }
-
-    private function pullRequest(int $number): MockResponse
-    {
-        return new MockResponse(json_encode(['number' => $number, ...$this->blockerState], JSON_THROW_ON_ERROR));
     }
 
     private function download(string $method, string $url): ResponseInterface
@@ -1179,7 +1181,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
      */
     private function otherRun(string $head, int $number, ?array $base = self::MAIN_BASE): array
     {
-        $entry = array_filter(['number' => $number, 'base' => $base], static fn (mixed $value): bool => null !== $value);
+        $entry = null === $base ? ['number' => $number] : ['number' => $number, 'base' => $base];
 
         return [...$this->workflowRun($number - 4000, $head, 'failure'), 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'pull_requests' => [$entry]];
     }
@@ -1239,6 +1241,11 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $admission;
     }
 
+    private function testsFailTooOn4873(): void
+    {
+        $this->answers['log/9873'] = (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log') |> (static fn (string $log): string => str_replace('"failed":["audit"]', '"failed":["audit","tests"]', $log));
+    }
+
     // Each hand-over as Intakt recorded it: the change, the route and the blocker's merge commit, in the order of the three heads, so a second hand-over of one head shows.
     /**
      * @return list<string>
@@ -1256,6 +1263,17 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         }
 
         return $handOvers;
+    }
+
+    private function allHandedOn(): AdmitToReviewLane
+    {
+        $this->answers = $this->threeHeadsFailingOnlyTheAudit();
+        $admission = $this->admission();
+        self::assertSame([], $this->tick($admission, '09:11'));
+        $this->blockerMerged();
+        self::assertSame([], $this->tick($admission, '09:12'));
+
+        return $admission;
     }
 
     // Both at once, because a merged pull request leaves the open listing the hold reads.
@@ -1290,7 +1308,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             $step = ['project' => 'widget', 'task' => (string) $task, 'run' => 'run-'.$task, 'step' => 'pull_request', 'outcome' => 'passed', 'change' => $change];
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
             $pushed = ['project' => 'widget', 'branch' => 'feat/'.$task, 'head' => $head];
-            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode([...$pushed, 'change' => $change], JSON_THROW_ON_ERROR)))->succeeded());
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode([...$pushed, 'change' => $change, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode($pushed, JSON_THROW_ON_ERROR)))->succeeded());
         }
     }

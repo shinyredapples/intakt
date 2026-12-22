@@ -41,6 +41,7 @@ final readonly class BlockerMergeRequests implements BlockerMerges
             'blocker' => $merge->blocker->value,
             'merge_commit' => $merge->mergeCommit->hash,
             'route' => $route->value,
+            'gate' => $merge->gate,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
         return $this->ledger->append(new LedgerEvent(LedgerEventKind::BlockerMergeHandedOver, $payload, ReworkRuns::subjectOfAddress($merge->change->value)))->succeeded();
@@ -50,6 +51,13 @@ final readonly class BlockerMergeRequests implements BlockerMerges
     public function isRecordedFor(string $project, ChangeId $change, CommitId $head): bool
     {
         return [] !== $this->recordsOf($project, $change, $head);
+    }
+
+    public function excusedGateOf(string $project, OpenChange $change): ?string
+    {
+        $handOver = array_last($this->recordsOf($project, $change->id, $change->head));
+
+        return $handOver instanceof RecordedEvent ? PayloadFields::of($handOver)->text('gate') : null;
     }
 
     #[Override]

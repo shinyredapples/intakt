@@ -26,14 +26,18 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use NoDiscard;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Lock\LockFactory;
 
 // Ends the hold of a red head once the blocker that held it merged, because its red runs tested a main without the fix (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class MergeMainAfterBlocker
 {
+    private const string NOTICE_LOCK = 'lanes.blocker_notice.';
+
     public function __construct(
         private BlockerMarks $marks,
         private ChangeHeads $changes,
@@ -44,25 +48,26 @@ final readonly class MergeMainAfterBlocker
         private ReviewLaneHeads $heads,
         private LoggerInterface $logger,
         private Ledger $ledger,
+        private LockFactory $locks,
     ) {
     }
 
-    // Asked at every look, so a merge of main that was killed reaches the Maintainer though nothing else touches its head.
     /**
      * @throws ChangeIdEmpty
      */
     #[NoDiscard]
     public function isHandedOn(ReviewLaneHead $red): bool
     {
-        $change = new ChangeId($red->change);
+        return $this->merges->isRecordedFor($red->project, new ChangeId($red->change), $red->commitId());
+    }
 
-        if (!$this->merges->isRecordedFor($red->project, $change, $red->commitId())) {
-            return false;
-        }
-
-        $this->interrupted->handOver($red->project, $change, $red->commitId());
-
-        return true;
+    // Asked at every look, so a merge of main that was killed reaches the Maintainer though nothing else touches its head.
+    /**
+     * @throws ChangeIdEmpty
+     */
+    public function handOverIfInterrupted(ReviewLaneHead $handedOn): void
+    {
+        $this->interrupted->handOver($handedOn->project, new ChangeId($handedOn->change), $handedOn->commitId());
     }
 
     // Only for a held head that still fails only the audit. True keeps it queued: it was handed on, another look holds the claim, or a push replaces it; false sends it back as usual, because nothing else may excuse its red CI.
@@ -104,7 +109,7 @@ final readonly class MergeMainAfterBlocker
             return null;
         }
 
-        return new BlockerMerge($held->project, new ChangeId($held->change), $held->commitId(), $blocker, $mergeCommit);
+        return new BlockerMerge($held->project, new ChangeId($held->change), $held->commitId(), $blocker, $mergeCommit, MarkConfirmedBlocker::ADVISORY_GATE);
     }
 
     /**
@@ -126,13 +131,15 @@ final readonly class MergeMainAfterBlocker
         );
     }
 
-    // The newest opening's, because the rework that merges main builds on that one.
+    // The newest opening's, because the rework that merges main builds on that one; none without a `created` one, because the rework refuses a pull request this install only updated, and a merge handed to it would stay outstanding for good.
     private function branchOf(ReviewLaneHead $held): ?string
     {
-        return array_last(array_filter(
+        $openings = array_filter(
             $this->recordsOf(LedgerEventKind::ChangeOpened, $held),
             static fn (PayloadFields $opened): bool => ChangeAddress::sameChange((string) $opened->text('change'), $held->change),
-        ))?->text('branch');
+        );
+
+        return array_any($openings, static fn (PayloadFields $opened): bool => Opening::Created->value === $opened->text('opening')) ? array_last($openings)?->text('branch') : null;
     }
 
     /**
@@ -159,8 +166,23 @@ final readonly class MergeMainAfterBlocker
         return true;
     }
 
-    // Keyed by the head and posted before the claim, so a look that fails after the post posts nothing again and a notice that cannot be posted leaves the head held for the next look; never by an outrun look, because the newer one may have found another failure.
+    // Under a lock of the head from the check to the claim, because two looks could both find the keyed comment absent; not waited for, because the look that holds it decides, and this one finds the head due again next turn.
     private function noticed(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
+    {
+        $lock = $this->locks->createLock(self::NOTICE_LOCK.hash('sha256', json_encode([$held->project, $held->change, $held->head], JSON_THROW_ON_ERROR)));
+        if (!$lock->acquire()) {
+            return true;
+        }
+
+        try {
+            return $this->noticedAlone($held, $look, $merge);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Keyed by the head and posted before the claim, so a look that fails after the post posts nothing again and a notice that cannot be posted leaves the head held for the next look; never by an outrun look, because the newer one may have found another failure.
+    private function noticedAlone(ReviewLaneHead $held, int $look, BlockerMerge $merge): bool
     {
         if (!$this->heads->isLatestLook($held, $look)) {
             return true;

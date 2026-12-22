@@ -16,6 +16,8 @@ final readonly class BlockerMerge
         public CommitId $head,
         public ChangeId $blocker,
         public CommitId $mergeCommit,
+        // The gate the blocker fixed, because the hand-over excuses the head's failure of that gate alone.
+        public string $gate,
     ) {
     }
 }

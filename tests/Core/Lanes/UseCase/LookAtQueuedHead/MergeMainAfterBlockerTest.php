@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -29,8 +30,11 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(MergeMainAfterBlocker::class)]
 #[CoversClass(BlockerMergeRequests::class)]
@@ -49,6 +53,8 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
 
     /** @var list<string> */
     private array $notices = [];
+
+    private ?Closure $duringNotice = null;
 
     public function testAHeldHeadThisInstallPushedIsHandedToOneMergeOfMainAndStaysQueued(): void
     {
@@ -123,11 +129,13 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         self::assertFalse($this->merges()->isOutstanding('widget', $this->open()));
     }
 
-    public function testACommitThisInstallPushedOnlyToAnotherBranchGetsTheNoticeAndNoMerge(): void
+    #[TestWith(['feat/9', 'created'], 'pushed only to another branch')]
+    #[TestWith(['feat/4872', 'updated_own'], 'on a pull request the rework refuses, because only an update of it is recorded')]
+    public function testAHeadThisInstallPushedButMayNotReworkGetsTheNoticeAndNoMerge(string $branch, string $opening): void
     {
         $held = $this->held();
         $this->ledger = new InMemoryLedger();
-        $this->pushedHere('feat/9');
+        $this->pushedHere($branch, $opening);
 
         self::assertTrue($this->afterMerge()($held, $this->lookAt($held)));
 
@@ -147,6 +155,24 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         self::assertSame([[], self::PULL_4871], [$this->notices, $this->stored()->heldBy]);
     }
 
+    // Forced order, because both looks could find the comment absent before either one posts it.
+    public function testALookThatStartsWhileAnotherPostsTheNoticePostsNoSecondOne(): void
+    {
+        $held = $this->held();
+        $this->ledger = new InMemoryLedger();
+        $afterMerge = $this->afterMerge();
+        $this->duringNotice = function () use ($afterMerge, $held): void {
+            $this->duringNotice = null;
+            self::assertTrue($afterMerge($held, $this->lookAt($held)));
+        };
+
+        self::assertTrue($afterMerge($held, $this->lookAt($held)));
+        self::assertTrue($afterMerge($held, $this->lookAt($held)), 'The next look records what the outrun one posted.');
+
+        self::assertCount(1, $this->notices);
+        self::assertTrue($afterMerge->isHandedOn($this->stored()));
+    }
+
     public function testAHeadThatWasNeverHandedOnIsNotTakenForOne(): void
     {
         self::assertFalse($this->afterMerge()->isHandedOn($this->held()));
@@ -161,9 +187,9 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         $this->pushedHere();
     }
 
-    private function pushedHere(string $branch = 'feat/4872'): void
+    private function pushedHere(string $branch = 'feat/4872', string $opening = 'created'): void
     {
-        $this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => 'widget', 'branch' => 'feat/4872', 'head' => self::HEAD, 'change' => self::PULL_4872], JSON_THROW_ON_ERROR)));
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => 'widget', 'branch' => 'feat/4872', 'head' => self::HEAD, 'change' => self::PULL_4872, 'opening' => $opening], JSON_THROW_ON_ERROR)));
         $this->ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode(['project' => 'widget', 'branch' => $branch, 'head' => self::HEAD], JSON_THROW_ON_ERROR)));
     }
 
@@ -188,11 +214,12 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         $comments = self::createStub(TaskComments::class);
         $comments->method('postOnce')->willReturnCallback(function (string $project, int $number, KeyedComment $comment): void {
             if (!in_array($number.' '.$comment->key, $this->notices, true)) {
+                $this->duringNotice?->__invoke();
                 $this->notices[] = $number.' '.$comment->key;
             }
         });
 
-        return new MergeMainAfterBlocker($marks, $changes, $issues, $this->merges(), self::createStub(InterruptedMerges::class), $comments, $this->heads(), new NullLogger(), $this->ledger);
+        return new MergeMainAfterBlocker($marks, $changes, $issues, $this->merges(), self::createStub(InterruptedMerges::class), $comments, $this->heads(), new NullLogger(), $this->ledger, new LockFactory(new InMemoryStore()));
     }
 
     private function lookAt(ReviewLaneHead $queued): int

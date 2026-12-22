@@ -41,16 +41,19 @@ final class HoldForOpenBlocker
 
     // Asked after the red write, so a held head is out of the review cap like any red one. A cancel is never held, because no gate named it. True while the head stays queued: held by an open blocker, or handed on once after the blocker that held it merged.
     #[NoDiscard]
-    public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): bool
+    public function __invoke(ReviewLaneHead $looked, int $look, CiState $ci): bool
     {
         if (CiRunState::Failed !== $ci->decidingState()) {
             return false;
         }
 
+        // Read again after the look started, because another look may have recorded the hold since this turn fetched the entry.
+        $red = $this->heads->current($looked) ?? $looked;
+
         try {
-            // Before any forge read, because a read that fails must not send back a head that was already handed on.
+            // Before the read of the marks, because a read that fails must not send back a head that was already handed on.
             if ($this->afterMerge->isHandedOn($red)) {
-                return true;
+                return $this->staysHandedOn($red);
             }
 
             $blocker = $this->marks->openBlockerBesides($red->project, new ChangeId($red->change));
@@ -75,7 +78,37 @@ final class HoldForOpenBlocker
         return true;
     }
 
-    // The one home of the audit-only rule, for an open blocker and for one that held the head before; the logs are read only for such a head, because most red heads meet no blocker.
+    // The hand-over excuses only the audit, because another failure is the head's own; unread evidence keeps the head, because its next look reads again.
+    /**
+     * @throws ChangeIdEmpty
+     */
+    private function staysHandedOn(ReviewLaneHead $red): bool
+    {
+        try {
+            if (!$this->failsOnlyTheAudit($red)) {
+                return false;
+            }
+        } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound $failure) {
+            $this->logger->warning('Could not tell whether a handed-on head fails more than the audit, so it stays queued: {reason}', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
+        }
+
+        $this->afterMerge->handOverIfInterrupted($red);
+
+        return true;
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ChangeNotFound
+     * @throws ChangeIdEmpty
+     */
+    private function failsOnlyTheAudit(ReviewLaneHead $red): bool
+    {
+        return MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, new ChangeId($red->change), $red->commitId());
+    }
+
+    // For a head under an open blocker or one that held it before, because most red heads meet no blocker and need no read of the logs.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -85,7 +118,7 @@ final class HoldForOpenBlocker
     private function waitsForABlocker(ReviewLaneHead $red, ?ChangeId $open): bool
     {
         return ($open instanceof ChangeId || null !== $red->heldBy)
-            && MarkConfirmedBlocker::ADVISORY_GATE === $this->evidence->soleFailedGateOf($red->project, new ChangeId($red->change), $red->commitId());
+            && $this->failsOnlyTheAudit($red);
     }
 
     private function logHold(ReviewLaneHead $red): void

@@ -125,6 +125,7 @@ use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -139,15 +140,11 @@ use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
-use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
-use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
-use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
-use Intakt\Plugin\GitHubWorkSource\Infrastructure\KindsOfReworks;
 use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -273,6 +270,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private ?array $openAfterCiRead = null;
 
     private bool $changesAsked = false;
+
+    private ?string $soleFailedGate = 'audit';
 
     private bool $forgeFails = false;
 
@@ -663,7 +662,23 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringStartsWith('rework refused (nothing_to_rework)', $tester->getDisplay());
         self::assertSame(['feat/7'], $this->pushedBranches, 'One merge of main per hand-over.');
-        self::assertSame(OpenPullRequestWork::Other, $this->rankInThePick());
+        self::assertFalse($this->isSentBackInThePick());
+    }
+
+    #[TestWith([BlockerMergeRoute::MergeMain])]
+    #[TestWith([BlockerMergeRoute::Notice])]
+    public function testAHandedOnHeadThatFailsMoreThanTheAuditIsRankedAndReworkedAsUsual(BlockerMergeRoute $route): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged($route);
+        // Spends the merge of main, and is refused for the notice, so only the other failure can start the next run.
+        $this->rework();
+        self::assertFalse($this->isSentBackInThePick());
+
+        $this->soleFailedGate = null;
+
+        self::assertTrue($this->isSentBackInThePick());
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
     }
 
     public function testAHeadThatGotOnlyTheNoticeIsRankedAndReworkedForAChangeRequestButNotForItsOldRedRuns(): void
@@ -672,10 +687,10 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->handedOnAfterTheBlockerMerged(BlockerMergeRoute::Notice);
 
         self::assertStringStartsWith('rework refused (nothing_to_rework)', $this->rework()->getDisplay());
-        self::assertSame(OpenPullRequestWork::Other, $this->rankInThePick());
+        self::assertFalse($this->isSentBackInThePick());
 
         $this->changesAsked = true;
-        self::assertSame(OpenPullRequestWork::SentBackRework, $this->rankInThePick());
+        self::assertTrue($this->isSentBackInThePick());
         self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
     }
 
@@ -1559,22 +1574,23 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     // As the review lane records it once the blocker that held the red head merged, so the rework reads a real hand-over.
     private function handedOnAfterTheBlockerMerged(BlockerMergeRoute $route = BlockerMergeRoute::MergeMain): void
     {
-        $merge = new BlockerMerge('acme', new ChangeId(self::PULL), new CommitId(self::HEAD), new ChangeId('https://github.com/acme/widgets/pull/4871'), new CommitId(self::BLOCKER_MERGE));
+        $merge = new BlockerMerge('acme', new ChangeId(self::PULL), new CommitId(self::HEAD), new ChangeId('https://github.com/acme/widgets/pull/4871'), new CommitId(self::BLOCKER_MERGE), 'audit');
 
         self::assertTrue(new BlockerMergeRequests($this->runsLedger)->record($merge, $route));
     }
 
-    // Through the work source's own ranking, because the pick and the decision must excuse the same red runs.
-    private function rankInThePick(): OpenPullRequestWork
+    // The answer the work source ranks by, because the pick and the decision must excuse the same red runs.
+    private function isSentBackInThePick(): bool
     {
-        $pull = new BranchPullRequest(7, 'feat/7', 'ana', new DateTimeImmutable('2026-12-01T10:00:00Z'), '', self::PULL, new CommitId(self::HEAD));
-
-        return new KindsOfReworks($this->sentBack(), self::createStub(BaseConflicts::class), new BlockerMergeRequests($this->runsLedger))->of('acme', [$pull])[0];
+        return $this->sentBack()->isSentBack('acme', $this->change(self::PULL, self::HEAD));
     }
 
     private function sentBack(): SentBackHead
     {
-        return new SentBackHead($this->headChecks(), $this->changeRequests(), new BlockerMergeRequests($this->runsLedger));
+        $evidence = self::createStub(CiGateEvidence::class);
+        $evidence->method('soleFailedGateOf')->willReturn($this->soleFailedGate);
+
+        return new SentBackHead($this->headChecks(), $this->changeRequests(), new BlockerMergeRequests($this->runsLedger), $evidence);
     }
 
     private function killedDuringThePushOfItsMergeOfMain(): void
