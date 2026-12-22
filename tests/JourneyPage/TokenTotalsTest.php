@@ -76,13 +76,13 @@ final class TokenTotalsTest extends TestCase
         self::assertSame('No token use is recorded yet.', $this->totals());
     }
 
-    private function totals(TokenUsage ...$rows): string
-    {
-        return new TokenTotals()->region(new Usage(array_values($rows)))->text;
-    }
-
     private function built(DateTimeImmutable $day, int $tokens, int $reserved = 0): TokenUsage
     {
         return new TokenUsage($day, UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, $tokens, $reserved);
+    }
+
+    private function totals(TokenUsage ...$rows): string
+    {
+        return new TokenTotals()->region(new Usage(array_values($rows)))->text;
     }
 }
