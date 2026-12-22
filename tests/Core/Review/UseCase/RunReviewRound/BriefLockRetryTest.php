@@ -12,6 +12,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Infrastructure\CountedRetries;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\BriefLocked;
@@ -55,7 +56,8 @@ use Symfony\Component\Messenger\Worker;
 #[CoversClass(BriefStayedLocked::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
-#[UsesClass(ReviewerLeases::class)]
+#[CoversClass(ReviewerLeases::class)]
+#[UsesClass(CountedRetries::class)]
 #[UsesClass(RetryVerdictStore::class)]
 final class BriefLockRetryTest extends KernelTestCase
 {
@@ -293,8 +295,9 @@ final class BriefLockRetryTest extends KernelTestCase
     private function bus(EntityManagerInterface $entities): MessageBus
     {
         $handler = $this->fixture->worker($entities, $this->reviewers, $this->fixture->ledger());
+        $retries = new CountedRetries($this->strategy());
 
-        return new MessageBus([new RetryVerdictStore($this->strategy()), new RetryLockedBrief($this->strategy()), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
+        return new MessageBus([new RetryVerdictStore($retries), new RetryLockedBrief($retries),new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
     }
 
     private function strategy(): RetryStrategyInterface
