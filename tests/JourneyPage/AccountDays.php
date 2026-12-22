@@ -16,7 +16,7 @@ final readonly class AccountDays
         $sentences = array_filter([
             $this->sentence('The '.UsageAccount::ClaudeApiKey->label().' spent %s tokens', $usage->of(account: UsageAccount::ClaudeApiKey)),
             $this->sentence(UsageVendor::Gpt->label().' spent %s tokens on '.UsageLane::Build->label(), $usage->of(UsageVendor::Gpt, UsageLane::Build)),
-        ]);
+        ], static fn (string $sentence): bool => '' !== $sentence);
 
         if ([] === $sentences) {
             return new PageRegion(self::NAME, 'No use of the Claude API key and no building by GPT is recorded yet.');
@@ -30,7 +30,7 @@ final readonly class AccountDays
         $days = [];
 
         foreach ($usage->rows as $row) {
-            // A row can hold only reserved tokens, and a day without measured ones is no day of use.
+            // Skipped, because a row can hold only reserved tokens, which are estimated and must not date the measured use.
             if ($row->tokens > 0) {
                 $days[] = $row->day->format('Y-m-d');
             }
