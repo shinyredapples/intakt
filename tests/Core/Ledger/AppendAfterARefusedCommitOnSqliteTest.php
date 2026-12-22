@@ -53,7 +53,7 @@ final class AppendAfterARefusedCommitOnSqliteTest extends KernelTestCase
 
     public function testAfterARefusedCommitTheSameConnectionCommitsAndOnlyTheLaterEventIsStoredAndAnnounced(): void
     {
-        (void) $this->appendRefusedAtItsCommit();
+        self::assertFalse($this->appendRefusedAtItsCommit()->succeeded());
 
         $this->connection->beginTransaction();
         self::assertSame(1, $this->connection->executeStatement(self::WRITE, ['before']));

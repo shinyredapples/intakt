@@ -115,7 +115,7 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
 
     public function testALeaseRecordsAFailureAfterTheCommitOfASettledUsageEndWasRefused(): void
     {
-        $this->assertALeaseRecordsAFailureAfter(static fn (UsageLedger $usage, UsageReservation $call) => $usage->settleReported($call, [new TokenUsage(promptTokens: 3, completionTokens: 1)], null));
+        $this->assertALeaseRecordsAFailureAfter(static fn (UsageLedger $usage, UsageReservation $call) => $usage->settleReported($call, [new TokenUsage(3, 1)], null));
     }
 
     public function testALeaseRecordsAFailureAfterTheCommitOfAnUnsettledUsageEndWasRefused(): void

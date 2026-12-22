@@ -65,7 +65,7 @@ final readonly class DoctrineLedger implements Ledger
             $manager->persist($record);
             $manager->flush();
             $this->released([$record]);
-            // The ORM throws a refused commit as OptimisticLockException, with the database's own failure as its previous one.
+            // OptimisticLockException too, because the ORM throws it for a refused commit, with the database's own failure as its previous one.
         } catch (Exception|OptimisticLockException|EntityManagerClosed|LedgerEventsAreAppendOnly $failure) {
             RefusedCommit::rollBackWhatItLeftOpen($connection, $outer);
             // A failed flush closes the entity manager for every holder, and Doctrine refuses to reopen it, so the manager is reset.
