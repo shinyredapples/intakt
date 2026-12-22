@@ -19,14 +19,11 @@ if (!is_array($request) || !is_string($request['title'] ?? null) || !is_string($
 }
 
 $failed = false;
+$references = new OtherProjectReferences();
 foreach (['title' => $request['title'], 'description' => $body] as $field => $text) {
-    foreach (new OtherProjectReferences()->in($text) as [$line, $reference]) {
+    foreach ($references->in($text) as [$line, $reference]) {
         $failed = true;
-        fwrite(STDERR, sprintf("%s line %d: %s\n", $field, $line, match ($reference) {
-            null => 'could not read it for references to another project; shorten or simplify the line',
-            OtherProjectReferences::AFTER_AN_ADDRESS => 'a reference right after an address may link another project; put the address in backticks or add <!-- upstream-link: <reason> --> on its line',
-            default => $reference.' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line',
-        }));
+        fwrite(STDERR, sprintf("%s line %d: %s\n", $field, $line, $references->message($reference)));
     }
 }
 

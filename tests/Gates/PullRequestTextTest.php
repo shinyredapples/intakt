@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\OtherProjectReferences;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -47,6 +48,18 @@ final class PullRequestTextTest extends TestCase
 
         self::assertSame(1, $result[0]);
         self::assertStringContainsString('description line 2: github.com/symfony/ai/pull/12 links another project', $result[1]);
+        self::assertStringNotContainsString('secret', $result[1]);
+    }
+
+    public function testAReferenceRightAfterAnAddressGetsTheSharedMessageWithoutTheAddress(): void
+    {
+        $result = $this->check(['pull_request' => ['title' => 'Fix', 'body' => 'see https://localhost/?q=secret))&token=private/repo@deadbeef']]);
+
+        self::assertSame(1, $result[0]);
+        self::assertSame('description line 1: '.new OtherProjectReferences()->message(OtherProjectReferences::AFTER_AN_ADDRESS)."\n", $result[1]);
+        self::assertStringContainsString('a reference right after an address may link another project; put the address in backticks', $result[1]);
+        self::assertStringNotContainsString('localhost', $result[1]);
+        self::assertStringNotContainsString('private', $result[1]);
         self::assertStringNotContainsString('secret', $result[1]);
     }
 

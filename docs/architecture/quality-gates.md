@@ -354,7 +354,7 @@ The reader is not a full CommonMark parser. It does not handle fenced code insid
 
 `.github/workflows/pull-request-text.yml` is a CI-only check outside `bin/check`. It runs on `opened`, `reopened`, `synchronize` and `edited` of a pull request from this repository, so editing the title or description runs it again. Dependabot's pull requests are skipped, because it writes release notes that link the updated project into them. The trigger is `pull_request` with a read-only token and no secrets.
 
-In the CI image, without a network, it runs `.github/ci/pull-request-text.php` on the event file. The script scans the title and the description (a missing one counts as empty) with `OtherProjectReferences`, the reader of the `commits` gate, so the rules, the exemption of this repository and the `<!-- upstream-link: <reason> -->` opt-in are the same.
+In the CI image, without a network, it runs `.github/ci/pull-request-text.php` on the event file. The script scans the title and the description (a missing one counts as empty) with `OtherProjectReferences`, the reader of the `commits` gate, so the rules, the messages, the exemption of this repository and the `<!-- upstream-link: <reason> -->` opt-in are the same.
 
 It exits 1 on a finding, naming the field, the line and only the repository and number or hash, and on an event without a readable pull request, without printing the event. `tests/Gates/PullRequestTextTest.php` covers it.
 
