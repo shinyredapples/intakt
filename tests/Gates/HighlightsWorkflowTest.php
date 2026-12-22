@@ -22,7 +22,7 @@ final class HighlightsWorkflowTest extends TestCase
     private const string PAGES = 'bin/pages /page --recorded=/workspace/_journey-api';
     private const string RECORD = 'bin/journey-record _journey-api';
     private const string JOURNEY = 'bin/journey';
-    private const string ASSEMBLE= 'Assemble the page';
+    private const string ASSEMBLE = 'Assemble the page';
     private const string MAIN_ONLY = "github.repository == 'shinyredapples/intakt' && github.ref == 'refs/heads/main'";
 
     public function testTheWorkflowRunsOnInputsDailyAndByHand(): void
