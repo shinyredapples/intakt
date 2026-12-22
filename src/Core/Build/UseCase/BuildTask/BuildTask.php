@@ -42,7 +42,6 @@ use NoDiscard;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\SharedLockInterface;
 
 // Because the build lane calls this for one task at a time, a run stops at the first failed step and never retries it: sending a failure back to the builder is the next task.
 final readonly class BuildTask
@@ -119,12 +118,12 @@ final readonly class BuildTask
             return new BuildTaskOutcome(BuildStep::Task, $task, null);
         }
 
-        $running = $this->markedRunning($run);
+        $marker = TaskRunMarker::placedFor($run, $this->locks);
 
         try {
             return $this->runSteps($request, $run, $task);
         } finally {
-            $running?->release();
+            $marker->lift();
         }
     }
 
@@ -166,19 +165,6 @@ final readonly class BuildTask
 
         if (!$result->succeeded()) {
             throw BuildStepNotRecorded::for($run, $ended->step, (string) $result->failure);
-        }
-    }
-
-    // Shared, because two runs of one task may overlap and each must count; waited for, because only a probe holds it alone, and a probe gives it back at once.
-    private function markedRunning(BuildRun $run): ?SharedLockInterface
-    {
-        $marker = $this->locks->createLock(BuildRun::runLockKeyOf($run->project, $run->task), ttl: null);
-
-        try {
-            return $marker->acquireRead(blocking: true) ? $marker : null;
-        } catch (ExceptionInterface) {
-            // The build goes on unmarked, because the marker only tells others that it runs.
-            return null;
         }
     }
 
