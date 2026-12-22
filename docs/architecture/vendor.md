@@ -58,6 +58,8 @@ Each round is read once (`UsageLedger` collects the usages and the failures in o
 
 A ledger that refuses an append throws `Plugin/Vendor/Contract/UsageNotRecorded` (declared on `Vendor::review`) after logging the row at error level: a refused `started` row stops the call before it is sent, a refused `settled` row fails the call instead of returning the verdict, and a refused `unsettled` row keeps the call's exception as the previous one.
 
+When a database lock ends `review` before any model was asked, it throws `Plugin/Vendor/Contract/LockedBeforeTheCall` instead, also for a row the lock refused, and the reviewer starts again ([Review rounds](review-rounds.md), Lock inside the vendor's review).
+
 Provider limits are typed errors, never read from a model's text (the Codex CLI's own error messages are turned into them before, see [AI providers](ai-providers.md)).
 
 `SymfonyAiVendor` turns a Platform `RateLimitExceededException` into `Plugin/Vendor/Contract/ProviderRateLimited`, carrying `retryAfterSeconds` from `getRetryAfter()` (null when the provider sent none, a negative value clamped to zero so the reset is never in the past, a value above one day clamped to 86400 seconds so the reset stays meaningful) and `resetsAt($now)` (the caller passes its clock's moment, null without a reset).

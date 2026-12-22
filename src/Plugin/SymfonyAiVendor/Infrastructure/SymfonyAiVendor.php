@@ -6,6 +6,7 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception\RetryableException;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -35,6 +36,7 @@ use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
@@ -72,15 +74,17 @@ final readonly class SymfonyAiVendor implements Vendor
     }
 
     /**
+     * @throws LockedBeforeTheCall
      * @throws VendorAccountBusy
      */
     #[Override]
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
         $started = $this->clock->now();
-        $answering = $this->answering($project, $tier);
-        $configured = $this->resolver->configured($project, $tier);
-        $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
+
+        $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
+        $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
+        $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
         $first = fn (): Verdict => $attempt($answering, $this->inTimeLeft($answering, $request, $this->jobSecondsLeft($started)));
@@ -131,6 +135,11 @@ final readonly class SymfonyAiVendor implements Vendor
         return true;
     }
 
+    private function locks(): LockAwareUsage
+    {
+        return new LockAwareUsage($this->usage);
+    }
+
     private function answering(string $project, Tier $tier): ResolvedModel
     {
         try {
@@ -157,9 +166,11 @@ final readonly class SymfonyAiVendor implements Vendor
             $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request)];
         } catch (NoReviewServerAccess) {
             // Settled with no usage, because the CLI never started; blocked like an API-key reviewer whose toolbox cannot reach the server.
-            $this->usage->settle($reservation);
+            $this->locks()->settleUnasked($reservation);
 
             return Verdict::noTools();
+        } catch (RetryableException $lock) {
+            throw $this->locks()->lockedOut($reservation, $lock);
         }
 
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, $options), $reservation, $request);
@@ -249,7 +260,7 @@ final readonly class SymfonyAiVendor implements Vendor
         try {
             return $first();
         } catch (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ApprovalWithoutRead|ProviderUnreachable|IncompleteStreamException $failure) {
-            return $retry($failure);
+            return $this->locks()->afterTheFirstTry(fn (): Verdict => $retry($failure));
         }
     }
 
@@ -350,15 +361,12 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settle($reservation, ...$platform->rounds());
 
             throw $unreadable;
-            // Boundary: leaves the call unsettled and rethrows it typed, because any provider failure must reach the callers as a vendor failure.
+            // Boundary: ends the call's reservation and rethrows it typed, because any provider failure must reach the callers as a vendor failure.
         } catch (Throwable $failure) {
-            // Left unsettled, never settled as well, so the call's usage is counted once, also for a cut stream.
-            $this->usage->leaveUnsettled($reservation, $failure, ...$platform->rounds());
-
-            throw $this->typed($failure);
+            throw $this->locks()->unanswered($platform, $reservation, $failure);
         }
 
-        $this->usage->settle($reservation, ...$platform->rounds());
+        $this->locks()->settle($platform, $reservation);
 
         return $this->readOrRefused($platform, $this->namingAFinding($verdict));
     }
