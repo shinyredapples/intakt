@@ -61,7 +61,7 @@ final readonly class PushBranch implements BranchPush
         $this->signed->verify($request->repository, $head, $main);
         $this->checks->carryToSigned($request->accepted->head, $head);
 
-        return $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
+        return $this->lackingRequiredCommit($request, $head) ?? $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
     }
 
     /**
@@ -175,6 +175,16 @@ final readonly class PushBranch implements BranchPush
         if ($this->git->remoteDefault($request->repository, $request->remote) !== $main) {
             throw BranchNotPushed::because(sprintf('the remote\'s default branch is not the main of the repository (%s), so %s is neither pushed nor opened against it until the mirror is updated', $main, $request->branch));
         }
+    }
+
+    // Before any write, so a head that lacks the commit it must carry never reaches the remote; a commit the mirror lacks fails the push, as git cannot tell then.
+    private function lackingRequiredCommit(BranchPushRequest $request, string $head): ?RefusedPush
+    {
+        if (null === $request->mustContain || $this->git->descendsFrom($request->repository, $head, $request->mustContain)) {
+            return null;
+        }
+
+        return new RefusedPush(sprintf('the new head of %s does not contain commit %s, which this push must carry', $request->branch, $request->mustContain));
     }
 
     // Null only when the remote branch is the signed head, because the caller writes the pull request for nothing else.

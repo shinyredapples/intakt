@@ -2080,7 +2080,11 @@ For the review order Intakt reads its own record of the mark, not the label, so 
 
 While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. A label you add by hand holds nothing.
 
-Once no open pull request carries the label (the fix merged or closed), the next pass sends a held head back as red CI. Planned: running its CI again once the fix merges (#4884).
+Once no open pull request carries the label, the next pass reads the pull request that held the head.
+
+If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed to a pull request it opened. It merges main once so CI tests the fix, and counts no run. Any other pull request gets one comment asking its author to merge main.
+
+If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
@@ -3459,7 +3463,7 @@ The review lane's red-CI send-backs of the change count too: two in a row are fr
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
-It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
+It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 

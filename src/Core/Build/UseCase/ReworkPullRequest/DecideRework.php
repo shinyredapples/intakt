@@ -7,9 +7,11 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Closure;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationStillPending;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -30,6 +32,7 @@ final readonly class DecideRework
         private LockFactory $locks,
         private ChangeEscalations $escalations,
         private HeldHeads $holds,
+        private BlockerMergeRequests $blockerMerges,
     ) {
     }
 
@@ -51,12 +54,15 @@ final readonly class DecideRework
         }
 
         $failedChecks = $this->sentBack->failedChecksOf($request->project, $change);
-        $sentBack = [] !== $failedChecks || $this->sentBack->isAskedToChange($request->project, $change);
 
         return $this->underDecisionLock(
             $request,
             $change,
-            fn (): ReworkDecision => $sentBack ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework),
+            // The head's own failure first and a change request last, because SentBackHead::owesMergeOfMain() ranks the pick that way.
+            fn (): ReworkDecision => $this->sentBack->failsUnexcused($request->project, $change, $failedChecks)
+                ? $this->nextRun($request, $change, $failedChecks)
+                : $this->mergeAfterBlocker($request, $change)
+                    ?? ($this->sentBack->isAskedToChange($request->project, $change) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
         );
     }
 
@@ -98,6 +104,28 @@ final readonly class DecideRework
         }
 
         $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
+        $this->runs->recordAccepted($request, $change, $accepted);
+
+        return $accepted;
+    }
+
+    // Read under the decision lock and spent by the accepted row, so two requests for the same hand-over start one merge of main.
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function mergeAfterBlocker(ReworkRequest $request, OpenChange $change): ?ReworkDecision
+    {
+        $handOver = $this->blockerMerges->unspentOf($request->project, $change);
+        $mergeCommit = $handOver instanceof RecordedEvent ? BlockerMergeRequests::mergeCommitOf($handOver) : null;
+
+        if (!$handOver instanceof RecordedEvent || !$mergeCommit instanceof CommitId) {
+            return null;
+        }
+
+        // Before the accepted row, because the lane reads a free lock beside that row as a killed run.
+        $running = $this->locks->createLock(BlockerMergeRequests::runLockOf($handOver), ttl: null);
+        $running->acquire(blocking: true);
+        $accepted = ReworkDecision::mergeAfterBlocker($change, $handOver->id->toRfc4122(), $mergeCommit)->runningUnder($running);
         $this->runs->recordAccepted($request, $change, $accepted);
 
         return $accepted;

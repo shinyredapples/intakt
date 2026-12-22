@@ -770,11 +770,12 @@ final class RedCiSendBackTest extends KernelTestCase
     private function holds(): HoldForOpenBlocker
     {
         $marks = self::createStub(BlockerMarks::class);
-        $marks->method('hasOpenBlockerBesides')->willReturnCallback(fn (): bool => $this->blockerOpen);
+        $marks->method('openBlockerBesides')->willReturnCallback(fn (): ?ChangeId => $this->blockerOpen ? new ChangeId('4870') : null);
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('soleFailedGateOf')->willReturn(MarkConfirmedBlocker::ADVISORY_GATE);
 
-        return new HoldForOpenBlocker($marks, $evidence, new NullLogger());
+        // Closed without merging once it is no longer open, because the stub names no merge commit.
+        return new HoldForOpenBlocker($marks, $evidence, new NullLogger(), $this->heads(), NoBlockerDetection::afterMerge($this->heads(), $marks));
     }
 
     /**

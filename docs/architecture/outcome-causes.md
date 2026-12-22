@@ -4,7 +4,7 @@ Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merg
 
 ## The cause
 
-`Build/Contract/OutcomeCause` is a backed enum with eight causes: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles`, `review_budget` and `protected_paths`. A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked`, `review_cycles_handed_over` or `task_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it.
+`Build/Contract/OutcomeCause` is a backed enum with nine causes: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles`, `review_budget`, `blocker_merge` and `protected_paths`. A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked`, `review_cycles_handed_over` or `task_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it.
 
 ## Producers
 
@@ -38,6 +38,7 @@ Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_che
 | `review_cycles` | `ReworkRuns::recordLimitReached()`, in the notice for the first refusal at the run limit | `task_needs_person` |
 | `review_cycles` | `Lanes/UseCase/AdmitToReviewLane/ReviewCycles`, in the row of each hand-over at the review cycle limit | `review_cycles_handed_over` |
 | `review_budget` | `ReworkPullRequestCommand`, through `ReworkDecision::handOverCause()`, in the hand-over of a rework refused with `review_budget_reached` | `task_handed_over` |
+| `blocker_merge` | `ReworkPullRequestCommand`, or `InterruptedMergeOfMain` for a killed run, after a [merge of main](build-rework.md#after-a-blocker) that pushed no head | `task_handed_over` |
 | `protected_paths` | `OwnerAsks::payloadOf()`, in the row written once per asked head | `owner_asked` |
 
 The `rework_refused` rows after the notice record no cause, because the notice is the outcome.

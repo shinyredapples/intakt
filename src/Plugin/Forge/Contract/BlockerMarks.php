@@ -22,5 +22,13 @@ interface BlockerMarks
      * @throws ForgeRateLimited
      */
     #[NoDiscard('an open blocker nobody reads sends heads back for a failure their change did not cause')]
-    public function hasOpenBlockerBesides(string $project, ChangeId $change): bool;
+    public function openBlockerBesides(string $project, ChangeId $change): ?ChangeId;
+
+    // Null while the blocker is open or after it closed unmerged, because only a merge brings the fix; an invalid commit throws, so the head takes the ordinary path.
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function mergeCommitOf(string $project, ChangeId $blocker): ?CommitId;
 }
