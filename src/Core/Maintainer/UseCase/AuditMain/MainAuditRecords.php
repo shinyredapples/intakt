@@ -65,11 +65,6 @@ final readonly class MainAuditRecords
         return $failing->main->hash === $fields?->text('main') ? $fields : null;
     }
 
-    private function subjectOf(FailingAudit $failing): string
-    {
-        return 'main-audit:'.$failing->project;
-    }
-
     // In UTC, so two moments compare as texts.
     private function momentOf(FailingAudit $failing): string
     {
@@ -82,5 +77,10 @@ final readonly class MainAuditRecords
 
         return AuditState::Unknown === $audit->state
             && [AuditState::Unknown->value, $audit->cause?->value, $this->momentOf($failing)] === [$newest?->text('state'), $newest?->text('cause'), $newest?->text('failed_at')];
+    }
+
+    private function subjectOf(FailingAudit $failing): string
+    {
+        return 'main-audit:'.$failing->project;
     }
 }

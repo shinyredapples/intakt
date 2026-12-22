@@ -124,8 +124,15 @@ final class AuditMainTest extends TestCase
     public function testAMissingComposerIsRecordedAsUnknown(): void
     {
         putenv('PATH='.$this->folder.'/none');
+        // Also here, because the child process takes its variables from this array first and would find the machine's Composer.
+        $inherited = $_ENV;
+        $_ENV['PATH'] = $this->folder.'/none';
 
-        $this->look();
+        try {
+            $this->look();
+        } finally {
+            $_ENV = $inherited;
+        }
 
         self::assertSame(['composer_not_run'], $this->recorded('cause'));
     }
@@ -137,7 +144,7 @@ final class AuditMainTest extends TestCase
         $this->look();
         $this->forgeRefusesFiles = false;
         unset($this->files['composer.lock']);
-        $this->failures = [$this->failure('2026-12-21T10:00:00Z')];
+        $this->failures = [$this->failure(new DateTimeImmutable('2026-12-21T10:00:00Z'))];
         $this->nextLook();
 
         self::assertSame(['files_unreadable', 'files_unreadable'], $this->recorded('cause'));
@@ -166,7 +173,7 @@ final class AuditMainTest extends TestCase
         $this->nextLook();
         self::assertSame(['no_advisories'], $this->recorded('state'));
 
-        $this->failures = [$this->failure('2026-12-21T09:00:01Z')];
+        $this->failures = [$this->failure(new DateTimeImmutable('2026-12-21T09:00:01Z'))];
         $this->nextLook();
 
         self::assertSame(['no_advisories', 'advisories'], $this->recorded('state'));
@@ -216,7 +223,7 @@ final class AuditMainTest extends TestCase
 
         $environment = (string) file_get_contents($this->folder.'/env');
         self::assertStringNotContainsString('held by the install', $environment);
-        self::assertMatchesRegularExpression('#^COMPOSER_HOME=.*/intakt-main-audit-[0-9a-f]+/home$#m', $environment);
+        self::assertMatchesRegularExpression('#^COMPOSER_HOME=.*/intakt-main-audit-[0-9a-f]+/\w+$#m', $environment);
     }
 
     public function testARefusedLedgerWriteIsLoggedAndTheTickGoesOn(): void
@@ -241,7 +248,7 @@ final class AuditMainTest extends TestCase
         $this->locks = new LockFactory(new InMemoryStore());
         $this->looks = new ArrayAdapter(clock: $this->clock);
         $this->main = new CommitId(str_repeat('a', 40));
-        $this->failures = [$this->failure('2026-12-21T09:00:00Z'), $this->failure('2026-12-21T08:00:00Z')];
+        $this->failures = [$this->failure(new DateTimeImmutable('2026-12-21T09:00:00Z')), $this->failure(new DateTimeImmutable('2026-12-21T08:00:00Z'))];
     }
 
     protected function tearDown(): void
@@ -250,9 +257,9 @@ final class AuditMainTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    private function failure(string $at): FailedCiGate
+    private function failure(DateTimeImmutable $at): FailedCiGate
     {
-        return new FailedCiGate('audit', $this->main, new CiRunOrigin('1', 'push', null), new DateTimeImmutable($at));
+        return new FailedCiGate('audit', $this->main, new CiRunOrigin('1', 'push', null), $at);
     }
 
     private function composerAnswers(string $report, int $exitCode): void

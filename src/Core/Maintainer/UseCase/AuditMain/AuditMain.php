@@ -12,7 +12,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Override;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
+use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Throwable;
@@ -44,7 +44,7 @@ final readonly class AuditMain implements MainAudits
             if ($this->looks->isDue($project)) {
                 $this->lookAt($project, $lock);
             }
-        } catch (ForgeReadFailed|ForgeRateLimited|MainAuditNotRecorded|LockFailure $failure) {
+        } catch (ForgeReadFailed|ForgeRateLimited|MainAuditNotRecorded|ExceptionInterface $failure) {
             $this->leftToTheNextLook($project, $failure);
         } finally {
             $this->released($lock, $project);
@@ -56,7 +56,7 @@ final readonly class AuditMain implements MainAudits
     {
         try {
             return $lock->acquire(false);
-        } catch (LockFailure $failure) {
+        } catch (ExceptionInterface $failure) {
             $this->leftToTheNextLook($project, $failure);
 
             return false;
@@ -67,7 +67,7 @@ final readonly class AuditMain implements MainAudits
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws MainAuditNotRecorded
-     * @throws LockFailure
+     * @throws ExceptionInterface
      */
     private function lookAt(string $project, LockInterface $lock): void
     {
@@ -107,7 +107,7 @@ final readonly class AuditMain implements MainAudits
     {
         try {
             $lock->release();
-        } catch (LockFailure $failure) {
+        } catch (ExceptionInterface $failure) {
             $this->logger->warning('The lock of the audit of the main branch of {project} was not given back and frees itself when it expires.', ['project' => $project, 'exception' => $failure]);
         }
     }
