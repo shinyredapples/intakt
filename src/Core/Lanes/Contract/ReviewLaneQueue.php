@@ -19,13 +19,15 @@ interface ReviewLaneQueue
      */
     public function queue(string $project, ChangeId $change, CommitId $head): void;
 
-    // After each listing, from all its open pull requests, so a failed release is tried again on the next one.
+    // After each listing, from all its open pull requests, so a failed release is tried again on the next one. Returns the listed heads that are a landing turn's prepared merge of main, which keep the approved head's verdicts and approval, so the caller does not wait on them as new heads.
     /**
      * @param list<OpenChange> $open
      *
+     * @return list<OpenChange>
+     *
      * @throws LandingNotChanged
      */
-    public function releaseClosed(string $project, array $open): void;
+    public function releaseClosed(string $project, array $open): array;
 
     // A stale round must preserve an entry that is already queued, so a newer head queued meanwhile is never replaced. An entry of this same commit that is not due is made due now, because the caller read its CI finished; a hand-over is kept. Callers must run it inside the guard that the change is still open (the watcher's pending row lock, `PendingHeads::whileStillPending()`), in one transaction, because this write does not check that the pull request is open and a listing that closed it meanwhile must not find it queued again.
     /**

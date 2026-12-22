@@ -11,8 +11,6 @@ enum LandingRefusal: string
     case BranchUnavailable = 'branch_unavailable';
     case MainConflicts = 'main_conflicts';
     case MergeNotPrepared = 'merge_not_prepared';
-    // Main merged in cleanly, but the merged head is not published, so it has no CI and cannot land yet.
-    case MergeNeedsPublication = 'merge_needs_publication';
     case Unreadable = 'unreadable';
     case TaskClosed = 'task_closed';
     case TaskHandsOff = 'task_hands_off';

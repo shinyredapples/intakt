@@ -598,7 +598,8 @@ final readonly class ReviewLaneHeads
     private function insert(PushedHead $pushed, DateTimeImmutable $at): void
     {
         $entry = new StartingEntry($pushed, $at);
-        $this->connection()->insert('review_lane_head', $entry->values, $entry->types());
+        // A savepoint, because landing queues a push inside its slot lock's transaction and a duplicate would abort it, and the retry with it, on PostgreSQL.
+        $this->connection()->transactional(fn (): int|string => $this->connection()->insert('review_lane_head', $entry->values, $entry->types()));
     }
 
     private function connection(): Connection

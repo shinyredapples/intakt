@@ -78,6 +78,14 @@ That limit holds one 2 GiB share per test worker first, then one per gate, so th
 
 The number `INTAKT_GATE_SLOTS` replaces N (1 to 999; any other value stops `bin/check` with `{"error":"INTAKT_GATE_SLOTS names no number of gates to run at once from 1 to 999"}` and exit code 2 before any gate starts).
 
+`INTAKT_PHPSTAN_WORKERS` caps PHPStan's own analysis workers, which `INTAKT_GATE_SLOTS` does not count (each gets PHPStan's 2 GiB limit). `ContainerDumpingGate`, which wraps the phpstan gate, reads it through `PhpStanWorkers` before it dumps the container.
+
+A value that is not a whole number from 1 to 9999 fails the gate with `INTAKT_PHPSTAN_WORKERS names no number of PHPStan analysis workers: expected a positive whole number from 1 to 9999`.
+
+`config/gates/phpstan-workers.php`, included by `phpstan.neon`, sets `parameters.parallel.maximumNumberOfProcesses` for that run only; unset, it adds nothing and PHPStan's automatic choice stays.
+
+The number is a ceiling: PHPStan's scheduler plans workers from the file count (20 files a job, 2 jobs a worker) and the processors, and uses the lower of that and the cap.
+
 The gates that run the change's code (`tests`, `container`, `routes`, `journeys` and `phpstan`, which boots the change's kernel to dump the test container, each implementing `RunsTheChangesCode`) start only once every static gate (all the others) has ended. Otherwise a test of the change, running on the same writable checkout as the same user, could alter the tools or inputs of a static gate while that gate judges the head.
 
 `GateSlots::launchOrder()` puts the static gates first, and `GateChildren` holds back a gate that runs the change's code while a static gate waits or runs. The static gates start in the gate order of the table below as slots free up; then the `tests` gate starts first of the others, so it never waits for a slot, and the rest follow in gate order.
