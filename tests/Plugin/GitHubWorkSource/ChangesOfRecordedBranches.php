@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubWorkSource;
 
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
@@ -20,14 +21,9 @@ final readonly class ChangesOfRecordedBranches implements SentBackHeads, BaseCon
         return new KindsOfReworks($double, $double);
     }
 
-    public function isSentBack(string $project, OpenChange $change): bool
+    public function reworkOwedOn(string $project, OpenChange $change): ?OwedRework
     {
-        return false;
-    }
-
-    public function owesMergeOfMain(string $project, OpenChange $change): bool
-    {
-        return false;
+        return null;
     }
 
     public function conflictsWithBase(string $project, BranchPullRequest $pull): bool

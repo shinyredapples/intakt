@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubWorkSource\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
@@ -34,48 +35,61 @@ final class KindsOfReworksTest extends TestCase
 {
     public function testAHeadThatIsSentBackIsASentBackRework(): void
     {
-        $kinds = $this->kinds(true, false)->of('app', [3 => $this->pull(7)]);
+        $kinds = $this->kinds(OwedRework::SentBack, false)->of('app', [3 => $this->pull(7)]);
 
         self::assertSame([3 => OpenPullRequestWork::SentBackRework], $kinds);
     }
 
     public function testAHeadThatConflictsWithItsBaseAndIsNotSentBackIsAMergeOfMain(): void
     {
-        $kinds = $this->kinds(false, true)->of('app', [3 => $this->pull(7)]);
+        $kinds = $this->kinds(null, true)->of('app', [3 => $this->pull(7)]);
 
         self::assertSame([3 => OpenPullRequestWork::MergeOfMain], $kinds);
     }
 
     public function testAHeadThatIsNeitherSentBackNorInConflictIsOtherWork(): void
     {
-        $kinds = $this->kinds(false, false)->of('app', [3 => $this->pull(7)]);
+        $kinds = $this->kinds(null, false)->of('app', [3 => $this->pull(7)]);
 
         self::assertSame([3 => OpenPullRequestWork::Other], $kinds);
     }
 
     public function testAHeldHeadWhoseBlockerMergedIsAMergeOfMainThoughItsOldRunsAreRed(): void
     {
-        self::assertSame(OpenPullRequestWork::MergeOfMain, $this->kindOfHandedOnHead(CiRunState::Failed, 'audit', false));
+        self::assertSame(OpenPullRequestWork::MergeOfMain, $this->kindOfHandedOnHead($this->checksShowing(CiRunState::Failed), 'audit', false));
     }
 
     public function testAHandedOnHeadThatFailsMoreThanTheAuditIsASentBackRework(): void
     {
-        self::assertSame(OpenPullRequestWork::SentBackRework, $this->kindOfHandedOnHead(CiRunState::Failed, null, false));
+        self::assertSame(OpenPullRequestWork::SentBackRework, $this->kindOfHandedOnHead($this->checksShowing(CiRunState::Failed), null, false));
     }
 
     public function testAHandedOnHeadWithOnlyAChangeRequestIsAMergeOfMain(): void
     {
-        self::assertSame(OpenPullRequestWork::MergeOfMain, $this->kindOfHandedOnHead(CiRunState::Succeeded, null, true));
+        self::assertSame(OpenPullRequestWork::MergeOfMain, $this->kindOfHandedOnHead($this->checksShowing(CiRunState::Succeeded), null, true));
+    }
+
+    public function testAHandedOnHeadWhoseFailurePassesOnARerunIsRankedFromItsFirstCiRead(): void
+    {
+        $reads = 0;
+        $checks = self::createStub(HeadChecks::class);
+        $checks->method('ciStateOf')->willReturnCallback(function () use (&$reads): CiState {
+            return $this->ciStateOfPullSeven(1 === ++$reads ? CiRunState::Failed : CiRunState::Succeeded);
+        });
+
+        $kind = $this->kindOfHandedOnHead($checks, null, false);
+
+        self::assertSame([OpenPullRequestWork::SentBackRework, 1], [$kind, $reads]);
     }
 
     public function testTheHandOverIsAskedAboutTheHeadTheBranchListingShowed(): void
     {
         $asked = null;
         $heads = self::createStub(SentBackHeads::class);
-        $heads->method('owesMergeOfMain')->willReturnCallback(static function (string $project, OpenChange $change) use (&$asked): bool {
+        $heads->method('reworkOwedOn')->willReturnCallback(static function (string $project, OpenChange $change) use (&$asked): OwedRework {
             $asked = $change;
 
-            return false;
+            return OwedRework::MergeOfMain;
         });
 
         new KindsOfReworks($heads, self::createStub(BaseConflicts::class))->of('app', [3 => $this->pull(7)]);
@@ -87,7 +101,7 @@ final class KindsOfReworksTest extends TestCase
     public function testEachTaskGetsTheKindOfItsOwnPullRequest(): void
     {
         $heads = self::createStub(SentBackHeads::class);
-        $heads->method('isSentBack')->willReturnCallback(static fn (string $project, OpenChange $change): bool => str_ends_with($change->id->value, '/103'));
+        $heads->method('reworkOwedOn')->willReturnCallback(static fn (string $project, OpenChange $change): ?OwedRework => str_ends_with($change->id->value, '/103') ? OwedRework::SentBack : null);
         $conflicts = self::createStub(BaseConflicts::class);
         $conflicts->method('conflictsWithBase')->willReturnCallback(static fn (string $project, BranchPullRequest $pull): bool => 102 === $pull->number);
 
@@ -100,10 +114,10 @@ final class KindsOfReworksTest extends TestCase
     {
         $asked = null;
         $heads = self::createStub(SentBackHeads::class);
-        $heads->method('isSentBack')->willReturnCallback(static function (string $project, OpenChange $change) use (&$asked): bool {
+        $heads->method('reworkOwedOn')->willReturnCallback(static function (string $project, OpenChange $change) use (&$asked): OwedRework {
             $asked = $change;
 
-            return false;
+            return OwedRework::SentBack;
         });
 
         new KindsOfReworks($heads, self::createStub(BaseConflicts::class))->of('app', [3 => $this->pull(7)]);
@@ -117,7 +131,7 @@ final class KindsOfReworksTest extends TestCase
         $conflicts = $this->createMock(BaseConflicts::class);
         $conflicts->expects(self::never())->method('conflictsWithBase');
         $heads = self::createStub(SentBackHeads::class);
-        $heads->method('isSentBack')->willReturn(true);
+        $heads->method('reworkOwedOn')->willReturn(OwedRework::SentBack);
 
         new KindsOfReworks($heads, $conflicts)->of('app', [3 => $this->pull(7)]);
     }
@@ -132,10 +146,10 @@ final class KindsOfReworksTest extends TestCase
         new KindsOfReworks(self::createStub(SentBackHeads::class), $conflicts)->of('app', [3 => $this->pull(7)]);
     }
 
-    private function kinds(bool $sentBack, bool $conflicts): KindsOfReworks
+    private function kinds(?OwedRework $owed, bool $conflicts): KindsOfReworks
     {
         $heads = self::createStub(SentBackHeads::class);
-        $heads->method('isSentBack')->willReturn($sentBack);
+        $heads->method('reworkOwedOn')->willReturn($owed);
         $base = self::createStub(BaseConflicts::class);
         $base->method('conflictsWithBase')->willReturn($conflicts);
 
@@ -143,20 +157,33 @@ final class KindsOfReworksTest extends TestCase
     }
 
     // With the rework's own rule, because the pick and the decision must rank one hand-over alike.
-    private function kindOfHandedOnHead(CiRunState $state, ?string $soleFailedGate, bool $asked): OpenPullRequestWork
+    private function kindOfHandedOnHead(HeadChecks $checks, ?string $soleFailedGate, bool $asked): OpenPullRequestWork
     {
         $pull = $this->pull(7);
         $change = new ChangeId($pull->url);
         $merges = new BlockerMergeRequests(new InMemoryLedger());
         self::assertTrue($merges->record(new BlockerMerge('app', $change, $pull->head, $change, $pull->head, 'audit'), BlockerMergeRoute::MergeMain));
-        $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturn(new CiState($pull->head, [new CiRun(new CiRunOrigin('ci', 'pull_request', $change), $state, $pull->updatedAt)]));
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('areAskedOn')->willReturn($asked);
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('soleFailedGateOf')->willReturn($soleFailedGate);
 
         return new KindsOfReworks(new SentBackHead($checks, $requests, $merges, $evidence), self::createStub(BaseConflicts::class))->of('app', [3 => $pull])[3];
+    }
+
+    private function checksShowing(CiRunState $state): HeadChecks
+    {
+        $checks = self::createStub(HeadChecks::class);
+        $checks->method('ciStateOf')->willReturn($this->ciStateOfPullSeven($state));
+
+        return $checks;
+    }
+
+    private function ciStateOfPullSeven(CiRunState $state): CiState
+    {
+        $pull = $this->pull(7);
+
+        return new CiState($pull->head, [new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId($pull->url)), $state, $pull->updatedAt)]);
     }
 
     private function pull(int $number): BranchPullRequest
