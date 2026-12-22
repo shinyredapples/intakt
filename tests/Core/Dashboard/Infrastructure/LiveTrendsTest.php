@@ -8,6 +8,8 @@ use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewTrends;
 use Intakt\Core\Dashboard\Domain\TrendsReading;
 use Intakt\Core\Dashboard\Domain\UpNext;
@@ -23,6 +25,9 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Support\FixedRoundEndings;
 use Intakt\Tests\Support\KernelTestCase;
@@ -217,6 +222,43 @@ final class LiveTrendsTest extends KernelTestCase
         self::assertSame(['warning', 'The trends were not published.', false], [$logs[0][0], $logs[0][1], array_key_exists('round', $logs[0][2])]);
     }
 
+    // On one service instance, because the board must still place its cards by the status after Trends was read without it.
+    public function testTheTrendsAskForNoStatusAndTheBoardOnTheSamePagesStillDoes(): void
+    {
+        $ledger = $this->ledgerWithEveryStageOfAReview();
+        $statuses = new CountedLatestStatus(ReviewStatus::WithBuilder);
+        $pages = $this->pagesOn($ledger, $statuses);
+        $before = $pages->board();
+        $askedByTheBoard = $statuses->takeAsked();
+
+        $this->trendsOf($ledger, $pages, new PublishedLiveEvents())->publishTheTrends();
+
+        self::assertSame([], $statuses->takeAsked());
+        self::assertSame([], $this->logged());
+        self::assertEqualsCanonicalizing(['judged', 'demo', 'starting', 'active'], $askedByTheBoard);
+        self::assertEquals($before->cardsIn(BoardColumn::InReview), $pages->board()->cardsIn(BoardColumn::InReview));
+        self::assertSame($askedByTheBoard, $statuses->takeAsked());
+        self::assertNotNull($pages->reviewOf('judged'));
+        self::assertSame(['judged'], $statuses->takeAsked());
+    }
+
+    public function testTheTrendsReadTheSameFiguresAndUpNextAsFromReviewsWithTheirStatus(): void
+    {
+        $ledger = $this->ledgerWithEveryStageOfAReview();
+        $pages = $this->pagesOn($ledger, new CountedLatestStatus(ReviewStatus::WithBuilder));
+        $reviews = $pages->reviewsOf($ledger->readInOrder());
+        $withStatus = new TrendsReading(
+            array_merge([], ...array_map(static fn (Review $review): array => $review->rounds, $reviews)),
+            new Board(new MockClock('2026-12-22 12:00:00')->now(), $reviews)->upNext($this->queuedRounds()->in($ledger->readInOrder())),
+            null,
+        );
+
+        $read = $this->trendsReadBy($ledger, $pages);
+
+        self::assertCount(4, $read->rounds);
+        self::assertEquals($withStatus, $read);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -226,12 +268,7 @@ final class LiveTrendsTest extends KernelTestCase
 
     private function trendsOn(Ledger $ledger, LiveUpdates $live): LiveTrends
     {
-        $twig = self::getContainer()->get(Environment::class);
-        self::assertInstanceOf(Environment::class, $twig);
-        $payloads = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
-        $pages = new LedgerReviewPages(new MockClock(), $ledger, $payloads, new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
-
-        return new LiveTrends(new LedgerTrends($ledger, $pages, new LedgerQueuedRounds($payloads), new PublishedBench(''), new MockClock()), $twig, $live, new LockFactory($this->locks), $this->log);
+        return $this->trendsOf($ledger, $this->pagesOn($ledger, new CountedLatestStatus(ReviewStatus::InReview)), $live);
     }
 
     /**
@@ -248,5 +285,57 @@ final class LiveTrendsTest extends KernelTestCase
     private function logged(): array
     {
         return array_values(array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null, is_array($record[2] ?? null) ? $record[2] : []] : [null, null, []], $this->log->cleanLogs()));
+    }
+
+    // Every stage at once, because each reaches Trends or Up next another way: judged, replayed, only started, with a reviewer at work, and queued by the watcher.
+    private function ledgerWithEveryStageOfAReview(): DashboardLedger
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('1', 'judged', 1);
+        $ledger->judgeRound('judged');
+        $ledger->startRoundOf('2', 'demo', 1);
+        $ledger->judgeRound('demo');
+        $ledger->startRoundOf('3', 'starting', 1);
+        $ledger->startRoundOf('4', 'active', 1);
+        $ledger->startReviewer('active', 'correctness');
+        $ledger->queueRoundOf('alpha', '5', 'a');
+
+        return $ledger;
+    }
+
+    private function pagesOn(Ledger $ledger, LatestRoundStatus $statuses): LedgerReviewPages
+    {
+        $marks = new ReplayMarkBus();
+        $marks->store('demo', ReplayMark::Replay);
+
+        return new LedgerReviewPages(new MockClock('2026-12-22 12:00:00'), $ledger, $this->payloads(), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks($marks), statuses: $statuses);
+    }
+
+    private function trendsOf(Ledger $ledger, LedgerReviewPages $pages, LiveUpdates $live): LiveTrends
+    {
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return new LiveTrends($this->readerOf($ledger, $pages), $twig, $live, new LockFactory($this->locks), $this->log);
+    }
+
+    private function queuedRounds(): LedgerQueuedRounds
+    {
+        return new LedgerQueuedRounds($this->payloads());
+    }
+
+    private function trendsReadBy(Ledger $ledger, LedgerReviewPages $pages): TrendsReading
+    {
+        return $this->readerOf($ledger, $pages)->read();
+    }
+
+    private function payloads(): RoundPayloads
+    {
+        return new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+    }
+
+    private function readerOf(Ledger $ledger, LedgerReviewPages $pages): LedgerTrends
+    {
+        return new LedgerTrends($ledger, $pages, $this->queuedRounds(), new PublishedBench(''), new MockClock('2026-12-22 12:00:00'));
     }
 }

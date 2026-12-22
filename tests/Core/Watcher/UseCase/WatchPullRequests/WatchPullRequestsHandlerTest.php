@@ -859,6 +859,113 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
+    public function testAPendingHeadWhoseRowWentMissingIsReadAgainOnAnUnchangedListingAndStartsOneRoundOnceItsCiIsGreen(): void
+    {
+        $this->stuckPendingHead();
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending-rerun-green');
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued], $this->ledger->kinds());
+        self::assertSame(1, $this->listing->fullReads);
+        self::assertSame(1, $this->listing->conditionalAnswers);
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    public function testAPendingHeadWhoseRowWentMissingIsReadAgainOnceItsCiIsRedAndStartsNoRound(): void
+    {
+        $this->stuckPendingHead();
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending-rerun-red');
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::HeadRed], $this->ledger->kinds());
+    }
+
+    public function testTheRecheckOfAStuckPendingHeadNamesItsCauseInTheLog(): void
+    {
+        $this->stuckPendingHead();
+
+        $this->tick();
+
+        $logged = array_find($this->logger->logged, static fn (array $line): bool => 'A head waited for its CI without a pending row, so it is read again.' === $line[0]);
+        self::assertIsArray($logged);
+        self::assertSame('pending_row_missing', $logged[1]['cause']);
+        self::assertSame('unchanged', $logged[1]['listing']);
+        self::assertSame('1', $logged[1]['change']);
+    }
+
+    public function testAPendingHeadWhoseRowStillHoldsItsWaitIsNotRestoredNorReadBeforeItsTime(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+30 seconds');
+
+        $this->tick();
+
+        self::assertCount(1, $this->checks->asked);
+        self::assertSame([], array_filter($this->logger->logged, static fn (array $line): bool => str_starts_with($line[0], 'A head waited for its CI')));
+    }
+
+    public function testAHeadWhoseRoundStartedAfterItsPendingLineIsNotRestoredByTheOldLine(): void
+    {
+        $this->ledger = new InMemoryLedger(clock: $this->clock);
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending-rerun-green');
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(2, $this->checks->asked);
+        self::assertCount(1, $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testAHeadWithARoundIsNotRestoredAfterAPendingRerunEndedItsWaitWithoutALine(): void
+    {
+        $this->ledger = new InMemoryLedger(clock: $this->clock);
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending-rerun-green');
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending');
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:05:00Z'));
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending-rerun-green');
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(4, $this->checks->asked);
+        self::assertCount(1, $this->commands->started);
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending], $this->ledger->kinds());
+    }
+
+    public function testAHeadWhosePendingLineWaitsForItsCommitIsNotRestoredAsAWaitForCi(): void
+    {
+        $this->ledger = new InMemoryLedger(clock: $this->clock);
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $ledger = new WatcherLedger($this->ledger);
+        $ledger->headAwaited('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T09:00:00Z'), $this->clock->now());
+        $this->clock->modify('+61 seconds');
+
+        self::assertFalse($ledger->waitsForItsCi('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T09:00:00Z'), $this->clock->now()));
+    }
+
     // A drain stops new builds only, so the review lane goes on with the heads already pushed.
     public function testAGreenHeadQueuesItsRoundWhileADrainStopsNewBuilds(): void
     {
@@ -3943,6 +4050,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->handler = $this->handler();
     }
 
+    // A pending head whose scheduled row is gone while the listing stays unchanged and its read-again time has passed; each line has its own moment so the order is forced.
+    private function stuckPendingHead(): void
+    {
+        $this->ledger = new InMemoryLedger(clock: $this->clock);
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->entities->getConnection()->executeStatement('DELETE FROM watcher_pending_head');
+        $this->entities->clear();
+        $this->clock->modify('+61 seconds');
+    }
+
     private function tick(): void
     {
         ($this->handler)(new WatchPullRequests('alpha'));
@@ -4243,7 +4362,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $this->roundRecovery, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead
