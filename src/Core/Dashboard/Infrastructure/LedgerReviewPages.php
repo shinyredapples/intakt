@@ -114,6 +114,15 @@ final readonly class LedgerReviewPages
         return $this->rounds($events)->reviews();
     }
 
+    // The same reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
+    /**
+     * @return list<Review>
+     */
+    public function reviewsWithoutStatusOf(RecordedEvents $events): array
+    {
+        return $this->filled($this->newRounds(null), $events)->reviews();
+    }
+
     // Read from the round's own reviewer starts (the subject index), because a live update goes out for each streamed text and must not read the starts of every other round; the latest start wins, as on the page, and null means the reviewer has not started in that round.
     public function startedReviewerOf(string $round, string $reviewer): ?ReviewerOutcome
     {
@@ -155,7 +164,7 @@ final readonly class LedgerReviewPages
      */
     private function cardReadWith(RecordedEvents $events, array $tasks): BoardCardRead
     {
-        $rounds = $this->newRounds();
+        $rounds = $this->newRounds($this->statuses);
         $rows = new BoardCardRows($rounds, $this->ledger);
         $rows->place($events);
 
@@ -187,8 +196,11 @@ final readonly class LedgerReviewPages
 
     private function rounds(RecordedEvents $events): LedgerRounds
     {
-        $rounds = $this->newRounds();
+        return $this->filled($this->newRounds($this->statuses), $events);
+    }
 
+    private function filled(LedgerRounds $rounds, RecordedEvents $events): LedgerRounds
+    {
         foreach ($events as $recorded) {
             $rounds->add($recorded);
         }
@@ -196,9 +208,9 @@ final readonly class LedgerReviewPages
         return $rounds;
     }
 
-    private function newRounds(): LedgerRounds
+    private function newRounds(?LatestRoundStatus $statuses): LedgerRounds
     {
-        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $this->statuses);
+        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $statuses);
     }
 
     private function checkDurationsIn(RecordedEvents $events): CheckDurations
