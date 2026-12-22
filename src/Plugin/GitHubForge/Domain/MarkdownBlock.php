@@ -27,7 +27,7 @@ final readonly class MarkdownBlock
 
         foreach ($lines as $index => $line) {
             $place = $place->after($line, $lines[$index + 1] ?? '');
-            $block = $place->continues ? array_pop($blocks) : null;
+            $block = 0 < $place->linesBefore ? array_pop($blocks) : null;
             $blocks[] = new self($place->kind, ($block->text ?? '').$line);
         }
 

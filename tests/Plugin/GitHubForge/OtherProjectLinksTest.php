@@ -7,11 +7,14 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Gates\OtherProjectReferences;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Domain\BacktickRuns;
+use Intakt\Plugin\GitHubForge\Domain\HtmlBlock;
 use Intakt\Plugin\GitHubForge\Domain\InlineMarkdown;
 use Intakt\Plugin\GitHubForge\Domain\InlinePart;
+use Intakt\Plugin\GitHubForge\Domain\ItemColumns;
 use Intakt\Plugin\GitHubForge\Domain\MarkdownBlock;
 use Intakt\Plugin\GitHubForge\Domain\MarkdownPlace;
 use Intakt\Plugin\GitHubForge\Domain\OtherProjectLinks;
+use Intakt\Plugin\GitHubForge\Domain\TableRow;
 use Intakt\Plugin\GitHubForge\Domain\TextNotRead;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,6 +23,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(OtherProjectLinks::class)]
 #[CoversClass(MarkdownBlock::class)]
 #[CoversClass(MarkdownPlace::class)]
+#[CoversClass(HtmlBlock::class)]
+#[CoversClass(ItemColumns::class)]
+#[CoversClass(TableRow::class)]
 #[CoversClass(InlineMarkdown::class)]
 #[CoversClass(InlinePart::class)]
 #[CoversClass(BacktickRuns::class)]
@@ -147,10 +153,9 @@ final class OtherProjectLinksTest extends TestCase
         ini_set('pcre.backtrack_limit', '1');
 
         try {
-            $this->expectException(ForgeWriteFailed::class);
-            $this->expectExceptionMessage('The text could not be read for references to other projects, so it is not posted: ');
+            $this->expectExceptionObject(new ForgeWriteFailed('The text could not be read for references to other projects, so it is not posted: Backtrack limit exhausted.'));
 
-            (void) $this->unlinked('See '.str_repeat('a', 2000).' symfony/ai#12');
+            $this->unlinked('See '.str_repeat('a', 2000).' symfony/ai#12');
         } finally {
             ini_set('pcre.backtrack_limit', (string) $limit);
             ini_set('pcre.jit', (string) $jit);

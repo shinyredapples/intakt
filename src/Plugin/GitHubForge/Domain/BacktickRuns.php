@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Domain;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // Every run listed once by its length, because searching the text again for each run without a partner takes quadratic time on a long text of unpaired backticks.
+#[Exclude]
 final class BacktickRuns
 {
+    // The last run first, because a run already passed is then dropped from the end.
     /**
-     * @param array<int, list<int>> $startsByLength the last run first, so a run already passed is dropped from the end
+     * @param array<int, list<int>> $startsByLength
      */
     private function __construct(
         private array $startsByLength,

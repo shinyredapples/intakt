@@ -4,60 +4,45 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Domain;
 
-// Where a line of Markdown stands, read line by line as CommonMark and GitHub's tables do, because a backtick pairs only inside its own block. In doubt a line counts as prose, because a needless pair of backticks shows and a missed reference links.
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+// Where a line of Markdown stands, read line by line as CommonMark and GitHub's tables do, because a backtick pairs only inside its own block. In doubt a line counts as prose, because a needless pair of backticks only shows and a missed reference links.
+#[Exclude]
 final readonly class MarkdownPlace
 {
     private const string QUOTE = '/^ {0,3}>[ \t]?/';
-    private const string LIST_ITEM = '/^( {0,3}(?:[-*+]|(\d{1,9})[.)]))([ \t]*)(.*)$/s';
+    private const string LIST_ITEM = '/^( {0,3}(?:[-*+]|(\d{1,9})[.)]))(?:([ \t]+)(.*)|)$/s';
     private const string FENCE = '/^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/';
-    private const string CLOSING_FENCE = '/^ {0,3}(`{3,}|~{3,})[ \t]*$/';
-    private const string HEADING = '/^ {0,3}#{1,6}(?:[ \t]|$)/';
-    private const string THEMATIC_BREAK = '/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/';
+    private const string HEADING_OR_BREAK = '/^ {0,3}(?:#{1,6}(?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/';
     private const string SETEXT_UNDERLINE = '/^ {0,3}(?:=+|-+)[ \t]*$/';
-    private const string DELIMITER_ROW = '/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/';
-    // The HTML blocks of https://spec.commonmark.org/0.31.2/#html-blocks by opener and the text that ends them; an empty end is a blank line.
-    private const array HTML_BLOCKS = [
-        '/^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i' => '</$1>',
-        '/^ {0,3}<!(?=--)/' => '-->',
-        '/^ {0,3}<\?/' => '?>',
-        '/^ {0,3}<!\[CDATA\[/' => ']]>',
-        '/^ {0,3}<![A-Za-z]/' => '>',
-        '/^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t]|\/?>|$)/i' => '',
-    ];
-    private const string LONE_TAG = '/^ {0,3}'.InlineMarkdown::TAG.'[ \t]*$/';
+    private const int INDENTED_CODE = 4;
 
-    /**
-     * @param list<int> $items the content columns of the open list items
-     */
     private function __construct(
         public MarkdownLine $kind,
-        public bool $continues = false,
-        private int $quotes = 0,
-        private array $items = [],
-        private ?string $fence = null,
-        private ?string $htmlEnd = null,
+        private int $quotes,
+        private ItemColumns $items,
+        private string $fence = '',
+        private ?HtmlBlock $html = null,
+        public int $linesBefore = 0,
     ) {
     }
 
     public static function atTheStart(): self
     {
-        return new self(MarkdownLine::Blank);
+        return new self(MarkdownLine::Blank, 0, new ItemColumns());
     }
 
     public function after(string $line, string $next): self
     {
-        $line = rtrim($line, "\r\n");
-        $isVerbatim = null !== $this->fence || null !== $this->htmlEnd;
-        // A ">" past the depth of an open fence or HTML block is its content.
-        [$quotes, $content] = $this->unquoted($line, $isVerbatim ? $this->quotes : PHP_INT_MAX);
+        $isVerbatim = '' !== $this->fence || true === $this->html?->isOpen;
+        // A ">" past the depth of an open fence or HTML block stays, because it is the block's content.
+        [$quotes, $content] = $this->unquoted(rtrim($line, "\r\n"), $isVerbatim ? $this->quotes : PHP_INT_MAX);
 
         if ($quotes !== $this->quotes) {
             return $this->atAnotherDepth($quotes, $content, $next);
         }
 
-        $open = $this->itemsHolding($content);
-
-        return $isVerbatim && $open === $this->items ? $this->inTheOpenBlock($content) : $this->read($content, $next);
+        return $isVerbatim && $this->items->holding($content)->areThoseOf($this->items) ? $this->inTheOpenBlock($content) : $this->read($content, $next);
     }
 
     /**
@@ -75,179 +60,102 @@ final readonly class MarkdownPlace
         return [$depth, $line];
     }
 
-    // Text right after a quoted paragraph continues it without its marker (https://spec.commonmark.org/0.31.2/#lazy-continuation-line), so a code span may run on into it.
+    // Text right after a quoted paragraph continues it, because its marker may be left out (https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
     private function atAnotherDepth(int $quotes, string $content, string $next): self
     {
-        $fresh = clone(self::atTheStart(), ['quotes' => $quotes]);
-        $read = $fresh->read($content, $next);
-        $isLazy = $quotes < $this->quotes && MarkdownLine::Paragraph === $this->kind && [] === $read->items && in_array($read->kind, [MarkdownLine::Paragraph, MarkdownLine::Row], true);
+        $read = new self(MarkdownLine::Blank, $quotes, new ItemColumns())->read($content, $next);
+        $isLazy = $quotes < $this->quotes && MarkdownLine::Paragraph === $this->kind && MarkdownLine::Paragraph === $read->kind && 0 === $read->items->innermost();
 
-        return $isLazy ? clone($this, ['continues' => true]) : $read;
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function itemsHolding(string $content): array
-    {
-        $indent = $this->indentOf($content);
-
-        return '' === trim($content) ? $this->items : array_values(array_filter($this->items, static fn (int $column): bool => $column <= $indent));
-    }
-
-    private function indentOf(string $content): int
-    {
-        return strspn($this->withSpacesForTabs($content), ' ');
-    }
-
-    private function withSpacesForTabs(string $content): string
-    {
-        $columns = '';
-
-        for ($at = 0; $at < strspn($content, " \t"); ++$at) {
-            $columns .= "\t" === $content[$at] ? str_repeat(' ', 4 - strlen($columns) % 4) : ' ';
-        }
-
-        return $columns.ltrim($content, " \t");
+        return $isLazy ? $this->continued() : $read;
     }
 
     private function inTheOpenBlock(string $content): self
     {
-        if (null !== $this->fence) {
-            return clone($this, ['continues' => true, 'fence' => $this->closesTheFence($this->inItem($content, $this->items)) ? null : $this->fence]);
+        if ('' === $this->fence) {
+            return clone($this->continued(), ['html' => $this->html?->after($content)]);
         }
 
-        $ends = '' === $this->htmlEnd ? '' === trim($content) : false !== stripos($content, (string) $this->htmlEnd);
+        // A longer run of the same character closes the fence too (https://spec.commonmark.org/0.31.2/#fenced-code-blocks).
+        $closing = '/^ {0,3}'.$this->fence.$this->fence[0].'*[ \t]*$/';
 
-        return clone($this, ['continues' => true, 'htmlEnd' => $ends ? null : $this->htmlEnd]);
-    }
-
-    private function closesTheFence(string $content): bool
-    {
-        return 1 === preg_match(self::CLOSING_FENCE, $content, $closing) && $closing[1][0] === $this->fence[0] && strlen($closing[1]) >= strlen((string) $this->fence);
-    }
-
-    /**
-     * @param list<int> $items
-     */
-    private function inItem(string $content, array $items): string
-    {
-        $spaced = $this->withSpacesForTabs($content);
-
-        return substr($spaced, min(array_last($items) ?? 0, strspn($spaced, ' ')));
+        return clone($this->continued(), ['fence' => 1 === preg_match($closing, $this->items->textOf($content)) ? '' : $this->fence]);
     }
 
     private function read(string $content, string $next): self
     {
         if ('' === trim($content)) {
-            return new self(MarkdownLine::Blank, quotes: $this->quotes, items: $this->items);
+            return new self(MarkdownLine::Blank, $this->quotes, $this->items);
         }
 
-        $items = $this->itemsHolding($content);
-        $inner = $this->inItem($content, $items);
-        $isInItsItem = $items === $this->items;
+        $items = $this->items->holding($content);
+        $text = $items->textOf($content);
 
-        if (MarkdownLine::Paragraph === $this->kind && $isInItsItem && 1 === preg_match(self::SETEXT_UNDERLINE, $inner)) {
-            return new self(MarkdownLine::Alone, true, $this->quotes, $items);
+        if (MarkdownLine::Paragraph === $this->kind && $items->areThoseOf($this->items) && 1 === preg_match(self::SETEXT_UNDERLINE, $text)) {
+            return clone($this->continued(), ['kind' => MarkdownLine::Alone]);
         }
 
-        if ($this->startsAnItem($inner, $isInItsItem)) {
-            return $this->firstLineOfAnItem($inner, $items, $next);
+        if ($this->startsAnItem($text, $items)) {
+            return $this->firstLineOfAnItem($text, $items, $next);
         }
 
-        $own = $this->ownBlock($inner, $items) ?? $this->tableRow($inner, $items, $next);
+        return $this->ownBlock($text, $items) ?? $this->tableRow($text, $items, $next) ?? $this->prose($text, $items);
+    }
 
-        // A paragraph's next line stays in its item at any indent (https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
-        return $own ?? (MarkdownLine::Paragraph === $this->kind ? clone($this, ['continues' => true]) : $this->opened(strspn($inner, ' ') < 4 ? MarkdownLine::Paragraph : MarkdownLine::Alone, $items));
+    private function continued(): self
+    {
+        return clone($this, ['linesBefore' => $this->linesBefore + 1]);
     }
 
     // Only an item with text, numbered 1 when ordered, interrupts a paragraph (https://spec.commonmark.org/0.31.2/#list-items), while a marker left of the open item's text starts the next item.
-    private function startsAnItem(string $inner, bool $isInItsItem): bool
+    private function startsAnItem(string $text, ItemColumns $items): bool
     {
-        if (1 !== preg_match(self::LIST_ITEM, $inner, $item) || ('' === $item[3] && '' !== $item[4]) || 1 === preg_match(self::THEMATIC_BREAK, $inner)) {
+        if (1 !== preg_match(self::LIST_ITEM, $text, $item) || 1 === preg_match(self::HEADING_OR_BREAK, $text)) {
             return false;
         }
 
-        return MarkdownLine::Paragraph !== $this->kind || !$isInItsItem || ('' !== $item[4] && in_array($item[2], ['', '1'], true));
+        return MarkdownLine::Paragraph !== $this->kind || !$items->areThoseOf($this->items) || ('' !== ($item[4] ?? '') && in_array($item[2], ['', '1'], true));
     }
 
-    /**
-     * @param list<int> $items
-     */
-    private function firstLineOfAnItem(string $inner, array $items, string $next): self
+    private function firstLineOfAnItem(string $text, ItemColumns $items, string $next): self
     {
-        preg_match(self::LIST_ITEM, $this->withSpacesForTabs($inner), $item);
+        preg_match(self::LIST_ITEM, $text, $item);
         $gap = strlen(str_replace("\t", '    ', $item[3] ?? ''));
-        // Five or more columns after the marker start indented code in the item (https://spec.commonmark.org/0.31.2/#list-items).
-        $width = strlen($item[1] ?? '') + ($gap > 4 || '' === ($item[4] ?? '') ? 1 : $gap);
-        $column = (array_last($items) ?? 0) + $width;
-        $inside = new self(MarkdownLine::Blank, quotes: $this->quotes, items: [...$items, $column]);
+        // One column after the marker, because a wider gap is indented code in the item (https://spec.commonmark.org/0.31.2/#list-items).
+        $gapOfTheItem = $gap > self::INDENTED_CODE || '' === ($item[4] ?? '') ? 1 : $gap;
+        $inside = $items->with(strlen($item[1] ?? '') + $gapOfTheItem);
 
         // Read at the item's own column, because the item's text may start a fence, a table or another item.
-        return $inside->read(str_repeat(' ', $column + ($gap > 4 ? $gap - 1 : 0)).($item[4] ?? ''), $next);
+        return new self(MarkdownLine::Blank, $this->quotes, $inside)->read(str_repeat(' ', $inside->innermost() + max(0, $gap - $gapOfTheItem)).($item[4] ?? ''), $next);
     }
 
-    /**
-     * @param list<int> $items
-     */
-    private function ownBlock(string $inner, array $items): ?self
+    private function ownBlock(string $text, ItemColumns $items): ?self
     {
-        if (1 === preg_match(self::FENCE, $inner, $fence)) {
-            return new self(MarkdownLine::Code, false, $this->quotes, $items, $fence[1]);
+        if (1 === preg_match(self::FENCE, $text, $fence)) {
+            return new self(MarkdownLine::Code, $this->quotes, $items, $fence[1]);
         }
 
-        $end = $this->endOfTheHtmlOpenedBy($inner);
+        $html = HtmlBlock::openedBy($text, $this->kind);
 
-        if (null !== $end) {
-            return new self(MarkdownLine::Html, false, $this->quotes, $items, null, $end[0]);
+        if ($html instanceof HtmlBlock) {
+            return new self(MarkdownLine::Html, $this->quotes, $items, '', $html);
         }
 
-        return 1 === preg_match(self::HEADING, $inner) || 1 === preg_match(self::THEMATIC_BREAK, $inner) ? $this->opened(MarkdownLine::Alone, $items) : null;
+        return 1 === preg_match(self::HEADING_OR_BREAK, $text) ? new self(MarkdownLine::Alone, $this->quotes, $items) : null;
     }
 
-    // The text that ends the block, none when the opening line holds it already.
-    /**
-     * @return array{?string}|null
-     */
-    private function endOfTheHtmlOpenedBy(string $inner): ?array
+    // Rows without a "|" too, because GitHub ends a table only at a blank line or another block.
+    private function tableRow(string $text, ItemColumns $items, string $next): ?self
     {
-        foreach (self::HTML_BLOCKS as $opener => $end) {
-            if (1 === preg_match($opener, $inner, $match)) {
-                $end = str_replace('$1', $match[1] ?? '', $end);
+        return MarkdownLine::Row === $this->kind || TableRow::isHeader($text, $next) ? new self(MarkdownLine::Row, $this->quotes, $items) : null;
+    }
 
-                return ['' !== $end && false !== stripos($inner, $end, strlen($match[0])) ? null : $end];
-            }
+    // A paragraph's next line stays in its item at any indent (https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
+    private function prose(string $text, ItemColumns $items): self
+    {
+        if (MarkdownLine::Paragraph === $this->kind) {
+            return $this->continued();
         }
 
-        // Any other tag alone on its line opens a block too, but interrupts no paragraph.
-        return MarkdownLine::Paragraph !== $this->kind && 1 === preg_match(self::LONE_TAG, $inner) ? [''] : null;
-    }
-
-    /**
-     * @param list<int> $items
-     */
-    private function opened(MarkdownLine $kind, array $items): self
-    {
-        return new self($kind, false, $this->quotes, $items);
-    }
-
-    // A table runs from a header row above a delimiter row of as many cells to the next blank line or other block, also over rows without a "|" (https://github.github.com/gfm/#tables-extension-).
-    /**
-     * @param list<int> $items
-     */
-    private function tableRow(string $inner, array $items, string $next): ?self
-    {
-        $delimiter = trim($next, " \t\r\n>");
-        $isHeader = str_contains($delimiter, '|') && 1 === preg_match(self::DELIMITER_ROW, $delimiter) && $this->cellsIn($inner) === $this->cellsIn($delimiter);
-
-        return $isHeader || MarkdownLine::Row === $this->kind ? $this->opened(MarkdownLine::Row, $items) : null;
-    }
-
-    private function cellsIn(string $row): int
-    {
-        $row = trim($row);
-        $edges = preg_match_all('/(?<!\\\\)\|/', $row);
-
-        return $edges + 1 - (str_starts_with($row, '|') ? 1 : 0) - (1 === preg_match('/.(?<!\\\\)\|$/', $row) ? 1 : 0);
+        return new self(strspn($text, ' ') < self::INDENTED_CODE ? MarkdownLine::Paragraph : MarkdownLine::Alone, $this->quotes, $items);
     }
 }

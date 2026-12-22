@@ -14,7 +14,7 @@ final readonly class OtherProjectLinks
     // The end GitHub leaves out of a link it makes from a plain address (https://github.github.com/gfm/#extended-autolink-path-validation).
     private const string AFTER_THE_ADDRESS = '?!.,:*_~\'"';
 
-    // The repository the text is written to, as `owner/name`.
+    // The repository the text is written to, as `owner/name`, because a reference to that one links no other project.
     public function __construct(
         private string $repository,
     ) {
@@ -48,7 +48,7 @@ final readonly class OtherProjectLinks
         return $repaired.substr($html, $offset);
     }
 
-    // The parts that link another project, each cut to what the link is made from, without those on a line that opts in.
+    // Without those on a line that opts in, because the author gave a reason for a real link there.
     /**
      * @param list<InlinePart> $parts
      *
@@ -65,20 +65,24 @@ final readonly class OtherProjectLinks
 
     private function lineOf(InlinePart $part, string $text): int
     {
-        $before = substr($text, 0, $part->start);
-
-        return max(array_map(static fn (string $end): int => strrpos($before, $end) ?: -1, ["\n", "\r"]));
+        return $part->start - strcspn(strrev(substr($text, 0, $part->start)), "\r\n");
     }
 
     private function referenceIn(InlinePart $part): ?InlinePart
     {
-        return match ($part->kind) {
-            InlinePartKind::Shorthand => $this->isOfAnotherProject('~\A(?<repository>[^#@]+)~', $part->text) ? $part : null,
-            InlinePartKind::Address => $this->isOfAnotherProject('~\A'.self::ADDRESS.'~i', $part->text) ? new InlinePart($part->kind, $this->linkedPartOf($part->text), $part->start) : null,
-            InlinePartKind::Autolink => $this->isOfAnotherProject('~\A<'.self::ADDRESS.'~i', $part->text) ? $part : null,
-            InlinePartKind::Tag => $this->isOfAnotherProject('~\A<a\s(?:.*\s)?href\s*=\s*["\']?\s*'.self::ADDRESS.'~is', $part->text) ? $part : null,
+        $reference = match ($part->kind) {
+            InlinePartKind::Shorthand => '~\A(?<repository>[^#@]+)~',
+            InlinePartKind::Address => '~\A'.self::ADDRESS.'~i',
+            InlinePartKind::Autolink => '~\A<'.self::ADDRESS.'~i',
+            InlinePartKind::Tag => '~\A<a\s(?:.*\s)?href\s*=\s*["\']?\s*'.self::ADDRESS.'~is',
             default => null,
         };
+
+        if (null === $reference || !$this->isOfAnotherProject($reference, $part->text)) {
+            return null;
+        }
+
+        return InlinePartKind::Address === $part->kind ? new InlinePart($part->kind, $this->linkedPartOf($part->text), $part->start) : $part;
     }
 
     // Without regard to case, because GitHub treats owner and repository names so.

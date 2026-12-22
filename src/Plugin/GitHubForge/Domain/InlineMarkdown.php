@@ -18,7 +18,7 @@ final readonly class InlineMarkdown
         .'|(?<address>(?<![A-Za-z0-9.-])(?:https?://|www\.|github\.com/)[^\s<`]++)'
         .'|(?<shorthand>(?<![A-Za-z0-9./@-])'.self::REPOSITORY.'(?:\#\d+|@[0-9a-f]{7,40})(?![A-Za-z0-9]))~is';
 
-    // Without the code spans, and with each backtick run that pairs with no other.
+    // Without the code spans, because GitHub links nothing in them, but with each backtick run that pairs with no other.
     /**
      * @return list<InlinePart>
      */
@@ -69,10 +69,10 @@ final readonly class InlineMarkdown
             return null;
         }
 
-        [$written, $start] = $match[$kind->value];
-        $isDestination = str_ends_with(substr($text, 0, $start), '](');
+        [$written, $start] = [$match[0][0] ?? '', $match[0][1] ?? $offset];
+        $keptInside = str_ends_with(substr($text, 0, $start), '](') ? '' : ')';
 
-        return new InlinePart($kind, InlinePartKind::Address === $kind ? self::untilAnUnopenedBracket((string) $written, $isDestination ? '' : ')') : (string) $written, $start);
+        return new InlinePart($kind, InlinePartKind::Address === $kind ? self::untilAnUnopenedBracket($written, $keptInside) : $written, $start);
     }
 
     // An address ends before a bracket it did not open, so the text after a link is read too; outside a link's destination a ")" with more of the address behind it belongs to the address, as on GitHub.
