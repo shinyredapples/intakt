@@ -45,9 +45,10 @@ final class HoldForOpenBlockerTest extends KernelTestCase
 
     public function testAHeadFailingOnlyTheAuditWhileABlockerIsOpenIsHeldAndNamesTheBlocker(): void
     {
+        $hold = $this->hold($this->blockerOpen(), $this->soleFailure('audit'));
         $red = $this->queued();
 
-        self::assertTrue($this->hold($this->blockerOpen(), $this->soleFailure('audit'))($red, $this->ci(CiRunState::Failed), $this->lookAt($red)));
+        self::assertTrue($hold($red, $this->ci(CiRunState::Failed), $this->lookAt($red)));
         self::assertSame(self::PULL_4871, $this->queued()->heldBy);
     }
 
@@ -166,19 +167,6 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         return $evidence;
     }
 
-    // Without a row, because a hold of an entry that is gone writes nothing and most tests read only the answer.
-    private function red(string $head = self::HEAD): ReviewLaneHead
-    {
-        $at = new DateTimeImmutable('2026-12-11T09:10:00Z');
-
-        return new ReviewLaneHead(Uuid::v7(), 'widget', 'https://github.com/acme/widget/pull/4872', $head, $at, null, null, 1, 1, null, null, null, null, 1, false);
-    }
-
-    private function ci(CiRunState $state): CiState
-    {
-        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), $state, new DateTimeImmutable('2026-12-11T09:00:00Z'))]);
-    }
-
     /**
      * @return Closure(ReviewLaneHead, CiState, int=): bool
      */
@@ -196,6 +184,19 @@ final class HoldForOpenBlockerTest extends KernelTestCase
         $this->heads()->queue(new PushedHead('widget', $change, new CommitId(self::HEAD)), new DateTimeImmutable('2026-12-11T09:10:00Z'));
 
         return $this->heads()->queued('widget', $change) ?? throw new LogicException('The red head was not queued.');
+    }
+
+    // Without a row, because a hold of an entry that is gone writes nothing and most tests read only the answer.
+    private function red(string $head = self::HEAD): ReviewLaneHead
+    {
+        $at = new DateTimeImmutable('2026-12-11T09:10:00Z');
+
+        return new ReviewLaneHead(Uuid::v7(), 'widget', 'https://github.com/acme/widget/pull/4872', $head, $at, null, null, 1, 1, null, null, null, null, 1, false);
+    }
+
+    private function ci(CiRunState $state): CiState
+    {
+        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', null), $state, new DateTimeImmutable('2026-12-11T09:00:00Z'))]);
     }
 
     private function lookAt(ReviewLaneHead $red): int

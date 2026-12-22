@@ -733,7 +733,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([Command::FAILURE, ['blocker_merge']], [$tester->getStatusCode(), $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause')]);
     }
 
-    // The lane looks while the run is alive, then after it was killed: a look whose label write fails, one that finishes and one that finds it done.
+    // The first look's label write fails, because the next one must finish that hand-over and the last add nothing.
     public function testAMergeOfMainKilledBeforeItPushedIsHandedOverOnceByTheLanesNextLooks(): void
     {
         $this->killedDuringThePushOfItsMergeOfMain();
@@ -1565,7 +1565,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     }
 
     // Through the work source's own ranking, because the pick and the decision must excuse the same red runs.
-    private function rankInThePick(): ?OpenPullRequestWork
+    private function rankInThePick(): OpenPullRequestWork
     {
         $pull = new BranchPullRequest(7, 'feat/7', 'ana', new DateTimeImmutable('2026-12-01T10:00:00Z'), '', self::PULL, new CommitId(self::HEAD));
 

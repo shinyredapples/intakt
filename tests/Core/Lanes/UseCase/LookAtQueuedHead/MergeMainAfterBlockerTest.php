@@ -135,7 +135,7 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
         self::assertFalse($this->merges()->isOutstanding('widget', $this->open()));
     }
 
-    // The newer look started before the older one posts, as it does when it found another failure meanwhile.
+    // Forced order, because the newer look may have found another failure before the older one posts.
     public function testAnOlderLookPostsNoNoticeOnceANewerOneStarted(): void
     {
         $held = $this->held();

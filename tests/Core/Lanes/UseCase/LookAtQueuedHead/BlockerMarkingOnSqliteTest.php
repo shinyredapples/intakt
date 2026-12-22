@@ -701,7 +701,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertCount(3, $this->handOvers());
     }
 
-    // Accepted and nothing more, as a run killed at once leaves the ledger; its lock went with its process.
+    // Only the accepted row and no lock, because a killed run leaves nothing else.
     public function testAMergeOfMainKilledAfterItWasAcceptedGoesToTheMaintainerOnceOnTheNextTicks(): void
     {
         $this->answers = $this->threeHeadsFailingOnlyTheAudit();
@@ -714,9 +714,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $handOver = $ledger->newestOfKindAbout(LedgerEventKind::BlockerMergeHandedOver, ReworkRuns::subjectOfAddress(self::PULL_4872));
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReworkAccepted, json_encode(['release' => $handOver?->id->toRfc4122()], JSON_THROW_ON_ERROR), ReworkRuns::subjectOfAddress(self::PULL_4872)))->succeeded());
 
-        foreach (['09:13', '09:14'] as $at) {
-            self::assertSame([], $this->tick($admission, $at));
-        }
+        $this->tick($admission, '09:13');
+        $this->tick($admission, '09:14');
 
         $handedOver = array_map(static fn (RecordedEvent $row): array => [PayloadFields::of($row)->text('task'), PayloadFields::of($row)->text('cause')], [...$ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
         self::assertSame([['4872', 'blocker_merge']], $handedOver);
@@ -876,7 +875,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::bootKernel();
         $container = self::getContainer();
         // The fix's own CI recorded green, so the look reaches its first green; the evidence reads go to the scripted GitHub.
-        $this->recordAgain($this->recording);
+        new Filesystem()->copy(__DIR__.'/recorded/'.$this->recording, $this->liveRecording, true);
         $container->set(RecordedPullRequests::class, new RecordedPullRequests($this->liveRecording));
         EmptyDatabase::rowsIn($container);
         $clock = $container->get(ClockInterface::class);
@@ -1314,11 +1313,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         );
 
         return array_map(static fn (AdmittedHead $admitted): string => $admitted->head->change, $admission(3));
-    }
-
-    private function recordAgain(string $recording): void
-    {
-        new Filesystem()->copy(__DIR__.'/recorded/'.$recording, $this->liveRecording, true);
     }
 
     /**

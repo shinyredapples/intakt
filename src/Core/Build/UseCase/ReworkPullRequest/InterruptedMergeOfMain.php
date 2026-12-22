@@ -53,7 +53,7 @@ final readonly class InterruptedMergeOfMain implements InterruptedMerges
         }
 
         try {
-            // One that is recorded may have stopped halfway, and only this look comes back to it.
+            // A recorded one too, because it may have stopped halfway and only this look comes back to it.
             $task = $this->isHandedOver($project, $change, $head)
                 ? array_first($this->unfinished->ofPullRequest($project, (int) ChangeAddress::pullRequestNumber($change->value)))
                 : $this->cutOff($project, $change, $head);

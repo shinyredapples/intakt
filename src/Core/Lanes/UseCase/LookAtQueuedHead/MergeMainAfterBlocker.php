@@ -126,7 +126,7 @@ final readonly class MergeMainAfterBlocker
         );
     }
 
-    // The newest opening's, as the rework that merges main reads it.
+    // The newest opening's, because the rework that merges main builds on that one.
     private function branchOf(ReviewLaneHead $held): ?string
     {
         return array_last(array_filter(
