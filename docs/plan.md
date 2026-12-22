@@ -1,6 +1,8 @@
 # Plan: the review loop (first release)
 
-Status: approved by the owner on 2026-10-27. The tasks are issues #5 to #35, #60, #61, #63, #64 and #67. Spec: [spec.md](spec.md). Deadline: 2026-11-22 18:00 CET.
+Status: M1 to M5 are the first release's record; the current milestones, M6 to M8, are under [Replacing the earlier loop](#replacing-the-earlier-loop). The authority on Intakt today is the [design](design/README.md).
+
+First release: approved by the owner on 2026-10-27. The tasks are issues #5 to #35, #60, #61, #63, #64 and #67. Spec: [spec.md](spec.md). Deadline: 2026-11-22 18:00 CET.
 
 ## Conventions
 
