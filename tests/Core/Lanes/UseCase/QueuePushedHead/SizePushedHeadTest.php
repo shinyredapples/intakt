@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -55,6 +56,7 @@ final class SizePushedHeadTest extends KernelTestCase
     private const string NEXT = '2222222222222222222222222222222222222222';
     private const string BASE = '3333333333333333333333333333333333333333';
     private const int LIMIT = 10;
+    private const string LOCK_NOT_AVAILABLE = '55P03';
 
     private MockClock $clock;
     private ?Connection $second = null;
@@ -252,11 +254,7 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->queue(self::HEAD);
         $waited = false;
         $this->ledger = $this->ledgerAppendingAfter(function () use (&$waited): void {
-            try {
-                $this->queueOnTheSecondConnection(self::NEXT);
-            } catch (LockWaitTimeoutException) {
-                $waited = true;
-            }
+            $waited = $this->isRefusedTheLock(fn () => $this->queueOnTheSecondConnection(self::NEXT));
         });
 
         $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)))->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
@@ -433,6 +431,25 @@ final class SizePushedHeadTest extends KernelTestCase
 
             return is_array($payload) ? [$payload['characters'] ?? null, $payload['limit'] ?? null] : [null, null];
         }, [...self::getContainer()->get(Ledger::class)->readOfKind($kind)]);
+    }
+
+    // By its SQL state on PostgreSQL, because DBAL has no exception of its own for a lock_timeout there.
+    /**
+     * @param Closure(): void $push
+     */
+    private function isRefusedTheLock(Closure $push): bool
+    {
+        try {
+            $push();
+        } catch (LockWaitTimeoutException) {
+            return true;
+        } catch (DriverException $failure) {
+            self::assertSame(self::LOCK_NOT_AVAILABLE, $failure->getSQLState(), $failure->getMessage());
+
+            return true;
+        }
+
+        return false;
     }
 
     private function queueOnTheSecondConnection(string $head): void
