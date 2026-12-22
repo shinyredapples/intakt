@@ -18,7 +18,7 @@ use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 final readonly class PartIssueCalls
 {
     private const int UNAUTHORIZED = 401;
-    // Moved, unknown and deleted: GitHub's three ways to say a number holds no issue of the repository.
+    // All three of moved, unknown and deleted, because GitHub answers each of them for a number that holds no issue of the repository.
     private const array NOT_THERE = [301, 404, 410];
     private const int FIRST_REFUSAL = 400;
     private const int LAST_REFUSAL = 499;
@@ -109,16 +109,6 @@ final readonly class PartIssueCalls
         return new IssueRead($body, $this->nextLinks->namesNext($links, $target));
     }
 
-    // What a caller may tell apart from any other failed read.
-    private function causeOf(int $status): ForgeCredentialsRefused|IssueNotThere|null
-    {
-        if (self::UNAUTHORIZED === $status) {
-            return new ForgeCredentialsRefused();
-        }
-
-        return in_array($status, self::NOT_THERE, true) ? new IssueNotThere() : null;
-    }
-
     /**
      * @param array<string, mixed> $payload
      *
@@ -172,6 +162,16 @@ final readonly class PartIssueCalls
     private function unreachable(string $failure): ForgeReadFailed
     {
         return new ForgeReadFailed(sprintf('GitHub could not be reached (%s).', $failure));
+    }
+
+    // Chained only for the statuses a caller acts on otherwise, because the others all mean the read just failed.
+    private function causeOf(int $status): ForgeCredentialsRefused|IssueNotThere|null
+    {
+        if (self::UNAUTHORIZED === $status) {
+            return new ForgeCredentialsRefused();
+        }
+
+        return in_array($status, self::NOT_THERE, true) ? new IssueNotThere() : null;
     }
 
     // A refusal, because without a token nothing is sent.
