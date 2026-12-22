@@ -580,7 +580,7 @@ final class GitHubTaskPartsTest extends TestCase
         $tracker->answerToAStoredCreate = 502;
 
         try {
-            (void) $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, $plannedAt));
+            $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, $plannedAt));
             self::fail('A create answered with 502 was reported as filed.');
         } catch (ForgeWriteFailed) {
             self::assertCount(1, $tracker->filed());
