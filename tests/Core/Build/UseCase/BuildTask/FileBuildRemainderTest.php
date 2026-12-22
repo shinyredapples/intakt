@@ -27,10 +27,10 @@ final class FileBuildRemainderTest extends TestCase
     {
         $tracker = new ScriptedIssueTracker();
         $tracker->answerToAStoredCreate = 502;
-        $lost = $this->filed($tracker, '2026-11-28T11:00:00Z');
+        $lost = $this->filed($tracker, new DateTimeImmutable('2026-11-28T11:00:00Z'));
         $tracker->answerToAStoredCreate = null;
 
-        $retried = $this->filed($tracker, '2026-12-05T09:00:00Z');
+        $retried = $this->filed($tracker, new DateTimeImmutable('2026-12-05T09:00:00Z'));
 
         self::assertSame('the remainder was not filed as a follow-up issue, so nothing is pushed: GitHub answered 502 to a write.', $lost);
         self::assertNull($retried);
@@ -38,9 +38,9 @@ final class FileBuildRemainderTest extends TestCase
         self::assertTrue($tracker->parts()->isFiledPart(ScriptedIssueTracker::PROJECT, 1));
     }
 
-    private function filed(ScriptedIssueTracker $tracker, string $taskUpdatedAt): ?string
+    private function filed(ScriptedIssueTracker $tracker, DateTimeImmutable $taskUpdatedAt): ?string
     {
-        $task = new ListedIssue(42, 'Add the export', 'Build it.', new IssueLabels('ready'), 'owner', new DateTimeImmutable($taskUpdatedAt), null, false);
+        $task = new ListedIssue(42, 'Add the export', 'Build it.', new IssueLabels('ready'), 'owner', $taskUpdatedAt, null, false);
 
         return new FileBuildRemainder($tracker->parts())->filed(ScriptedIssueTracker::PROJECT, $task, BuildRemainder::fromHandedBack('{"title":"Add the export screen","body":"Build it."}'));
     }

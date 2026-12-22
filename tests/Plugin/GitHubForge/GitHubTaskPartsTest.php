@@ -170,9 +170,9 @@ final class GitHubTaskPartsTest extends TestCase
     public function testARetryPlannedLaterStillSearchesFromADayBeforeTheFirstCreate(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->loseTheAnswerOf($tracker, '2026-11-28T12:00:00Z');
+        $this->loseTheAnswerOf($tracker, $this->part(self::MARKER));
 
-        $found = $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, '2026-12-05T12:00:00Z'));
+        $found = $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, new DateTimeImmutable('2026-12-05T12:00:00Z')));
 
         self::assertSame([1, 1], [$found, count($tracker->filed())]);
         self::assertStringContainsString('&since=2026-11-27T12:00:00Z&', array_last($tracker->requests) ?? '');
@@ -181,9 +181,10 @@ final class GitHubTaskPartsTest extends TestCase
     public function testARetryOfAPlanOlderThanTheFirstCreateStillSearchesFromADayBeforeThePlan(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->loseTheAnswerOf($tracker, '2026-11-20T12:00:00Z');
+        $part = $this->part(self::MARKER, new DateTimeImmutable('2026-11-20T12:00:00Z'));
+        $this->loseTheAnswerOf($tracker, $part);
 
-        $found = $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, '2026-11-20T12:00:00Z'));
+        $found = $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $part);
 
         self::assertSame([1, 1], [$found, count($tracker->filed())]);
         self::assertStringContainsString('&since=2026-11-19T12:00:00Z&', array_last($tracker->requests) ?? '');
@@ -575,20 +576,6 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertSame([], $tracker->requests);
     }
 
-    private function loseTheAnswerOf(ScriptedIssueTracker $tracker, string $plannedAt): void
-    {
-        $tracker->answerToAStoredCreate = 502;
-
-        try {
-            $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, $plannedAt));
-            self::fail('A create answered with 502 was reported as filed.');
-        } catch (ForgeWriteFailed) {
-            self::assertCount(1, $tracker->filed());
-        }
-
-        $tracker->answerToAStoredCreate = null;
-    }
-
     private function unconfirmed(ScriptedIssueTracker $tracker): void
     {
         try {
@@ -604,8 +591,22 @@ final class GitHubTaskPartsTest extends TestCase
         return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part($marker));
     }
 
-    private function part(string $marker, string $plannedAt = '2026-11-28T12:00:00Z'): PartIssue
+    private function part(string $marker, DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue
     {
-        return new PartIssue('Read the cart', 'Part 1 of 2 of #7.', $marker, new IssueLabels('ready', 'priority:high'), new DateTimeImmutable($plannedAt));
+        return new PartIssue('Read the cart', 'Part 1 of 2 of #7.', $marker, new IssueLabels('ready', 'priority:high'), $plannedAt);
+    }
+
+    private function loseTheAnswerOf(ScriptedIssueTracker $tracker, PartIssue $part): void
+    {
+        $tracker->answerToAStoredCreate = 502;
+
+        try {
+            $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $part);
+            self::fail('A create answered with 502 was reported as filed.');
+        } catch (ForgeWriteFailed) {
+            self::assertCount(1, $tracker->filed());
+        }
+
+        $tracker->answerToAStoredCreate = null;
     }
 }
