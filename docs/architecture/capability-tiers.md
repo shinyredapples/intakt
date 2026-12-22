@@ -71,7 +71,7 @@ A project's optional `mode` key is split off like its `review` section and valid
 
 ### Reviewer-for-loop mode
 
-Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` has Intakt's panel review the heads the build loop that developed Intakt pushes, in place of the loop's own Claude reviewer, while the loop keeps building, merging and asking the owner.
+Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` has Intakt's panel review the heads the build loop that developed Intakt pushes, in place of the loop's own reviewers, while the loop keeps building, merging and asking the owner.
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 
@@ -153,7 +153,7 @@ So a person's or another App's comment with the marker suppresses nothing, and n
 
 It reads no head first: the status and the comment name the head they judge. A failed read or write is `ForgeWriteFailed` and escapes the handler, so Messenger retries the message by the `async` transport's strategy; a retry finds the comment an earlier attempt posted, also one GitHub stored while answering an error, by its marker and posts only the status, so a round leaves one comment.
 
-The App needs write access to commit statuses (`statuses:write`) and to pull requests. **Rollback:** the loop switches back to its own Claude reviewer, and the project's mode goes back to `live` (which publishes nothing on the loop's own pull requests; a pull request handed to Intakt still gets its review published, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+The App needs write access to commit statuses (`statuses:write`) and to pull requests. **Rollback:** the loop switches back to its own reviewers, and the project's mode goes back to `live` (which publishes nothing on the loop's own pull requests; a pull request handed to Intakt still gets its review published, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 Tests: `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (group `persistence`) decides a real round on SQLite through the application's workflow and publishes it through `GitHubForge` over `tests/Plugin/GitHubForge/ScriptedGitHub.php`. It asserts the exact comment and status requests for approve, an approval with a P2 filed as a follow-up, an approval with a P1 published as changes, an owner-only P1 still published as changes with `"fixable_by":"owner"` in the block, changes with finding lines, and a blocked round.
 

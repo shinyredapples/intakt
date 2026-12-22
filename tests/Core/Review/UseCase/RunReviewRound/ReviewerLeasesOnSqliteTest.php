@@ -4,19 +4,28 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\NoActiveTransaction;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerNotFound;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageReservation;
+use Intakt\Plugin\Vendor\Contract\UsageNotRecorded;
 use Intakt\Tests\Support\KernelTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use Psr\Log\NullLogger;
+use RuntimeException;
+use Symfony\AI\Platform\TokenUsage\TokenUsage;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
 use Symfony\Component\Uid\Uuid;
 
@@ -104,6 +113,16 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
         }
     }
 
+    public function testALeaseRecordsAFailureAfterTheCommitOfASettledUsageEndWasRefused(): void
+    {
+        $this->assertALeaseRecordsAFailureAfter(static fn (UsageLedger $usage, UsageReservation $call) => $usage->settleReported($call, [new TokenUsage(3, 1)], null));
+    }
+
+    public function testALeaseRecordsAFailureAfterTheCommitOfAnUnsettledUsageEndWasRefused(): void
+    {
+        $this->assertALeaseRecordsAFailureAfter(static fn (UsageLedger $usage, UsageReservation $call) => $usage->leaveUnsettled($call, new RuntimeException('the call failed')));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -127,6 +146,29 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
         }
 
         parent::tearDown();
+    }
+
+    /**
+     * @param Closure(UsageLedger, UsageReservation): void $end
+     */
+    private function assertALeaseRecordsAFailureAfter(Closure $end): void
+    {
+        $reviewer = $this->takenReviewer();
+        $usage = new UsageLedger(self::getContainer()->get(Ledger::class), new MockClock('2026-10-30 12:00:00', 'UTC'), new NullLogger(), self::getContainer()->get('serializer.stored'));
+        $this->readerHoldsASnapshot();
+
+        try {
+            $end($usage, new UsageReservation(Uuid::v7()->toRfc4122()));
+            self::fail('The commit should have been refused.');
+        } catch (UsageNotRecorded) {
+            $this->reader->executeStatement('ROLLBACK');
+        }
+
+        $this->fixture->leases($this->fixture->entities)->recordFailure($reviewer, 'the vendor failed');
+
+        self::assertFalse($this->native()->inTransaction());
+        self::assertSame('the vendor failed', $this->reader->fetchOne('SELECT failure FROM round_reviewer WHERE id = ?', [$reviewer->id()->toBinary()]));
+        self::assertEquals(0, $this->reader->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::UsageRecorded->value]));
     }
 
     private function takenReviewer(): RoundReviewer
