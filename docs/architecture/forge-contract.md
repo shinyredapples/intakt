@@ -276,6 +276,26 @@ Under a per-project lock tried without waiting, it asks the ledger about each li
 
 A `ForgeReadFailed` of one attempt's jobs is logged as a warning and leaves that attempt for the next tick while the older attempts are still read; a failed listing, a `ForgeRateLimited` or a failed append ends the reads of that tick. A lock that cannot be given back (`LockReleasingException`) is logged too. Each of these failures leaves the rest of the tick as it was. The status shows the recorded lines (see [Status read model](status.md)).
 
+`Watcher/UseCase/WatchPullRequests/SlowMainChecks` (#5429, part 1 of #5283) takes each duration before its `main_check_measured` line is appended. One over 17 minutes (17m 01s counts, 17m 00s does not; an attempt without a check job never counts) is also appended as `slow_main_check_measured` under the project, unless that line already names a newer run or attempt.
+
+Still under that lock, after the reads and also when one failed, it takes the newest `slow_main_check_measured` line of the project, whether or not the listing still names its attempt.
+
+When the project's newest `slow_main_check_reported` line does not name that attempt, it builds a `Plugin/Forge/Contract/MainCheckAlert` (title and body naming the base branch, run, attempt, duration and end) and calls `MainCheckAlerts::publish(project, alert, recorded)`, `recorded` being that line's issue number (null without one). It returns the issue number, which a new line keeps (see [Ledger](ledger.md)).
+
+A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, so a later tick publishes again from the recorded duration without reading the jobs. The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
+
+`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), so the alert is found even after someone removes its label. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
+
+The search lists the issues labelled `intakt:slow-main-check`, open and closed (`GET .../issues?state=all&labels=...&sort=updated`, least recently updated first, 100 a read, at most 10 reads, else `ForgeReadFailed`). An entry without its number, state, body or App field is `ForgeReadFailed`, and nothing is written.
+
+It asks for no page number: each further read starts (`since`) one second before the `updated_at` of the last issue read. An issue that loses the label or closes between two reads therefore cannot move the alert into a part already read. A read that gets no further, because more issues than it holds were updated within one second, is `ForgeReadFailed`.
+
+It updates (`PATCH`) the open one that is not a pull request, was made through this App (`ThisApp`) and carries the marker `<!-- intakt:slow-main-check:<sha256 of the project> -->`. With none it files one (`POST`) with the label. A closed alert stays closed, so the next slow run files a new one. A lost create was never recorded, so the search finds it on the retry, by its label.
+
+Filing and updating the alert needs the GitHub App installation's `issues:write`; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
+
+Tests: `SlowMainChecksTest`, `GitHubMainCheckAlertsTest`, `WatchTickOverRecordedGitHubTest`.
+
 Right after it, `Watcher/UseCase/WatchPullRequests/PullRequestChecks` does the same for each pull request the last listing recorded as open (`FindChangedPullRequests::openOf()`, no listing of its own), under its own per-project lock, and appends `pull_request_check_measured` lines. A failed listing of one pull request's runs (`ForgeReadFailed` or `ChangeNotFound`) is logged and leaves only that pull request for the next tick; a `ForgeRateLimited` or a failed append ends the reads.
 
 Each head is listed at most once in `PullRequestChecks::LISTING_SECONDS` (600 seconds, ten ticks). When its next listing is due is kept in the cache pool `intakt.watcher.pull_request_check_listings` (`WatcherServices::PULL_REQUEST_CHECK_LISTINGS`, `cache.app`; an array adapter in tests), under a hash of the length-prefixed project, pull request and head. It is taken before the listing, so a failing listing is not repeated on every tick either; a new head is listed on the first tick that sees it.
