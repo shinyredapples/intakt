@@ -9,6 +9,7 @@ use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -42,20 +43,18 @@ final readonly class MergedHead
         }
     }
 
-    // The turn is checked after the reads, because they are slow and a job whose turn ended must not push to the branch.
+    /**
+     * @throws LandingTurnEnded
+     */
     private function publicationRefusal(Land $land, DateTimeImmutable $readyAt, string $merged): ?LandingRefusal
     {
-        $branch = $this->readiness->branchOfTheMerge($land, $readyAt, $merged);
+        $branch = $this->branchDuringTheTurn($land, $readyAt, $merged);
         if ($branch instanceof LandingRefusal) {
             return $branch;
         }
 
         if ($branch->head->hash === $merged) {
             return null;
-        }
-
-        if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
-            throw LandingTurnEnded::of($land->project);
         }
 
         try {
@@ -65,15 +64,32 @@ final readonly class MergedHead
         }
 
         // Read at once, so the update time the push gave the pull request is known before anyone edits it.
-        $shown = $this->readiness->branchOfTheMerge($land, $readyAt, $merged);
+        $shown = $this->branchDuringTheTurn($land, $readyAt, $merged);
 
         return $shown instanceof LandingRefusal ? $shown : null;
     }
 
-    // Read again, because a push whose answer was lost may still have reached the branch.
-    private function failedPushRefusal(Land $land, DateTimeImmutable $readyAt, string $merged): ?LandingRefusal
+    // The turn is checked after the reads, because they are slow and a job whose turn ended must neither push to the branch nor read CI.
+    /**
+     * @throws LandingTurnEnded
+     */
+    private function branchDuringTheTurn(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
     {
         $branch = $this->readiness->branchOfTheMerge($land, $readyAt, $merged);
+        if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
+            throw LandingTurnEnded::of($land->project);
+        }
+
+        return $branch;
+    }
+
+    // Read again, because a push whose answer was lost may still have reached the branch.
+    /**
+     * @throws LandingTurnEnded
+     */
+    private function failedPushRefusal(Land $land, DateTimeImmutable $readyAt, string $merged): ?LandingRefusal
+    {
+        $branch = $this->branchDuringTheTurn($land, $readyAt, $merged);
 
         return match (true) {
             $branch instanceof LandingRefusal => $branch,

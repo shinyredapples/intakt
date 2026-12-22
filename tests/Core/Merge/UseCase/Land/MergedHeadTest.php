@@ -364,20 +364,43 @@ final class MergedHeadTest extends KernelTestCase
     public function testATurnThatEndsRightBeforeThePushPublishesNothing(): void
     {
         $this->stopTheJobBeforeThePush();
-        $this->rig->world->mainTip = function (): string {
-            if ('7' === $this->rig->holderOf('alpha')) {
-                $this->endTheTurnAtTheCeiling();
-            }
-
-            return LandingWorld::MAIN;
-        };
-
+        $this->endTheTurnInTheNextReadOfMain();
         $this->rig->world->reads = [];
 
         self::assertNull($this->rig->deliver($this->job));
 
         self::assertSame([[], 1, '8'], [$this->rig->world->published, $this->rig->world->publications, $this->rig->holderOf('alpha')]);
         self::assertNotContains('ci', $this->rig->world->reads);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
+    public static function publishedMerges(): iterable
+    {
+        yield 'published by an earlier delivery' => [static function (self $test): void {
+            $test->rig->deliver($test->job);
+            $test->endTheTurnInTheNextReadOfMain();
+        }];
+        yield 'published by this delivery' => [static function (self $test): void {
+            $test->rig->world->publishing = static function () use ($test): void { $test->endTheTurnInTheNextReadOfMain(); };
+        }];
+    }
+
+    // The pull request keeps its old update time, because a later one would already refuse the ended turn as an edit before its CI is read.
+    /**
+     * @param Closure(self): void $given
+     */
+    #[DataProvider('publishedMerges')]
+    public function testATurnThatEndsWhileThePublishedMergeIsReadBackReadsNoCiOfIt(Closure $given): void
+    {
+        $given($this);
+        $this->rig->world->reads = [];
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame(['8', 1], [$this->rig->holderOf('alpha'), $this->rig->world->publications]);
+        self::assertNotSame('ci', array_last($this->rig->world->reads));
     }
 
     public function testATurnThatEndsWhileGreenCiIsReadLeavesTheNextHeadHoldingTheSlot(): void
@@ -459,6 +482,17 @@ final class MergedHeadTest extends KernelTestCase
         }
 
         $this->rig->world->publishing = null;
+    }
+
+    private function endTheTurnInTheNextReadOfMain(): void
+    {
+        $this->rig->world->mainTip = function (): string {
+            if ('7' === $this->rig->holderOf('alpha')) {
+                $this->endTheTurnAtTheCeiling();
+            }
+
+            return LandingWorld::MAIN;
+        };
     }
 
     private function endTheTurnAtTheCeiling(): void
