@@ -72,6 +72,34 @@ final class ReviewerStartOnSqliteTest extends KernelTestCase
         self::assertTrue($this->fixture->reviewer($reviewerId)->hasRestarted());
     }
 
+    public function testAReviewerIsHandedBackOnceAnotherWorkerReleasesTheWriteLock(): void
+    {
+        $this->fixture->start(1);
+        $reviewerId = $this->fixture->bus->messages[0]->reviewerId;
+        $attempt = $this->fixture->leases($this->fixture->entities)->take($reviewerId);
+
+        $firstStatement = $this->whileAnotherWorkerHoldsTheWriteLock(function (FirstStatementOfATransaction $statements) use ($attempt): void {
+            $this->fixture->leases($this->workerEntities($statements))->handBack($attempt);
+        });
+
+        self::assertStringStartsWith(self::WRITE_LOCK_FIRST, $firstStatement);
+        self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($reviewerId)->state());
+    }
+
+    public function testAReviewerOfAFailedMessageIsBlockedOnceAnotherWorkerReleasesTheWriteLock(): void
+    {
+        $this->fixture->start(1);
+        $reviewerId = $this->fixture->bus->messages[0]->reviewerId;
+
+        $firstStatement = $this->whileAnotherWorkerHoldsTheWriteLock(function (FirstStatementOfATransaction $statements) use ($reviewerId): void {
+            $entities = $this->workerEntities($statements);
+            $this->fixture->leases($entities, $this->ledgerOn($entities))->recordBlocked($reviewerId);
+        });
+
+        self::assertStringStartsWith(self::WRITE_LOCK_FIRST, $firstStatement);
+        self::assertSame(ReviewerState::Blocked, $this->fixture->reviewer($reviewerId)->state());
+    }
+
     public function testAFinishedReviewerIsReadWithoutWaitingForTheWriteLock(): void
     {
         $this->fixture->start(1);

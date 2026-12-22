@@ -536,6 +536,8 @@ It does so on every listing, so a reopening the release before recorded only as 
 
 Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads` gives either decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So such a head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
+A head that waits for its [one boot retry](boot-step.md#the-one-retry) stays queued the same way.
+
 A head whose newest state line is a `head_pending` line for its commit, due and not caused by `head_not_fetched`, but whose `watcher_pending_head` row is gone, is stored again by `ChangedHeads` in the listing's transaction (`WatcherLedger::waitsForItsCi()`, `PendingHeads::restoreMissing()`), also on a 304. The row is due at once, so the locked CI read, the lane admission and the settlement decide it as for any pending head.
 
 One query (`PendingHeads::withoutRow()`) first leaves out every pull request that has a row, so such a head costs no ledger read for this check and keeps its wait and failures.
@@ -544,9 +546,9 @@ A later state line, or one recorded at the same moment, keeps the old line from 
 
 A round start on a head the review lane admitted by age is a further case that keeps the pending row. `StartedRounds::readingAgainAt()` keeps the row with its read-again time in the start's transaction, so a later red read withdraws the round's approvals through `StaleVerdicts::noteRefusedHead()`. After a red or cancelled read, by contrast, the row is kept and nothing starts.
 
-For every decision that goes back, `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit, so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
+For every decision that goes back, except a failed boot that waits for its retry, `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit, so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-A failed boot uses `handBackFailedBoot()`, with or without a round on the head, which also parks the entry (a new one when the change has none) and stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
+Any other failed boot uses `handBackFailedBoot()`, with or without a round on the head, which also parks the entry (a new one when the change has none) and stores the reason for the Maintainer ([Boot step](boot-step.md#in-the-watcher)).
 
 Right after `HeadsWithoutRound` recorded a cancelled head, and before the stale check and the settling, `SettleHead` has `CancelledHeadStatus` publish its failed `intakt/review` status until GitHub takes it (#4793), so a loop that waits for that status gets one ([Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 
@@ -556,7 +558,9 @@ Heads are settled in the lane's order: blockers first, then the other heads, eac
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
-`WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. A head sent back for a failed boot carries no read-again time and is still removed, because a CI rerun does not change whether it boots. Tests: `WatchPullRequestsHandlerTest`.
+`WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. Tests: `WatchPullRequestsHandlerTest`.
+
+A head handed back for a failed boot carries no read-again time and is removed, because a CI rerun does not change whether it boots. Only one that waits for its [one boot retry](boot-step.md#the-one-retry) carries the time of that retry and stays queued until then. Tests: `WatchTickWithFailedBootTest`.
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 

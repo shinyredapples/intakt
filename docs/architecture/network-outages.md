@@ -42,7 +42,7 @@ The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks
 
 "Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
 
-The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`. A real result never asks it either, so a failing probe then changes nothing.
+The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`, except a database lock, which starts the reviewer again ([Review rounds](review-rounds.md), Brief after a lock). A real result never asks it either, so a failing probe then changes nothing.
 
 ```mermaid
 flowchart TD
