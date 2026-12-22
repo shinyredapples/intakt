@@ -394,7 +394,7 @@ Issue #5497 (part 1 of #4502). The Build module names the claim and how its buil
 
 **A message that failed for good.** `Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild` listens to the worker's `WorkerMessageFailedEvent`, after the retry decision and before the message is parked in the `failed` transport. It releases the slot with the end the failure kept, or as `NotStarted` for any other failure, because the handler wraps whatever a started build threw.
 
-It takes the per-task lock every delivery builds under, checks that the claim has no finished mark, and writes the mark and the queued release in one transaction (`FinishedClaims::markFinishedWith()`). A delivery that comes in before a worker handled the release therefore finds the mark and builds nothing. For a claim marked already it only queues the end its own failure kept.
+It takes the per-task lock every delivery builds under, checks that the claim has no finished mark, and writes the mark and the queued release in one transaction (`FinishedClaims::markFinishedWith()`). A delivery that comes in before a worker handled the release therefore finds the mark and builds nothing. For a claim marked already it only queues an end whose release the queue refused; a missing setting (`ClaimedProjectNotConfigured`) kept none, so it releases nothing there.
 
 It does nothing while the message will be retried, when the release was queued already, or while another delivery holds the lock: that one releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, the failure is logged as an error and the slot stays held; `intakt:lanes:release` frees it.
 
@@ -406,7 +406,7 @@ It does nothing while the message will be retried, when the release was queued a
 
 **Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end` and no `claimedAt`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without them parks its task, whichever claim holds it.
 
-Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
+Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a missing setting's failure handled after another delivery built the task, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
 ## Weekly shares and the build-start ledger
 
