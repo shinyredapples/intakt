@@ -263,15 +263,15 @@ final readonly class WatcherLedger
         return in_array(null, [$run, $attempt, $seconds], true) || false === $moment ? null : ['run' => new MainCiRun($run, $attempt), 'check' => new MainCheckDuration($moment, $seconds)];
     }
 
-    // Written once the issue was filed or updated, under the measured line's subject, so each slow attempt is published once.
+    // Written once the issue was filed or updated, under the project, so the newest report is one row that names its attempt and its issue.
     public function slowMainCheckReported(string $project, MainCiRun $run, int $issue): void
     {
-        $this->append(LedgerEventKind::SlowMainCheckReported, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'issue' => $issue], $this->mainCheckSubjectOf($project, $run));
+        $this->append(LedgerEventKind::SlowMainCheckReported, ['project' => $project, 'run' => $run->id, 'attempt' => $run->attempt, 'issue' => $issue], $this->slowMainCheckSubjectOf($project));
     }
 
-    public function slowMainCheckReportedBefore(string $project, MainCiRun $run): bool
+    public function newestSlowMainCheckReport(string $project): ?RecordedEvent
     {
-        return $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckReported, $this->mainCheckSubjectOf($project, $run)) instanceof RecordedEvent;
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::SlowMainCheckReported, $this->slowMainCheckSubjectOf($project));
     }
 
     // One line per attempt as for main, naming the pull request, so the status can leave out the checks of a pull request closed since.

@@ -18,6 +18,8 @@ use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 final readonly class PartIssueCalls
 {
     private const int UNAUTHORIZED = 401;
+    // Moved, unknown and deleted: GitHub's three ways to say a number holds no issue of the repository.
+    private const array NOT_THERE = [301, 404, 410];
     private const int FIRST_REFUSAL = 400;
     private const int LAST_REFUSAL = 499;
 
@@ -101,10 +103,20 @@ final readonly class PartIssueCalls
         }
 
         if ($status < 200 || $status >= 300) {
-            throw new ForgeReadFailed(sprintf('GitHub answered %d to a read of %s.', $status, $path), previous: self::UNAUTHORIZED === $status ? new ForgeCredentialsRefused() : null);
+            throw new ForgeReadFailed(sprintf('GitHub answered %d to a read of %s.', $status, $path), previous: $this->causeOf($status));
         }
 
         return new IssueRead($body, $this->nextLinks->namesNext($links, $target));
+    }
+
+    // What a caller may tell apart from any other failed read.
+    private function causeOf(int $status): ForgeCredentialsRefused|IssueNotThere|null
+    {
+        if (self::UNAUTHORIZED === $status) {
+            return new ForgeCredentialsRefused();
+        }
+
+        return in_array($status, self::NOT_THERE, true) ? new IssueNotThere() : null;
     }
 
     /**

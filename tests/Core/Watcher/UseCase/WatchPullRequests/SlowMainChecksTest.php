@@ -97,13 +97,13 @@ final class SlowMainChecksTest extends TestCase
         self::assertSame([], $this->alerts->published);
     }
 
-    public function testThePublishedReportIsRecordedWithTheIssueNumberUnderTheAttemptsSubject(): void
+    public function testThePublishedReportIsRecordedWithTheIssueNumberUnderTheProjectsSubject(): void
     {
         $this->checkSecondsByRun = [31 => 1021];
 
         $this->tick(new MainCiRun(31, 1));
 
-        self::assertSame(['slow-main-check:alpha', 'main-check:5:alpha:31:1', 'main-check:5:alpha:31:1'], $this->ledger->subjects());
+        self::assertSame(['slow-main-check:alpha', 'main-check:5:alpha:31:1', 'slow-main-check:alpha'], $this->ledger->subjects());
         self::assertSame(['project' => 'alpha', 'run' => 31, 'attempt' => 1, 'issue' => 7], $this->ledger->payloads()[2]);
     }
 
@@ -182,6 +182,16 @@ final class SlowMainChecksTest extends TestCase
 
         self::assertCount(2, $this->alerts->published);
         self::assertStringStartsWith('The `check` job of CI run 32 (attempt 1) on `main` took 18m 00s,', $this->alerts->published[1]->body);
+    }
+
+    public function testTheNextReportNamesTheIssueTheLastOneFiledOrUpdated(): void
+    {
+        $this->checkSecondsByRun = [31 => 1500, 32 => 1080];
+
+        $this->tick(new MainCiRun(31, 1));
+        $this->tick(new MainCiRun(32, 1));
+
+        self::assertSame([null, 7], $this->alerts->recorded);
     }
 
     public function testOnlyTheNewestSlowAttemptOfTheListingIsReported(): void

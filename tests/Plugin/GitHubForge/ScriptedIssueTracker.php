@@ -68,6 +68,9 @@ final class ScriptedIssueTracker
     // Answered as the listing, so a test can make GitHub list what is no issue.
     public ?string $listed = null;
 
+    // Answered to a read of one issue, so a test can make GitHub say it moved, is gone or cannot be served.
+    public ?int $answerToOneRead = null;
+
     // Run once a page is served, so a test can change the issues between two pages of one search.
     public ?Closure $afterAListing = null;
 
@@ -187,6 +190,10 @@ final class ScriptedIssueTracker
      */
     private function answerAbout(int $index, string $method, array $options): ResponseInterface
     {
+        if ('GET' === $method && null !== $this->answerToOneRead) {
+            return new MockResponse('{"message":"Refused"}', ['http_code' => $this->answerToOneRead]);
+        }
+
         if (!array_key_exists($index, $this->issues)) {
             return new MockResponse('{"message":"Not Found"}', ['http_code' => 404]);
         }

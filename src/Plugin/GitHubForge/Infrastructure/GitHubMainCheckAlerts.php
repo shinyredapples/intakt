@@ -32,14 +32,14 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     ) {
     }
 
-    // Found again on every publication instead of kept, because a create whose answer was lost still stored the issue, and its marker is what finds it.
+    // The recorded issue first, because a person can take its label off; then the search, because a create whose answer was lost was never recorded.
     #[Override]
-    public function publish(string $project, MainCheckAlert $alert): int
+    public function publish(string $project, MainCheckAlert $alert, ?int $recorded): int
     {
         $path = $this->repositories->addressOf($project)->path().'/issues';
         $marker = $this->markerOf($project);
         $fields = ['title' => $alert->title, 'body' => $alert->body."\n\n".$marker];
-        $standing = $this->standingIssue($path, $marker);
+        $standing = $this->recordedAlert($path, $recorded, $marker) ?? $this->standingIssue($path, $marker);
 
         // The label goes into the create alone, because an update that named labels would drop the ones a person added.
         return null === $standing ? $this->filed($path, $fields + ['labels' => [self::LABEL]], $marker) : $this->updated($path.'/'.$standing, $standing, $fields);
@@ -49,6 +49,25 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     private function markerOf(string $project): string
     {
         return '<!-- intakt:slow-main-check:'.hash('sha256', $project).' -->';
+    }
+
+    // Only an issue that is certainly gone falls through to the search, because any other failed read may hide the open alert.
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function recordedAlert(string $path, ?int $recorded, string $marker): ?int
+    {
+        if (null === $recorded) {
+            return null;
+        }
+
+        try {
+            $body = $this->calls->readInPlace($path.'/'.$recorded, [])->body;
+        } catch (ForgeReadFailed $failure) {
+            return $failure->getPrevious() instanceof IssueNotThere ? null : throw $failure;
+        }
+
+        return $this->isThisAppsAlert($this->entryOf($this->decoded($body)), $marker) ? $recorded : null;
     }
 
     /**
@@ -86,18 +105,36 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
      */
     private function listIn(string $body): array
     {
-        try {
-            $issues = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub listed the issues as something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
+        $issues = $this->decoded($body);
 
         // `{}` decodes to the same empty array as `[]`, so only the answer's first character tells an empty object from an empty list.
         if (!is_array($issues) || !array_is_list($issues) || !str_starts_with(ltrim($body), '[')) {
             throw new ForgeReadFailed('GitHub answered an issue listing that is not a list.');
         }
 
-        return array_map(fn (mixed $issue): array => is_array($issue) && $this->tellsWhoseItIs($issue) ? $issue : throw new ForgeReadFailed('GitHub listed an issue without the number, state, body or App that tell whose it is.'), $issues);
+        return array_map($this->entryOf(...), $issues);
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function decoded(string $body): mixed
+    {
+        try {
+            return json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered a read of the issues with something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+    }
+
+    /**
+     * @return array<mixed>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function entryOf(mixed $issue): array
+    {
+        return is_array($issue) && $this->tellsWhoseItIs($issue) ? $issue : throw new ForgeReadFailed('GitHub answered an issue without the number, state, body or App that tell whose it is.');
     }
 
     // Checked on every entry, because one read as someone else's for lack of a field would let a second alert be filed while the first is open.

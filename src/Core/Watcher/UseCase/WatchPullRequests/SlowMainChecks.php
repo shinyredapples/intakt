@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeZone;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -42,14 +44,20 @@ final readonly class SlowMainChecks
     {
         $slow = $this->ledger->newestSlowMainCheck($project->name);
 
-        if (null === $slow || $this->ledger->slowMainCheckReportedBefore($project->name, $slow['run'])) {
+        if (null === $slow) {
             return;
         }
 
         ['run' => $run, 'check' => $check] = $slow;
+        $line = $this->ledger->newestSlowMainCheckReport($project->name);
+        $report = $line instanceof RecordedEvent ? PayloadFields::of($line) : null;
+
+        if ([$run->id, $run->attempt] === [$report?->number('run'), $report?->number('attempt')]) {
+            return;
+        }
 
         try {
-            $issue = $this->alerts->publish($project->name, $this->alertOf($project, $run, $check));
+            $issue = $this->alerts->publish($project->name, $this->alertOf($project, $run, $check), $report?->number('issue'));
             $this->ledger->slowMainCheckReported($project->name, $run, $issue);
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
             $this->logger->warning('The slow check of the main branch of {project} is reported on a later tick, because its issue could not be filed, updated or recorded.', ['project' => $project->name, 'exception' => $failure]);

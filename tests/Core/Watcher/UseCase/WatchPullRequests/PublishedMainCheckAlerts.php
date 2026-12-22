@@ -16,13 +16,16 @@ final class PublishedMainCheckAlerts implements MainCheckAlerts
     /** @var list<MainCheckAlert> */
     public array $published = [];
 
+    /** @var list<?int> */
+    public array $recorded = [];
+
     public ?ForgeWriteFailed $failure = null;
 
     // Run inside the publication, so a test can force another tick to overlap it.
     public ?Closure $whilePublishing = null;
 
     #[Override]
-    public function publish(string $project, MainCheckAlert $alert): int
+    public function publish(string $project, MainCheckAlert $alert, ?int $recorded): int
     {
         if ($this->whilePublishing instanceof Closure) {
             ($this->whilePublishing)();
@@ -33,6 +36,7 @@ final class PublishedMainCheckAlerts implements MainCheckAlerts
         }
 
         $this->published[] = $alert;
+        $this->recorded[] = $recorded;
 
         return 7;
     }
