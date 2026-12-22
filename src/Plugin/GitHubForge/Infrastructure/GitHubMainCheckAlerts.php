@@ -67,7 +67,13 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             return $failure->getPrevious() instanceof IssueNotThere ? null : throw $failure;
         }
 
-        return $this->isThisAppsAlert($this->entryOf($this->decoded($body)), $marker) ? $recorded : null;
+        $issue = $this->entryOf($this->decoded($body));
+
+        if ($this->numberOf($issue) !== $recorded) {
+            throw new ForgeReadFailed(sprintf('GitHub answered the read of slow-check issue #%d with another issue.', $recorded));
+        }
+
+        return $this->isThisAppsAlert($issue, $marker) ? $recorded : null;
     }
 
     /**
@@ -156,6 +162,16 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         return (null === $issue['body'] || is_string($issue['body'])) && (null === $app || (is_array($app) && is_int($app['id'] ?? null)));
     }
 
+    /**
+     * @param array<mixed> $issue
+     */
+    private function numberOf(array $issue): ?int
+    {
+        $number = $issue['number'] ?? null;
+
+        return is_int($number) && $number > 0 ? $number : null;
+    }
+
     // Open, not a pull request, made through this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
     /**
      * @param array<mixed> $issue
@@ -165,16 +181,6 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $body = $issue['body'] ?? null;
 
         return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
-    }
-
-    /**
-     * @param array<mixed> $issue
-     */
-    private function numberOf(array $issue): ?int
-    {
-        $number = $issue['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $number : null;
     }
 
     // A second before the last issue listed, because `updated_at` counts whole seconds and the alert may share that one; an update only moves an issue later, so no unread one falls behind this moment.
@@ -220,6 +226,11 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     {
         $issue = $this->calls->written('PATCH', $url, $fields);
 
-        return $this->numberOf($issue) === $standing && ($issue['body'] ?? null) === $fields['body'] ? $standing : throw new ForgeWriteFailed(sprintf('GitHub did not keep the update of slow-check issue #%d.', $standing));
+        // Open too, because an alert closed since the lookup would count as reported while no open issue names the slow run.
+        if ($this->numberOf($issue) !== $standing || 'open' !== ($issue['state'] ?? null) || ($issue['body'] ?? null) !== $fields['body']) {
+            throw new ForgeWriteFailed(sprintf('GitHub did not keep the update of slow-check issue #%d.', $standing));
+        }
+
+        return $standing;
     }
 }

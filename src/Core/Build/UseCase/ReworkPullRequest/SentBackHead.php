@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
@@ -44,15 +45,18 @@ final readonly class SentBackHead implements SentBackHeads
         return array_map(static fn (string $name): FailedCheck => new FailedCheck($name), array_values($names));
     }
 
-    public function isSentBack(string $project, OpenChange $change): bool
+    // The merge of main before a change request, because DecideRework spends the hand-over before it counts a rework for one.
+    public function reworkOwedOn(string $project, OpenChange $change): ?OwedRework
     {
-        return $this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change)) || $this->isAskedToChange($project, $change);
-    }
+        if ($this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change))) {
+            return OwedRework::SentBack;
+        }
 
-    // The hand-over first, because most heads have none and need no second read of their CI.
-    public function owesMergeOfMain(string $project, OpenChange $change): bool
-    {
-        return $this->blockerMerges->isOutstanding($project, $change) && !$this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change));
+        if ($this->blockerMerges->isOutstanding($project, $change)) {
+            return OwedRework::MergeOfMain;
+        }
+
+        return $this->isAskedToChange($project, $change) ? OwedRework::SentBack : null;
     }
 
     // One rule for the pick and the decision, because a handed-on head's red audit tested a main without the fix; any other failure is the head's own.

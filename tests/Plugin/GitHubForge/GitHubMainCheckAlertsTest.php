@@ -176,7 +176,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
         } catch (ForgeReadFailed) {
         }
 
-        self::assertSame([], array_filter($this->tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
+        $this->assertOnlyReadsWereSent();
     }
 
     // Forced, because repetition would not reliably close an earlier issue between the two page reads, the order that moves the alert onto the page already read.
@@ -259,7 +259,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
         } catch (ForgeReadFailed) {
         }
 
-        self::assertSame([], array_filter($this->tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
+        $this->assertOnlyReadsWereSent();
     }
 
     /**
@@ -316,6 +316,36 @@ final class GitHubMainCheckAlertsTest extends TestCase
         $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), null);
     }
 
+    public function testAnAlertClosedDuringItsUpdateFailsAndTheNextPublicationFilesANewOpenIssue(): void
+    {
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
+        $this->tracker->storedOtherwise = ['state' => 'closed'];
+
+        try {
+            $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), 1);
+            self::fail('An update of an alert that is closed must fail.');
+        } catch (ForgeWriteFailed) {
+        }
+
+        $this->tracker->storedOtherwise = [];
+        $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), 1);
+
+        self::assertSame([2, ['closed', 'open']], [$issue, array_column($this->tracker->filed(), 'state')]);
+    }
+
+    public function testAReadThatAnswersAnotherIssuesNumberWritesNothing(): void
+    {
+        $this->tracker->issues[] = [...$this->ofThisApp(self::TITLE, 'Old '.self::markerOf('widget')), 'number' => 2];
+
+        try {
+            $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), 1);
+            self::fail('A read that answers another issue must fail the publication.');
+        } catch (ForgeReadFailed) {
+        }
+
+        $this->assertOnlyReadsWereSent();
+    }
+
     protected function setUp(): void
     {
         $this->tracker = new ScriptedIssueTracker();
@@ -330,6 +360,11 @@ final class GitHubMainCheckAlertsTest extends TestCase
         }
 
         self::assertSame([], $this->tracker->filed());
+    }
+
+    private function assertOnlyReadsWereSent(): void
+    {
+        self::assertSame([], array_filter($this->tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
     }
 
     private function alerts(): GitHubMainCheckAlerts
