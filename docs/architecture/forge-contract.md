@@ -32,6 +32,8 @@ With a `PullRequestHeadFetch` (a watch's pull request, whose change id is a GitH
 
 Both fetches run only when `origin` is an `https` address or a local path; an SSH `origin` is never fetched, and the diff then uses `refs/remotes/origin/<base>` when it exists, else the local base branch.
 
+The [size screening](lanes.md#size-screening-of-a-pushed-head) reads the same way: `changeWithWholeDocsAt()` is `changeAt()` with each changed page under `docs/` whole in the patch, and `mergeBaseAt()` runs the same fetches and returns only the merge base.
+
 After the base fetch, `fetchBase()` checks the tracking ref against the commit origin advertises for `refs/heads/<base>` (`git ls-remote`, same transports), because git exits 0 from a fetch whose ref update it rejected; a mismatch is `BaseNotCurrent`, the same `HeadNotFetched` wait.
 
 `fetchBase()` returns the commit it confirmed, and `changeAt()` uses that commit as the base tip instead of reading the ref again, so a concurrent update of the ref after the check cannot put a stale base under the review.
