@@ -49,7 +49,7 @@ Counted: from the pull requests the GitHub API lists, by the UTC day of their me
 <!-- journey:begin token-totals -->
 From 2026-10-27 to 2026-12-12 the loop spent 4417M measured tokens on Intakt across every account: Claude 3683M measured (building 3090M measured, reviewing 592M measured) and GPT 735M measured (building 44.31M measured, reviewing 690M measured). Building took 71% measured, reviewing 29% measured.
 
-From 2026-10-27 to 2026-11-21, the last full day before the hackathon deadline, the loop spent 2213M measured tokens on Intakt across every account: Claude 1929M measured (building 1612M measured, reviewing 317M measured) and GPT 285M measured (reviewing 285M measured). Building took 73% measured, reviewing 27% measured.
+Up to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-10-27 to 2026-11-21, the loop spent 2213M measured tokens on Intakt across every account: Claude 1929M measured (building 1612M measured, reviewing 317M measured) and GPT 285M measured (reviewing 285M measured). Building took 73% measured, reviewing 27% measured.
 
 Beside them, 25.61M estimated tokens were reserved for steps that were killed before they reported usage; the totals and the charts leave them out.
 
@@ -126,7 +126,7 @@ By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each 
 room that would otherwise go unused.
 
 From 11-04 an API key takes over only when the
-subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07 (44M measured to 12-12).
+subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07.
 
 <!-- journey:begin tokens-by-account -->
 ![Tokens per day by account (measured)](journey/tokens-by-account.svg)
@@ -321,7 +321,7 @@ Counted: from the issues the GitHub API lists.
 </details>
 <!-- journey:end issues-per-day -->
 
-Open issues at the end of each day (11-22: at the time of the recording, not the end of the day):
+Open issues at the end of each day (a day that was not over when the page was generated: up to that moment):
 
 <!-- journey:begin open-issues -->
 ![Open issues per day (counted)](journey/open-issues.svg)
@@ -433,11 +433,11 @@ timeline
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
 
-Like the merge counts, this table is the recording of 2026-11-22, with the milestone names GitHub showed that day. M5
-Demo has closed since then, and M6 is now **Reviewer for the loop**: since 2026-12-09 Intakt is the build loop's whole
-review panel ([the plan](plan.md#reviewer-for-the-loop-issue-1251)).
+The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**:
+since 2026-12-09 Intakt is the build loop's whole review panel
+([the plan](plan.md#reviewer-for-the-loop-issue-1251)).
 
-M3 and M4 finished eleven days early. M5 grew from 8 planned tasks to 292 counted issues: on 2026-11-03 every quality and
+M3 and M4 finished eleven days early. M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
 robustness issue a demo visitor could hit moved into it.
 
 ### M0 to M2: the review core (10-24 to 11-12)
@@ -579,12 +579,12 @@ team, history, settings, setup) follow after the hackathon.
 
 [#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the weekly merges, the token totals, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
 
-The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow
-`docs/journey/usage.jsonl` to 2026-12-12. That file holds tokens per day, vendor, account and lane, nothing about
+The numbers written by hand in the text are a snapshot of 2026-11-13 unless they name another day.
+`docs/journey/usage.jsonl` holds tokens per day, vendor, account and lane, nothing about
 limits; Claude and GPT are counted alike (input and output in full, cached input at a tenth). A step that was killed (out of memory, a restart) reports no usage and
-counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations.
+counts at its reservation.
 
-The file keeps them in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
+The file keeps these reservations in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
 glance table shows their total beside the measured one. The milestone stories and lessons are written by hand and link
 to the issue or pull request behind a claim where there is one.
 

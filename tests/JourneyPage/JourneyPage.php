@@ -18,8 +18,12 @@ final readonly class JourneyPage
 
     public function regenerated(string $page, string $usageFile): JourneyOutput
     {
-        $issues = $this->github->issues();
-        $merges = Moments::ofMerges($this->github->pullRequests());
+        // GitHub's moments are UTC, so today is the UTC day too: otherwise a week could start on another day than its merges.
+        $today = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
+        // The page says its counts run to today, so a recorded event after today must not be in any of them.
+        $tomorrow = $today->modify('tomorrow');
+        $issues = Issue::before($this->github->issues(), $tomorrow);
+        $merges = Moments::ofMerges($this->github->pullRequests())->before($tomorrow);
         $milestones = $this->github->milestones();
         $usage = $this->usage->usageIn($usageFile);
         $usageDigest = hash_file('sha256', $usageFile);
@@ -28,8 +32,6 @@ final readonly class JourneyPage
             throw new JourneyInputFailed('cannot read '.$usageFile);
         }
 
-        // GitHub's moments are UTC, so today is the UTC day too: otherwise a week could start on another day than its merges.
-        $today = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
         $mergesPerUsageDay = new CountedMerges()->keptOn($page, $usageDigest) ?? new CountedMerges()->countedFor($usage, $merges);
         $charts = [...new TokenCharts()->charts($usage, $mergesPerUsageDay), ...new IssueCharts()->charts($issues)];
         $countedMerges = new CountedMerges()->line($usageDigest, $mergesPerUsageDay);

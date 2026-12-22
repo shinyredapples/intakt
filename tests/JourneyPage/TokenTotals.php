@@ -27,7 +27,8 @@ final readonly class TokenTotals
         }
 
         // The deadline was at 18:00 CET on 2026-11-22, so the day before is the last one that counts in full.
-        $beforeTheDeadline = $usage->until(new DateTimeImmutable('2026-11-21T00:00:00Z'));
+        $lastFullDay = new DateTimeImmutable('2026-11-21T00:00:00Z');
+        $beforeTheDeadline = $usage->until($lastFullDay);
         $reserved = $usage->reserved();
         $sources = [
             new FigureSource(FigureKind::Measured, TokenCharts::USAGE),
@@ -36,7 +37,7 @@ final readonly class TokenTotals
 
         return new PageRegion(self::NAME, implode("\n\n", [
             $this->sentences('From '.$usage->period(), $usage),
-            ...(in_array(count($beforeTheDeadline->rows), [0, count($usage->rows)], true) ? [] : [$this->sentences('From '.$beforeTheDeadline->period().', the last full day before the hackathon deadline,', $beforeTheDeadline)]),
+            ...(in_array(count($beforeTheDeadline->rows), [0, count($usage->rows)], true) ? [] : [$this->sentences('Up to '.$lastFullDay->format('Y-m-d').', the last full day before the hackathon deadline, with usage recorded from '.$beforeTheDeadline->period().',', $beforeTheDeadline)]),
             ...($reserved > 0 ? ['Beside them, '.$this->reading->estimated($reserved).' tokens were reserved for steps that were killed before they reported usage; the totals and the charts leave them out.'] : []),
             implode(' ', array_map(static fn (FigureSource $source): string => $source->line(), $sources)),
         ]));

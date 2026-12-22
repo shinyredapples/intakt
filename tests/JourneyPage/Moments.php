@@ -23,6 +23,11 @@ final readonly class Moments
         return new self(array_values(array_filter(array_map(static fn (PullRequest $pullRequest): ?DateTimeImmutable => $pullRequest->merged, $pullRequests))));
     }
 
+    public function before(DateTimeImmutable $end): self
+    {
+        return new self(array_values(array_filter($this->all, static fn (DateTimeImmutable $moment): bool => $moment < $end)));
+    }
+
     /**
      * @return array<string, int>
      */

@@ -42,7 +42,14 @@ final class TokenTotalsTest extends TestCase
         $text = $this->totals($this->built(new DateTimeImmutable('2026-11-21T00:00:00Z'), 5_000_000), $this->built(new DateTimeImmutable('2026-11-22T00:00:00Z'), 7_000_000));
 
         self::assertStringContainsString('From 2026-11-21 to 2026-11-22 the loop spent 12.00M measured tokens', $text);
-        self::assertStringContainsString("\n\nFrom 2026-11-21 to 2026-11-21, the last full day before the hackathon deadline, the loop spent 5.00M measured tokens", $text);
+        self::assertStringContainsString("\n\nUp to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-11-21 to 2026-11-21, the loop spent 5.00M measured tokens", $text);
+    }
+
+    public function testWithoutUsageOnTheLastFullDayTheCutoffStaysThatDayAndTheRecordedDaysAreNamedApart(): void
+    {
+        $text = $this->totals($this->built(new DateTimeImmutable('2026-11-20T00:00:00Z'), 5_000_000), $this->built(new DateTimeImmutable('2026-11-22T00:00:00Z'), 7_000_000));
+
+        self::assertStringContainsString("\n\nUp to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-11-20 to 2026-11-20, the loop spent 5.00M measured tokens", $text);
     }
 
     public function testUsageThatEndsOnTheLastFullDayBeforeTheDeadlineIsShownOnce(): void

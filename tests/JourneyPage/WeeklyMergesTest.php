@@ -44,6 +44,14 @@ final class WeeklyMergesTest extends TestCase
         self::assertStringContainsString("| 10-26 to 11-01 | 1 |\n| 11-02 to 11-08 | 1 (so far, to 11-02) |", $region->text);
     }
 
+    public function testMomentsBeforeAnEndLeaveOutTheOneAtTheEndItself(): void
+    {
+        $lastSecond = new DateTimeImmutable('2026-11-09T23:59:59Z');
+        $midnight = new DateTimeImmutable('2026-11-10T00:00:00Z');
+
+        self::assertSame([$lastSecond], new Moments([$midnight, $lastSecond])->before($midnight)->all);
+    }
+
     public function testAWeekThatReachesIntoTheNextYearNamesThatYear(): void
     {
         $region = new WeeklyMerges(new DateTimeImmutable('2027-01-05T10:00:00Z'))->region(new Moments([new DateTimeImmutable('2026-12-28T09:00:00Z')]));
