@@ -36,14 +36,14 @@ final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFa
     // Not started, because the remote is refused before the run reads, records or pushes anything.
     public static function refused(BuildClaimedTask $claimed, PushRemoteRefused $refused): self
     {
-        return new self(sprintf('%s stopped: %s', self::named($claimed), $refused->getMessage()), BuildEnd::NotStarted, $refused);
+        return new self(sprintf('%s stopped: %s', self::named($claimed), $refused->getMessage()), null, $refused);
     }
 
     public static function stopped(BuildClaimedTask $claimed, Throwable $failure, ?Throwable $unread = null): self
     {
         $ledger = $unread instanceof Throwable ? '; the ledger could not be read after it: '.$unread->getMessage() : '';
 
-        return new self(sprintf('%s stopped: %s%s', self::named($claimed), $failure->getMessage(), $ledger), BuildEnd::Failed, $failure);
+        return new self(sprintf('%s stopped: %s%s', self::named($claimed), $failure->getMessage(), $ledger), null, $failure);
     }
 
     public static function keepingItsSlot(BuildClaimedTask $claimed, BuildEnd $end, Throwable $failure): self
@@ -57,6 +57,12 @@ final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFa
         $ended = $stop?->getMessage() ?? self::named($claimed).' ran';
 
         return new self(sprintf('%s, but its end could not be recorded, so it is not retried: %s', $ended, $failure->getMessage()), $stop?->unreleased, $failure);
+    }
+
+    // Keeps what stopped the build as its cause, because the failed queue keeps only one previous exception.
+    public function withItsSlotKept(BuildEnd $end, Throwable $failure): self
+    {
+        return new self(sprintf('%s; the release of its slot could not be queued: %s', $this->getMessage(), $failure->getMessage()), $end, $this->getPrevious());
     }
 
     private static function named(BuildClaimedTask $claimed): string

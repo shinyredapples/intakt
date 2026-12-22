@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Closure;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\EndedBuilds;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Override;
 use Symfony\Component\Messenger\Exception\TransportException;
 
-// Keeps each release as the claim and the end it named, without a queue; a test can make the next sends fail.
 final class RecordingEndedBuilds implements EndedBuilds
 {
     /** @var list<array{SlotClaim, BuildEnd}> */
     public array $releases = [];
 
     public int $failingSends = 0;
+
+    public ?Closure $duringTheSend = null;
 
     #[Override]
     public function release(SlotClaim $claim, BuildEnd $end): void
@@ -25,6 +27,10 @@ final class RecordingEndedBuilds implements EndedBuilds
             --$this->failingSends;
 
             throw new TransportException('The transport refused the send.');
+        }
+
+        if ($this->duringTheSend instanceof Closure) {
+            ($this->duringTheSend)();
         }
 
         $this->releases[] = [$claim, $end];

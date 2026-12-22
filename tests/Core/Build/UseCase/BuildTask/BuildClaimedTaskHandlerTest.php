@@ -56,6 +56,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestStep;
 use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
+use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
@@ -126,6 +127,7 @@ use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -136,6 +138,8 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 
@@ -146,6 +150,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[CoversClass(ClaimedTaskListingShort::class)]
 #[CoversClass(IssueRevisionChanged::class)]
 #[CoversClass(ClaimRunLock::class)]
+#[UsesClass(ReleaseSlotOfFailedBuild::class)]
 #[UsesClass(SlotClaim::class)]
 #[UsesClass(NewestBuildStep::class)]
 #[UsesClass(BuildClaimedTask::class)]
@@ -328,7 +333,57 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
     }
 
-    public function testABuildWhosePushRemoteIsRefusedIsMarkedFinishedAndFailsAsNotStarted(): void
+    // Forced order: the worker dies after the mark and before Messenger's failure event, so nothing but the handler's own release can free the slot.
+    #[TestWith(['acme/alpha', 3, BuildEnd::Failed])]
+    #[TestWith(['acme/beta', null, BuildEnd::NotStarted])]
+    public function testAStoppedBuildHasQueuedItsReleaseBeforeItsMarkSoAWorkerDyingAfterTheMarkLeavesNoHeldSlot(string $remote, ?int $stepsKept, BuildEnd $end): void
+    {
+        $this->remoteCheckedAgainst = $remote;
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+        $finished = new FinishedClaims($this->finishedClaims, new MockClock());
+        $this->ended->duringTheSend = static fn () => self::assertFalse($finished->finished($claimed));
+        $handler = $this->handler(null === $stepsKept ? new InMemoryLedger() : new InMemoryLedger($stepsKept));
+
+        $thrown = $this->failureOf($handler, $claimed);
+        self::assertTrue($finished->finished($claimed));
+        $handler($claimed);
+
+        self::assertNull($thrown->unreleased);
+        self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), $end]], $this->ended->releases);
+    }
+
+    #[TestWith(['acme/alpha', 3, BuildEnd::Failed])]
+    #[TestWith(['acme/beta', null, BuildEnd::NotStarted])]
+    public function testAStoppedBuildWhoseReleaseIsNotQueuedNamesBothFailuresAndKeepsItsEnd(string $remote, ?int $stepsKept, BuildEnd $end): void
+    {
+        $this->remoteCheckedAgainst = $remote;
+        $this->ended->failingSends = 1;
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+
+        $thrown = $this->failureOf($this->handler(null === $stepsKept ? new InMemoryLedger() : new InMemoryLedger($stepsKept)), $claimed);
+
+        self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 2 stopped: ', $thrown->getMessage());
+        self::assertStringEndsWith('; the release of its slot could not be queued: The transport refused the send.', $thrown->getMessage());
+        self::assertSame($end, $thrown->unreleased);
+        self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
+    }
+
+    // Forced order: a copy fails for good while no build runs, and another delivery comes in before a worker handled the queued release, so the slot still holds the claim.
+    public function testADeliveryAfterAFailedCopyReleasedTheSlotBuildsNothing(): void
+    {
+        $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
+        $ledger = new InMemoryLedger();
+        $listener = new ReleaseSlotOfFailedBuild($this->ended, new FinishedClaims($this->finishedClaims, new MockClock()), $this->locks, $this->log);
+
+        $listener(new WorkerMessageFailedEvent(new Envelope($claimed), 'async', new RuntimeException('The database went away.')));
+        $this->handler($ledger)($claimed);
+
+        self::assertSame([], $ledger->payloads());
+        self::assertSame([], $this->clonedInto);
+        self::assertEquals([[new SlotClaim('alpha', 7, 2, $this->claimedAt()), BuildEnd::NotStarted]], $this->ended->releases);
+    }
+
+    public function testABuildWhosePushRemoteIsRefusedIsMarkedFinishedAndFailsForGoodWithoutAStep(): void
     {
         $this->remoteCheckedAgainst = 'acme/beta';
         $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
@@ -337,17 +392,8 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $thrown = $this->failureOf($this->handler($ledger), $claimed);
 
         self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 2 stopped: ', $thrown->getMessage());
-        self::assertSame(BuildEnd::NotStarted, $thrown->unreleased);
         self::assertSame([], $ledger->payloads());
         self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
-    }
-
-    public function testABuildThatCrashedAfterAStepFailsWithItsSlotLeftToTheFailedMessage(): void
-    {
-        $thrown = $this->failureOf($this->handler(new InMemoryLedger(3)), new BuildClaimedTask('alpha', 7, 2, $this->claimedAt()));
-
-        self::assertSame(BuildEnd::Failed, $thrown->unreleased);
-        self::assertSame([], $this->ended->releases);
     }
 
     public function testAClaimedTaskRecordsTheSameStepsInTheLedgerAsABuildStartedByHand(): void
@@ -719,7 +765,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertCount(1, $this->ended->releases);
     }
 
-    public function testACrashedBuildWhoseFinishedMarkIsNotWrittenNamesBothFailuresAndStaysUnreleased(): void
+    public function testACrashedBuildWhoseFinishedMarkIsNotWrittenNamesBothFailuresAndIsReleasedOnce(): void
     {
         $this->finishedClaims->executeStatement(sprintf("CREATE TRIGGER refuse_mark BEFORE INSERT ON %s BEGIN SELECT RAISE(FAIL, 'disk full'); END", FinishedBuildClaim::TABLE));
 
@@ -727,7 +773,8 @@ final class BuildClaimedTaskHandlerTest extends TestCase
 
         self::assertStringStartsWith('The build of issue 7 of project "alpha" in slot 1 stopped: ', $thrown->getMessage());
         self::assertStringContainsString(', but its end could not be recorded, so it is not retried:', $thrown->getMessage());
-        self::assertSame(BuildEnd::Failed, $thrown->unreleased);
+        self::assertNull($thrown->unreleased);
+        self::assertSame([BuildEnd::Failed], array_column($this->ended->releases, 1));
     }
 
     public function testTheBuildMarksItsExactClaimRunningWhileItRunsAndFreesItAfter(): void

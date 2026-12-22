@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
+use Intakt\Core\Build\Domain\FinishedBuildClaim;
+use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
-use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
+use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Kernel;
+use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,9 +24,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use ReflectionClass;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
@@ -35,13 +41,22 @@ use Throwable;
 #[CoversClass(ClaimedTaskNotBuilt::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(SlotClaim::class)]
-#[UsesClass(ClaimRunLock::class)]
+#[CoversClass(FinishedClaims::class)]
+#[UsesClass(BuildClaimedTaskHandler::class)]
 #[UsesClass(Kernel::class)]
 final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
 {
     private RecordingEndedBuilds $ended;
 
-    private ClaimRunLock $running;
+    private LockFactory $locks;
+
+    // Kept, because a lock frees itself once nothing refers to it.
+    /** @var list<LockInterface> */
+    private array $heldLocks = [];
+
+    private Connection $database;
+
+    private FinishedClaims $finished;
 
     private BufferingLogger $log;
 
@@ -51,25 +66,76 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
     public static function failuresOfAnUnreleasedClaim(): iterable
     {
         $claimed = self::claimed();
-        $crash = ClaimedTaskNotBuilt::stopped($claimed, new RuntimeException('The disk is full.'));
+        $notQueued = new RuntimeException('The queue is locked.');
+        $crash = ClaimedTaskNotBuilt::stopped($claimed, new RuntimeException('The disk is full.'))->withItsSlotKept(BuildEnd::Failed, $notQueued);
 
-        yield 'a crash after a step' => [$crash, BuildEnd::Failed];
-        yield 'a crash whose mark was not written' => [ClaimedTaskNotBuilt::unmarked($claimed, new RuntimeException('disk full'), $crash), BuildEnd::Failed];
+        yield 'a crash after a step whose release was not queued' => [$crash, BuildEnd::Failed];
+        yield 'a crash whose release was not queued and whose mark was not written' => [ClaimedTaskNotBuilt::unmarked($claimed, new RuntimeException('disk full'), $crash), BuildEnd::Failed];
         yield 'a crash before the first step whose retries ran out' => [new RuntimeException('The ledger is locked.'), BuildEnd::NotStarted];
         yield 'a project without a repository' => [ClaimedTaskNotBuilt::withoutRepository($claimed), BuildEnd::NotStarted];
         yield 'a project without a job image' => [ClaimedTaskNotBuilt::withoutImage($claimed), BuildEnd::NotStarted];
-        yield 'a refused push remote' => [ClaimedTaskNotBuilt::refused($claimed, PushRemoteRefused::because('another repository')), BuildEnd::NotStarted];
-        yield 'a passed build whose release was not queued' => [ClaimedTaskNotBuilt::keepingItsSlot($claimed, BuildEnd::Pushed, new RuntimeException('The queue is locked.')), BuildEnd::Pushed];
+        yield 'a refused push remote whose release was not queued' => [ClaimedTaskNotBuilt::refused($claimed, PushRemoteRefused::because('another repository'))->withItsSlotKept(BuildEnd::NotStarted, $notQueued), BuildEnd::NotStarted];
+        yield 'a passed build whose release was not queued' => [ClaimedTaskNotBuilt::keepingItsSlot($claimed, BuildEnd::Pushed, $notQueued), BuildEnd::Pushed];
     }
 
     #[DataProvider('failuresOfAnUnreleasedClaim')]
-    public function testABuildMessageThatFailedForGoodReleasesItsSlotAsItsBuildEnded(Throwable $failure, BuildEnd $end): void
+    public function testABuildMessageThatFailedForGoodReleasesItsSlotAsItsBuildEndedAndIsMarkedFinished(Throwable $failure, BuildEnd $end): void
     {
         $claimed = self::claimed();
 
         ($this->listener())($this->failed($claimed, new HandlerFailedException(new Envelope($claimed), [$failure])));
 
         self::assertEquals([[self::claim(), $end]], $this->ended->releases);
+        self::assertTrue($this->finished->finished($claimed));
+    }
+
+    // Forced order: a delivery that comes in while the release is decided needs the task's lock, so it comes back later and then finds the mark.
+    public function testNoDeliveryCanStartWhileAFailedCopyReleasesTheSlot(): void
+    {
+        $taken = null;
+        $this->ended->duringTheSend = function () use (&$taken): void {
+            $taken = $this->taskLock()->acquire(blocking: false);
+        };
+
+        ($this->listener())($this->failed(self::claimed(), new RuntimeException('gave up')));
+
+        self::assertFalse($taken);
+        self::assertCount(1, $this->ended->releases);
+        self::assertTrue($this->taskLock()->acquire(blocking: false));
+    }
+
+    // The queue shares the mark's connection, so a row written during the send stands for the queued release.
+    public function testAReleaseWhoseMarkIsNotWrittenIsTakenBackAndLogged(): void
+    {
+        $this->database->executeStatement('CREATE TABLE queue (body VARCHAR(20) NOT NULL)');
+        $this->database->executeStatement(sprintf("CREATE TRIGGER refuse_mark BEFORE INSERT ON %s BEGIN SELECT RAISE(FAIL, 'disk full'); END", FinishedBuildClaim::TABLE));
+        $this->ended->duringTheSend = fn () => $this->database->insert('queue', ['body' => 'release']);
+
+        ($this->listener())($this->failed(self::claimed(), new RuntimeException('gave up')));
+
+        self::assertSame([], $this->database->fetchAllAssociative('SELECT body FROM queue'));
+        self::assertSame(['error'], array_column($this->log->cleanLogs(), 0));
+    }
+
+    // Not released, because the delivery that marked the claim released its slot, and this one's end could overtake that release.
+    public function testACopyThatFailsForGoodAfterItsClaimsBuildEndedReleasesNothing(): void
+    {
+        $this->finished->markFinished(self::claimed());
+
+        ($this->listener())($this->failed(self::claimed(), new RuntimeException('gave up')));
+
+        self::assertSame([], $this->ended->releases);
+    }
+
+    // Forced order: a late copy holds the task's lock just to find the mark, which must not cost the ended build its release.
+    public function testAMarkedBuildWhoseReleaseWasNotQueuedIsReleasedWhileALateCopyHoldsTheLock(): void
+    {
+        $this->finished->markFinished(self::claimed());
+        self::assertTrue($this->taskLock()->acquire(blocking: false));
+
+        ($this->listener())($this->failed(self::claimed(), ClaimedTaskNotBuilt::keepingItsSlot(self::claimed(), BuildEnd::Pushed, new RuntimeException('The queue is locked.'))));
+
+        self::assertEquals([[self::claim(), BuildEnd::Pushed]], $this->ended->releases);
     }
 
     public function testABuildMessageWhoseFailureCameWithoutAHandlersWrapReleasesItsSlotToo(): void
@@ -100,9 +166,9 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
     // Forced order: the copy fails for good while the first delivery still builds, so the slot is left to that build's own end.
     public function testACopyThatFailsForGoodWhileItsClaimsBuildRunsKeepsTheSlot(): void
     {
-        $this->running->whileRunning(self::claim(), function (): void {
-            ($this->listener())($this->failed(self::claimed(), new RuntimeException('gave up')));
-        });
+        self::assertTrue($this->taskLock()->acquire(blocking: false));
+
+        ($this->listener())($this->failed(self::claimed(), new RuntimeException('gave up')));
 
         self::assertSame([], $this->ended->releases);
     }
@@ -147,8 +213,11 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->ended = new RecordingEndedBuilds();
-        $this->running = new ClaimRunLock(new LockFactory(new InMemoryStore()));
+        $this->locks = new LockFactory(new InMemoryStore());
         $this->log = new BufferingLogger();
+        $this->database = ParkedTaskTable::inMemory();
+        $this->database->executeStatement(sprintf('CREATE TABLE %s (claim VARCHAR(64) NOT NULL, finished_at DATETIME NOT NULL, PRIMARY KEY (claim))', FinishedBuildClaim::TABLE));
+        $this->finished = new FinishedClaims($this->database, new MockClock());
     }
 
     private static function claimed(): BuildClaimedTask
@@ -158,7 +227,12 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
 
     private function listener(): ReleaseSlotOfFailedBuild
     {
-        return new ReleaseSlotOfFailedBuild($this->ended, $this->running, $this->log);
+        return new ReleaseSlotOfFailedBuild($this->ended, $this->finished, $this->locks, $this->log);
+    }
+
+    private function taskLock(): LockInterface
+    {
+        return $this->heldLocks[] = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(self::claimed()), ttl: null);
     }
 
     private function failed(object $message, Throwable $failure): WorkerMessageFailedEvent
