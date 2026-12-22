@@ -73,7 +73,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
                 return null;
             }
 
-            $from = ['since' => $this->momentAfter($listed, $from['since'] ?? '')];
+            $from = ['since' => $this->nextStart($listed, $from['since'] ?? '')];
         }
 
         throw new ForgeReadFailed('GitHub lists more issues under the slow-check label than this forge reads.');
@@ -119,20 +119,6 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         return (null === $issue['body'] || is_string($issue['body'])) && (null === $app || (is_array($app) && is_int($app['id'] ?? null)));
     }
 
-    // A second before the last issue listed, because `updated_at` counts whole seconds and the alert may share that one; an update only moves an issue later, so no unread one falls behind this moment.
-    /**
-     * @param list<array<mixed>> $listed
-     *
-     * @throws ForgeReadFailed
-     */
-    private function momentAfter(array $listed, string $before): string
-    {
-        $updated = array_last($listed)['updated_at'] ?? null;
-        $next = $this->moments->parse(is_string($updated) ? $updated : '')->modify('-1 second')->format('Y-m-d\TH:i:s\Z');
-
-        return $next > $before ? $next : throw new ForgeReadFailed('GitHub lists more slow-check issues updated within one second than one read holds.');
-    }
-
     // Open, not a pull request, made through this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
     /**
      * @param array<mixed> $issue
@@ -152,6 +138,20 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $number = $issue['number'] ?? null;
 
         return is_int($number) && $number > 0 ? $number : null;
+    }
+
+    // A second before the last issue listed, because `updated_at` counts whole seconds and the alert may share that one; an update only moves an issue later, so no unread one falls behind this moment.
+    /**
+     * @param list<array<mixed>> $listed
+     *
+     * @throws ForgeReadFailed
+     */
+    private function nextStart(array $listed, string $before): string
+    {
+        $updated = array_last($listed)['updated_at'] ?? null;
+        $next = $this->moments->parse(is_string($updated) ? $updated : '')->modify('-1 second')->format('Y-m-d\TH:i:s\Z');
+
+        return $next > $before ? $next : throw new ForgeReadFailed('GitHub lists more slow-check issues updated within one second than one read holds.');
     }
 
     /**

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Plugin\GitHubForge\Contract\PartIssue;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
@@ -77,12 +76,13 @@ final class ScriptedIssueTracker
 
     private readonly LockFactory $locks;
 
-    private ?LockInterface $held = null;
+    private readonly MockClock $changes;
 
-    private int $changes = 0;
+    private ?LockInterface $held = null;
 
     public function __construct()
     {
+        $this->changes = new MockClock(self::MOMENT);
         $this->locks = new LockFactory(new InMemoryStore());
         $this->ledger = new InMemoryLedger();
     }
@@ -147,7 +147,9 @@ final class ScriptedIssueTracker
     // A minute after the last change, so the order of the changes is the order of their updated_at.
     private function nextMoment(): string
     {
-        return new DateTimeImmutable(self::MOMENT)->modify(sprintf('+%d minutes', ++$this->changes))->format('Y-m-d\TH:i:s\Z');
+        $this->changes->sleep(60);
+
+        return $this->changes->now()->format('Y-m-d\TH:i:s\Z');
     }
 
     /**
