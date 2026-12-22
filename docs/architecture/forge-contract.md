@@ -272,11 +272,15 @@ A `ForgeReadFailed` of one attempt's jobs is logged as a warning and leaves that
 
 `Watcher/UseCase/WatchPullRequests/SlowMainChecks` (#5429, part 1 of #5283) takes each duration before its `main_check_measured` line is appended. One over 17 minutes (17m 01s counts, 17m 00s does not; an attempt without a check job never counts) is also appended as `slow_main_check_measured` under the project, unless that line already names a newer run or attempt.
 
-Still under that lock, after the reads, it takes the newest `slow_main_check_measured` line of the project, whether or not the listing still names its attempt.
+Still under that lock, after the reads and also when one failed, it takes the newest `slow_main_check_measured` line of the project, whether or not the listing still names its attempt.
 
 When that attempt has no `slow_main_check_reported` line, it builds a `Plugin/Forge/Contract/MainCheckAlert` (title and body naming the base branch, run, attempt, duration and end) and calls `MainCheckAlerts::publish(project, alert)`, which returns the issue number, then appends the line (see [Ledger](ledger.md)). A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, so a later tick publishes again from the recorded duration without reading the jobs. The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
 
-`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` lists the repository's open issues (`GET .../issues?state=open`, 100 a page, at most 10 pages, else `ForgeReadFailed`) and updates (`PATCH`) the one that is not a pull request, was made through this App (`ThisApp`) and carries the marker `<!-- intakt:slow-main-check:<sha256 of the project> -->`; with none it files one (`POST`). A closed alert is left closed, so the next slow run files a new one. A lost create is found by its marker on the retry. Tests: `SlowMainChecksTest`, `GitHubMainCheckAlertsTest`, `WatchTickOverRecordedGitHubTest`.
+`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` lists the issues labelled `intakt:slow-main-check`, open and closed (`GET .../issues?state=all&labels=...`, oldest first, 100 a page, at most 10 pages, else `ForgeReadFailed`). Every state is asked for, so an issue closed between two pages does not shift the alert onto a page already read. An entry without its number, state, body or App field is `ForgeReadFailed`, and nothing is written.
+
+It updates (`PATCH`) the open one that is not a pull request, was made through this App (`ThisApp`) and carries the marker `<!-- intakt:slow-main-check:<sha256 of the project> -->`. With none it files one (`POST`) with the label. A closed alert stays closed, so the next slow run files a new one, as it does after someone removes the label. A lost create is found again on the retry.
+
+Tests: `SlowMainChecksTest`, `GitHubMainCheckAlertsTest`, `WatchTickOverRecordedGitHubTest`.
 
 Right after it, `Watcher/UseCase/WatchPullRequests/PullRequestChecks` does the same for each pull request the last listing recorded as open (`FindChangedPullRequests::openOf()`, no listing of its own), under its own per-project lock, and appends `pull_request_check_measured` lines. A failed listing of one pull request's runs (`ForgeReadFailed` or `ChangeNotFound`) is logged and leaves only that pull request for the next tick; a `ForgeRateLimited` or a failed append ends the reads.
 

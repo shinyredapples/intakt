@@ -37,10 +37,9 @@ final readonly class MainChecks
         }
 
         try {
-            $this->recordUnrecorded($project);
+            $this->recordOrLeave($project);
+            // Also after failed reads, because the report needs only what the ledger holds.
             $this->slowChecks->reportNewest($project);
-        } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
-            $this->leftToTheNextTick($project, $failure);
         } finally {
             $this->released($lock, $project);
         }
@@ -55,6 +54,15 @@ final readonly class MainChecks
             $this->leftToTheNextTick($project, $failure);
 
             return false;
+        }
+    }
+
+    private function recordOrLeave(WatchedProject $project): void
+    {
+        try {
+            $this->recordUnrecorded($project);
+        } catch (ForgeReadFailed|ForgeRateLimited|WatcherEventNotRecorded $failure) {
+            $this->leftToTheNextTick($project, $failure);
         }
     }
 

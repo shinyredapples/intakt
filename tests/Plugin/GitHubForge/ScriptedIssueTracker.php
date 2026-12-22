@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use Intakt\Plugin\GitHubForge\Contract\PartIssue;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
@@ -64,6 +65,12 @@ final class ScriptedIssueTracker
     /** @var array<string, mixed> */
     public array $storedOtherwise = [];
 
+    // Answered as the listing, so a test can make GitHub list what is no issue.
+    public ?string $listed = null;
+
+    // Run once a page is served, so a test can change the issues between two pages of one search.
+    public ?Closure $afterAListing = null;
+
     // Kept across runs, because a later run reads what an earlier run's create kept there.
     public InMemoryLedger $ledger;
 
@@ -79,8 +86,14 @@ final class ScriptedIssueTracker
 
     public function byPerson(string $body, bool $pullRequest = false): void
     {
-        $issue = ['number' => count($this->issues) + 1, 'title' => 'By hand', 'body' => $body, 'user' => ['login' => 'stranger', 'type' => 'User'], 'performed_via_github_app' => null];
+        $issue = ['number' => count($this->issues) + 1, 'title' => 'By hand', 'body' => $body, 'state' => 'open', 'user' => ['login' => 'stranger', 'type' => 'User'], 'performed_via_github_app' => null];
         $this->issues[] = $pullRequest ? [...$issue, 'pull_request' => ['url' => 'https://api.github.com/x']] : $issue;
+    }
+
+    public function labelledByPerson(string $body, string $label): void
+    {
+        $this->byPerson($body);
+        $this->issues[count($this->issues) - 1]['labels'] = [['name' => $label]];
     }
 
     /**
@@ -171,9 +184,30 @@ final class ScriptedIssueTracker
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
 
-        $headers = $page * $this->served < count($this->issues) ? ['link: <https://api.github.com/repos/acme/widget/issues?page='.($page + 1).'>; rel="next"'] : [];
+        $asked = $this->askedFor($query);
+        $headers = $page * $this->served < count($asked) ? ['link: <https://api.github.com/repos/acme/widget/issues?page='.($page + 1).'>; rel="next"'] : [];
+        $body = $this->listed ?? json_encode(array_slice($asked, ($page - 1) * $this->served, $this->served), JSON_THROW_ON_ERROR);
 
-        return new MockResponse(json_encode(array_slice($this->issues, ($page - 1) * $this->served, $this->served), JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $headers]);
+        if ($this->afterAListing instanceof Closure) {
+            ($this->afterAListing)();
+        }
+
+        return new MockResponse($body, ['http_code' => 200, 'response_headers' => $headers]);
+    }
+
+    // Filtered as GitHub filters: open issues unless every state is asked for, and by the label asked for.
+    /**
+     * @param array<mixed> $query
+     *
+     * @return list<array<mixed>>
+     */
+    private function askedFor(array $query): array
+    {
+        $state = $query['state'] ?? 'open';
+        $label = $query['labels'] ?? null;
+
+        return array_values(array_filter($this->issues, static fn (array $issue): bool => ('all' === $state || $state === ($issue['state'] ?? 'open'))
+            && (null === $label || in_array($label, array_column((array) ($issue['labels'] ?? []), 'name'), true))));
     }
 
     /**
@@ -193,7 +227,7 @@ final class ScriptedIssueTracker
         $payload = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
         $labels = is_array($payload['labels'] ?? null) ? $payload['labels'] : [];
         // Stamped with the App's id, because GitHub stamps an issue created with an installation token so.
-        $stored = [...$payload, 'number' => count($this->issues) + 1, 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
+        $stored = [...$payload, 'number' => count($this->issues) + 1, 'state' => 'open','labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
         $this->issues[] = $stored;
 
         if (null !== $this->answerToAStoredCreate) {

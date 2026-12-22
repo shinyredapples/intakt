@@ -18,8 +18,10 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
 {
     private const int PAGE_SIZE = 100;
-    // A search of more pages than this fails, because an alert open past them would be filed a second time.
+    // A search of more pages than this fails, because an alert listed past them would be filed a second time.
     private const int MAX_PAGES = 10;
+    // The search asks for this label, because every state of every issue of a repository would not fit in those pages.
+    private const string LABEL = 'intakt:slow-main-check';
 
     public function __construct(
         private PartIssueCalls $calls,
@@ -38,7 +40,8 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $fields = ['title' => $alert->title, 'body' => $alert->body."\n\n".$marker];
         $standing = $this->standingIssue($path, $marker);
 
-        return null === $standing ? $this->filed($path, $fields, $marker) : $this->updated($path.'/'.$standing, $standing, $fields);
+        // The label goes into the create alone, because an update that named labels would drop the ones a person added.
+        return null === $standing ? $this->filed($path, $fields + ['labels' => [self::LABEL]], $marker) : $this->updated($path.'/'.$standing, $standing, $fields);
     }
 
     // Hashed, because two projects may share a repository and a name could close the HTML comment.
@@ -53,12 +56,13 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     private function standingIssue(string $path, string $marker): ?int
     {
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
-            $answer = $this->calls->read($path, ['state' => 'open', 'sort' => 'created', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE, 'page' => $page]);
+            // Every state, told apart here, because a list of open issues moves up a place when one closes between two pages, and the next page would skip the alert.
+            $answer = $this->calls->read($path, ['state' => 'all', 'labels' => self::LABEL, 'sort' => 'created', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE, 'page' => $page]);
             $listed = $this->listIn($answer->body);
             $found = array_find($listed, fn (array $issue): bool => $this->isThisAppsAlert($issue, $marker));
 
             if (null !== $found) {
-                return $this->numberOf($found) ?? throw new ForgeReadFailed('GitHub listed the slow-check issue without its number.');
+                return $this->numberOf($found);
             }
 
             // The Link header's word, not the page's length, ends the search, because GitHub may serve a shorter page than asked for and still have more, or a full last page.
@@ -67,7 +71,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             }
         }
 
-        throw new ForgeReadFailed('GitHub lists more open issues than this forge reads for the slow-check issue.');
+        throw new ForgeReadFailed('GitHub lists more issues under the slow-check label than this forge reads.');
     }
 
     /**
@@ -88,7 +92,26 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             throw new ForgeReadFailed('GitHub answered an issue listing that is not a list.');
         }
 
-        return array_map(static fn (mixed $issue): array => is_array($issue) ? $issue : throw new ForgeReadFailed('GitHub listed an issue that is not an object.'), $issues);
+        return array_map(fn (mixed $issue): array => is_array($issue) && $this->tellsWhoseItIs($issue) ? $issue : throw new ForgeReadFailed('GitHub listed an issue without the number, state, body or App that tell whose it is.'), $issues);
+    }
+
+    // Checked on every entry, because one read as someone else's for lack of a field would let a second alert be filed while the first is open.
+    /**
+     * @param array<mixed> $issue
+     */
+    private function tellsWhoseItIs(array $issue): bool
+    {
+        if (null === $this->numberOf($issue) || !in_array($issue['state'] ?? null, ['open', 'closed'], true)) {
+            return false;
+        }
+
+        if (!array_key_exists('body', $issue) || !array_key_exists('performed_via_github_app', $issue)) {
+            return false;
+        }
+
+        $app = $issue['performed_via_github_app'];
+
+        return (null === $issue['body'] || is_string($issue['body'])) && (null === $app || (is_array($app) && is_int($app['id'] ?? null)));
     }
 
     // Open, not a pull request, made through this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
@@ -98,9 +121,8 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     private function isThisAppsAlert(array $issue, string $marker): bool
     {
         $body = $issue['body'] ?? null;
-        $state = $issue['state'] ?? 'open';
 
-        return 'open' === $state && !array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
+        return 'open' === ($issue['state'] ?? null) &&!array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
     }
 
     /**
@@ -114,7 +136,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     }
 
     /**
-     * @param array{title: string, body: string} $fields
+     * @param array{title: string, body: string, labels: list<string>} $fields
      *
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited

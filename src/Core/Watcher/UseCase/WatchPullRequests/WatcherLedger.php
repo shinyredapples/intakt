@@ -230,7 +230,7 @@ final readonly class WatcherLedger
         }
     }
 
-    // None for a project without a slow attempt or a line that cannot be read back.
+    // None also for a line that cannot be read back, because an alert needs its run and duration, and the next slow attempt then writes a fresh line.
     /**
      * @return ?array{run: MainCiRun, check: MainCheckDuration}
      */

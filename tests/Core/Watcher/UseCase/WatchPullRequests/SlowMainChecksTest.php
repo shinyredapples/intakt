@@ -13,6 +13,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
@@ -21,6 +23,7 @@ use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\LockFactory;
@@ -52,6 +55,8 @@ final class SlowMainChecksTest extends TestCase
 
     /** @var list<int> */
     private array $reads = [];
+
+    private ForgeReadFailed|ForgeRateLimited|null $listingFailure = null;
 
     public function testAMainCheckOfSeventeenMinutesAndOneSecondFilesAnIssueNamingItsRunAndDuration(): void
     {
@@ -113,6 +118,29 @@ final class SlowMainChecksTest extends TestCase
 
         self::assertCount(1, $this->alerts->published);
         self::assertStringContainsString('CI run 31 (attempt 1)', $this->alerts->published[0]->body);
+    }
+
+    #[DataProvider('failedListings')]
+    public function testAFailedPublicationIsTriedAgainWhileTheListingFails(ForgeReadFailed|ForgeRateLimited $listingFailure): void
+    {
+        $this->checkSecondsByRun = [31 => 1021];
+        $this->alerts->failure = new ForgeWriteFailed('GitHub answered 502 to a write.');
+        $this->tick(new MainCiRun(31, 1));
+        $this->alerts->failure = null;
+        $this->listingFailure = $listingFailure;
+
+        $this->tick(new MainCiRun(31, 1));
+
+        self::assertCount(1, $this->alerts->published);
+    }
+
+    /**
+     * @return iterable<string, array{ForgeReadFailed|ForgeRateLimited}>
+     */
+    public static function failedListings(): iterable
+    {
+        yield 'a failed read' => [new ForgeReadFailed('GitHub answered 500 to a read.')];
+        yield 'a rate limit' => [new ForgeRateLimited(new DateTimeImmutable('2026-11-02T10:00:00+00:00'))];
     }
 
     public function testASlowAttemptOlderThanTheNewestSlowOneNeverReplacesItsText(): void
@@ -231,7 +259,7 @@ final class SlowMainChecksTest extends TestCase
     private function tickOn(string $base, MainCiRun ...$runs): void
     {
         $durations = self::createStub(MainCheckDurations::class);
-        $durations->method('completedRunsOn')->willReturn(array_values($runs));
+        $durations->method('completedRunsOn')->willReturnCallback(fn (): array => null === $this->listingFailure ? array_values($runs) : throw $this->listingFailure);
         $durations->method('checkOf')->willReturnCallback(function (string $project, MainCiRun $run): ?MainCheckDuration {
             $this->reads[] = $run->id;
             $seconds = $this->checkSecondsByRun[$run->id] ?? null;
