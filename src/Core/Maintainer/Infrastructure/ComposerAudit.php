@@ -109,21 +109,22 @@ final readonly class ComposerAudit
      */
     private function advisoriesIn(array $byPackage): ?array
     {
-        $advisories = [];
+        $listed = [];
 
         foreach ($byPackage as $package => $entries) {
-            foreach (is_array($entries) ? $entries : [null] as $entry) {
-                $id = is_array($entry) ? ($entry['advisoryId'] ?? null) : null;
-
-                if (!$this->isName($id) || !$this->isName($package)) {
-                    return null;
-                }
-
-                $advisories[] = new Advisory($id, $package);
-            }
+            $listed = [...$listed, ...array_map(fn (mixed $entry): ?Advisory => $this->advisoryOf($package, $entry), is_array($entries) ? array_values($entries) : [null])];
         }
 
-        return $advisories;
+        $readable = array_values(array_filter($listed, static fn (?Advisory $advisory): bool => $advisory instanceof Advisory));
+
+        return count($readable) === count($listed) ? $readable : null;
+    }
+
+    private function advisoryOf(int|string $package, mixed $entry): ?Advisory
+    {
+        $id = is_array($entry) ? ($entry['advisoryId'] ?? null) : null;
+
+        return $this->isName($id) && $this->isName($package) ? new Advisory($id, $package) : null;
     }
 
     /**
