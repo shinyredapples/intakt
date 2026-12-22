@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\NoActiveTransaction;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -24,6 +25,7 @@ use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\AI\Platform\TokenUsage\TokenUsage;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
 use Symfony\Component\Uid\Uuid;
 
@@ -152,7 +154,7 @@ final class ReviewerLeasesOnSqliteTest extends KernelTestCase
     private function assertALeaseRecordsAFailureAfter(Closure $end): void
     {
         $reviewer = $this->takenReviewer();
-        $usage = new UsageLedger($this->fixture->ledger, $this->fixture->clock, new NullLogger(), self::getContainer()->get('serializer.stored'));
+        $usage = new UsageLedger(self::getContainer()->get(Ledger::class), new MockClock('2026-10-30 12:00:00', 'UTC'), new NullLogger(), self::getContainer()->get('serializer.stored'));
         $this->readerHoldsASnapshot();
 
         try {
