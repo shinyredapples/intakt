@@ -259,7 +259,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `InReview` or no status (a local branch, a replay, a round not yet published, a round published before its status was kept, [Review flow](review-flow.md#a-published-verdict)) keeps the judge's rule: In review until the latest round is judged, then Done. Until such a round is published again it is in Done, as every judged review was before this change.
 
-  A judged review whose pull request closed or merged (`Domain/ChangeState::Closed`) is in Done, whatever its status. So `LedgerRounds::cardOn()` looks no status up for a closed pull request's card (#5426, `ClosedCardStatusTest`); every open card and the review page still do. `LedgerRounds` hands each watcher `head_forgotten` line (`ChangedHeads`) to `Infrastructure/LedgerClosedChanges`, which compares project and canonical change and counts a close only when the line comes after the start of the review's latest round in the read's order, so a pull request reopened with a new round is not closed. A running round stays in In review.
+  A judged review whose pull request closed or merged (`Domain/ChangeState::Closed`) is in Done, whatever its status. `LedgerRounds` hands each watcher `head_forgotten` line (`ChangedHeads`) to `Infrastructure/LedgerClosedChanges`, which compares project and canonical change and counts a close only when the line comes after the start of the review's latest round in the read's order, so a pull request reopened with a new round is not closed. A running round stays in In review.
+
+  So `LedgerRounds::cardOn()` looks no status up for a closed pull request's card (`ChangeState::statusOfACard()`, #5426, test `ClosedCardStatusTest`); every open card and the review page still do.
 
   A pull request closed while a release without the close lines runs gets no close line, and its card keeps the column of its status.
 

@@ -466,8 +466,7 @@ final class LedgerRounds
         $timeline = $this->timelineOf($rounds);
         $latest = array_last($rounds);
         $pullRequest = $this->closedAfter($latest);
-        // None for a closed pull request, because Review::column() places its card without the status, and one lookup per closed change was most of placing a busy board (#5426).
-        $status = ChangeState::Closed === $pullRequest ? null : $this->statusOf($latest, $timeline);
+        $status = $pullRequest->statusOfACard(fn (): ?ReviewStatus => $this->statusOf($latest, $timeline));
 
         return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $status, $pullRequest);
     }
