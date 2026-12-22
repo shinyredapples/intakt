@@ -327,7 +327,13 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
 
     private function quietQueue(TestContainer $app): QuietQueue
     {
-        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS);
+        return new QuietQueue($this->instanceDatabase($app), new MonotonicClock(), self::WAIT_SECONDS, $this->consumerState(...));
+    }
+
+    // The last one started, because every step that waits for a quiet queue runs before a second consumer starts.
+    private function consumerState(): string
+    {
+        return array_last($this->consumers)?->state() ?? 'was never started';
     }
 
     // Every place but one held by the journey once the earlier round's workers gave theirs back, so the two reviewers compete for the last one; whichever wins, its call is held until the other is seen refused and queued again, so the order never depends on the script's weight. The round opens directly, because nothing runs on the quiet queue the places were taken on.

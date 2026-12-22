@@ -6,12 +6,15 @@ namespace Intakt\Tests\Journeys\Support;
 
 use ArrayIterator;
 use ArrayObject;
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use RecursiveArrayIterator;
 use RuntimeException;
 use stdClass;
@@ -26,6 +29,7 @@ use UnexpectedValueException;
 
 // The rows are written by a Doctrine transport with the serializer the app configures, so the helper reads what an install really stores.
 #[CoversClass(InstanceDatabase::class)]
+#[UsesClass(QueueRows::class)]
 final class InstanceDatabaseTest extends KernelTestCase
 {
     private Connection $connection;
@@ -243,6 +247,23 @@ final class InstanceDatabaseTest extends KernelTestCase
         self::assertTrue($this->records()->holdsNoMessage());
     }
 
+    // A second apart on both sides of the moment, in another time zone than the table's UTC, and one row of the failure queue, which no worker of the queue runs.
+    public function testTheRowsAreCountedAsDeliveredAvailableOrFutureAtTheGivenMoment(): void
+    {
+        $this->insertRow('default', '2026-12-22 08:59:59', '2026-12-22 08:59:59');
+        $this->insertRow('default', '2026-12-22 08:00:00', null);
+        $this->insertRow('default', '2026-12-22 09:00:00', null);
+        $this->insertRow('default', '2026-12-22 09:00:01', null);
+        $this->insertRow('failed', '2026-12-22 08:00:00', null);
+
+        self::assertEquals(new QueueRows(1, 2, 1), $this->records()->rowsAt(new DateTimeImmutable('2026-12-22 10:00:00', new DateTimeZone('Europe/Berlin'))));
+    }
+
+    public function testAnEmptyQueueHasNoRowsOfAnyKind(): void
+    {
+        self::assertTrue($this->records()->rowsAt(new DateTimeImmutable('2026-12-22 09:00:00 UTC'))->areNone());
+    }
+
     protected function setUp(): void
     {
         $this->serializer = self::getContainer()->get('messenger.default_serializer');
@@ -259,6 +280,11 @@ final class InstanceDatabaseTest extends KernelTestCase
     private function headerQueue(): DoctrineTransport
     {
         return new DoctrineTransport(new QueueConnection([], $this->connection), Serializer::create());
+    }
+
+    private function insertRow(string $queue, string $availableAt, ?string $deliveredAt): void
+    {
+        $this->connection->insert('messenger_messages', ['body' => '{}', 'headers' => '[]', 'queue_name' => $queue, 'created_at' => $availableAt, 'available_at' => $availableAt, 'delivered_at' => $deliveredAt]);
     }
 
     private function insertWithHeaders(string $headers): void

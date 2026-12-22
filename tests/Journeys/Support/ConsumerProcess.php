@@ -134,6 +134,12 @@ final class ConsumerProcess
         return $this->process->getExitCode();
     }
 
+    // Without its error output, because a journey puts this into a failure text and a log line can name a message.
+    public function state(): string
+    {
+        return $this->process->isRunning() ? 'is still running' : sprintf('exited with code %s', $this->process->getExitCode() ?? 'unknown');
+    }
+
     public function errorOutput(): string
     {
         return $this->process->getErrorOutput();
