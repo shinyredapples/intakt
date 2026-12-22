@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
@@ -279,6 +280,6 @@ final class SlowMainChecksTest extends TestCase
         $ledger = new WatcherLedger($this->ledger);
         $project = new WatchedProject('alpha', new ChangeSource('repo', $base), 'Review it.', self::createStub(ChangeTexts::class), self::createStub(AuthorTrust::class));
 
-        new MainChecks($durations, $ledger, $this->locks, $this->logger, new SlowMainChecks(new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue($this->alerts, $ledger, $this->locks, $this->logger), $ledger, $this->logger))->recordNewOf($project);
+        new MainChecks($durations, $ledger, $this->locks, $this->logger, new SlowMainChecks(new SlowCheckIssue($this->alerts, $ledger, $this->locks, $this->logger), $ledger, $this->logger))->recordNewOf($project);
     }
 }

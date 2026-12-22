@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
@@ -194,7 +195,7 @@ final class MainChecksTest extends TestCase
     // Under the warning in every test here, so no test files an issue; `SlowMainChecksTest` covers the issue.
     private function slowChecks(InMemoryLedger $ledger): SlowMainChecks
     {
-        return new SlowMainChecks(new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue(self::createStub(MainCheckAlerts::class), new WatcherLedger($ledger), $this->locks, $this->logger), new WatcherLedger($ledger), $this->logger);
+        return new SlowMainChecks(new SlowCheckIssue(self::createStub(MainCheckAlerts::class), new WatcherLedger($ledger), $this->locks, $this->logger), new WatcherLedger($ledger), $this->logger);
     }
 
     private function project(string $base = 'main'): WatchedProject

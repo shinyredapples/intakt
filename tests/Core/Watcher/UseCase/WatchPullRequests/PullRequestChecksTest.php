@@ -11,6 +11,8 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -19,6 +21,7 @@ use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
@@ -427,7 +430,7 @@ final class PullRequestChecksTest extends KernelTestCase
     {
         $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
 
-        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks(new \Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue(self::createStub(\Intakt\Plugin\Forge\Contract\MainCheckAlerts::class), new WatcherLedger($ledger), $this->locks, $this->logger), new WatcherLedger($ledger), $this->logger));
+        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks(new SlowCheckIssue(self::createStub(MainCheckAlerts::class), new WatcherLedger($ledger), $this->locks, $this->logger), new WatcherLedger($ledger), $this->logger));
     }
 
     private function project(): WatchedProject
