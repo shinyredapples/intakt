@@ -20,11 +20,13 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
+#[Group('persistence')]
 #[CoversClass(HeadCiObservations::class)]
 #[CoversClass(StoredGreenHeads::class)]
 #[CoversClass(SeenChange::class)]
@@ -140,7 +142,7 @@ final class HeadCiObservationsTest extends KernelTestCase
         $this->observations->observe('alpha', $this->decision('1', self::HEAD, HeadAdmission::Green));
         $this->entities->persist(new StartedRound('alpha', $this->open('1', self::HEAD), '11111111-1111-4111-8111-111111111111'));
         $this->entities->flush();
-        $this->entities->getConnection()->executeStatement('UPDATE watcher_started_round SET stale = 1');
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_started_round SET stale = true');
 
         $heads = new StoredGreenHeads($this->entities)->since($this->clock->now());
 
