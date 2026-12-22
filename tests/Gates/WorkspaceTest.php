@@ -45,6 +45,7 @@ final class WorkspaceTest extends SandboxTestCase
         ['tests/Gates/HighlightsWorkflowTest.php', 'bin/pages', "private const string PAGES = 'bin/pages /page --recorded=/workspace/_journey-api';"],
         ['tests/Gates/HighlightsWorkflowTest.php', 'bin/journey-record', "private const string RECORD = 'bin/journey-record _journey-api';"],
         ['tests/Gates/HighlightsWorkflowTest.php', 'bin/journey-record', '// Because jekyll-build-pages and bin/journey-record read Pages, issues and pull requests, the build job may read them; only publish may write.'],
+        ['tests/Gates/HighlightsWorkflowTest.php', 'bin/journey', "private const string JOURNEY = 'bin/journey';"],
         ['tests/Gates/InstallCheckWorkflowTest.php', 'bin/install-check', "'chmod +x bin/install-check; '.\$this->script('install-check', \$name),"],
         ['tests/Gates/InstallCheckWorkflowTest.php', 'bin/journey-alarm', "['intakt-ci:abc', 'sh', '/workspace/.github/ci/run-on-copy.sh', 'bin/journey-alarm', '--run=https://github.example/runs/1', '--install-check=/install-check/2026-11-28T03-41-00/report.json'],"],
     ];
