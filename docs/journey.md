@@ -557,7 +557,8 @@ landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
 
 **Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
 lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
-Landing pushes nothing yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+Landing pushes main merged into the branch and waits for its CI, but does not move main yet
+([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
 
 So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
 under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.
