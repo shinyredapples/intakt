@@ -45,6 +45,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     private const int REFERENCE_MISSING = 2;
     private const int REFERENCE_INVALID = 1;
     private const int NOT_AN_ANCESTOR = 1;
+    // More unchanged lines around an edit than any page has.
+    private const int WHOLE_PAGE = 1_000_000;
 
     // Every file is text to git, because an attribute or git's guess from the first bytes would decide what is binary, which BinaryFiles decides from all the bytes of both blobs; submodules are never ignored, because diff.ignoreSubmodules would hide a changed submodule commit.
     private const array DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--ignore-submodules=none'];
@@ -78,13 +80,28 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
         $this->fetchIfMissing($id, $head);
-        $verified = $this->bringBaseCurrent($id, $head);
-
-        // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
-        $tip = $verified ?? $this->baseOf($id);
+        $tip = $this->currentBaseTip($id, $head);
         $commits = new CommitRange($this->mergeBase($head, $tip), $head);
 
         return new Change($id, $commits, $this->diff($commits), new CommitId($tip));
+    }
+
+    // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it.
+    public function changeWithWholeDocsAt(ChangeId $id, CommitId $head): Change
+    {
+        $change = $this->changeAt($id, $head);
+        $others = array_filter($this->filesIn($change->diff->patch), static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file));
+        $docs = $this->patch($change->commits, ['--unified='.self::WHOLE_PAGE], ['--', 'docs/']);
+
+        return new Change($id, $change->commits, new Diff(implode('', $others).$docs, $change->diff->files), $change->baseTip);
+    }
+
+    // The commit changeAt() would diff the head from now, without the diff.
+    public function mergeBaseAt(ChangeId $id, CommitId $head): CommitId
+    {
+        $this->fetchIfMissing($id, $head);
+
+        return $this->mergeBase($head, $this->currentBaseTip($id, $head));
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -303,6 +320,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
     }
 
+    // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
+    private function currentBaseTip(ChangeId $id, CommitId $head): string
+    {
+        return $this->bringBaseCurrent($id, $head) ?? $this->baseOf($id);
+    }
+
     // The remote-tracking ref when the clone has one, also one an outside job fetches for an SSH origin; otherwise the local branch, as before any fetch.
     private function baseOf(ChangeId $id): string
     {
@@ -319,10 +342,29 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function diff(CommitRange $commits): Diff
     {
-        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
-        $patch = $this->read([...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits)]);
+        return new Diff($this->patch($commits), $this->changedFiles($commits));
+    }
 
-        return new Diff($this->binaryFiles->named($patch, $this->blob(...)), $this->changedFiles($commits));
+    /**
+     * @param list<string> $options
+     * @param list<string> $paths
+     */
+    private function patch(CommitRange $commits, array $options = [], array $paths = []): string
+    {
+        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
+        $patch = $this->read([...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$options, ...$this->range($commits), ...$paths]);
+
+        return $this->binaryFiles->named($patch, $this->blob(...));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function filesIn(string $patch): array
+    {
+        $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
+
+        return false === $files ? throw new ForgeReadFailed('The change\'s patch could not be split into its files.') : $files;
     }
 
     /**

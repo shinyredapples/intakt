@@ -87,6 +87,14 @@ final readonly class ReviewLaneHeads
         return false === $row ? null : $this->headOf($row);
     }
 
+    // Inside a transaction only: the write changes nothing and takes the lock every push's replacement needs, because SQLite has no locking read, so the entry read after it stays the change's entry until the commit. A change without an entry has no row to hold outside SQLite, so its caller looks again after the commit.
+    public function heldForWriting(string $project, ChangeId $change): ?ReviewLaneHead
+    {
+        $this->connection()->executeStatement('UPDATE review_lane_head SET head = head WHERE project = ? AND change_id = ?', [$project, $change->value]);
+
+        return $this->queued($project, $change);
+    }
+
     // Earliest first, so a head that has waited longest for its look is looked at first; a head handed over waits for the Maintainer or a new head, not for a look.
     /**
      * @return list<ReviewLaneHead>

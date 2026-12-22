@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Domain;
 
 use Intakt\Core\Lanes\Domain\ChangeBlock;
+use Intakt\Core\Lanes\Domain\EnclosingLines;
+use Intakt\Core\Lanes\Domain\MarkdownScope;
 use Intakt\Core\Lanes\Domain\MatchingWork;
 use Intakt\Core\Lanes\Domain\MovedLineBudget;
 use Intakt\Core\Lanes\Domain\MovedLineMatch;
@@ -25,6 +27,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MovedLines::class)]
 #[CoversClass(MovedLineMatch::class)]
 #[CoversClass(MovedLineBudget::class)]
+#[CoversClass(EnclosingLines::class)]
+#[CoversClass(MarkdownScope::class)]
 #[CoversClass(MatchingWork::class)]
 #[CoversClass(WordDiffSize::class)]
 #[CoversClass(ShortestEdit::class)]
@@ -160,6 +164,37 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(6, PushedHeadSize::ofPatch($patch)->characters);
     }
 
+    public function testHeadingsMovedWithTheTextUnderThemStayInTheMeasureOnBothPages(): void
+    {
+        $page = array_merge(...array_map(static fn (int $n): array => [sprintf('# Section %d %s', $n, str_repeat('a', 100)), 'Body '.$n], range(1, 2000)));
+        $headings = mb_strlen(str_replace(' ', '', implode('', array_filter($page, static fn (string $line): bool => str_starts_with($line, '#')))));
+
+        self::assertSame(2 * $headings, PushedHeadSize::ofPatch(self::fileDiff('docs/a.md', $page, []).self::fileDiff('docs/b.md', [], $page))->characters);
+        self::assertGreaterThan(200_000, $headings);
+    }
+
+    public function testUnchangedLinesThatEncloseMovedTextCountOnThePageThatHoldsThem(): void
+    {
+        $old = "diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1,6 +1,5 @@\n # Old\n \n - parent\n   text\n \n-  moved words\n";
+        $new = "diff --git a/docs/b.md b/docs/b.md\n--- a/docs/b.md\n+++ b/docs/b.md\n@@ -1,3 +1,4 @@\n # Newer\n ## Sub\n \n+  moved words\n";
+
+        self::assertSame(strlen('#Old-parent#Newer##Sub'), PushedHeadSize::ofPatch($old.$new)->characters);
+    }
+
+    public function testAnEditedHeadingAboveMovedTextCountsWholeAndOnlyOnce(): void
+    {
+        $patch = self::fileDiff('docs/a.md', ['# The old title', 'moved words'], []).self::fileDiff('docs/b.md', [], ['# The new title', 'moved words']);
+
+        self::assertSame(2 * strlen('#Theoldtitle'), PushedHeadSize::ofPatch($patch)->characters);
+    }
+
+    public function testAPageWithoutMovedTextCountsNoHeadingAboveItsEdit(): void
+    {
+        $patch = "diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1,2 +1,2 @@\n # Unchanged\n-old\n+newer\n";
+
+        self::assertSame(3 + 5, PushedHeadSize::ofPatch($patch)->characters);
+    }
+
     public function testMovedCodeIsNeverTakenOutOfTheMeasure(): void
     {
         $patch = self::fileDiff('src/A.php', ['moved();'], []).self::fileDiff('src/B.php', [], ['moved();']);
@@ -245,7 +280,7 @@ final class PushedHeadSizeTest extends TestCase
     public function testWordsLeftAfterTheAllowanceIsUsedUpCountAsChanged(): void
     {
         $work = new MatchingWork();
-        $work->spend(60_000_000);
+        $work->spend(10_000_000);
 
         self::assertSame(2 * 4 + 4, WordDiffSize::of(['a same b'], ['c same d'], $work));
     }

@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\Domain;
+
+use Intakt\Core\Lanes\Domain\EnclosingLines;
+use Intakt\Core\Lanes\Domain\MarkdownScope;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(EnclosingLines::class)]
+#[CoversClass(MarkdownScope::class)]
+final class EnclosingLinesTest extends TestCase
+{
+    /**
+     * @param list<string> $enclosing
+     */
+    #[DataProvider('pages')]
+    public function testTheMovedLastLineOfAPageIsEnclosedByExactlyTheseLines(string $page, array $enclosing): void
+    {
+        $lines = explode("\n", $page);
+
+        self::assertSame($enclosing, $this->enclosing($lines, [count($lines) - 1 => true]));
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function pages(): iterable
+    {
+        yield 'nothing above' => ["text\n\nmoved", []];
+        yield 'the heading path without closed sections' => ["# A\n## B\n### C\n## D\n\nmoved", ['# A', '## D']];
+        yield 'an underlined heading of two lines' => ["Long\ntitle\n===\nSub\n---\nmoved", ['Long', 'title', 'Sub']];
+        yield 'a "#" without a space is no heading' => ["# A\n#tag\n\nmoved", ['# A']];
+        yield 'the parent item at each level, not a sibling' => ["- a\n- b\n  1. c\n  2. d\n     - moved", ['- b', '  2. d']];
+        yield 'a second paragraph of an item' => ["- a\n\n  moved", ['- a']];
+        yield 'an unindented line that goes on with the item\'s paragraph' => ["- a\nmoved", ['- a']];
+        yield 'text after a list' => ["- a\n\nmoved", []];
+        yield 'an item indented by a tab' => ["-\ta\n\t- b\n\n\t  moved", ["-\ta", "\t- b"]];
+        yield 'a year does not start a list' => ["text\n2019. more\n   moved", []];
+        yield 'a dash without a space is no item' => ["-a\n  moved", []];
+        yield 'a rule is no item' => ["* * *\n  moved", []];
+        yield 'the opening line of a quote and the heading in it' => ["# A\n> first\n> ## B\n> moved", ['# A', '> first', '> ## B']];
+        yield 'a heading in a quote encloses nothing after it' => ["## A\n> # B\n\nmoved", ['## A']];
+        yield 'a line that goes on with a quote without its marker' => ["> first\nmoved", ['> first']];
+        yield 'a list in a quote in a list' => ["- a\n  > - b\n  >   moved", ['- a', '  > - b']];
+        yield 'the header row of a table' => ["| h | i |\n|---|:-:|\n| 1 | 2 |\n| moved | 3 |", ['| h | i |']];
+        yield 'a table without outer pipes' => ["h | i\n- | -\nmoved | 3", ['h | i']];
+        yield 'text after a table' => ["| h |\n|---|\n| 1 |\n\nmoved", []];
+        yield 'the opening line of a fence, whose lines are no Markdown' => ["# A\n```sh\n# comment\n- x\n``\nmoved", ['# A', '```sh']];
+        yield 'text after a fence' => ["~~~\n```\n~~~~\nmoved", []];
+        yield 'a fence that ends with its quote' => ["> ```\n> x\n\nmoved", []];
+        yield 'a heading in a comment' => ["# A\n<!-- note\n# no heading\n-->\nmoved", ['# A']];
+        yield 'a heading in <pre>' => ["# A\n<pre>\n# no heading\n</pre>\nmoved", ['# A']];
+        yield 'indented code' => ["# A\n\n    # code\n\nmoved", ['# A']];
+        yield 'a page with Windows line ends' => ["# A\r\n\r\n- b\r\n  moved\r", ["# A\r", "- b\r"]];
+    }
+
+    public function testAMovedHeadingEnclosesTheMovedTextUnderItAndEachLineIsNamedOnce(): void
+    {
+        self::assertSame(['# A', '## B'], $this->enclosing(['# A', '## B', 'one', 'two', '## C'], [1 => true, 2 => true, 3 => true, 4 => true]));
+    }
+
+    // Without the cap on the levels this line alone needs a million scopes and a trillion copied characters, so the test would not end.
+    public function testALineOfAMillionQuoteMarkersOpensOnlyAsManyLevelsAsTheCapAllows(): void
+    {
+        self::assertSame([], $this->enclosing([str_repeat('>', 1_000_000)], [0 => true]));
+    }
+
+    /**
+     * @param list<string>     $page
+     * @param array<int, true> $moved
+     *
+     * @return list<string>
+     */
+    private function enclosing(array $page, array $moved): array
+    {
+        $lines = EnclosingLines::of($page, $moved);
+        sort($lines);
+
+        return array_map(static fn (int $at): string => $page[$at], $lines);
+    }
+}

@@ -11,8 +11,8 @@ final readonly class WordDiffSize
     private const int MATCHING_CELLS = 4_000_000;
 
     /**
-     * @param list<string> $removed
-     * @param list<string> $added
+     * @param array<int, string> $removed
+     * @param array<int, string> $added
      */
     public static function of(array $removed, array $added, MatchingWork $work): int
     {
@@ -24,7 +24,7 @@ final readonly class WordDiffSize
     }
 
     /**
-     * @param list<string> $lines
+     * @param array<int, string> $lines
      *
      * @return list<string>
      */

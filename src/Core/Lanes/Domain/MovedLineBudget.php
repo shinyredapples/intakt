@@ -22,20 +22,13 @@ final class MovedLineBudget
     }
 
     /**
-     * @param list<string> $lines
+     * @param array<int, string> $lines
      *
-     * @return list<string>
+     * @return array<int, string>
      */
     public function leftOf(int $file, array $lines): array
     {
-        $left = [];
-        foreach ($lines as $line) {
-            if (!$this->spend($file, $this->match->keyOf($line))) {
-                $left[] = $line;
-            }
-        }
-
-        return $left;
+        return array_filter($lines, fn (string $line): bool => !$this->spend($file, $this->match->keyOf($line)));
     }
 
     private function spend(int $file, string $key): bool

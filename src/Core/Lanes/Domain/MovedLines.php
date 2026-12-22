@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// One to one, because each match consumes one removed and one added occurrence (docs/design/05-architecture/07-reviews.md): a removed line that reappears among the added lines leaves the measure with its partner.
+// One to one, because each match consumes one removed and one added occurrence (docs/design/05-architecture/07-reviews.md): a removed line that reappears among the added lines leaves the measure with its partner, and what encloses it on either page stays.
 final class MovedLines
 {
     /**
@@ -14,7 +14,9 @@ final class MovedLines
      */
     public static function leftOut(array $files): array
     {
-        return self::withoutPairs(self::withoutPairs($files, MovedLineMatch::Identical), MovedLineMatch::RewrittenLink);
+        $left = self::withoutPairs(self::withoutPairs($files, MovedLineMatch::Identical), MovedLineMatch::RewrittenLink);
+
+        return array_map(self::withWhatEncloses(...), $files, $left);
     }
 
     /**
@@ -32,7 +34,7 @@ final class MovedLines
         $left = [];
         foreach ($files as $at => $file) {
             $left[] = $file->withBlocks(array_map(
-                static fn (ChangeBlock $block): ChangeBlock => new ChangeBlock($removedBudget->leftOf($at, $block->removed), $addedBudget->leftOf($at, $block->added)),
+                static fn (ChangeBlock $block): ChangeBlock => new ChangeBlock($removedBudget->leftOf($at, $block->removed), $addedBudget->leftOf($at, $block->added), $block->before),
                 $file->blocks,
             ));
         }
@@ -101,5 +103,21 @@ final class MovedLines
         }
 
         return $shared;
+    }
+
+    private static function withWhatEncloses(PatchedFile $whole, PatchedFile $left): PatchedFile
+    {
+        if (!$whole->canHoldMovedText()) {
+            return $left;
+        }
+
+        $removed = new PageSide(static fn (ChangeBlock $block): array => $block->removed, $whole->blocks, $left->blocks);
+        $added = new PageSide(static fn (ChangeBlock $block): array => $block->added, $whole->blocks, $left->blocks);
+
+        return new PatchedFile(
+            $whole->path,
+            array_map(static fn (int $at, ChangeBlock $block): ChangeBlock => new ChangeBlock($removed->left[$at], $added->left[$at]), array_keys($left->blocks), $left->blocks),
+            [...$removed->enclosing, ...$added->enclosing],
+        );
     }
 }

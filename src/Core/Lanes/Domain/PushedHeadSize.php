@@ -17,6 +17,7 @@ final readonly class PushedHeadSize
         $characters = 0;
         $work = new MatchingWork();
         foreach (MovedLines::leftOut(PatchReader::read($patch)) as $file) {
+            $characters += WordDiffSize::of([], $file->enclosing, $work);
             foreach ($file->blocks as $block) {
                 $characters += $file->isProse() ? WordDiffSize::of($block->removed, $block->added, $work) : self::lengthOf([...$block->removed, ...$block->added]);
             }
@@ -32,7 +33,7 @@ final readonly class PushedHeadSize
     }
 
     /**
-     * @param list<string> $lines
+     * @param array<int, string> $lines
      */
     private static function lengthOf(array $lines): int
     {

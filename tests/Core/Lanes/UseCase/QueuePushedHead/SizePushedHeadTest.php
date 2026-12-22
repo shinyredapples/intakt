@@ -5,16 +5,26 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead;
 
 use Closure;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Lanes\Contract\MergeBaseAt;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
+use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Platform\Contract\QueryMessage;
 use Intakt\Core\Review\Contract\ProjectSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
@@ -26,6 +36,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -46,6 +57,7 @@ final class SizePushedHeadTest extends KernelTestCase
     private const int LIMIT = 10;
 
     private MockClock $clock;
+    private ?Connection $second = null;
 
     public function testAHeadExactlyAtTheLimitProceedsAndStaysInTheLane(): void
     {
@@ -120,7 +132,7 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
         $this->putBack();
 
-        self::assertSame([PushedHeadScreening::PastSplitTier, true, 2], [$this->screened($this->unasked()), $this->isHandedOver(self::HEAD), count($this->recorded(LedgerEventKind::HeadSplitRequested))]);
+        self::assertSame([PushedHeadScreening::PastSplitTier, true, 2], [$this->screened($this->answeringOnlyTheMergeBase()), $this->isHandedOver(self::HEAD), count($this->recorded(LedgerEventKind::HeadSplitRequested))]);
     }
 
     public function testAMeasuredHeadIsHandedOverOnceTheLimitDropsBelowItsSize(): void
@@ -130,7 +142,7 @@ final class SizePushedHeadTest extends KernelTestCase
 
         self::assertSame(
             [PushedHeadScreening::Within, PushedHeadScreening::PastSplitTier, true, [[self::LIMIT, self::LIMIT - 1]]],
-            [$first, $this->screened($this->unasked(), self::LIMIT - 1), $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)],
+            [$first, $this->screened($this->answeringOnlyTheMergeBase(), self::LIMIT - 1), $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)],
         );
     }
 
@@ -143,7 +155,7 @@ final class SizePushedHeadTest extends KernelTestCase
 
         self::assertSame(
             [PushedHeadScreening::PastSplitTier, PushedHeadScreening::Within, false],
-            [$waiting, $this->screened($this->unasked(), self::LIMIT + 1), $this->isHandedOver(self::HEAD)],
+            [$waiting, $this->screened($this->answeringOnlyTheMergeBase(), self::LIMIT + 1), $this->isHandedOver(self::HEAD)],
         );
     }
 
@@ -160,6 +172,103 @@ final class SizePushedHeadTest extends KernelTestCase
         $screening = $this->screened($bus);
 
         self::assertSame([PushedHeadScreening::PastSplitTier, PushedHeadScreening::PastSplitTier, [[self::LIMIT + 1, self::LIMIT]]], [$screening, $other, $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+    }
+
+    public function testAMeasuredHeadIsMeasuredAgainOnceItsMergeBaseMovedAndItsChangeGrew(): void
+    {
+        $repository = new TemporaryRepository();
+        $repository->commitFile('x.php', "a\n");
+        $repository->checkoutNewBranch('feature');
+        $between = $repository->commitFile('x.php', str_repeat('b', self::LIMIT + 1)."\n");
+        $head = new CommitId($repository->commitFile('x.php', "c\n"));
+        $change = new ChangeId('feature');
+        $this->heads()->queue(new PushedHead('alpha', $change, $head), $this->clock->now());
+        $bus = self::getContainer()->get('query.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $bus);
+        $sizing = $this->sizing($bus, watched: ['alpha' => ['repository' => $repository->path, 'base' => 'main', 'task' => 'Review it.']]);
+
+        $first = $sizing->screen('alpha', $change, $head);
+        $repository->checkout('main');
+        $repository->resetTo($between);
+        $second = $sizing->screen('alpha', $change, $head);
+
+        self::assertSame([PushedHeadScreening::Within, PushedHeadScreening::PastSplitTier, [[2, self::LIMIT]], [[self::LIMIT + 2, self::LIMIT]]], [$first, $second, $this->recorded(LedgerEventKind::HeadSized), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+    }
+
+    public function testAMeasuredHeadWithTheSameMergeBaseProceedsWithoutAnotherDiffOrRecord(): void
+    {
+        $this->queue(self::HEAD);
+        $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
+
+        self::assertSame([PushedHeadScreening::Within, [[self::LIMIT, self::LIMIT]]], [$this->screened($this->answeringOnlyTheMergeBase()), $this->recorded(LedgerEventKind::HeadSized)]);
+    }
+
+    public function testAHeadWhoseMergeBaseMovedAndStillFitsIsRecordedOnceForTheNewOne(): void
+    {
+        $this->queue(self::HEAD);
+        $this->screened($this->answeringBoth(self::BASE, 4));
+        $second = $this->screened($this->answeringBoth(self::NEXT, 5));
+
+        self::assertSame(
+            [PushedHeadScreening::Within, PushedHeadScreening::Within, [[4, self::LIMIT], [5, self::LIMIT]]],
+            [$second, $this->screened($this->answeringOnlyTheMergeBase(self::NEXT)), $this->recorded(LedgerEventKind::HeadSized)],
+        );
+    }
+
+    public function testAMeasuredHeadWhoseMergeBaseCannotBeReadIsUnread(): void
+    {
+        $this->queue(self::HEAD);
+        $first = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT)));
+
+        self::assertSame([PushedHeadScreening::Within, PushedHeadScreening::Unread], [$first, $this->screened($this->answeringAfter(static fn (): Change => throw new ForgeReadFailed('the base could not be fetched')))]);
+    }
+
+    #[TestWith([self::LIMIT])]
+    #[TestWith([self::LIMIT + 1])]
+    public function testAPushWhileTheRecordIsPutTogetherLeavesTheReplacedHeadUnreadAndUnrecorded(int $size): void
+    {
+        $this->queue(self::HEAD);
+        $issues = self::createStub(IssueOfChange::class);
+        $issues->method('issueOf')->willReturnCallback(function (): null {
+            $this->queue(self::NEXT);
+
+            return null;
+        });
+
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', $size)), issues: $issues)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame(
+            [PushedHeadScreening::Unread, self::NEXT, false, [], []],
+            [$screening, $this->heads()->queued('alpha', new ChangeId('7'))?->head, $this->isHandedOver(self::NEXT), $this->recorded(LedgerEventKind::HeadSized), $this->recorded(LedgerEventKind::HeadSplitRequested)],
+        );
+    }
+
+    // Two connections, because one connection never waits for its own lock; the second gives up at once instead of hanging the test.
+    public function testAPushWaitsWhileAHeadWithinTheLimitIsCheckedAndRecorded(): void
+    {
+        $this->queue(self::HEAD);
+        $waited = false;
+        $ledger = $this->ledgerAppendingAfter(function () use (&$waited): void {
+            try {
+                $this->queueOnTheSecondConnection(self::NEXT);
+            } catch (LockWaitTimeoutException) {
+                $waited = true;
+            }
+        });
+
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)), ledger: $ledger)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame([true, PushedHeadScreening::Within, self::HEAD], [$waited, $screening, $this->heads()->queued('alpha', new ChangeId('7'))?->head]);
+    }
+
+    // Without an entry there is no row to hold, so the entry a push adds meanwhile is seen only by the check after the record.
+    public function testAPushThatAddsTheFirstEntryWhileTheSizeIsRecordedLeavesTheHeadUnread(): void
+    {
+        $ledger = $this->ledgerAppendingAfter(fn () => $this->queue(self::NEXT));
+
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)), ledger: $ledger)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame(PushedHeadScreening::Unread, $screening);
     }
 
     public function testAReadThatAnswersAnotherCommitLeavesTheHeadUnread(): void
@@ -225,6 +334,13 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->clock = new MockClock('2026-12-21 10:00:00 UTC');
     }
 
+    protected function tearDown(): void
+    {
+        $this->second?->close();
+
+        parent::tearDown();
+    }
+
     private function screened(MessageBusInterface $bus, int $limit = self::LIMIT): PushedHeadScreening
     {
         return $this->sizing($bus, $limit)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
@@ -235,6 +351,23 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects($this->never())->method('dispatch');
+
+        return $bus;
+    }
+
+    // Answers only the merge base, because the recorded size must spare the diff.
+    private function answeringOnlyTheMergeBase(string $base = self::BASE): MessageBusInterface
+    {
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static fn (QueryMessage $query): Envelope => $query instanceof MergeBaseAt ? new Envelope($query, [new HandledStamp(new CommitId($base), 'handler')]) : self::fail('The whole change was read again.'));
+
+        return $bus;
+    }
+
+    private function answeringBoth(string $base, int $size): MessageBusInterface
+    {
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(fn (QueryMessage $query): Envelope => new Envelope($query, [new HandledStamp($query instanceof MergeBaseAt ? new CommitId($base) : $this->changeAt(self::HEAD, str_repeat('a', $size), $base), 'handler')]));
 
         return $bus;
     }
@@ -257,18 +390,18 @@ final class SizePushedHeadTest extends KernelTestCase
     /**
      * @param array<string, array{repository: string, base: string, task: string}> $watched
      */
-    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT, array $watched = ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']]): SizePushedHead
+    private function sizing(MessageBusInterface $bus, int $limit = self::LIMIT, array $watched = ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], ?Ledger $ledger = null, ?IssueOfChange $issues = null): SizePushedHead
     {
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit($limit))]);
 
-        return new SizePushedHead($bus, $watched, $limits, $this->heads(), self::getContainer()->get(Ledger::class), self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        return new SizePushedHead($bus, $watched, $limits, $this->heads(), $ledger ?? self::getContainer()->get(Ledger::class), $issues ?? self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
     }
 
-    private function changeAt(string $head, string $addedLine): Change
+    private function changeAt(string $head, string $addedLine, string $base = self::BASE): Change
     {
         $patch = sprintf("diff --git a/src/Thing.php b/src/Thing.php\nindex 1111111..2222222 100644\n--- a/src/Thing.php\n+++ b/src/Thing.php\n@@ -0,0 +1,1 @@\n+%s\n", $addedLine);
 
-        return new Change(new ChangeId('7'), new CommitRange(new CommitId(self::BASE), new CommitId($head)), new Diff($patch, new ChangedFiles()));
+        return new Change(new ChangeId('7'), new CommitRange(new CommitId($base), new CommitId($head)), new Diff($patch, new ChangedFiles()));
     }
 
     /**
@@ -277,7 +410,7 @@ final class SizePushedHeadTest extends KernelTestCase
     private function answeringAfter(Closure $read): MessageBusInterface
     {
         $bus = self::createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback(static fn (WholeChangeAt $query): Envelope => new Envelope($query, [new HandledStamp($read(), 'handler')]));
+        $bus->method('dispatch')->willReturnCallback(static fn (QueryMessage $query): Envelope => new Envelope($query, [new HandledStamp($read(), 'handler')]));
 
         return $bus;
     }
@@ -297,6 +430,36 @@ final class SizePushedHeadTest extends KernelTestCase
 
             return is_array($payload) ? [$payload['characters'] ?? null, $payload['limit'] ?? null] : [null, null];
         }, [...self::getContainer()->get(Ledger::class)->readOfKind($kind)]);
+    }
+
+    /**
+     * @param Closure(): void $step
+     */
+    private function ledgerAppendingAfter(Closure $step): Ledger
+    {
+        $stored = self::getContainer()->get(Ledger::class);
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKindsMentioning')->willReturnCallback($stored->readOfKindsMentioning(...));
+        $ledger->method('append')->willReturnCallback(static function (LedgerEvent $event) use ($step, $stored): AppendResult {
+            $step();
+
+            return $stored->append($event);
+        });
+
+        return $ledger;
+    }
+
+    private function queueOnTheSecondConnection(string $head): void
+    {
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        $this->second = DriverManager::getConnection($manager->getConnection()->getParams());
+        $platform = $this->second->getDatabasePlatform();
+        $this->second->executeStatement(match (true) {
+            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
+            $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
+            default => 'SET SESSION innodb_lock_wait_timeout = 1',
+        });
+        new ReviewLaneHeads(new EntityManager($this->second, $manager->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId($head)), $this->clock->now());
     }
 
     private function heads(): ReviewLaneHeads

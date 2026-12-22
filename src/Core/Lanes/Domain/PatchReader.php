@@ -48,6 +48,7 @@ final readonly class PatchReader
         $blocks = [];
         $removed = [];
         $added = [];
+        $before = [];
         // With one unchanged line at the end, because the last block has nothing after it that closes it.
         foreach ([...$lines, ' '] as $line) {
             $sign = $line[0] ?? ' ';
@@ -55,9 +56,15 @@ final readonly class PatchReader
                 $added[] = substr($line, 1);
             } elseif ('-' === $sign) {
                 $removed[] = substr($line, 1);
-            } elseif ('\\' !== $sign && [[], []] !== [$removed, $added]) {
-                $blocks[] = new ChangeBlock($removed, $added);
-                [$removed, $added] = [[], []];
+            } elseif ('\\' !== $sign) {
+                if ([[], []] !== [$removed, $added]) {
+                    $blocks[] = new ChangeBlock($removed, $added, $before);
+                    [$removed, $added, $before] = [[], [], []];
+                }
+
+                if ('@' !== $sign) {
+                    $before[] = substr($line, 1);
+                }
             }
         }
 

@@ -1101,13 +1101,19 @@ Tests, on SQLite:
 
 ## Size screening of a pushed head
 
-Before any CI read, send-back or admission, `LookAtHeads` asks `PushedHeadSizing::screen()` about each due head. `SizePushedHead` asks the query bus for the whole change of exactly that commit (`WholeChangeAt`, merge base to head), which `LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandler` reads from the watched project's clone as the review reads it (`LocalGitForge::changeAt()`).
+Before any CI read, send-back or admission, `LookAtHeads` asks `PushedHeadSizing::screen()` about each due head. `SizePushedHead` asks the query bus for the whole change of exactly that commit (`WholeChangeAt`, merge base to head), which `LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandler` reads from the watched project's clone as the review reads it, with every changed page under `docs/` whole in the patch (`LocalGitForge::changeWithWholeDocsAt()`).
 
 `SizePushedHead` measures that change with `PushedHeadSize` (code by changed lines, Markdown and text files by a word diff, matched moved lines under `docs/` left out one to one, all in characters and summed once) and compares it with `ReviewSizeLimits::for()`.
 
+What encloses a moved line stays in the measure, on the old page and on the new one. `EnclosingLines` finds the headings above it and the opening line of each list item, block quote, table and fence around it.
+
+Each such line counts whole and once per page, also when it moved too or did not change. A page without moved text counts only its edits.
+
 A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
 
-A head measured once is not read again: its `head_sized` or `head_split_requested` row gives the size, compared with today's limit and the current entry:
+A head that waits for its split is not read at all until the Maintainer returns it. For any other measured head the clone is asked only for its merge base (`MergeBaseAt`, after a fetch of the base).
+
+While that is the `base` of the head's newest `head_sized` or `head_split_requested` row, the row gives the size and no second diff is read. Another merge base, or a row without one, measures the head again. The size is compared with today's limit and the current entry:
 
 - a lower limit hands the head over;
 - a raised one lets it proceed once the Maintainer returned it;
@@ -1115,11 +1121,14 @@ A head measured once is not read again: its `head_sized` or `head_split_requeste
 
 A project that is not watched starts nothing and hands nothing over, also when its head was measured while it was. A read that fails or that returns another commit leaves the head unstarted for a later tick, and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
 
+The entry is checked and `head_sized` recorded in one transaction that first takes the entry's row lock (`ReviewLaneHeads::heldForWriting()`), so no push replaces the head in between. After the commit the entry is read once more, because a change without an entry has no row to lock.
+
 `DecideRework` asks the same question under its decision lock and refuses a head past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
 
 Tests:
 
-- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`: the limit boundary, a push during the read and after the measurement, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not or no longer watched.
-- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head.
-- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure.
+- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`: the limit boundary, a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, a moved merge base, a head without an entry, a returned head, a changed limit, two screenings at once, an answer of another commit, an unread head read again, one hand-over and one read for a head seen twice, a project that is not or no longer watched.
+- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole.
+- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/MergeBaseAtHandlerTest.php`: the merge base before and after the base moved.
+- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure; `EnclosingLinesTest.php` beside it: what encloses a moved line.
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round.

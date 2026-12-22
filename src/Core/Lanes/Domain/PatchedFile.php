@@ -10,10 +10,12 @@ final readonly class PatchedFile
 
     /**
      * @param list<ChangeBlock> $blocks
+     * @param list<string>      $enclosing
      */
     public function __construct(
         public string $path,
         public array $blocks,
+        public array $enclosing = [],
     ) {
     }
 
