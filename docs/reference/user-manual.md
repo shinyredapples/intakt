@@ -905,6 +905,10 @@ Earlier waits of the message (a held or rate-limited reviewer) do not use up the
 
 When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's result was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
+A reviewer that meets such a lock while Intakt still gathers what it will be told goes back to the queue too, because its model was not asked yet. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
+
+When the third try also meets a lock, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry of building its brief". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
+
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 
 A message that names no reviewer (one written by an older release) blocks no one either, and its error names no reviewer. In both cases the reviewer stays as it was and this step does not complete the round; the message still lands in the `failed` queue, and `php bin/console messenger:failed:retry` runs it again.
