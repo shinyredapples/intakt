@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception;
@@ -42,7 +43,9 @@ final class EmptyDatabaseOnSqliteTest extends KernelTestCase
         $connection = $this->connection();
         $connection->executeStatement('ALTER TABLE watcher_boot_result DROP COLUMN alert_pending');
         $definitions = $connection->fetchAllNumeric(
-            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name NOT IN ('sqlite_sequence', 'reviewer_conversation', 'messenger_messages') ORDER BY type, name",
+            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name NOT IN (?) ORDER BY type, name",
+            [['sqlite_sequence', ...EmptyDatabase::UNMAPPED_TABLES]],
+            [ArrayParameterType::STRING],
         );
         $connection->executeStatement(sprintf('PRAGMA user_version = %d', max(1, crc32(json_encode($definitions, JSON_THROW_ON_ERROR)) & 0x7FFFFFFF)));
 

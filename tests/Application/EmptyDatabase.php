@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -13,6 +14,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 final class EmptyDatabase
 {
+    // Outside the mapping, so the schema tool neither creates nor drops them; every fingerprint of the schema leaves them out, because a reset drops them by name.
+    public const array UNMAPPED_TABLES = ['reviewer_conversation', 'messenger_messages'];
+
     // The mapped tables go through the schema tool; the conversation and queue tables are outside the mapping (the schema filter hides them), so they are dropped by name.
     public static function in(ContainerInterface $container): void
     {
@@ -58,7 +62,7 @@ final class EmptyDatabase
                 return;
             }
 
-            // Measured on the server engines, so that whether to keep their schema between tests is decided from data (#4948).
+            // Only PostgreSQL reaches this line: it still rebuilds for every test, and the time that costs is measured here.
             SchemaRebuildTime::ofThisRun()->measure($rebuild);
 
             return;
@@ -96,8 +100,9 @@ final class EmptyDatabase
 
     private static function dropUnmappedTables(Connection $connection): void
     {
-        $connection->executeStatement('DROP TABLE IF EXISTS reviewer_conversation');
-        $connection->executeStatement('DROP TABLE IF EXISTS messenger_messages');
+        foreach (self::UNMAPPED_TABLES as $table) {
+            $connection->executeStatement(sprintf('DROP TABLE IF EXISTS %s', $table));
+        }
     }
 
     // user_version holds a signed 32-bit number and starts at 0, so the hash is cut to 31 bits and never 0.
@@ -107,7 +112,9 @@ final class EmptyDatabase
     private static function fingerprint(array $mapping, Connection $connection): int
     {
         $rows = $connection->fetchAllNumeric(
-            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name NOT IN ('sqlite_sequence', 'reviewer_conversation', 'messenger_messages') ORDER BY type, name",
+            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name NOT IN (?) ORDER BY type, name",
+            [['sqlite_sequence', ...self::UNMAPPED_TABLES]],
+            [ArrayParameterType::STRING],
         );
 
         return max(1, crc32(json_encode([$mapping, $rows], JSON_THROW_ON_ERROR)) & 0x7FFFFFFF);

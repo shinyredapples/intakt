@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
 
 final readonly class KeptMysqlSchema
 {
-    // A database of its own, because a table beside the mapped ones would show up in every comparison of the schema with the mapping.
-    private const string FINGERPRINTS = 'intakt_kept_schema';
-
     /**
      * @param list<string> $mapping
      */
@@ -25,7 +25,7 @@ final readonly class KeptMysqlSchema
     public function definitions(): array
     {
         $definitions = [];
-        foreach ($this->connection->fetchFirstColumn("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name NOT IN ('reviewer_conversation', 'messenger_messages') ORDER BY table_name") as $table) {
+        foreach ($this->connection->fetchFirstColumn('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name NOT IN (?) ORDER BY table_name', [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]) as $table) {
             assert(is_string($table));
             $definition = $this->connection->fetchNumeric(sprintf('SHOW CREATE TABLE %s', $this->quoted($table)))[1] ?? null;
             assert(is_string($definition));
@@ -35,20 +35,26 @@ final readonly class KeptMysqlSchema
         return $definitions;
     }
 
+    // A file that is missing, unreadable or left by another server only costs a rebuild, because it is compared with what the server holds now.
     /**
      * @param array<string, string> $definitions
      */
     public function isTheOneLastBuilt(array $definitions): bool
     {
-        $this->prepareFingerprints();
-
-        return $this->connection->fetchOne(sprintf('SELECT fingerprint FROM %s.fingerprint WHERE name = DATABASE()', self::FINGERPRINTS)) === $this->fingerprint($definitions);
+        try {
+            return new Filesystem()->readFile($this->fingerprintFile()) === $this->fingerprint($definitions);
+        } catch (IOException) {
+            return false;
+        }
     }
 
     public function remember(): void
     {
-        $this->prepareFingerprints();
-        $this->connection->executeStatement(sprintf('REPLACE INTO %s.fingerprint VALUES (DATABASE(), ?)', self::FINGERPRINTS), [$this->fingerprint($this->definitions())]);
+        try {
+            new Filesystem()->dumpFile($this->fingerprintFile(), $this->fingerprint($this->definitions()));
+        } catch (IOException) {
+            // Not a failed test, because a fingerprint that was not written only makes the next reset rebuild.
+        }
     }
 
     // Truncated, because a delete leaves marked rows whose gap locks the lock tests would meet; only tables a test used, because a truncate costs about as much as creating the table.
@@ -74,10 +80,12 @@ final readonly class KeptMysqlSchema
         return $this->connection->getDatabasePlatform()->quoteSingleIdentifier($table);
     }
 
-    private function prepareFingerprints(): void
+    // A file and not a table, because an account may have rights on its test database only and a table there would show up in every comparison of the schema with the mapping.
+    private function fingerprintFile(): string
     {
-        $this->connection->executeStatement(sprintf('CREATE DATABASE IF NOT EXISTS %s', self::FINGERPRINTS));
-        $this->connection->executeStatement(sprintf('CREATE TABLE IF NOT EXISTS %s.fingerprint (name VARCHAR(64) PRIMARY KEY, fingerprint CHAR(64) NOT NULL)', self::FINGERPRINTS));
+        $database = $this->connection->fetchNumeric('SELECT @@hostname, @@port, DATABASE()');
+
+        return sprintf('%s/intakt-kept-schema-%s', sys_get_temp_dir(), hash('sha256', json_encode($database, JSON_THROW_ON_ERROR)));
     }
 
     /**

@@ -23,12 +23,32 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
 {
     public function testAResetOfAnUnchangedSchemaRebuildsNoTable(): void
     {
-        $mark = $this->markTheBuiltSchema();
-        $this->writeCooldown();
+        try {
+            $mark = $this->markTheBuiltSchema();
+            $this->writeCooldown();
+
+            EmptyDatabase::rowsIn(self::getContainer());
+
+            self::assertSame($mark, $this->mark());
+        } finally {
+            $this->unmarkTheBuiltSchema();
+        }
+    }
+
+    // The mark is gone and the fingerprint is the mapped schema's again, so a schema with the mark is no longer taken for the built one.
+    public function testAResetAfterTheMarkWasRemovedGivesTheMappedSchemaAgain(): void
+    {
+        $mapped = $this->mark();
+        $this->markTheBuiltSchema();
+        $this->unmarkTheBuiltSchema();
+        if (!$this->onSqlite()) {
+            self::assertSame($mapped, $this->mark());
+            $this->connection()->executeStatement("ALTER TABLE watcher_boot_result COMMENT = 'kept'");
+        }
 
         EmptyDatabase::rowsIn(self::getContainer());
 
-        self::assertSame($mark, $this->mark());
+        self::assertSame($mapped, $this->mark());
     }
 
     public function testAResetDropsATriggerATestLeftBehind(): void
@@ -77,6 +97,15 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
         }
 
         return $this->mark();
+    }
+
+    // The remembered schema has the mark, so the reset meets another one and rebuilds.
+    private function unmarkTheBuiltSchema(): void
+    {
+        if (!$this->onSqlite()) {
+            $this->connection()->executeStatement("ALTER TABLE watcher_boot_result COMMENT = ''");
+            EmptyDatabase::rowsIn(self::getContainer());
+        }
     }
 
     private function writeCooldown(): void
