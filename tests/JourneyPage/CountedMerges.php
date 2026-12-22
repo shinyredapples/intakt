@@ -21,18 +21,13 @@ final readonly class CountedMerges
     }
 
     /**
-     * @param list<PullRequest> $pullRequests
-     *
      * @return array<string, int>
      */
-    public function countedFor(Usage $usage, array $pullRequests): array
+    public function countedFor(Usage $usage, Moments $merges): array
     {
         $days = array_map(static fn (DateTimeImmutable $day): string => $day->format('Y-m-d'), new DayRange()->days(array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows)));
-        $merged = array_values(array_filter(array_map(static fn (PullRequest $pullRequest): ?DateTimeImmutable => $pullRequest->merged, $pullRequests)));
-        $counts = array_intersect_key(array_count_values(array_map(static fn (DateTimeImmutable $day): string => $day->format('Y-m-d'), $merged)), array_flip($days));
-        ksort($counts);
 
-        return $counts;
+        return array_intersect_key($merges->perDay(), array_flip($days));
     }
 
     /**

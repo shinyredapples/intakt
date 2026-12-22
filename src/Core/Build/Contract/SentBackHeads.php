@@ -11,16 +11,10 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 // One answer for the rework and for the pick order, because a head that the pick takes as sent back must be one the rework accepts.
 interface SentBackHeads
 {
-    // Only the current head counts, because a red run or a review of an older head says nothing about the work that is there now.
-    /**
-     * @throws ForgeReadFailed
-     */
-    public function isSentBack(string $project, OpenChange $change): bool;
-
-    // Not while a check fails that the hand-over does not excuse, because that failure is the head's own and takes a counted rework first.
+    // Only the current head counts, because a red run or a review of an older head says nothing about the work that is there now. One answer from one CI read, because a rerun that passes between two reads would hide an unspent merge of main.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    public function owesMergeOfMain(string $project, OpenChange $change): bool;
+    public function reworkOwedOn(string $project, OpenChange $change): ?OwedRework;
 }

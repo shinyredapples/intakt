@@ -14,6 +14,14 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(JourneyOutput::class)]
 #[CoversClass(GlanceTable::class)]
 #[CoversClass(MilestoneTable::class)]
+#[UsesClass(ThisWeek::class)]
+#[UsesClass(WeeklyMerges::class)]
+#[UsesClass(TokenTotals::class)]
+#[UsesClass(AccountDays::class)]
+#[UsesClass(IssueTotals::class)]
+#[UsesClass(TokenReading::class)]
+#[UsesClass(Moments::class)]
+#[UsesClass(ForgeText::class)]
 #[UsesClass(GitHubReader::class)]
 #[UsesClass(RecordedApi::class)]
 #[UsesClass(UsageReader::class)]
@@ -67,18 +75,92 @@ final class JourneyPageTest extends TestCase
             | Pull requests merged | 3 counted (to 2026-11-13) |
             | Issues closed | 5 counted (4 done, 1 dropped) |
             | Busiest day | 2 counted merges (2026-10-26) |
-            | Tokens per merged pull request | 4.00M measured (12.00M measured tokens over 3 counted merges; not included: 500000 estimated tokens reserved for killed steps) |
+            | Tokens per merged pull request | 4.00M measured (12.00M measured tokens over 3 counted merges, both from 2026-10-26 to 2026-10-28; not included: 500000 estimated tokens reserved for killed steps) |
 
             Counted: from the pull requests and issues the GitHub API lists. Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`. Estimated: the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens.
+
+            The token figures and the merges they are divided by run from 2026-10-26 to 2026-10-28, the days in `docs/journey/usage.jsonl`; all other counts run to 2026-11-13, the day the page was generated.
             <!-- journey:end glance -->
             MD, $page);
+    }
+
+    public function testAMergeAfterTheLastUsageDayIsCountedButNeverDividesTheTokens(): void
+    {
+        $page = $this->regenerated(recorded: 'api-later')->page;
+
+        self::assertStringContainsString('| Pull requests merged | 5 counted (to 2026-11-13) |', $page);
+        self::assertStringContainsString('| Tokens per merged pull request | 3.00M measured (12.00M measured tokens over 4 counted merges, both from 2026-10-26 to 2026-10-28; ', $page);
+    }
+
+    public function testMergesOnlyOutsideTheUsageDaysGiveNoTokenFigure(): void
+    {
+        $merges = new Moments([new DateTimeImmutable('2026-10-26T09:00:00Z')]);
+
+        $text = new GlanceTable(new MockClock('2026-11-13')->now(), [])->region([], $merges, new Usage([]))->text;
+
+        self::assertStringContainsString('| Tokens per merged pull request | none yet |', $text);
+        self::assertStringEndsWith("\n\nAll counts run to 2026-11-13, the day the page was generated.", $text);
+    }
+
+    public function testTheThisWeekLineStandsAtTheTopWithTheWeekOfTheClock(): void
+    {
+        $page = $this->regenerated()->page;
+
+        self::assertStringStartsWith(<<<'MD'
+            # Journey
+
+            <!-- journey:begin this-week -->
+            **Where we are this week** (from Monday 2026-11-09 to 2026-11-13): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 2 counted; issues open now: 2 counted. The first milestone by due date with an open issue is M5 Demo: 1 counted done, 1 counted open.
+
+            Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
+            <!-- journey:end this-week -->
+            MD, $page);
+    }
+
+    public function testTheWeekIsTheUtcWeekWhateverTheClocksTimezone(): void
+    {
+        $page = $this->regenerated(now: new MockClock('2026-11-16 00:30:00', 'Europe/Warsaw'))->page;
+
+        self::assertStringContainsString('(from Monday 2026-11-09 to 2026-11-15)', $page);
+        self::assertStringContainsString('| 11-09 to 11-15 | 0 (so far, to 11-15) |', $page);
+        self::assertStringNotContainsString('| 11-16 to ', $page);
+    }
+
+    public function testARecordedEventAfterTheClocksDayIsCountedNowhereOnThePage(): void
+    {
+        $page = $this->regenerated(
+            recorded: 'api-later',
+            now: new MockClock('2026-11-09 08:00:00'),
+        )->page;
+
+        self::assertStringContainsString('(from Monday 2026-11-09 to 2026-11-09): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 1 counted; issues open now: 3 counted.', $page);
+        self::assertStringContainsString("| 10-26 to 11-01 | 4 |\n| 11-02 to 11-08 | 0 |\n| 11-09 to 11-15 | 0 (so far, to 11-09) |\n", $page);
+        self::assertStringContainsString('| Pull requests merged | 4 counted (to 2026-11-09) |', $page);
+        self::assertStringContainsString('| Issues closed | 4 counted (3 done, 1 dropped) |', $page);
+        self::assertStringNotContainsString('| 11-12 |', $page);
+    }
+
+    public function testTheWeeklyMergesAndTheTokenTotalsAreGenerated(): void
+    {
+        $page = $this->regenerated()->page;
+
+        self::assertStringContainsString("| 10-26 to 11-01 | 3 |\n| 11-02 to 11-08 | 0 |\n| 11-09 to 11-15 | 0 (so far, to 11-13) |\n", $page);
+        self::assertStringContainsString("<!-- journey:begin token-totals -->\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
+    }
+
+    public function testTheDatedSentencesOnTheAccountsAndTheIssuesAreGenerated(): void
+    {
+        $page = $this->regenerated()->page;
+
+        self::assertStringContainsString("<!-- journey:begin account-days -->\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin issue-totals -->\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
     }
 
     public function testTokensReservedForKilledStepsStandBesideTheMeasuredTokensNeverInThem(): void
     {
         $tokens = $this->regeneratedTokens(908_000_000, 614, 21_000_000);
 
-        self::assertStringContainsString('| Tokens per merged pull request | 1.48M measured (908M measured tokens over 614 counted merges; not included: 21.00M estimated tokens reserved for killed steps) |', $tokens);
+        self::assertStringContainsString('| Tokens per merged pull request | 1.48M measured (908M measured tokens over 614 counted merges, both from 2026-10-26 to 2026-10-26; not included: 21.00M estimated tokens reserved for killed steps) |', $tokens);
         self::assertStringContainsString('Estimated: the reservations of steps', $tokens);
     }
 
@@ -169,14 +251,14 @@ final class JourneyPageTest extends TestCase
     {
         $tokens = $this->regeneratedTokens(908_000_000, 614);
 
-        self::assertStringContainsString('| Tokens per merged pull request | 1.48M measured (908M measured tokens over 614 counted merges) |', $tokens);
+        self::assertStringContainsString('| Tokens per merged pull request | 1.48M measured (908M measured tokens over 614 counted merges, both from 2026-10-26 to 2026-10-26) |', $tokens);
     }
 
     public function testTheGlanceTableShowsMeasuredTokensBesideCountedMergesNeverAsOneUnlabeledFigure(): void
     {
         $tokens = $this->regeneratedTokens(500, 2);
 
-        self::assertStringContainsString('| Tokens per merged pull request | 250 measured (500 measured tokens over 2 counted merges) |', $tokens);
+        self::assertStringContainsString('| Tokens per merged pull request | 250 measured (500 measured tokens over 2 counted merges, both from 2026-10-26 to 2026-10-26) |', $tokens);
     }
 
     public function testEveryCountRowOfTheGlanceTableCarriesTheCountedMarker(): void
@@ -198,14 +280,15 @@ final class JourneyPageTest extends TestCase
     private function regeneratedTokens(int $total, int $merges, int $reserved = 0): string
     {
         $usage = new Usage([new TokenUsage(new DateTimeImmutable('2026-10-26'), UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, $total, $reserved)]);
-        $table = new GlanceTable(new MockClock('2026-11-13')->now())->region([], array_fill(0, $merges, new PullRequest(new DateTimeImmutable('2026-10-26'))), $usage);
+        $merged = new Moments(array_fill(0, $merges, new DateTimeImmutable('2026-10-26')));
+        $table = new GlanceTable(new MockClock('2026-11-13')->now(), $merged->perDay())->region([], $merged, $usage);
 
         return $table->text;
     }
 
-    private function regenerated(?string $page = null): JourneyOutput
+    private function regenerated(?string $page = null, string $recorded = 'api', MockClock $now = new MockClock('2026-11-13 10:00:00')): JourneyOutput
     {
-        $journey = new JourneyPage(new GitHubReader(new RecordedApi(self::FIXTURES.'/api')), new UsageReader(), new MockClock('2026-11-13 10:00:00'));
+        $journey = new JourneyPage(new GitHubReader(new RecordedApi(self::FIXTURES.'/'.$recorded)), new UsageReader(), $now);
 
         return $journey->regenerated($page ?? (string) file_get_contents(self::FIXTURES.'/journey.md'), self::FIXTURES.'/usage.jsonl');
     }

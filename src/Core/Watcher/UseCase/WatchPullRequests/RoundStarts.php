@@ -106,6 +106,15 @@ final readonly class RoundStarts
         }
     }
 
+    public function recordQueuedAt(WatchedProject $project, OpenChange $change): void
+    {
+        $round = $this->rounds->roundAt($project->name, $change);
+
+        if (true === $round?->owesQueuedLine()) {
+            $this->rounds->recordOnce($round, $this->ledger->roundQueued(...));
+        }
+    }
+
     // Marked as read open, so the round start does not read the pull request again inside the transaction; a change that names no pull request leaves the read to the start.
     /**
      * @return Closure(Labels): StartReviewAtHead

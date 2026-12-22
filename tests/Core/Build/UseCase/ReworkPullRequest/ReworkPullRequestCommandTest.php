@@ -18,6 +18,7 @@ use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -1650,7 +1651,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     // The answer the work source ranks by, because the pick and the decision must excuse the same red runs.
     private function isSentBackInThePick(): bool
     {
-        return $this->sentBack()->isSentBack('acme', $this->change(self::PULL, self::HEAD));
+        return OwedRework::SentBack === $this->sentBack()->reworkOwedOn('acme', $this->change(self::PULL, self::HEAD));
     }
 
     private function sentBack(): SentBackHead
