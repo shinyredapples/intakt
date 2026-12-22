@@ -4,25 +4,21 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Intakt\Core\Review\Infrastructure\CountedRetries;
 use Symfony\Component\Messenger\Attribute\AsMessageMiddleware;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
 use Symfony\Component\Messenger\Middleware\StackInterface;
-use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
-use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Throwable;
 
-// The worker retries the envelope of the HandlerFailedException, so the answer and its count of stores travel with the message; the transport's own retry strategy, asked as if no forced retry came before, decides the bound and the delays, so a held or rate-limited delivery before never uses up the stores.
+// Sends a finished reviewer's message back with its answer and its count of stores, so the next delivery stores that answer instead of calling the model again.
 #[AsMessageMiddleware(bus: 'command.bus')]
 final readonly class RetryVerdictStore implements MiddlewareInterface
 {
-    public function __construct(
-        #[Autowire(service: 'messenger.retry.multiplier_retry_strategy.async')]
-        private RetryStrategyInterface $strategy,
-    ) {
+    public function __construct(private CountedRetries $retries)
+    {
     }
 
     public function handle(Envelope $envelope, StackInterface $stack): Envelope
@@ -45,14 +41,9 @@ final readonly class RetryVerdictStore implements MiddlewareInterface
         }
 
         $pending = array_first($locked)->pending;
-        $alone = new Envelope($envelope->getMessage(), [new RedeliveryStamp($pending->stores - 1)]);
-        $outcome = $this->strategy->isRetryable($alone)
-            ? VerdictStoreRetried::in($this->strategy->getWaitingTime($alone))
-            : VerdictStoreStayedLocked::after($pending->stores);
+        $delay = $this->retries->delayAfter($pending->stores - 1, $envelope);
+        $outcome = null === $delay ? VerdictStoreStayedLocked::after($pending->stores) : VerdictStoreRetried::in($delay, $pending);
 
-        return new HandlerFailedException(
-            $envelope->withoutAll(PendingVerdict::class)->with($pending),
-            array_map(static fn (Throwable $wrapped): Throwable => $wrapped instanceof VerdictStoreLocked ? $outcome : $wrapped, $failed->getWrappedExceptions()),
-        );
+        return $this->retries->failedAgain($failed, $pending, static fn (Throwable $wrapped): Throwable => $wrapped instanceof VerdictStoreLocked ? $outcome : $wrapped);
     }
 }

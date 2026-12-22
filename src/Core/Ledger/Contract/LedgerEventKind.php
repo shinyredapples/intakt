@@ -91,6 +91,7 @@ enum LedgerEventKind: string
     case CiStartHandedOver = 'ci_start_handed_over';
     case ReviewCyclesHandedOver = 'review_cycles_handed_over';
     case RedCiSentBack = 'red_ci_sent_back';
+    case BlockerMergeHandedOver = 'blocker_merge_handed_over';
     case HeadConflictsWithMain = 'head_conflicts_with_main';
     case HeadReopened = 'head_reopened';
     case OwnerFindingsPublished = 'owner_findings_published';
@@ -102,4 +103,6 @@ enum LedgerEventKind: string
     case PullRequestCheckMeasured = 'pull_request_check_measured';
     case LandingRefused = 'landing_refused';
     case LandingMergePrepared = 'landing_merge_prepared';
+    case SlowMainCheckReported = 'slow_main_check_reported';
+    case SlowMainCheckMeasured = 'slow_main_check_measured';
 }

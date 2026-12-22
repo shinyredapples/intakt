@@ -51,6 +51,7 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\ResumeInterruptedSteps\ResumeInterruptedStepsHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\CancelledHeadStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
@@ -70,6 +71,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
@@ -85,6 +87,7 @@ use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
+use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
@@ -192,7 +195,8 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $clock = $this->fixture->clock;
         $entities = $this->fixture->entities;
         $locks = new LockFactory(new InMemoryStore());
-        $ledger = new WatcherLedger(new InMemoryLedger());
+        $ledgerStore = new InMemoryLedger();
+        $ledger = new WatcherLedger($ledgerStore);
         $logger = new RecordingLogger();
         $pending = new PendingHeads($entities, $clock);
         $rounds = new StartedRounds($entities, $pending, new DiscardedRounds($this->watcherStarts, $logger));
@@ -215,14 +219,14 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $queries = new StandingQueryBus($recorded, $entities);
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturn(true);
-        $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), $ledger, $redactor, $logger, new MainCanaryClaims($entities, $clock)));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, new CancelledHeadStatus(new PublishedReviews(new ConfiguredProjectModes([]), new HandedOverChanges(new InMemoryLedger())), $ledger, self::createStub(ForgeWrites::class), $rounds, $entities, $logger)), $starts, $backOff, $decisions);
+        $gate = new BootGate($queries, $authors, new BootResults($queries, $entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), $ledger, $redactor, $logger, new MainCanaryClaims($entities, $clock)), new BootRetries($ledgerStore), $clock);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $this->watcherStarts, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, new CancelledHeadStatus(new PublishedReviews(new ConfiguredProjectModes([]), new HandedOverChanges(new InMemoryLedger())), $ledger, self::createStub(ForgeWrites::class), $rounds, $entities, $logger), new BootRetries($ledgerStore)), $starts, $backOff, $decisions);
         $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturn(ReviewStatus::InReview);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), new OwnerApprovedHeads(new WatchedHeads(new InMemoryLedger()), self::createStub(OwnerApprovals::class), self::createStub(PublicationHolds::class), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
-        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger), new PullRequestChecks(self::createStub(MainCheckDurations::class), $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
+        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks(self::createStub(MainCheckDurations::class), $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
     }
 
     private function tick(): void

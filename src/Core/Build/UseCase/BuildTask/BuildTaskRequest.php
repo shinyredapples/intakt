@@ -26,6 +26,8 @@ final readonly class BuildTaskRequest
         public ?DateTimeImmutable $revision = null,
         // Only in a rework a move of main released from its hold, because only that run is asked to merge main, and both hand-back checks must allow exactly that merge.
         public bool $mergeMain = false,
+        // The merged blocker's merge commit, so a merge of main that lacks the fix is refused.
+        public ?string $mustContain = null,
     ) {
     }
 

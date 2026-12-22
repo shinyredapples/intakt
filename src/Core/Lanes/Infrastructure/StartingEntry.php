@@ -14,14 +14,15 @@ use Symfony\Component\Uid\Uuid;
 final readonly class StartingEntry
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
-    private const array TYPES = ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER, 'blocker' => Types::BOOLEAN, 'boot_failure' => Types::TEXT];
+    private const array TYPES = ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER, 'blocker' => Types::BOOLEAN, 'boot_failure' => Types::TEXT, 'held_by' => Types::STRING];
 
     /** @var array<string, mixed> */
     public array $values;
 
-    public function __construct(PushedHead $pushed, DateTimeImmutable $at)
+    // A head handed back after a failed boot starts with its reason, because its entry may be missing (a round start takes it) and the Maintainer must never find a parked head without one.
+    public function __construct(PushedHead $pushed, DateTimeImmutable $at, ?string $bootFailure = null)
     {
-        $this->values = ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0, 'blocker' => false, 'boot_failure' => null];
+        $this->values = ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0, 'blocker' => false, 'boot_failure' => $bootFailure, 'held_by' => null];
     }
 
     /**

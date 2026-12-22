@@ -80,7 +80,7 @@ the dates from [the journey's milestones](journey.md#milestones) and, for 2026-1
 Counted on 2026-11-22 from the repository: 8,501 commits on main (counted), 30 upstream reproductions in `upstream/`
 and 11 pull requests of its own, fixing 12 bugs, merged upstream (counted on 2026-11-23, [upstream reproductions](../upstream/README.md)). Counted on
 2026-11-22 from the GitHub API: 1,211 merged pull requests (counted). Counted from the GitHub API
-to 2026-11-13, as listed in [the journey](journey.md): 773 closed issues (counted, 761 done and 12 dropped).
+to 2026-11-13: 773 closed issues (counted, 761 done and 12 dropped); [the journey](journey.md) has the current count.
 
 ## AI use
 
@@ -98,8 +98,8 @@ to 2026-11-13, as listed in [the journey](journey.md): 773 closed issues (counte
 Development continues. The next milestones, from [the plan](plan.md) and the
 [GitHub milestones](https://github.com/shinyredapples/intakt/milestones):
 
-- **M6 Reviewer for the loop:** Intakt reviews the build loop's changes, takes the place of one of the loop's
-  reviewers on pull requests on GitHub, and its verdict counts.
+- **M6 Reviewer for the loop:** Intakt reviews the build loop's changes on GitHub. Since 2026-12-09 it is the loop's
+  whole review panel, and its verdict counts.
 - **M7 Builder half:** Intakt builds a task from an issue to a pull request.
 - **M8 Switch:** Intakt runs its own loop.
 

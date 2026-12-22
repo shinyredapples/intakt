@@ -17,6 +17,8 @@ final readonly class BranchPushRequest
         public string $branch,
         public AcceptedHandBack $accepted,
         public ChangeText $text,
+        // Set only for the merge of main after a blocker merged, because that head must descend from the blocker's fix.
+        public ?string $mustContain = null,
     ) {
     }
 }

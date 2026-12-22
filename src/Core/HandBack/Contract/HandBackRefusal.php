@@ -20,6 +20,8 @@ enum HandBackRefusal: string
     case HoldsSecret = 'holds-secret';
     case TextHoldsCredential = 'text-holds-credential';
     case TextHoldsSecret = 'text-holds-secret';
+    case RemainderHoldsCredential = 'remainder-holds-credential';
+    case RemainderHoldsSecret = 'remainder-holds-secret';
 
     public function reason(): string
     {
@@ -37,6 +39,8 @@ enum HandBackRefusal: string
             self::HoldsSecret => 'the secret scan finds a secret in a commit, message or file the bundle adds',
             self::TextHoldsCredential => 'the pull request text holds the value of a credential mounted into the build job',
             self::TextHoldsSecret => 'the secret scan finds a secret in the pull request text',
+            self::RemainderHoldsCredential => 'the title or body of the remainder holds the value of a credential mounted into the build job',
+            self::RemainderHoldsSecret => 'the secret scan finds a secret in the title or body of the remainder',
         };
     }
 }

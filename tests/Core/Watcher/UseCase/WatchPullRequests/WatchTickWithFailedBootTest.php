@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -42,18 +45,25 @@ use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
+use Intakt\Core\Watcher\Domain\BootRetry;
 use Intakt\Core\Watcher\Domain\FailedBoot;
+use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Domain\WatchedTaskText;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
@@ -65,12 +75,14 @@ use Intakt\Tests\Core\Review\Infrastructure\ScriptedReviewRun;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
@@ -80,12 +92,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
 #[CoversClass(BootGate::class)]
+#[CoversClass(BootRetries::class)]
+#[CoversClass(SettleHead::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(WatchedProject::class)]
 #[UsesClass(BootResults::class)]
 #[UsesClass(BootRecord::class)]
 #[UsesClass(BootKey::class)]
 #[UsesClass(FailedBoot::class)]
+#[UsesClass(BootRetry::class)]
 #[UsesClass(BootAt::class)]
 #[UsesClass(BootHarness::class)]
 #[UsesClass(BootHarnessAtMain::class)]
@@ -98,6 +113,9 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[Group('persistence')]
 final class WatchTickWithFailedBootTest extends KernelTestCase
 {
+    use AssertsLoggedErrors;
+    use ClockSensitiveTrait;
+
     private const string PROJECT = 'widgets';
     private const string RECORDING_VARIABLE = 'WATCHER_RECORDING';
     private const string EVIDENCE_VARIABLE = 'WATCH_TASK_EVIDENCE';
@@ -105,6 +123,11 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     // A file only the head carries, so the scripted engine tells the head's boot from main's.
     private const string BREAKAGE = 'broken-kernel.php';
     private const string HEAD_FAILURE = 'The kernel does not boot: broken-kernel.php has a syntax error.';
+    // As bin/instance words a hung boot whose server log is not empty, because only that kind is never retried as an empty-log failure (issue #5419).
+    private const string NO_ANSWER = 'no answer within 30 seconds: PHP Fatal error: the cache cannot be warmed up.';
+
+    private const string EMPTY_LOG_TIMEOUT = 'no answer within 30 seconds: the server log is empty';
+    private const string RETRY_FAILED = '; its one retry did not recover it: ';
 
     private TemporaryRepository $repository;
 
@@ -123,8 +146,15 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     private bool $headBoots = false;
 
-    /** @var array<string, mixed> */
-    private array $pull = [];
+    private bool $bootStepCrashes = false;
+
+    private string $headFailure = self::HEAD_FAILURE;
+
+    // Run once, inside the next boot job, as another worker would act while the head boots.
+    private ?Closure $whileTheHeadBoots = null;
+
+    /** @var array{head: array{sha: string}, updated_at: string, ...<string, mixed>} */
+    private array $pull = ['head' => ['sha' => ''], 'updated_at' => ''];
 
     /** @var list<array<string, string>> */
     private array $runs = [];
@@ -229,6 +259,390 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertStringNotContainsString($this->head, $this->handedOverHeads());
     }
 
+    // The order of issue #5419, two ticks after the failure because a second one would show a retry or a second receipt: as #5418, but the round start took the lane row and nothing queued A again.
+    public function testAReviewedHeadWhoseLaneRowWasTakenIsWithdrawnAtOnceAndReachesTheMaintainerOnceWithItsHeadAndReason(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        self::assertSame([], $this->laneRows());
+
+        $this->tick();
+        $withdrawn = $this->storedRounds();
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('taken-row-hand-back.txt', $received);
+        self::assertSame(1, $this->receiptsIn($received));
+        self::assertStringContainsString('push a fix to the change', $received);
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $withdrawn);
+        self::assertGreaterThan($this->now()->modify('+364 days')->format('Y-m-d H:i:s'), $this->laneRow()['look_again_at'] ?? '');
+        self::assertCount(3, $this->jobs->specs, 'Main booted once and the head twice: once for its round, once when it was relisted.');
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    public function testTheHandBackOfAHeadWhoseLaneRowWasTakenSurvivesALaterPassingBootStatusAndTheOldRoundsCompletion(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->tick();
+
+        $this->runs[] = $this->ciRun('instance/boot', '2026-11-03T00:00:00+00:00', 'success');
+        $this->dumpRecording();
+        $this->tick();
+        $this->completeTheOldRound();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('taken-row-hand-back-after-success.txt', $received);
+        self::assertSame(1, $this->receiptsIn($received));
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertSame([[$this->head, HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).']], $this->publishedOnTheForge());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // The refusal is Review's own failed write on the installed command bus, so the owed withdrawal and the one receipt are what the database holds.
+    public function testAHeadWhoseLaneRowWasTakenIsHandedBackOnceAlthoughReviewRefusesItsWithdrawalAtFirst(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->refuse('BEFORE UPDATE OF verdicts_stale ON review_round');
+        $this->tick();
+        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+        $whileRefused = [$this->receiptsIn($this->handedOverHeads()), $this->owedWithdrawals(), $this->storedRounds()];
+        $this->exportReviewedHandBack('owed-withdrawal-refused.txt', $this->handedOverHeads());
+
+        $this->stopRefusing();
+        $this->relistAt('2026-11-03T00:00:00+00:00');
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('owed-withdrawal-taken.txt', $received);
+        self::assertSame([1, 1, [['verdicts_stale' => 0, 'stale_cause' => null]]], $whileRefused);
+        self::assertSame([1, 0, [['verdicts_stale' => 1, 'stale_cause' => 'failed_check']]], [$this->receiptsIn($received), $this->owedWithdrawals(), $this->storedRounds()]);
+    }
+
+    public function testOrdinaryRedCiOfAReviewedHeadWhoseLaneRowWasTakenCreatesNoLaneRow(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->runs = [$this->ciRun('ci', '2026-11-02T00:00:00+00:00', 'failure')];
+        $this->dumpRecording();
+
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('ordinary-red-ci.txt', $received);
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertStringNotContainsString($this->head, $received);
+        self::assertSame([], $this->laneRows());
+    }
+
+    public function testARewrittenTextOfAReviewedHeadWhoseLaneRowWasTakenGivesNoHandBack(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->headBoots = true;
+        $this->pull['body'] = 'The body, rewritten by the rework.';
+        $this->dumpRecording();
+
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('rewritten-text.txt', $received);
+        self::assertSame(['text_rewritten'], array_column($this->storedRounds(), 'stale_cause'));
+        self::assertStringNotContainsString($this->head, $received);
+    }
+
+    // Forced order: another worker lists B while A boots, and B's lane row is gone again, so only the pending row can say that A was replaced.
+    public function testAHeadThatReplacesTheReviewedOneWhileItBootsGetsNoHandBackOfTheReplacedHead(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+            self::assertSame([$this->pull['head']['sha']], array_column($this->laneRows(), 'head'));
+            $this->connection()->executeStatement('DELETE FROM review_lane_head');
+        };
+
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('replaced-while-booting.txt', $received);
+        self::assertNull($this->whileTheHeadBoots, 'The replacement was listed while the head booted.');
+        self::assertStringNotContainsString($this->head, $received);
+        self::assertSame([], $this->laneRows());
+    }
+
+    public function testAPushAfterTheHandBackReplacesTheHeadAndItsReasonAndGetsItsOwnRound(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->tick();
+        self::assertSame(1, $this->receiptsIn($this->handedOverHeads()));
+
+        $this->headBoots = true;
+        $replacement = $this->pushAReplacement();
+        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
+        $this->dumpRecording();
+        $this->tick();
+
+        $received = $this->handedOverHeads();
+        $this->exportReviewedHandBack('replaced-after-hand-back.txt', $received);
+        self::assertStringNotContainsString($this->head, $received);
+        self::assertStringNotContainsString($replacement, $received);
+        self::assertSame([$this->head, $replacement], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertSame([1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+    }
+
+    public function testAHeadWhoseRetryBootsGetsItsRoundWithoutAPush(): void
+    {
+        $this->failWithAnEmptyLog();
+        $first = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+
+        $this->headBoots = true;
+        $this->tickAfter(59);
+        $early = $this->headBoots();
+        $this->tickAfter(1);
+        $this->exportRetry('retry-recovered.txt');
+
+        self::assertSame([1, [], false], $first);
+        self::assertSame([1, 2], [$early, $this->headBoots()]);
+        self::assertSame([$this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertCount(1, $this->probesOfTheHead());
+        self::assertSame([], $this->publishedOnTheForge(), 'The retry itself publishes no approval.');
+    }
+
+    // Three ticks after the second failure, one of them on a relisting of the same commit that would boot by now, because a third boot or a second receipt would show there.
+    public function testTwoEmptyLogTimeoutsHandTheHeadBackOnceWithItsCommitAndReasonAndEndTheAttempts(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->tickAfter(60);
+        $lane = $this->laneRow();
+        $this->tickAfter(60);
+        $this->headBoots = true;
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+
+        $received = $this->handedOverHeads();
+        $this->exportRetry('retry-exhausted.txt');
+        self::assertSame(1, $this->receiptsOf($received, self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.self::EMPTY_LOG_TIMEOUT));
+        self::assertStringContainsString('push a fix to the change', $received);
+        self::assertGreaterThan($this->now()->modify('+363 days')->format('Y-m-d H:i:s'), $lane['look_again_at'] ?? '');
+        self::assertSame([2, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertSame([], $this->probesOfTheHead());
+    }
+
+    public function testARetryThatCrashesStartsNoRoundAndHandsTheHeadBack(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->bootStepCrashes = true;
+
+        $this->tickAfter(60);
+
+        self::assertSame(1, $this->receiptsOf($this->handedOverHeads(), self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.'the boot step crashed: The boot job could not place the snapshot or the harness in its work area.'));
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // The other side of the test above, because only an earlier failure may keep the same crash from admitting the head.
+    public function testAFirstBootThatCrashesStillGetsItsRound(): void
+    {
+        $this->bootStepCrashes = true;
+
+        $this->tick();
+
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    public function testAServerExitWithAnEmptyLogIsHandedBackAtOnceAndNotBootedAgain(): void
+    {
+        $this->headFailure = 'the server exited: the server log is empty';
+
+        $this->tick();
+        $this->tickAfter(60);
+
+        self::assertSame(1, $this->receiptsIn($this->handedOverHeads()));
+        self::assertSame(1, $this->headBoots());
+    }
+
+    public function testAReviewedHeadIsWithdrawnAtItsFirstEmptyLogTimeoutAndGetsAFreshRoundOnceItsRetryBoots(): void
+    {
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAReviewedHeadThatStoppedBooting();
+
+        $this->tick();
+        $withdrawn = [$this->storedRounds(), str_contains($this->handedOverHeads(), $this->head)];
+        $this->headBoots = true;
+        $this->tickAfter(60);
+
+        $this->exportRetry('retry-reviewed-head.txt');
+        self::assertSame([[['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], false], $withdrawn);
+        self::assertSame([$this->head, $this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertSame([1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+        self::assertSame(3, $this->headBoots());
+    }
+
+    // The lane row is gone, because the round start took it, and neither a passing status nor the old round's end may take the receipt (decision 6 of issue #5401, here after a retry).
+    public function testAReviewedHeadWhoseRetryFailsIsHandedBackOnceAndKeepsItsReceipt(): void
+    {
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAReviewedHeadThatStoppedBooting();
+        $this->tick();
+        $this->tickAfter(60);
+
+        $this->runs[] = $this->ciRun('instance/boot', '2026-11-03T00:00:00+00:00', 'success');
+        $this->dumpRecording();
+        $this->tickAfter(60);
+        $this->completeTheOldRound();
+
+        self::assertSame(1, $this->receiptsOf($this->handedOverHeads(), self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.self::EMPTY_LOG_TIMEOUT));
+        self::assertSame([['verdicts_stale' => 1, 'stale_cause' => 'failed_check']], $this->storedRounds());
+        self::assertSame([HeadStatus::Failure], array_column($this->publishedOnTheForge(), 1));
+        self::assertSame(3, $this->headBoots());
+    }
+
+    public function testAHeadReplacedBeforeItsRetryIsNotBootedAgainAndLeavesNoHandBack(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->headBoots = true;
+        $replacement = $this->pushAReplacement();
+        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
+        $this->dumpRecording();
+
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+
+        $this->exportRetry('retry-moved-head.txt');
+        self::assertSame(2, $this->headBoots(), 'The replaced head booted once and its replacement once.');
+        self::assertSame([$replacement], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+    }
+
+    // Forced order: the push is listed by another worker while the retry boots, so the retry's failure is of a head nobody owns any more.
+    public function testAHeadReplacedWhileItsRetryBootsLeavesNoHandBack(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+        };
+
+        $this->tickAfter(60);
+
+        self::assertNull($this->whileTheHeadBoots, 'The replacement was listed while the retry booted.');
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+        self::assertSame([$this->pull['head']['sha']], array_column($this->laneRows(), 'head'));
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the push is listed while the first boot runs, so no retry may be promised for the replaced head.
+    public function testAHeadReplacedDuringItsFirstBootIsPromisedNoRetry(): void
+    {
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->headBoots = true;
+        $this->tick();
+        $this->headBoots = false;
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+        };
+
+        $this->tick();
+
+        self::assertNull($this->whileTheHeadBoots, 'The replacement was listed while the head booted.');
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::HeadRed));
+        self::assertSame([1], array_column($this->storedRounds(), 'verdicts_stale'));
+    }
+
+    // Over a withdrawn round, because such a head is otherwise booted on every tick, and each of those boots would spend the canary and could be the failure that hands it back.
+    public function testARetryThatWaitsForAReviewSlotIsNotBootedUntilItIsAdmitted(): void
+    {
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAReviewedHeadThatStoppedBooting();
+        $this->tick();
+        $this->headBoots = true;
+        $this->fillTheReviewSlots();
+
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+        $whileFull = $this->headBoots();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        self::assertSame([2, 3], [$whileFull, $this->headBoots()]);
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the slots fill while the retry boots, so a boot that passed starts no round and must not count as the recovery.
+    public function testARetryThatBootsWithoutStartingARoundStaysOwedSoItsNextCrashHandsTheHeadBack(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->headBoots = true;
+        $this->whileTheHeadBoots = $this->fillTheReviewSlots(...);
+        $this->tickAfter(60);
+        $afterThePass = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), $this->receiptsIn($this->handedOverHeads())];
+
+        $this->emptyTheReviewSlots();
+        $this->bootStepCrashes = true;
+        $this->tickAfter(60);
+
+        self::assertSame([2, [], 0], $afterThePass);
+        self::assertSame([3, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertSame(1, $this->receiptsOf($this->handedOverHeads(), self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.'the boot step crashed: The boot job could not place the snapshot or the harness in its work area.'));
+    }
+
+    // Forced order: the first settling fails between its two writes, so the retry is promised while the approval still stands.
+    public function testAReviewedHeadWhoseWithdrawalWasLostAfterThePromiseIsWithdrawnBeforeItsRetry(): void
+    {
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAReviewedHeadThatStoppedBooting();
+        $this->refuse('BEFORE UPDATE OF withdrawal_owed ON watcher_started_round');
+        $this->tick();
+        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+        $lost = [count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->owedWithdrawals(), $this->storedRounds()];
+
+        $this->stopRefusing();
+        $this->headBoots = true;
+        $this->tickAfter(600);
+        $withdrawn = [$this->headBoots(), $this->storedRounds()];
+        $this->tickAfter(60);
+
+        self::assertSame([1, 0, [['verdicts_stale' => 0, 'stale_cause' => null]]], $lost);
+        self::assertSame([2, [['verdicts_stale' => 1, 'stale_cause' => 'failed_check']]], $withdrawn);
+        self::assertSame([3, [1, 0]], [$this->headBoots(), array_column($this->storedRounds(), 'verdicts_stale')]);
+    }
+
+    // The other side of the test above, because a round the retry itself started also stands while its line is not in the ledger yet.
+    public function testARoundStartedByTheRetryIsNotWithdrawnWhileItsQueuedLineIsOwed(): void
+    {
+        $this->failWithAnEmptyLog();
+        $this->headBoots = true;
+        $this->refuse("BEFORE INSERT ON ledger_event WHEN NEW.kind = 'round_queued'");
+        $this->tickWhoseQueuedLineIsRefused();
+
+        $this->stopRefusing();
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(600);
+
+        self::assertSame([['verdicts_stale' => 0, 'stale_cause' => null]], $this->storedRounds());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the reviewed round still owes its queued line when its head fails, and that line must not pass for the round of the retry.
+    public function testAnOwedQueuedLineOfTheOldRoundDoesNotSettleTheRetry(): void
+    {
+        self::mockTime();
+        $this->headBoots = true;
+        $this->refuse("BEFORE INSERT ON ledger_event WHEN NEW.kind = 'round_queued'");
+        $this->tickWhoseQueuedLineIsRefused();
+        $this->stopRefusing();
+        $this->headBoots = false;
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->tickAfter(600);
+
+        $this->bootStepCrashes = true;
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+
+        self::assertSame(1, $this->receiptsOf($this->handedOverHeads(), self::EMPTY_LOG_TIMEOUT.self::RETRY_FAILED.'the boot step crashed: The boot job could not place the snapshot or the harness in its work area.'));
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
     public function testAFailedBootInTheTickQueuesNoRound(): void
     {
         $this->tick();
@@ -329,9 +743,18 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->recordPullRequest(trusted: true);
         $this->jobs = new RecordingBootJobs(function (JobSpec $spec): JobResult {
             $this->carriedBreakage[] = is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE);
+            $meanwhile = $this->whileTheHeadBoots;
+            $this->whileTheHeadBoots = null;
+            if ($meanwhile instanceof Closure) {
+                $meanwhile();
+            }
+
+            if (end($this->carriedBreakage) && $this->bootStepCrashes) {
+                return RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value);
+            }
 
             return end($this->carriedBreakage) && !$this->headBoots
-            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => self::HEAD_FAILURE], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
+            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
             : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
         });
         $this->labels = new RecordedStatusLabels();
@@ -443,11 +866,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
      */
     private function laneRow(): array
     {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $row = $entities->getConnection()->fetchAssociative('SELECT project, change_id, head, look_again_at, ci_finished_at, handed_over_at, boot_failure FROM review_lane_head');
-
-        return false === $row ? self::fail('The head has no lane entry.') : $row;
+        return $this->laneRows()[0] ?? self::fail('The head has no lane entry.');
     }
 
     // Opt-in like exportEvidence(), so the pull request's evidence shows what the Maintainer received and how the lane parked the head.
@@ -469,15 +888,151 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     // Queued again as a listing does, because the round took the lane row and this part of issue #5418 covers a row still present at the hand-back.
     private function relistAReviewedHeadThatFailsToBoot(): void
     {
-        $this->headBoots = true;
-        $this->tick();
-        self::assertCount(1, $this->storedTasks());
+        $this->relistAReviewedHeadThatStoppedBooting();
         $lane = self::getContainer()->get(ReviewLaneQueue::class);
         self::assertInstanceOf(ReviewLaneQueue::class, $lane);
         $lane->queue(self::PROJECT, new ChangeId('12'), new CommitId($this->head));
+    }
+
+    private function relistAReviewedHeadWithoutALaneRowThatFailsToBoot(): void
+    {
+        $this->headFailure = self::NO_ANSWER;
+        $this->relistAReviewedHeadThatStoppedBooting();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function laneRows(): array
+    {
+        return $this->connection()->fetchAllAssociative('SELECT project, change_id, head, look_again_at, ci_finished_at, handed_over_at, boot_failure FROM review_lane_head');
+    }
+
+    private function relistAReviewedHeadThatStoppedBooting(): void
+    {
+        $this->headBoots = true;
+        $this->tick();
+        self::assertCount(1, $this->storedTasks());
         $this->headBoots = false;
-        $this->pull['updated_at'] = '2026-11-02T00:00:00+00:00';
-        $this->dumpRecording();
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+    }
+
+    // A commit on top of the reviewed head, listed as the pull request's new head; its CI has no run unless the test records one.
+    private function pushAReplacement(): string
+    {
+        $this->repository->checkout('feature');
+        $replacement = $this->repository->commitFile('fix.php', "<?php\n");
+        $this->repository->checkout('main');
+        $this->pull['head'] = ['sha' => $replacement];
+        $this->relistAt('2026-11-04T00:00:00+00:00');
+
+        return $replacement;
+    }
+
+    private function refuse(string $write): void
+    {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that refuses the write is written in SQLite.');
+        }
+
+        $this->connection()->executeStatement(sprintf("CREATE TRIGGER refuse_write %s BEGIN SELECT RAISE(ABORT, 'review unavailable'); END", $write));
+    }
+
+    private function owedWithdrawals(): int
+    {
+        $owed = $this->connection()->fetchFirstColumn('SELECT withdrawal_owed FROM watcher_started_round');
+
+        return count(array_filter($owed, static fn (mixed $flag): bool => 1 === self::staleFlag($flag)));
+    }
+
+    private function stopRefusing(): void
+    {
+        $this->connection()->executeStatement('DROP TRIGGER refuse_write');
+    }
+
+    private function receiptsIn(string $received): int
+    {
+        return $this->receiptsOf($received, $this->headFailure);
+    }
+
+    private function receiptsOf(string $received, string $reason): int
+    {
+        return substr_count((string) preg_replace('/\s+/', ' ', $received), sprintf('widgets 12 %s %s ', $this->head, $reason));
+    }
+
+    private function tickWhoseQueuedLineIsRefused(): void
+    {
+        try {
+            $this->tickAfter(60);
+            self::fail('The ledger took the queued line.');
+        } catch (WatcherEventNotRecorded) {
+        }
+
+        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+        self::assertSame([[], 1], [$this->payloadsOf(LedgerEventKind::RoundQueued), count($this->storedRounds())]);
+    }
+
+    // The clock stands still from here, because a test must decide when the retry is due.
+    private function failWithAnEmptyLog(): void
+    {
+        self::mockTime();
+        $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->tick();
+    }
+
+    private function headBoots(): int
+    {
+        return count(array_filter($this->carriedBreakage));
+    }
+
+    private function tickAfter(int $seconds): void
+    {
+        self::mockTime($this->now()->modify(sprintf('+%d seconds', $seconds)));
+        $this->tick();
+    }
+
+    // Opt-in like exportEvidence(), so the pull request's evidence shows each path of the retry as the installed ticks ran it.
+    private function exportRetry(string $file): void
+    {
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (!is_string($folder) || '' === $folder) {
+            return;
+        }
+
+        $lines = array_map(static fn (LedgerEventKind $kind, array $payloads): string => sprintf("%s lines: %d\n%s", $kind->value, count($payloads), implode('', array_map(static fn (array $payload): string => '  '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $payloads))), $kinds = [LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued, LedgerEventKind::ProbesUnavailable], array_map($this->payloadsOf(...), $kinds));
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("boot jobs of heads: %d\ncanary probes at heads: %d\n%s\n$ bin/console intakt:lanes:handed-over\n%s", $this->headBoots(), count($this->probesOfTheHead()), implode('', $lines), $this->handedOverHeads()));
+    }
+
+    // The canary cannot run here, because the recorded repository has no bin/probe, so each one that was tried left one line.
+    /**
+     * @return list<array<mixed>>
+     */
+    private function probesOfTheHead(): array
+    {
+        return $this->payloadsOf(LedgerEventKind::ProbesUnavailable);
+    }
+
+    // With rounds of another project, because the slots are install-wide and a round of the watched one would change what its own tick does.
+    private function fillTheReviewSlots(): void
+    {
+        $entities = $this->service(EntityManagerInterface::class);
+        $slots = $this->service(ReviewSlots::class);
+
+        for ($number = 1; $slots->free() > 0; ++$number) {
+            $entities->persist(new StartedRound('gadgets', new OpenChange(new ChangeId((string) $number), new CommitId(str_repeat('d', 40)), $this->now()), Uuid::v7()->toRfc4122()));
+            $entities->flush();
+        }
+    }
+
+    private function emptyTheReviewSlots(): void
+    {
+        $this->connection()->executeStatement('DELETE FROM watcher_started_round WHERE project = ?', ['gadgets']);
+    }
+
+    private function connection(): Connection
+    {
+        return $this->service(EntityManagerInterface::class)->getConnection();
     }
 
     // Opt-in like exportEvidence(), so the pull request's evidence shows the order of issue #5418 as the installed tick ran it.
@@ -489,7 +1044,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
             return;
         }
 
-        $lane = $this->laneRow();
+        $lane = $this->laneRows()[0] ?? ['no row' => null];
         $parked = implode("\n", array_map(static fn (string $column, mixed $value): string => sprintf('%s: %s', $column, var_export($value, true)), array_keys($lane), $lane));
         $rounds = implode("\n", array_map(static fn (array $round): string => json_encode($round, JSON_THROW_ON_ERROR), $this->storedRounds()));
         $forge = implode("\n", array_map(static fn (array $published): string => sprintf('%s %s %s', $published[0], $published[1]->value, $published[2]), $this->publishedOnTheForge()));
@@ -592,6 +1147,12 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertInstanceOf(WatchPullRequestsHandler::class, $handler);
 
         $handler(new WatchPullRequests(self::PROJECT));
+    }
+
+    private function relistAt(string $updatedAt): void
+    {
+        $this->pull['updated_at'] = $updatedAt;
+        $this->dumpRecording();
     }
 
     /**

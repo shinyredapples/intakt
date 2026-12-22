@@ -29,18 +29,20 @@ final readonly class HeadsWithoutRound
         $this->ledger->headDecided($project, $decision);
     }
 
-    // A failed boot goes to the Maintainer with its reason in the same write that parks it, also when a round was already started on the head, because the withdrawal only drops the round's approval and nobody would own the head otherwise. Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick hands it back again.
+    // A failed boot that is not retried goes to the Maintainer with its reason in the same write that parks it, also when a round was already started on the head, because the withdrawal only drops the round's approval and nobody would own the head otherwise. Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick hands it back again. Only while the head is still the pending one, because a listing may have closed the pull request or moved it to a newer head during the boot, and the lane creates a missing entry (issue #5419).
     public function handBackFailedBoot(string $project, HeadDecision $decision): void
     {
-        if ($decision->failedBoot instanceof FailedBoot) {
-            $this->reviewLane->handBackFailedBoot($project, $decision->change, $decision->failedBoot->reason);
+        $failed = $decision->failedBoot;
+
+        if ($failed instanceof FailedBoot && !$decision->isReadAgain()) {
+            $this->pending->whileStillPending($project, $decision->change, fn () => $this->reviewLane->handBackFailedBoot($project, $decision->change, $failed->reason));
         }
     }
 
     // Forgotten only when nothing read again can change the answer, because a red head stays queued for the CI rerun that may turn it green.
     public function settled(string $project, HeadDecision $decision): void
     {
-        // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red head stays due in the lane, whose own look sends it back; a failed boot was already parked by its hand-back, because a lane look would mark its green CI finished again.
+        // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red head stays due in the lane, whose own look sends it back; a failed boot was already parked by its hand-back, because a lane look would mark its green CI finished again, and one that waits for its retry keeps its place.
         if (in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
             $this->reviewLane->clearFinishedMarkOfRedHead($project, $decision->change->id, $decision->change->head);
         }

@@ -35,6 +35,9 @@ final readonly class DeveloperPrompt
 
     private const string SIZE = 'Keep the change at or below %d characters of diff against the base branch, measured as the review measures its size. Intakt measures the head you hand back the same way, against main, with the commits of earlier builds of this branch included, and pushes nothing above the target. The review size limit (%d characters unless the project sets another) stays the hard ceiling above it, and a lower project limit still applies. A change planned larger than the target is split when its issue is written, into separate issues that each have their own outcome, not during review: build the task you were given and leave the rest of a larger change to those issues. When your change grows past the target anyway, stop adding to it and finish the part you have within the target.';
 
+    // Written for the orchestrator only, because the builder has no forge access: plain code validates the file and files the issue with the ready label, so the builder never chooses a label or a repository.
+    private const string REMAINDER = 'When your change grows past the target and you finish a smaller part, write the file %s in the checkout root and do not commit it: a JSON object with "title" (one line naming the work that is left) and "body" (what is left to build, with its own outcome and done-when, written so a builder who has only that issue can do it). Intakt files it as a new issue marked ready once your smaller change passes its checks. The part you finish must work and be useful on its own. Write the file only when work is left out for size; a change within the target needs none.';
+
     // The target goes in as the measure's argument, so the number the builder is told and the number it is measured against are one.
     private const string MEASURE = 'To see where the change stands while you work, run "sh %s size %d" in the checkout, as often as you like: it measures what the checkout holds against main, uncommitted and new files included, as the review measures a head (the rendered diff text, with its headers and context, and Markdown files as a word diff), and says whether that is at or below the target or above it. It changes nothing.';
 
@@ -73,6 +76,7 @@ final readonly class DeveloperPrompt
             new PromptPart(self::INSTRUCTIONS),
             new PromptPart(sprintf(self::SIZE, self::TARGET_CHARACTERS, ReviewSizeLimit::DEFAULT_CHARACTERS)),
             new PromptPart(sprintf(self::MEASURE, self::PRECHECK, self::TARGET_CHARACTERS)),
+            new PromptPart(sprintf(self::REMAINDER, BuildRemainder::FILE)),
             new PromptPart('The task:', $this->cut->fenced(UntrustedSource::Task, $brief->task)),
             ...$this->decisionsOf($brief),
             ...$this->testFirstOf($brief->kind),

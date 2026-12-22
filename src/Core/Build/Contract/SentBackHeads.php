@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Contract;
 
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
@@ -15,4 +16,11 @@ interface SentBackHeads
      * @throws ForgeReadFailed
      */
     public function isSentBack(string $project, OpenChange $change): bool;
+
+    // Not while a check fails that the hand-over does not excuse, because that failure is the head's own and takes a counted rework first.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function owesMergeOfMain(string $project, OpenChange $change): bool;
 }
