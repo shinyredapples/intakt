@@ -41,7 +41,7 @@ interface ReviewLaneQueue
      */
     public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void;
 
-    // For a head that failed to boot, before any review round or after one started (whose approval the watcher withdraws as well): clears the finished mark of exactly this commit and parks the entry a year (until a push), and the same write hands the head back to the Maintainer with the boot's redacted reason (`intakt:lanes:handed-over` lists it), so it never waits parked without an owner. A push replaces the entry and its reason; a failed write throws and the watcher settles the head again.
+    // For a head that failed to boot, before any review round or after one started (whose approval the watcher withdraws as well): clears the finished mark of exactly this commit and parks the entry a year (until a push), and the same write hands the head back to the Maintainer with the boot's redacted reason (`intakt:lanes:handed-over` lists it), so it never waits parked without an owner. A change without any entry gets this parked one, because a round start takes the head's entry; an entry of a newer head is left alone. Callers must run it inside the guard that the head is still the pull request's pending one, like `requeueUnlessSuperseded()`, because this write does not check that the pull request is open or that the head did not move while it booted. A push replaces the entry and its reason; a failed write throws and the watcher settles the head again.
     /**
      * @throws Exception
      */

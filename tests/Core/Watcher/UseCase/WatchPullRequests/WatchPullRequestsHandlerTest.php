@@ -2772,6 +2772,50 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame('The server did not start.', $this->queuedInTheReviewLane('7')->bootFailure);
     }
 
+    // No lane row, because the round start took it and a head relisted at the same commit is not queued again (issue #5419).
+    public function testAReviewedHeadWithoutALaneEntryThatFailsToBootIsWithdrawnAndHandedBackOnce(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneEntryThatFailsToBoot();
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('7')));
+
+        $this->tick();
+        $this->clock->modify('+1 hour');
+        $this->tick();
+
+        self::assertSame(['round-1'], $this->commands->markedStale);
+        self::assertSame([[str_repeat(self::GREEN, 40), 'The server did not start.']], $this->handedBackAfterFailedBoot());
+        self::assertSame([2, 1], [count($this->queries->bootedHeads), count($this->commands->started)], 'The head booted once for its round and once relisted, with no retry.');
+    }
+
+    public function testAHandBackTheLaneCannotInsertLeavesTheReviewedHeadPendingAndTheNextTickHandsItBack(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneEntryThatFailsToBoot();
+        $this->rejectReviewLaneWrites('INSERT');
+
+        $this->tick();
+
+        self::assertSame([1, []], [$this->entities->getRepository(PendingHead::class)->count([]), $this->handedBackAfterFailedBoot()]);
+        $this->entities->getConnection()->executeStatement('DROP TRIGGER reject_queue');
+        $this->clock->modify('+1 hour');
+        $this->tick();
+        self::assertSame([[str_repeat(self::GREEN, 40), 'The server did not start.']], $this->handedBackAfterFailedBoot());
+    }
+
+    public function testAPullRequestClosedWhileItsReviewedHeadBootsGetsNoHandBack(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneEntryThatFailsToBoot();
+        $this->queries->whileBooting = function (): void {
+            $this->queries->whileBooting = null;
+            $this->listing->opens('alpha');
+            $this->tick();
+        };
+
+        $this->tick();
+
+        self::assertCount(2, $this->queries->bootedHeads);
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('7')));
+    }
+
     public function testAReviewedHeadWhoseCiTurnsRedIsWithdrawnWithoutABootHandBack(): void
     {
         $this->startRoundOnGreenHead();
@@ -4000,8 +4044,13 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // The round's head queued again, so its lane row is still there when the relisted head fails to boot.
     private function relistAReviewedHeadThatFailsToBoot(): void
     {
-        $this->startRoundOnGreenHead();
+        $this->relistAReviewedHeadWithoutALaneEntryThatFailsToBoot();
         $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+    }
+
+    private function relistAReviewedHeadWithoutALaneEntryThatFailsToBoot(): void
+    {
+        $this->startRoundOnGreenHead();
         $this->queries->headBoot = BootOutcome::failed('The server did not start.');
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
     }
@@ -4195,7 +4244,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return $queued;
     }
 
-    private function rejectReviewLaneWrites(): void
+    private function rejectReviewLaneWrites(string $event = 'UPDATE'): void
     {
         $connection = $this->entities->getConnection();
 
@@ -4203,7 +4252,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
             self::markTestSkipped('The trigger that rejects the review lane write is written in SQLite.');
         }
 
-        $connection->executeStatement("CREATE TRIGGER reject_queue BEFORE UPDATE ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END");
+        $connection->executeStatement(sprintf("CREATE TRIGGER reject_queue BEFORE %s ON review_lane_head BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END", $event));
     }
 
     // On the container's lock factory, so a test can hold the start lock the way another project's tick does.

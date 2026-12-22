@@ -1012,7 +1012,9 @@ The refusal itself happens in the watcher, before a round of the head opens, or 
 
 A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten. A withdrawal Review refuses stays owed and is sent again on the next try, and the hand-back still happens.
 
-One write stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). The head is not booted again; a push replaces it.
+One transaction stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. The round start took the head's entry, so a head without one gets a new parked entry with the reason (issue #5419).
+
+It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). The head is not booted again; a push replaces it.
 
 The old round's own completion publishes its stale `failure`, not its approval, and changes no lane entry. Red CI, cancelled CI and a rewritten text withdraw a round without a hand-back ([Boot step](boot-step.md#in-the-watcher)).
 
