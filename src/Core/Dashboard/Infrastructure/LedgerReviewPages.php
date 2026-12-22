@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
+use Intakt\Core\Dashboard\Domain\CheckDurations;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
@@ -24,6 +25,9 @@ use Symfony\Component\Clock\ClockInterface;
 
 final readonly class LedgerReviewPages
 {
+    // The kinds the board's check times come from, kept in one list so the page's read, the push's read and the watcher's push trigger never miss one another's kind.
+    public const array CHECK_DURATIONS = [...LedgerMainChecks::KINDS, ...LedgerPullRequestChecks::KINDS];
+
     public function __construct(
         private ClockInterface $clock,
         private Ledger $ledger,
@@ -36,6 +40,8 @@ final readonly class LedgerReviewPages
         private LedgerBuildSteps $buildSteps = new LedgerBuildSteps(),
         private CountedQuotes $quotes = new CountedQuotes(),
         private ?LatestRoundStatus $statuses = null,
+        private LedgerMainChecks $mainChecks = new LedgerMainChecks(),
+        private LedgerPullRequestChecks $pullRequestChecks = new LedgerPullRequestChecks(),
     ) {
     }
 
@@ -108,6 +114,15 @@ final readonly class LedgerReviewPages
         return $this->rounds($events)->reviews();
     }
 
+    // The same reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
+    /**
+     * @return list<Review>
+     */
+    public function reviewsWithoutStatusOf(RecordedEvents $events): array
+    {
+        return $this->filled($this->newRounds(null), $events)->reviews();
+    }
+
     // Read from the round's own reviewer starts (the subject index), because a live update goes out for each streamed text and must not read the starts of every other round; the latest start wins, as on the page, and null means the reviewer has not started in that round.
     public function startedReviewerOf(string $round, string $reviewer): ?ReviewerOutcome
     {
@@ -126,10 +141,10 @@ final readonly class LedgerReviewPages
         return new Board($this->clock->now(), $this->reviewsOf($events), $this->tasks($events));
     }
 
-    // From the rows that place cards and the build's steps alone, one read by kind, because the reviewer and usage rows are most of a busy ledger and only the cards shown need them (#4859).
+    // From the rows that place cards, the build's steps and the check durations alone, one read by kind, because the reviewer and usage rows are most of a busy ledger and only the cards shown need them (#4859).
     public function cardRead(): BoardCardRead
     {
-        return $this->cardReadOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING));
+        return $this->cardReadOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING, ...self::CHECK_DURATIONS));
     }
 
     // The same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
@@ -149,11 +164,11 @@ final readonly class LedgerReviewPages
      */
     private function cardReadWith(RecordedEvents $events, array $tasks): BoardCardRead
     {
-        $rounds = $this->newRounds();
+        $rounds = $this->newRounds($this->statuses);
         $rows = new BoardCardRows($rounds, $this->ledger);
         $rows->place($events);
 
-        return new BoardCardRead($rounds, $rows, $this->clock->now(), $rounds->cards(), $tasks);
+        return new BoardCardRead($rounds, $rows, $this->clock->now(), $rounds->cards(), $tasks, $this->checkDurationsIn($events));
     }
 
     private function latestStartIn(RecordedEvents $starts, string $round, string $reviewer): ?ReviewerOutcome
@@ -181,8 +196,16 @@ final readonly class LedgerReviewPages
 
     private function rounds(RecordedEvents $events): LedgerRounds
     {
-        $rounds = $this->newRounds();
+        return $this->filled($this->newRounds($this->statuses), $events);
+    }
 
+    private function newRounds(?LatestRoundStatus $statuses): LedgerRounds
+    {
+        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $statuses);
+    }
+
+    private function filled(LedgerRounds $rounds, RecordedEvents $events): LedgerRounds
+    {
         foreach ($events as $recorded) {
             $rounds->add($recorded);
         }
@@ -190,9 +213,9 @@ final readonly class LedgerReviewPages
         return $rounds;
     }
 
-    private function newRounds(): LedgerRounds
+    private function checkDurationsIn(RecordedEvents $events): CheckDurations
     {
-        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $this->statuses);
+        return new CheckDurations($this->mainChecks->in($events), $this->pullRequestChecks->in($events));
     }
 
     // A row both reads find is added once, because a call's tokens and a reviewer's moves count each time they are added; a start found again changes nothing, because the first one counts.

@@ -83,6 +83,17 @@ final readonly class MergeScenario
         return $commit;
     }
 
+    // An unsigned merge of main pushed to the branch, as a person would make it, so a test has a commit with the same parents as Intakt's prepared merge but another hash.
+    public function mergeMainOn(string $branch): string
+    {
+        $this->work->checkout($branch);
+        $merged = $this->work->merge('main');
+        $this->publish($branch);
+        $this->work->checkout('main');
+
+        return $merged;
+    }
+
     // Moved on the remote alone, because main moved forward onto a task branch's own commit is the case a fast-forward check would miss.
     public function move(string $branch, string $commit): void
     {
