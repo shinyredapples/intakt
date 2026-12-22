@@ -397,7 +397,7 @@ Counted: from the issues the GitHub API lists.
 
 ```mermaid
 timeline
-    title Intakt, 2026-10-24 to the hackathon deadline
+    title Intakt since 2026-10-24
     section Design
         10-24 : Repository created, name chosen : Second build slot on
         10-26 : Design written, core decisions (PHP 8.5, Symfony, MIT, Symfony AI beta) : First pull requests merged : CI on GitHub-hosted runners
@@ -419,8 +419,11 @@ timeline
         11-13 : Build slots 4 and 5, third review worker, CPU weights : Older work gains priority with age : Backlog cut, 70 issues closed as not planned, 84 parked : First clean-machine run of the judged path finds four defects : Trials of the claude_code and Codex reviewers : Cooldown exception for Symfony 8.2.0-BETA2 (installed on 11-15 in #1960)
         11-14 : Three fixes sent upstream already in the beta : Review bench repository : Review figures labeled measured, counted or estimated
     section Deadline
-        11-21 : Demo (planned)
-        11-22 : Hackathon deadline 18:00 CET, repository public
+        11-21 : M5 Demo due
+        11-22 : Hackathon deadline 18:00 CET, repository public : v0.4.1 is the tested submission
+    section After the deadline
+        12-06 : v0.5.0, the first full release
+        12-09 : Intakt becomes the build loop's whole review panel
 ```
 
 ## Milestones
@@ -442,9 +445,8 @@ timeline
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
 
-The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**:
-since 2026-12-09 Intakt is the build loop's whole review panel
-([the plan](plan.md#reviewer-for-the-loop-issue-1251)).
+The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**
+([its chapter](#m6-intakt-becomes-the-whole-review-panel-12-09)).
 
 M3 and M4 finished eleven days early. M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
 robustness issue a demo visitor could hit moved into it.
@@ -478,7 +480,8 @@ not. Since then every stall gets a cause and a route, and owner decisions are as
 ### M5: the demo (to 11-21)
 
 **Planned:** container image, `docker compose up`, a sample repository, the five-minute path.
-**Happened:** the timed run from `git clone` to the first verdict is recorded at the deadline.
+**Happened:** the five-minute path was timed in ten runs in a row on 11-17
+([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)).
 **Releases:** v0.1.0 on 11-11, then a release train twice a day (13:00 and 21:00); a test instance follows each tag.
 
 The week before the deadline:
@@ -515,9 +518,49 @@ The week before the deadline:
   The review report labels every figure as measured, counted or estimated
   ([#1939](https://github.com/shinyredapples/intakt/issues/1939)); the dashboard follows.
 
-### M6 to M8: Intakt builds itself
+### After the deadline: the first full release (12-06)
 
-M7 started before the deadline: 29 of its issues were done by 11-13. Its status at the deadline follows here.
+**Happened:** the submission the judges tested is
+[v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1). Work on main went on, and M5's last issue closed
+after the deadline (the day is in the [milestone table](#milestones)). On 12-06
+[v0.5.0](https://github.com/shinyredapples/intakt/releases/tag/v0.5.0) was cut, the first release after the hackathon.
+
+**Changed:** from v0.5.0 on, every release is a full release instead of a pre-release
+([how versions are chosen](https://github.com/shinyredapples/intakt/blob/main/docs/releasing.md#how-versions-are-chosen)).
+
+### M6: Intakt becomes the whole review panel (12-09)
+
+**The first arrangement:** Intakt takes the seat of the build loop's Claude reviewer only. The loop's own GPT reviewer
+stays as a required second vote ([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
+
+**Decided (12-08):** Intakt takes every seat, and its reviews count from the first day, without a shadow period
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+**Happened (12-09):** since that day Intakt is the loop's whole review panel. It reviews each new head of the loop's
+pull requests with all its Code reviewers, and its verdict counts for the merge
+([reviewer-for-loop mode](https://github.com/shinyredapples/intakt/blob/main/docs/guide/accounts-and-costs.md)).
+
+**The rule for a late verdict:** the loop waits and records the delay; time alone never moves a review back to it. It
+reviews a head itself only when Intakt hands that head back, or when the pull request repairs the review itself (also in
+[the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+### M7: Intakt learns to build (open)
+
+**Planned:** Intakt takes a task from its issue to the merge. M7 started before the deadline: 29 counted issues of it
+were done by 11-13.
+
+**So far (12-22):** one command takes an issue to a pushed pull request
+([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)). The build lane
+starts that build on its own for each new task that takes a build slot
+([#4501](https://github.com/shinyredapples/intakt/issues/4501)). A finished change can wait its turn in the project's
+landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
+
+**Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
+lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
+Landing pushes nothing yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+
+So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
+under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.
 
 ## Capacity: accounts, builders, reviewers and CI
 
