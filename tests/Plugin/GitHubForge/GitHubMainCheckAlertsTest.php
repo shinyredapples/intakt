@@ -113,7 +113,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertSame([], array_filter($this->tracker->requests, static fn (string $request): bool => !str_starts_with($request, 'GET ')));
     }
 
-    // Forced in the order that moves the alert from the second page to the first after the first was read: an earlier issue closes between the two reads.
+    // Forced, because repetition would not reliably close an earlier issue between the two page reads, the order that moves the alert onto the page already read.
     public function testAnIssueClosedBetweenTwoPagesDoesNotHideTheStandingAlert(): void
     {
         for ($number = 1; $number <= 100; ++$number) {
