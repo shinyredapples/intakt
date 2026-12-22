@@ -14,6 +14,11 @@ use Intakt\Core\Lanes\Infrastructure\ClosedChangeHeads;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\ForgetClosedHeads\ForgetClosedHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Watcher\Contract\WatcherLineSubject;
+use Intakt\Core\Watcher\Domain\PendingHead;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -37,6 +42,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -94,6 +100,28 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
         );
     }
 
+    public function testAPendingHeadThatKeptItsRowCostsTheRecheckNoLedgerReadNorRoundLookup(): void
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $changedHeads = $this->changedHeads($this->entities, $ledger);
+        $changedHeads->enqueue('alpha');
+        $head = RecordedForge::change('7', 'b', '2026-11-02T09:00:00Z');
+        $appended = $ledger->append(new LedgerEvent(LedgerEventKind::HeadPending, json_encode(['project' => 'alpha', 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => '2026-11-02T09:59:00+00:00'], JSON_THROW_ON_ERROR), WatcherLineSubject::of('alpha', $head->id->value)));
+        self::assertTrue($appended->succeeded());
+        $queries->reset();
+
+        $changedHeads->enqueue('alpha');
+
+        $statements = array_column($queries->getData()['default'] ?? [], 'sql');
+        self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count(['project' => 'alpha']));
+        // The one ledger read left is the reopening check's, which every open pull request gets.
+        self::assertCount(1, preg_grep('/\bFROM ledger_event\b/', $statements));
+        self::assertCount(0, preg_grep('/\bFROM watcher_started_round\b.+\.head = \?/', $statements));
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -110,7 +138,7 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
         self::assertSame('delete', $connection->fetchOne('PRAGMA journal_mode=DELETE'));
     }
 
-    private function changedHeads(EntityManagerInterface $entities): ChangedHeads
+    private function changedHeads(EntityManagerInterface $entities, Ledger $ledger = new InMemoryLedger()): ChangedHeads
     {
         $clock = new MockClock('2026-11-02T10:00:00+00:00');
         $logger = new RecordingLogger();
@@ -122,7 +150,7 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
         return new ChangedHeads(
             $find,
             new PendingHeads($entities, $clock),
-            new WatcherLedger(new InMemoryLedger()),
+            new WatcherLedger($ledger),
             $entities->getConnection(),
             $handedToIntakt,
             new QueuePushedHead(new ReviewLaneHeads($entities), $clock, $logger, new NothingLands()),
