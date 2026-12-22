@@ -35,6 +35,8 @@ final class BuildScriptTest extends TestCase
     private const int WATCHDOG_DEADLINE = 5;
     // The script's own bound on git bundle create, repeated here because the script is shell and holds it as a literal.
     private const int BUNDLE_TIME_LIMIT = 30;
+
+    private const int SHORT_BUNDLE_TIME_LIMIT = 5;
     // The script's fixed system folders, repeated here because the script is shell and holds them as a literal.
     private const string SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
@@ -52,6 +54,8 @@ final class BuildScriptTest extends TestCase
     private string|false $inheritedTimeout = false;
     // Seconds the script may run, so a git waiting on a pipe fails its test instead of holding the suite.
     private int $timeout = 20;
+    // The shipped limit unless a test shortens it, because one test that waits the shipped seconds out is enough to pin them.
+    private int $bundleTimeLimit = self::BUNDLE_TIME_LIMIT;
     private ?string $startFolder = null;
     private ?string $pathHead = null;
     // Set by a test that names the work area through a link in TMPDIR and HOME, because the script must then know the work area by its real path; null names it by its own path.
@@ -1661,7 +1665,7 @@ final class BuildScriptTest extends TestCase
             rm -f .git/packed-refs
             mkfifo .git/packed-refs
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
+        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -1681,7 +1685,7 @@ final class BuildScriptTest extends TestCase
             rm -f .git/shallow
             mkfifo .git/shallow
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
+        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -2192,7 +2196,7 @@ final class BuildScriptTest extends TestCase
             rm -f .git/shallow
             mkfifo .git/shallow
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
+        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -2945,7 +2949,7 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/handback.bundle');
         self::assertFileDoesNotExist($this->output.'/handback.bundle.lock');
         self::assertStringContainsString(
-            sprintf("no bundle is handed back: git bundle create was cut after %d seconds\n", self::BUNDLE_TIME_LIMIT),
+            sprintf("no bundle is handed back: git bundle create was cut after %d seconds\n", $this->bundleTimeLimit),
             $this->outputFile('build.log'),
         );
     }
@@ -3008,8 +3012,10 @@ final class BuildScriptTest extends TestCase
         // A report a second instead of every ten, so the tests that wait for reports stay well inside the tests gate's time limit per file.
         $pause = "\n            sleep 10\n        done\n";
         self::assertSame(1, substr_count($script, $pause), 'the script no longer pauses its progress reporter in the form the test replaces');
+        $limit = "\nbundle_time_limit=".self::BUNDLE_TIME_LIMIT."\n";
+        self::assertSame(1, substr_count($script, $limit), 'the script no longer sets its bundle time limit in the form the test replaces');
 
-        return str_replace([$line, $pause], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n"], $script);
+        return str_replace([$line, $pause, $limit], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n", "\nbundle_time_limit={$this->bundleTimeLimit}\n"], $script);
     }
 
     /**
