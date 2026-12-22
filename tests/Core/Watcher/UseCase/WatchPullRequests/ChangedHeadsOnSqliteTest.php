@@ -115,11 +115,11 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
 
         $changedHeads->enqueue('alpha');
 
-        $statements = array_column($queries->getData()['default'] ?? [], 'sql');
+        $statements = var_export(array_column($queries->getData()['default'] ?? [], 'sql'), true);
         self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count(['project' => 'alpha']));
         // One ledger read stays, because the reopening check reads every open pull request.
-        self::assertSame(1, substr_count(implode("\n", $statements), 'FROM ledger_event'));
-        self::assertDoesNotMatchRegularExpression('/\bFROM watcher_started_round\b.+\.head = \?/', implode("\n", $statements));
+        self::assertSame(1, substr_count($statements, 'FROM ledger_event'));
+        self::assertDoesNotMatchRegularExpression('/\bFROM watcher_started_round\b.+\.head = \?/', $statements);
     }
 
     protected function setUp(): void
