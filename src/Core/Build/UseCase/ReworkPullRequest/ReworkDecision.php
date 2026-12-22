@@ -7,7 +7,9 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Symfony\Component\Lock\LockInterface;
 
 final readonly class ReworkDecision
 {
@@ -20,6 +22,9 @@ final readonly class ReworkDecision
         public ?OpenChange $change = null,
         public array $failedChecks = [],
         public ?string $release = null,
+        // The blocker's merge commit, which the pushed head must contain, and the lock that says the run is alive.
+        public ?CommitId $blockerMerge = null,
+        public ?LockInterface $running = null,
     ) {
     }
 
@@ -36,6 +41,17 @@ final readonly class ReworkDecision
     public function spending(?string $release): self
     {
         return new self($this->refusal, $this->run, $this->change, $this->failedChecks, $release);
+    }
+
+    // Counts no rework run, because the head was never sent back (docs/design/05-architecture/08-merge.md#blockers).
+    public static function mergeAfterBlocker(OpenChange $change, string $handOver, CommitId $mergeCommit): self
+    {
+        return new self(null, 0, $change, [], $handOver, $mergeCommit);
+    }
+
+    public function runningUnder(LockInterface $lock): self
+    {
+        return clone($this, ['running' => $lock]);
     }
 
     public function mergesMain(): bool
@@ -70,6 +86,7 @@ final readonly class ReworkDecision
     public function handOverCause(): ?OutcomeCause
     {
         return match ($this->refusal) {
+            null => $this->blockerMerge instanceof CommitId ? OutcomeCause::BlockerMerge : null,
             ReworkRefusal::RunLimitReached => OutcomeCause::ReviewCycles,
             ReworkRefusal::ReviewBudgetReached => OutcomeCause::ReviewBudget,
             ReworkRefusal::PastSplitTier => OutcomeCause::SplitTier,

@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CheckDurations;
+use Intakt\Core\Dashboard\Domain\MeanwhileLine;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
@@ -139,6 +140,18 @@ final readonly class LedgerReviewPages
     public function boardOf(RecordedEvents $events): Board
     {
         return new Board($this->clock->now(), $this->reviewsOf($events), $this->tasks($events));
+    }
+
+    // The board's running reviews from the rows that place cards alone and without a status, because a round's progress publishes these lines and may wait on them before a reviewer's call (#5451); the lines and never the board, because a board read this way would answer for a column, cost or replay mark it never read.
+    /**
+     * @return list<MeanwhileLine>
+     */
+    public function meanwhileLines(): array
+    {
+        $rounds = $this->newRounds(null);
+        new BoardCardRows($rounds, $this->ledger)->place($this->ledger->readOfKinds(...BoardCardRows::PLACING));
+
+        return array_map(MeanwhileLine::ofReview(...), new Board($this->clock->now(), $rounds->cards())->runningReviews());
     }
 
     // From the rows that place cards, the build's steps and the check durations alone, one read by kind, because the reviewer and usage rows are most of a busy ledger and only the cards shown need them (#4859).

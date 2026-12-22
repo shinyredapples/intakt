@@ -93,6 +93,7 @@ enum LedgerEventKind: string
     case HeadSized = 'head_sized';
     case HeadSplitRequested = 'head_split_requested';
     case RedCiSentBack = 'red_ci_sent_back';
+    case BlockerMergeHandedOver = 'blocker_merge_handed_over';
     case HeadConflictsWithMain = 'head_conflicts_with_main';
     case HeadReopened = 'head_reopened';
     case OwnerFindingsPublished = 'owner_findings_published';

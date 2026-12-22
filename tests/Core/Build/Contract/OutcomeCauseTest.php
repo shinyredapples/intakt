@@ -17,6 +17,7 @@ final class OutcomeCauseTest extends TestCase
     #[TestWith([OutcomeCause::ProtectedPaths, 'protected_paths'])]
     #[TestWith([OutcomeCause::ReviewBudget, 'review_budget'])]
     #[TestWith([OutcomeCause::SplitTier, 'split_tier'])]
+    #[TestWith([OutcomeCause::BlockerMerge, 'blocker_merge'])]
     public function testTheReviewAndOwnerCausesKeepTheirStoredValue(OutcomeCause $cause, string $stored): void
     {
         self::assertSame($stored, $cause->value);

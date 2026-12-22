@@ -22,7 +22,7 @@ final readonly class KindsOfReworks
     ) {
     }
 
-    // A sent-back head is not asked whether it conflicts, because its rework goes first either way.
+    // A sent-back head is not asked whether it conflicts, because its rework goes first either way; the merge of main after a blocker is asked for first, because a change request alone would rank its head as sent back.
     /**
      * @param array<int, BranchPullRequest> $reworks
      *
@@ -34,6 +34,7 @@ final readonly class KindsOfReworks
     public function of(string $project, array $reworks): array
     {
         return array_map(fn (BranchPullRequest $pull): OpenPullRequestWork => match (true) {
+            $this->sentBack->owesMergeOfMain($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::MergeOfMain,
             $this->sentBack->isSentBack($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::SentBackRework,
             $this->conflicts->conflictsWithBase($project, $pull) => OpenPullRequestWork::MergeOfMain,
             default => OpenPullRequestWork::Other,

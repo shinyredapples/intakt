@@ -10,6 +10,8 @@ The use case is `Core/Git/UseCase/PushBranch/PushBranch`; other modules call it 
 
 The result of `push()` is a `PushedBranch` (the signed head, `main`: the full ref of the main the push ran against, and `changeRecords`: how many `change_intended` and `change_opened` records of this project and branch the ledger held when the push returned), `MainConflicts` (the conflicting paths: nothing was pushed) or `RefusedPush` (the remote refused the push, see steps 5 and 6: nothing was pushed, and the outcome is recorded).
 
+A request with `mustContain` (only the [merge of main after a blocker](lanes.md#holding-red-heads-for-an-open-blocker)) is a `RefusedPush` too, recorded nowhere, when the signed head does not descend from that commit.
+
 On `MainConflicts`, `intakt:build:task` records a failed `push` step and ends the run; sending the branch back to the builder as a merge-main rework is a later task.
 
 A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason names no remote address, also when a call was stopped instead of exiting, see [A call that does not finish](#a-call-that-does-not-finish)) or `UnsignedCommitRefused`.
