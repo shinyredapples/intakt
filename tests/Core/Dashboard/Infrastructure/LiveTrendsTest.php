@@ -271,43 +271,23 @@ final class LiveTrendsTest extends KernelTestCase
         return $this->trendsOf($ledger, $this->pagesOn($ledger, new CountedLatestStatus(ReviewStatus::InReview)), $live);
     }
 
-    private function trendsOf(Ledger $ledger, LedgerReviewPages $pages, LiveUpdates $live): LiveTrends
+    /**
+     * @return list<string>
+     */
+    private function targetsOf(LiveEvent $event): array
     {
-        $twig = self::getContainer()->get(Environment::class);
-        self::assertInstanceOf(Environment::class, $twig);
-
-        return new LiveTrends($this->readerOf($ledger, $pages), $twig, $live, new LockFactory($this->locks), $this->log);
+        return new Crawler($event->turboStream)->filter('turbo-stream')->each(static fn (Crawler $stream): string => (string) $stream->attr('target'));
     }
 
-    private function trendsReadBy(Ledger $ledger, LedgerReviewPages $pages): TrendsReading
+    /**
+     * @return list<array{0: mixed, 1: mixed, 2: array<array-key, mixed>}>
+     */
+    private function logged(): array
     {
-        return $this->readerOf($ledger, $pages)->read();
+        return array_values(array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null, is_array($record[2] ?? null) ? $record[2] : []] : [null, null, []], $this->log->cleanLogs()));
     }
 
-    private function readerOf(Ledger $ledger, LedgerReviewPages $pages): LedgerTrends
-    {
-        return new LedgerTrends($ledger, $pages, $this->queuedRounds(), new PublishedBench(''), new MockClock('2026-12-22 12:00:00'));
-    }
-
-    private function pagesOn(Ledger $ledger, LatestRoundStatus $statuses): LedgerReviewPages
-    {
-        $marks = new ReplayMarkBus();
-        $marks->store('demo', ReplayMark::Replay);
-
-        return new LedgerReviewPages(new MockClock('2026-12-22 12:00:00'), $ledger, $this->payloads(), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks($marks), statuses: $statuses);
-    }
-
-    private function queuedRounds(): LedgerQueuedRounds
-    {
-        return new LedgerQueuedRounds($this->payloads());
-    }
-
-    private function payloads(): RoundPayloads
-    {
-        return new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
-    }
-
-    // A judged round, a replayed one, one that only started, one with a reviewer at work and one the watcher queued.
+    // Every stage at once, because each reaches Trends or Up next another way: judged, replayed, only started, with a reviewer at work, and queued by the watcher.
     private function ledgerWithEveryStageOfAReview(): DashboardLedger
     {
         $ledger = new DashboardLedger();
@@ -323,19 +303,39 @@ final class LiveTrendsTest extends KernelTestCase
         return $ledger;
     }
 
-    /**
-     * @return list<string>
-     */
-    private function targetsOf(LiveEvent $event): array
+    private function pagesOn(Ledger $ledger, LatestRoundStatus $statuses): LedgerReviewPages
     {
-        return new Crawler($event->turboStream)->filter('turbo-stream')->each(static fn (Crawler $stream): string => (string) $stream->attr('target'));
+        $marks = new ReplayMarkBus();
+        $marks->store('demo', ReplayMark::Replay);
+
+        return new LedgerReviewPages(new MockClock('2026-12-22 12:00:00'), $ledger, $this->payloads(), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks($marks), statuses: $statuses);
     }
 
-    /**
-     * @return list<array{0: mixed, 1: mixed, 2: array<array-key, mixed>}>
-     */
-    private function logged(): array
+    private function trendsOf(Ledger $ledger, LedgerReviewPages $pages, LiveUpdates $live): LiveTrends
     {
-        return array_values(array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null, is_array($record[2] ?? null) ? $record[2] : []] : [null, null, []], $this->log->cleanLogs()));
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return new LiveTrends($this->readerOf($ledger, $pages), $twig, $live, new LockFactory($this->locks), $this->log);
+    }
+
+    private function queuedRounds(): LedgerQueuedRounds
+    {
+        return new LedgerQueuedRounds($this->payloads());
+    }
+
+    private function trendsReadBy(Ledger $ledger, LedgerReviewPages $pages): TrendsReading
+    {
+        return $this->readerOf($ledger, $pages)->read();
+    }
+
+    private function payloads(): RoundPayloads
+    {
+        return new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+    }
+
+    private function readerOf(Ledger $ledger, LedgerReviewPages $pages): LedgerTrends
+    {
+        return new LedgerTrends($ledger, $pages, $this->queuedRounds(), new PublishedBench(''), new MockClock('2026-12-22 12:00:00'));
     }
 }

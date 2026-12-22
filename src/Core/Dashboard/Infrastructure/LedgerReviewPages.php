@@ -199,6 +199,11 @@ final readonly class LedgerReviewPages
         return $this->filled($this->newRounds($this->statuses), $events);
     }
 
+    private function newRounds(?LatestRoundStatus $statuses): LedgerRounds
+    {
+        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $statuses);
+    }
+
     private function filled(LedgerRounds $rounds, RecordedEvents $events): LedgerRounds
     {
         foreach ($events as $recorded) {
@@ -206,11 +211,6 @@ final readonly class LedgerReviewPages
         }
 
         return $rounds;
-    }
-
-    private function newRounds(?LatestRoundStatus $statuses): LedgerRounds
-    {
-        return new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $statuses);
     }
 
     private function checkDurationsIn(RecordedEvents $events): CheckDurations
