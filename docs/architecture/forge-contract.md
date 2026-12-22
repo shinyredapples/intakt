@@ -276,9 +276,13 @@ Still under that lock, after the reads and also when one failed, it takes the ne
 
 When that attempt has no `slow_main_check_reported` line, it builds a `Plugin/Forge/Contract/MainCheckAlert` (title and body naming the base branch, run, attempt, duration and end) and calls `MainCheckAlerts::publish(project, alert)`, which returns the issue number, then appends the line (see [Ledger](ledger.md)). A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, so a later tick publishes again from the recorded duration without reading the jobs. The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
 
-`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` lists the issues labelled `intakt:slow-main-check`, open and closed (`GET .../issues?state=all&labels=...`, oldest first, 100 a page, at most 10 pages, else `ForgeReadFailed`). Every state is asked for, so an issue closed between two pages does not shift the alert onto a page already read. An entry without its number, state, body or App field is `ForgeReadFailed`, and nothing is written.
+`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` lists the issues labelled `intakt:slow-main-check`, open and closed (`GET .../issues?state=all&labels=...&sort=updated`, least recently updated first, 100 a read, at most 10 reads, else `ForgeReadFailed`). An entry without its number, state, body or App field is `ForgeReadFailed`, and nothing is written.
+
+It asks for no page number: each further read starts (`since`) one second before the `updated_at` of the last issue read. An issue that loses the label or closes between two reads therefore cannot move the alert into a part already read. A read that gets no further, because more issues than it holds were updated within one second, is `ForgeReadFailed`.
 
 It updates (`PATCH`) the open one that is not a pull request, was made through this App (`ThisApp`) and carries the marker `<!-- intakt:slow-main-check:<sha256 of the project> -->`. With none it files one (`POST`) with the label. A closed alert stays closed, so the next slow run files a new one, as it does after someone removes the label. A lost create is found again on the retry.
+
+Filing and updating the alert needs the GitHub App installation's `issues:write`; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
 
 Tests: `SlowMainChecksTest`, `GitHubMainCheckAlertsTest`, `WatchTickOverRecordedGitHubTest`.
 
