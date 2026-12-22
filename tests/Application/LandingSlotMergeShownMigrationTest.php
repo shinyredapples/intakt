@@ -7,15 +7,15 @@ namespace Intakt\Tests\Application;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use DoctrineMigrations\Version20261222180000;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 // Covers nothing because the migrations bundle loads migrations by path, so their classes do not exist when PHPUnit reads the attributes.
 #[Group('persistence')]
 #[CoversNothing]
-final class LandingSlotMergeShownMigrationTest extends TestCase
+final class LandingSlotMergeShownMigrationTest extends KernelTestCase
 {
     // A rollback swaps the image and keeps the database, so the release before must still store its slots on the new schema.
     public function testASlotOfTheReleaseBeforeKeepsItsMergeAndHasNoShownTime(): void
@@ -42,6 +42,8 @@ final class LandingSlotMergeShownMigrationTest extends TestCase
 
     private function slotsOnSqlite(): Connection
     {
+        // Read once, because the kernel's connection registers the column type the migration names.
+        self::getContainer()->get('doctrine.dbal.default_connection');
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $connection->executeStatement('CREATE TABLE landing_slot (project VARCHAR(64) NOT NULL, change_id INTEGER DEFAULT NULL, merged VARCHAR(64) DEFAULT NULL, turn INTEGER DEFAULT 0 NOT NULL, PRIMARY KEY (project))');
 
