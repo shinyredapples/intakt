@@ -326,7 +326,7 @@ final class GitHubForgeTest extends TestCase
         $refused = $this->forge($this->contentsAnswer(new MockResponse('', ['http_code' => 403])));
         $this->expectException(ForgeReadFailed::class);
 
-        (void) $refused->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock');
+        $refused->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock');
     }
 
     /**
