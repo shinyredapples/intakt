@@ -126,7 +126,10 @@ final class JourneyPageTest extends TestCase
 
     public function testARecordedEventAfterTheClocksDayIsCountedNowhereOnThePage(): void
     {
-        $page = $this->regenerated(recorded: 'api-later', now: new MockClock('2026-11-09 08:00:00'))->page;
+        $page = $this->regenerated(
+            recorded: 'api-later',
+            now: new MockClock('2026-11-09 08:00:00'),
+        )->page;
 
         self::assertStringContainsString('(from Monday 2026-11-09 to 2026-11-09): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 1 counted; issues open now: 3 counted.', $page);
         self::assertStringContainsString("| 10-26 to 11-01 | 4 |\n| 11-02 to 11-08 | 0 |\n| 11-09 to 11-15 | 0 (so far, to 11-09) |\n", $page);
