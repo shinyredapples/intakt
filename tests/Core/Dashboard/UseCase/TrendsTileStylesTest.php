@@ -33,10 +33,10 @@ final class TrendsTileStylesTest extends TestCase
 
     public function testOnAPhoneATilesTooltipSpansTwoColumnsAndTheGapBetweenThem(): void
     {
-        $phoneRules = $this->rulesOf(implode("\n", $this->phoneBlocks()[1]));
+        $tip = $this->rulesOf(implode("\n", $this->phoneBlocks()[1]))['.tile .term-tip'] ?? '';
 
-        self::assertStringContainsString('width: calc(200% + '.$this->phoneGap().');', $phoneRules['.tile .term-tip'] ?? '');
-        self::assertMatchesRegularExpression('/right:\s*auto;/', $phoneRules['.tile .term-tip'] ?? '');
+        self::assertStringContainsString('width: calc(200% + '.$this->phoneGap().');', $tip);
+        self::assertMatchesRegularExpression('/right:\s*auto;/', $tip);
     }
 
     public function testOnAPhoneTheMiddleTilesTooltipIsCenteredOnItSoItStaysInsideTheGrid(): void

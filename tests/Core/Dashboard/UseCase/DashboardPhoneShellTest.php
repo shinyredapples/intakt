@@ -158,11 +158,12 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
     public function testOnPhonesTheSearchFillsTheWholeScreenWithoutRadiusOrScrimGap(): void
     {
         $rules = $this->phoneRules();
+        $palette = $rules['.overlay .palette'] ?? '';
 
         self::assertStringContainsString('padding: 0', $rules['.overlay:not([hidden])'] ?? '');
-        self::assertStringContainsString('height: 100dvh', $rules['.overlay .palette'] ?? '');
-        self::assertStringContainsString('border-radius: 0', $rules['.overlay .palette'] ?? '');
-        self::assertStringContainsString('max-width: none', $rules['.overlay .palette'] ?? '');
+        self::assertStringContainsString('height: 100dvh', $palette);
+        self::assertStringContainsString('border-radius: 0', $palette);
+        self::assertStringContainsString('max-width: none', $palette);
         self::assertStringContainsString('max-height: none', $rules['.overlay .palette .results'] ?? '');
     }
 
@@ -236,11 +237,12 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
     public function testOnPhonesHistoryShowsItsOwnProjectPickerThatADesktopLeavesToTheTopBar(): void
     {
         $sheet = $this->sheets('components')[0];
+        $picker = $this->phoneRulesOf($sheet)['.filters #history-project'] ?? '';
 
         // Unindented, so the rule stands outside every media block.
         self::assertMatchesRegularExpression('/^\.filters #history-project \{ display: none; \}$/m', $sheet);
-        self::assertStringContainsString('display: block', $this->phoneRulesOf($sheet)['.filters #history-project'] ?? '');
-        self::assertStringContainsString('height: 48px', $this->phoneRulesOf($sheet)['.filters #history-project'] ?? '');
+        self::assertStringContainsString('display: block', $picker);
+        self::assertStringContainsString('height: 48px', $picker);
     }
 
     public function testOnPhonesHistoryClipsItsColumnHeadersInsteadOfRemovingThemFromScreenReaders(): void
