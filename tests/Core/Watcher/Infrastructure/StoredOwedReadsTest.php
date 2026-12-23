@@ -48,7 +48,7 @@ final class StoredOwedReadsTest extends KernelTestCase
 
         $this->entities->flush();
         foreach ($reads as $read) {
-            new HeadCiObservations($this->entities, $this->clock)->observe('alpha', new HeadDecision($this->open('a'), $read, null));
+            new HeadCiObservations($this->entities, $this->clock)->observe('alpha', new HeadDecision($this->open('a'), $read));
         }
 
         // Long after the read was due, because an outage or a refused read moves nothing and the watcher still owes it.
