@@ -30,11 +30,17 @@ eval(substr($code, 5));
 
 $betterReflection = new BetterReflection();
 $reflector = new DefaultReflector(new StringSourceLocator($code, $betterReflection->astLocator()));
+$visibility = static fn (?object $method): string => match (true) {
+    null === $method => 'missing',
+    $method->isPrivate() => 'private',
+    $method->isProtected() => 'protected',
+    default => 'public',
+};
 $failed = false;
 
 foreach (['HidesTheOriginal' => 'testRuns', 'KeepsTheAliasPublic' => 'testAgain'] as $class => $method) {
-    $php = (new ReflectionMethod($class, $method))->isPublic() ? 'public' : 'not public';
-    $better = $reflector->reflectClass($class)->getMethod($method)?->isPublic() ? 'public' : 'not public';
+    $php = $visibility(new ReflectionMethod($class, $method));
+    $better = $visibility($reflector->reflectClass($class)->getMethod($method));
     $failed = $failed || $php !== $better;
 
     printf("%s::%s(): PHP says %s, BetterReflection says %s\n", $class, $method, $php, $better);
