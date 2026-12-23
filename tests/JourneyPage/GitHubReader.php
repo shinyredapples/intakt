@@ -52,13 +52,12 @@ final readonly class GitHubReader
     {
         $number = $item['number'] ?? null;
         $title = $item['title'] ?? null;
-        $goal = $item['description'] ?? '';
 
-        if (!is_int($number) || !is_string($title) || !is_string($goal)) {
+        if (!is_int($number) || !is_string($title)) {
             throw $this->malformed(JourneyResource::Milestones);
         }
 
-        return new Milestone($number, $title, $goal, $this->moment($item, 'due_on'));
+        return new Milestone($number, $title, $this->moment($item, 'due_on'));
     }
 
     /**

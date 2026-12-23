@@ -33,7 +33,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   - Before a cancelled run makes a head red, its pull request is read again, and a head a push moved on or whose pull request closed waits instead; the review lane does the same.
 - Project mode per project: `live`, the default, or `reviewer-for-loop`; `mode: shadow` is no longer a mode and stops Intakt from starting (see [below](#project-mode))
 - Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's own reviewers; its verdicts count, and it writes to the forge only the verdict on each head, a split approval's open P2 section, the `status:` label (with a restoration comment) and, on a handed-over pull request, an owner ask (see [below](#reviewer-for-loop-mode))
-- Running a job in a fresh container of its own, with its own memory limit and a check at start that its folders and allowed hosts work, and cleaning up after a crash with `intakt:job:sweep`, which the Docker image also runs at every start with `INTAKT_CONTAINER_ENGINE=docker`; `intakt:check:run` runs the check before a push in one, with `INTAKT_CONTAINER_ENGINE` set so does every review on the `claude_code` provider, and no build runs in one yet (see [Job containers](#job-containers))
+- Running a job in a fresh container of its own, with its own memory limit and a start check of its folders and allowed hosts, and cleaning up after a crash with `intakt:job:sweep` (also run at every Docker image start with `INTAKT_CONTAINER_ENGINE=docker`); build jobs and `intakt:check:run` run in one, and so does every `claude_code` review with `INTAKT_CONTAINER_ENGINE` set (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
@@ -1095,10 +1095,6 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 - the "Where we are this week" line;
 - the "At a glance" table;
-- the token totals with their dates;
-- the tokens of the Claude API key and of GPT building, each with its first and last day;
-- the issues opened so far, split into done, dropped and open;
-- the milestone table;
 - the charts.
 
 It draws three charts as SVG files in `docs/journey/`, each with one point or bar group per week (Monday to Sunday, UTC):
@@ -1107,7 +1103,7 @@ It draws three charts as SVG files in `docs/journey/`, each with one point or ba
 - the tokens per merged pull request;
 - the issues closed so far (done or dropped) beside those still open at the end of the week.
 
-Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+Each stands on the page with a table of the same numbers below it, folded away under the chart.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -1115,11 +1111,11 @@ Every figure it writes is followed by its kind, like the review report:
 - `counted`: the merges and issues (from the GitHub API);
 - `estimated`: the tokens reserved for steps that were killed before they reported usage (the `reserved` field of `usage.jsonl`).
 
-Each chart names its kind in its title, in the picture's description and in the columns of its table. A line under each drawing and each generated table says where its numbers come from.
+Each chart names its kind in its title, in the picture's description and in the columns of its table. A line under each drawing and under the "At a glance" table says where its numbers come from.
 
 Tokens per merged pull request counts only the merges on the days `usage.jsonl` covers and names those days. It shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any.
 
-The token chart and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. The generated parts name only one account, the Claude API key; the other token figures are per vendor, or for all accounts together.
+The token chart and the token figures of the table hold only measured tokens: a reservation is never added to them. The page shows no cost. The generated token figures are for all accounts together and name no vendor or account.
 
 It reads the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` (`<owner>/<name>`) through `gh`, and the token counts in `docs/journey/usage.jsonl`, where every line holds both `tokens` and `reserved`. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`. `bin/journey --recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from that folder instead, with no network and no token.
 
@@ -1131,7 +1127,7 @@ The merges on the days of `usage.jsonl` are counted when the file changes and ke
 
 It exits 1 with a message and writes nothing on:
 
-- a missing marker pair, a page without exactly one Mermaid timeline, or a timeline line it does not understand;
+- a missing marker pair;
 - a GitHub answer or usage line it does not accept (an unknown account, vendor or lane among them);
 - a failing `gh` call or a missing token.
 
@@ -1140,7 +1136,7 @@ A file it cannot write exits 1 before the page is written; an unknown option exi
 `bin/pages <folder> [--recorded=<folder>]` builds the whole GitHub Pages site into a folder. It runs `bin/highlights` and `bin/journey` (passing `--recorded` on); if either command fails, it exits 1 and writes nothing into the folder. Then it writes two pages:
 
 - `highlights/index.md`: the highlights page, with a link to the journey page.
-- `journey/index.md`: the journey page, with its charts and the timeline drawing beside it. The timeline is shown as that drawing, because Pages does not show Mermaid diagrams. The chapter pictures are shown from the site's `assets/` folder.
+- `journey/index.md`: the journey page, with its charts beside it. The chapter pictures are shown from the site's `assets/` folder.
 
 When `issue-states.json` in the `--recorded` folder supplies usable states (at least one issue number with the state `open` or `closed`), the highlights page shows a feature row written `in progress` or `done` as `done` when every issue and pull request its Where cell names is closed, as `in progress` when one is open, and says so in one sentence under the journey link.
 
@@ -2399,7 +2395,7 @@ The `owner_asked` event also records the cause `protected_paths`.
 
 ## Job containers
 
-Intakt has the part that will run each build, check and review in a container of its own; the check before a push uses it ([below](#the-check-before-a-push)), so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)), and no build uses it yet.
+Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)). A build job holds no login for its model provider yet, so a real build cannot sign in.
 
 Each job gets a fresh container that is thrown away afterwards: its system files cannot be changed, it works in a scratch area that is gone when it ends (its home folder and caches live there too, so every job starts clean), the inputs it is given are read-only, and the only thing it can hand back is what it leaves in its own output folder, which no other job can see.
 

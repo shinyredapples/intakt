@@ -40,14 +40,7 @@ final class ChartRegionTest extends TestCase
 
             Counted: from the issues the GitHub API lists.
 
-            <details markdown="1"><summary>Two series (counted), as a table</summary>
-
-            | Week to | Created (counted) | Closed (counted) |
-            |---|---|---|
-            | 10-27 | 1,200 | 3 |
-            | 2027-01-02 | 0 | none |
-
-            </details>
+            <details><summary>Two series (counted), as a table</summary><table><tr><th>Week to</th><th>Created (counted)</th><th>Closed (counted)</th></tr><tr><td>10-27</td><td>1,200</td><td>3</td></tr><tr><td>2027-01-02</td><td>0</td><td>none</td></tr></table></details>
             MD, $region->text);
     }
 
@@ -58,8 +51,8 @@ final class ChartRegionTest extends TestCase
         $region = new ChartRegion()->region($chart);
 
         self::assertStringContainsString('![Tokens per merged pull request, per week (measured)]', $region->text);
-        self::assertStringContainsString("Measured: the week's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers.", $region->text);
-        self::assertStringContainsString('| Week to | Tokens per merge (measured) |', $region->text);
+        self::assertStringContainsString("Measured: the week's tokens from the providers' usage answers in `docs/journey/usage.jsonl`, divided by the counted merges of the same days.", $region->text);
+        self::assertStringContainsString('<th>Week to</th><th>Tokens per merge (measured)</th>', $region->text);
     }
 
     public function testAnIssueChartNamesItsSeriesAsCountedAndSaysTheyComeFromTheForgesApi(): void
@@ -68,7 +61,7 @@ final class ChartRegionTest extends TestCase
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertStringContainsString('Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.', $region->text);
-        self::assertStringContainsString('| Week to | Closed so far, done or dropped (counted) | Still open (counted) |', $region->text);
+        self::assertStringContainsString('Counted: the issues closed so far and still open at the end of each week, from the GitHub API.', $region->text);
+        self::assertStringContainsString('<th>Week to</th><th>Closed so far, done or dropped (counted)</th><th>Still open (counted)</th>', $region->text);
     }
 }
