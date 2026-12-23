@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
 use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
@@ -42,7 +43,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
 
     public function testAFiledBlockerPushesOneOwnerNoticeWithItsLink(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
 
         $this->alerts()->raise('alpha', 5);
         $this->alerts()->raise('alpha', 5);
@@ -50,10 +51,10 @@ final class AdvisoryAlertsOfMainTest extends TestCase
         self::assertEquals([new Notice(NoticeKind::Owner, 'alpha', '#5', 'advisory_blocker', 'Main of alpha has security advisories, and no build starts by itself. Blocker #5 waits for a repair: https://github.com/acme/widget/issues/5')], $this->phone->pushed);
     }
 
-    // The state a tick leaves that died between the record and the push.
+    // Only the filed line stands, because that is what a tick leaves when it dies between the record and the push.
     public function testANoticeLostAfterTheFilingWasRecordedIsPushedAtTheNextLook(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->closed = [5 => false];
 
         $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
@@ -63,7 +64,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
 
     public function testAClosedIssueEndsItsAlertWithoutANotice(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->closed = [5 => true];
 
         $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
@@ -73,7 +74,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
 
     public function testAnEndedAlertPushesNothingMore(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->ledger->closeAdvisoryBlocker('alpha', 5);
 
         $this->alerts()->raise('alpha', 5);
@@ -83,8 +84,8 @@ final class AdvisoryAlertsOfMainTest extends TestCase
 
     public function testAFailedReadKeepsItsAlertPushesNothingAndLeavesTheOthersChecked(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
-        $this->ledger->fileAdvisoryBlocker('alpha', 6, '2026-10-28T11:10:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->ledger->fileAdvisoryBlocker('alpha', 6, new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
         $this->closed = [5 => new ForgeReadFailed('GitHub answered 502 to a read.'), 6 => true];
 
         $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
@@ -96,7 +97,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
 
     public function testALookAtOneProjectLeavesTheAlertsOfAnotherAlone(): void
     {
-        $this->ledger->fileAdvisoryBlocker('beta', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('beta', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->closed = [5 => true];
 
         $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
@@ -107,7 +108,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
     // Forced at the renewal, because another tick that took the lock may have found the issue open again.
     public function testALostLockEndsNoAlert(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->closed = [5 => true];
         $lost = self::createStub(LockInterface::class);
         $lost->method('refresh')->willThrowException(new LockConflictedException());

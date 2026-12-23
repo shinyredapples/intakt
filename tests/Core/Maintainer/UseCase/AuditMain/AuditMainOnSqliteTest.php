@@ -405,24 +405,6 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
     }
 
-    // In the install the last tick left, a moment past the wait between two looks.
-    private function nextLook(): void
-    {
-        $clock = self::getContainer()->get(ClockInterface::class);
-        self::assertInstanceOf(PinnableClock::class, $clock);
-        $clock->pinAt($clock->now()->modify('+'.(MainLooks::SECONDS + 1).' seconds')->format('c'));
-
-        self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
-    }
-
-    /**
-     * @return list<array{string, int}>
-     */
-    private function alerts(): array
-    {
-        return array_map(static fn (AdvisoryAlert $alert): array => [$alert->project, $alert->issue], self::getContainer()->get(LedgerAdvisoryAlerts::class)->standingOldestFirst());
-    }
-
     private function install(): void
     {
         self::bootKernel();
@@ -462,6 +444,24 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         new FillBuildSlotHandler($source, $slots, new LaneTasks($manager), new BuildStarts($manager), $manager, $container->get('state_machine.lane_task'), 1, ['widget' => 100], $container->get(ClockInterface::class), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, $logger), $limit, $builds, new RolledBackClaim($container->get('doctrine')), NoHolds::forBuilds())(new FillBuildSlot('widget', 1));
 
         return [$builds, $logger];
+    }
+
+    /**
+     * @return list<array{string, int}>
+     */
+    private function alerts(): array
+    {
+        return array_map(static fn (AdvisoryAlert $alert): array => [$alert->project, $alert->issue], self::getContainer()->get(LedgerAdvisoryAlerts::class)->standingOldestFirst());
+    }
+
+    // In the install the last tick left, because a new one would start on an empty ledger; the clock passes the wait between two looks.
+    private function nextLook(): void
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt($clock->now()->modify('+'.(MainLooks::SECONDS + 1).' seconds')->format('c'));
+
+        self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
     }
 
     /**

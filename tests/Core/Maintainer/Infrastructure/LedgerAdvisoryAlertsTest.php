@@ -26,8 +26,8 @@ final class LedgerAdvisoryAlertsTest extends TestCase
 
     public function testAFiledIssueStandsWithItsLinkUntilItsAlertEnds(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
-        $this->ledger->fileAdvisoryBlocker('beta', 5, '2026-10-28T11:30:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->ledger->fileAdvisoryBlocker('beta', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
         $ofAlpha = new AdvisoryAlert('alpha', 5, 'https://github.com/acme/widget/issues/5', new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $ofBeta = new AdvisoryAlert('beta', 5, 'https://github.com/acme/gadget/issues/5', new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
         self::assertEquals([$ofAlpha, $ofBeta], $this->alerts()->standingOldestFirst());
@@ -39,17 +39,17 @@ final class LedgerAdvisoryAlertsTest extends TestCase
 
     public function testTheSameIssueFoundAgainForALaterFailureStandsOnceSinceItsFirstFiling(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:40:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:40:00+00:00'));
 
         self::assertSame(['2026-10-28T11:00:00+00:00'], $this->standingSince());
     }
 
     public function testAnIssueReopenedAfterItsAlertEndedStandsSinceItWasFoundAgain(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         self::assertTrue($this->alerts()->end($this->alerts()->standingOldestFirst()[0]));
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:40:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:40:00+00:00'));
 
         self::assertSame(['2026-10-28T11:40:00+00:00'], $this->standingSince());
     }
@@ -78,7 +78,7 @@ final class LedgerAdvisoryAlertsTest extends TestCase
 
     public function testARefusedEndIsLoggedAndTheAlertStands(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->ledger->failNextAppend();
 
         self::assertFalse($this->alerts()->end($this->alerts()->standingOldestFirst()[0]));
@@ -89,7 +89,7 @@ final class LedgerAdvisoryAlertsTest extends TestCase
 
     public function testAnEndedAlertIsRecordedWithItsProjectAndIssue(): void
     {
-        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
 
         self::assertTrue($this->alerts()->end($this->alerts()->standingOldestFirst()[0]));
 

@@ -507,9 +507,9 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::BlockerStallEnded, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871']);
     }
 
-    public function fileAdvisoryBlocker(string $project, int $issue, string $at): void
+    public function fileAdvisoryBlocker(string $project, int $issue, DateTimeImmutable $at): void
     {
-        $this->add(LedgerEventKind::AdvisoryBlockerFiled, ['project' => $project, 'main' => 'm', 'failed_at' => $at, 'advisories' => ['PKSA-aaaa'], 'issue' => $issue], new DateTimeImmutable($at));
+        $this->add(LedgerEventKind::AdvisoryBlockerFiled, ['project' => $project, 'main' => 'm', 'failed_at' => $at->format(DATE_ATOM), 'advisories' => ['PKSA-aaaa'], 'issue' => $issue], $at);
     }
 
     /**
