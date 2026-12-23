@@ -210,9 +210,11 @@ final readonly class ReviewRounds
     {
         /** @var list<array{change: string, identity: string, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
         $rows = $this->spellingsQuery('r.change.change AS change, r.identity AS identity, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
-        $ofHead = array_filter($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change), static fn (array $row): bool => VerdictIdentity::headHashOfRecorded($row['identity']) === $head->hash);
+        $ofChange = $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change);
+        // Stops at the first match, because an older identity with an invalid commit fails to decode and must not hide the answer a newer round gives.
+        $published = array_find($ofChange, static fn (array $row): bool => VerdictIdentity::headHashOfRecorded($row['identity']) === $head->hash && $row['publishedAt'] instanceof DateTimeImmutable);
 
-        return array_find(array_map($this->keptPublicationOf(...), $ofHead), static fn (KeptPublication $kept): bool => $kept->at() instanceof DateTimeImmutable);
+        return null === $published ? null : $this->keptPublicationOf($published);
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.

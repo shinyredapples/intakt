@@ -127,6 +127,16 @@ final class StoredReviewRetriesTest extends KernelTestCase
         self::assertFalse($this->verdictAt(self::HEAD_A)->published);
     }
 
+    public function testAnOlderIdentityWithAnInvalidCommitDoesNotHideANewerPublishedVerdict(): void
+    {
+        $this->published(self::HEAD_B, HeadStatus::Failure);
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        // Five parts, because an identity with another number of parts is read as no head instead of failing.
+        $changed = self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = 'no-commit.no-commit.task.check.panel' WHERE verdict_identity LIKE :head", ['head' => self::HEAD_B.'.%']);
+
+        self::assertSame([1, HeadStatus::Success], [$changed, $this->verdictAt(self::HEAD_A)->status]);
+    }
+
     public function testAVerdictPublishedUnderAnOldSpellingStillCountsForTheHead(): void
     {
         $this->published(self::HEAD_A, HeadStatus::Success);
