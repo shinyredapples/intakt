@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckAlerts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\ThisApp;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GitHubMainCheckAlerts::class)]
 #[UsesClass(GitHubMoments::class)]
+#[UsesClass(MarkedIssues::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(ThisApp::class)]
 #[UsesClass(WatchedRepositories::class)]
@@ -369,7 +371,9 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
     private function alerts(): GitHubMainCheckAlerts
     {
-        return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+        $issues = new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+
+        return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), $issues);
     }
 
     private function alert(string $body): MainCheckAlert

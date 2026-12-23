@@ -10,23 +10,17 @@ use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 #[AsAlias(MainCheckAlerts::class)]
 final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
 {
     private const string LABEL = 'intakt:slow-main-check';
 
-    private MarkedIssues $issues;
-
     public function __construct(
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
-        GitHubMoments $moments,
-        #[Autowire(env: 'GITHUB_APP_ID')]
-        string $appId,
+        private MarkedIssues $issues,
     ) {
-        $this->issues = new MarkedIssues($calls, $moments, $appId);
     }
 
     #[Override]
