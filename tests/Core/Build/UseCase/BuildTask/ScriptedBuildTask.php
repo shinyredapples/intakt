@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
-use ArrayObject;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -77,7 +76,6 @@ use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
-use Override;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
@@ -105,8 +103,8 @@ trait ScriptedBuildTask
     /** @var list<array{string, string}> */
     private array $clonedInto = [];
 
-    /** @var ArrayObject<int, string> */
-    private ArrayObject $jobImages;
+    /** @var list<string> */
+    private array $jobImages = [];
 
     /** @var list<SlotClaim> */
     private array $probedWhileCloned = [];
@@ -126,7 +124,6 @@ trait ScriptedBuildTask
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::BUNDLE, 'BUNDLE');
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: task 7\n");
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->jobImages = new ArrayObject();
         $this->issue = Issues::task(7);
     }
 
@@ -192,23 +189,14 @@ trait ScriptedBuildTask
 
     private function imageRecordingRunner(): JobRunner
     {
-        return new readonly class(new ScriptedJobRunner($this->folder.'/output'), $this->jobImages) implements JobRunner {
-            /**
-             * @param ArrayObject<int, string> $images
-             */
-            public function __construct(
-                private ScriptedJobRunner $scripted,
-                private ArrayObject $images,
-            ) {
-            }
+        $scripted = new ScriptedJobRunner($this->folder.'/output');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher = null) use ($scripted): JobResult {
+            $this->jobImages[] = $spec->image;
 
-            #[Override]
-            public function run(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
-            {
-                $this->images[] = $spec->image;
+            return $scripted->run($spec, $watcher);
+        });
 
-                return $this->scripted->run($spec, $watcher);
-            }
-        };
+        return $runner;
     }
 }

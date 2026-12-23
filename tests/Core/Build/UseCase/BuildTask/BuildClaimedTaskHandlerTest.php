@@ -381,7 +381,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         [$branch, $folder] = $this->clonedInto[0] ?? ['', ''];
         self::assertSame('intakt/issue-7', $branch);
         self::assertMatchesRegularExpression('#^'.preg_quote($this->folder, '#').'/builds/slot-2-issue-7-[0-9a-f]{12}$#', $folder);
-        self::assertSame(['intakt-job/alpha:review'], $this->jobImages->getArrayCopy());
+        self::assertSame(['intakt-job/alpha:review'], $this->jobImages);
     }
 
     public function testTwoBuildsOfOneTaskInOneSlotCloneIntoTwoNewFolders(): void

@@ -114,7 +114,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
         $this->scriptABuildThatEnds($end);
         $build = $this->buildOfTheFirstTask();
 
-        // Only a refused push also fails the message, after its release was queued.
+        // True for a refused push alone, because it also fails the message for good, after its release was queued.
         self::assertSame(BuildEnd::NotStarted === $end, $this->stoppedBy($build) instanceof ClaimedTaskNotBuilt);
         $this->workTheQueue();
 
