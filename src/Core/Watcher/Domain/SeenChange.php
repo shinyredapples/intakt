@@ -67,7 +67,7 @@ final class SeenChange
         return $this->head === $this->queuedHead;
     }
 
-    // False when nothing is left to send back: another head is listed by now, or this one was sent back before.
+    // False for another head and for one sent back before, because neither may lose what the review lane took.
     public function sendBackToReview(string $head): bool
     {
         if ($this->head !== $head || $this->sentBackHead === $head) {
