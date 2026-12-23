@@ -113,6 +113,6 @@ Scripts read the same: `/status` on the dashboard (<http://localhost:7781/status
 
 It lists running reviews, last outcomes, waiting jobs and CI `check` seconds, to compare with CI's time limit (`main_checks`: main's last ten runs; `pull_request_checks`: each open pull request's last five).
 
-`overdue_green_heads` lists the cards' **Green, verdict overdue** pull requests. No secrets. Fields: [status.schema.json](status.schema.json).
+`overdue_green_heads`: every project's verdict-overdue pull requests, card or not. No secrets. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)
