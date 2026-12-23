@@ -23,19 +23,4 @@ Story between.
 <!-- journey:begin issues-closed-and-open -->
 <!-- journey:end issues-closed-and-open -->
 
-```mermaid
-timeline
-    title Intakt & friends
-    section Design
-        10-24 : Repository created : Second build slot on
-        10-26 : Design written
-              : First pull requests merged
-    section Deadline
-        11-22 : Hackathon deadline 18:00 CET, repository public
-```
-
-<!-- journey:begin milestones -->
-old milestones
-<!-- journey:end milestones -->
-
 Lessons at the end.

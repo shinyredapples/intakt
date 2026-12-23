@@ -39,13 +39,11 @@ final readonly class JourneyPage
             new ThisWeek($today, $milestones)->region($merges, $issues),
             new GlanceTable($today, $mergesPerUsageDay)->region($issues, $merges, $usage),
             ...array_map(fn (DailyChart $chart): PageRegion => $this->region($chart, $countedMerges), $charts),
-            new MilestoneTable()->region($milestones, $issues),
         ]);
-        $timeline = new TimelineSvg()->svg(new MermaidTimeline()->in($page));
 
         return new JourneyOutput(
             $regenerated,
-            [...array_combine(array_map(static fn (DailyChart $chart): string => $chart->name, $charts), array_map($this->drawn(...), $charts)), 'timeline' => $timeline],
+            array_combine(array_map(static fn (DailyChart $chart): string => $chart->name, $charts), array_map($this->drawn(...), $charts)),
         );
     }
 
