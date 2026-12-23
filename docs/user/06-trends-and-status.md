@@ -61,11 +61,11 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. Its status line sums it up, like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files an issue naming the slowest test files if known.
+Open **Now**. Its status line reads like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files or updates one issue. It names the slowest test files and says whether the gates' own tests ran, if known.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
+Above a wide board, click a map piece to jump to its column. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
 
 Working now shows a build until its newest try fails, finishes or asks you a question. An ended build's project stays in the filter.
 
@@ -73,7 +73,7 @@ Working now shows a build until its newest try fails, finishes or asks you a que
 2. The **Status** page lists every reviewer at work, with its role, change, project and round, except one that started an hour ago or more.
 3. Click a lane to open its review.
 
-When nobody works, it says "No reviewer is working right now".
+When nobody works, it says so.
 
 "Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
 ## When the Status page says new work is paused
@@ -93,13 +93,13 @@ When the free space cannot be read, the page shows a red "Free disk space unknow
 Open **Projects** in the menu: every project you configured or that has had a review gets one card.
 
 1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
-2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
+2. Check the middle of the card: the project's cost and tokens so far, how many of its reviews are running and checked, and, under Failing, how many pull requests keep failing and are retried. One can fail before any review starts.
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
 4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
-6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
+6. Click **Open project page** for its own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   Merging main in cleanly keeps the place.
+   Before landing, Intakt merges main in and waits up to 20 minutes for CI; the place stays.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 

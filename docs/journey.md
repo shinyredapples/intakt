@@ -138,7 +138,7 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 <!-- journey:end tokens-per-merge -->
 
 
-## Issues created and closed
+## Issues closed and still open
 
 <!-- journey:begin issue-totals -->
 From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By their state today, done: 2338 counted, dropped: 145 counted, open: 299 counted.
@@ -146,132 +146,29 @@ From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By t
 Counted: from the issues the GitHub API lists.
 <!-- journey:end issue-totals -->
 
-Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. Closing kept pace in the first days; from 10-31, when the switch plan added M6 to M8, more were filed than closed almost
-every day, and 11-12 was the first day since 10-30 that closed more than it filed.
+Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. After
+10-31, when the switch plan added M6 to M8, more issues stayed open each week until the deadline on 11-22. Then the
+number fell for two weeks, and in the week to 12-13 it rose again.
 
-<!-- journey:begin issues-per-day -->
-![Issues created and closed per day (counted)](journey/issues-per-day.svg)
+<!-- journey:begin issues-closed-and-open -->
+![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
 
-Counted: from the issues the GitHub API lists.
+Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
 
-<details markdown="1"><summary>Issues created and closed per day (counted), as a table</summary>
+<details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
 
-| Day | Created (counted) | Closed (counted) |
+| Day | Closed so far, done or dropped (counted) | Still open (counted) |
 |---|---|---|
-| 10-27 | 49 | 4 |
-| 10-28 | 27 | 27 |
-| 10-29 | 55 | 53 |
-| 10-30 | 25 | 26 |
-| 10-31 | 86 | 57 |
-| 11-01 | 89 | 58 |
-| 11-02 | 54 | 49 |
-| 11-03 | 81 | 57 |
-| 11-04 | 70 | 39 |
-| 11-05 | 42 | 23 |
-| 11-06 | 45 | 40 |
-| 11-07 | 56 | 42 |
-| 11-08 | 52 | 39 |
-| 11-09 | 50 | 31 |
-| 11-10 | 77 | 47 |
-| 11-11 | 56 | 44 |
-| 11-12 | 92 | 108 |
-| 11-13 | 182 | 158 |
-| 11-14 | 85 | 76 |
-| 11-15 | 76 | 62 |
-| 11-16 | 127 | 91 |
-| 11-17 | 46 | 91 |
-| 11-18 | 198 | 116 |
-| 11-19 | 74 | 71 |
-| 11-20 | 81 | 109 |
-| 11-21 | 88 | 99 |
-| 11-22 | 93 | 111 |
-| 11-23 | 56 | 97 |
-| 11-24 | 67 | 78 |
-| 11-25 | 55 | 87 |
-| 11-26 | 24 | 28 |
-| 11-27 | 10 | 13 |
-| 11-28 | 51 | 72 |
-| 11-29 | 29 | 43 |
-| 11-30 | 34 | 41 |
-| 12-01 | 15 | 14 |
-| 12-02 | 7 | 8 |
-| 12-03 | 0 | 0 |
-| 12-04 | 5 | 0 |
-| 12-05 | 20 | 33 |
-| 12-06 | 58 | 46 |
-| 12-07 | 25 | 44 |
-| 12-08 | 45 | 19 |
-| 12-09 | 66 | 30 |
-| 12-10 | 40 | 29 |
-| 12-11 | 49 | 24 |
-| 12-12 | 39 | 25 |
-| 12-13 | 31 | 24 |
+| 11-01 | 225 | 106 |
+| 11-08 | 514 | 217 |
+| 11-15 | 1,040 | 309 |
+| 11-22 | 1,728 | 328 |
+| 11-29 | 2,146 | 202 |
+| 12-06 | 2,288 | 199 |
+| 12-13 | 2,483 | 299 |
 
 </details>
-<!-- journey:end issues-per-day -->
-
-Open issues at the end of each day (a day that was not over when the page was generated: up to that moment):
-
-<!-- journey:begin open-issues -->
-![Open issues per day (counted)](journey/open-issues.svg)
-
-Counted: from the issues the GitHub API lists.
-
-<details markdown="1"><summary>Open issues per day (counted), as a table</summary>
-
-| Day | Open issues (counted) |
-|---|---|
-| 10-27 | 45 |
-| 10-28 | 45 |
-| 10-29 | 47 |
-| 10-30 | 46 |
-| 10-31 | 75 |
-| 11-01 | 106 |
-| 11-02 | 111 |
-| 11-03 | 135 |
-| 11-04 | 166 |
-| 11-05 | 185 |
-| 11-06 | 190 |
-| 11-07 | 204 |
-| 11-08 | 217 |
-| 11-09 | 236 |
-| 11-10 | 266 |
-| 11-11 | 278 |
-| 11-12 | 262 |
-| 11-13 | 286 |
-| 11-14 | 295 |
-| 11-15 | 309 |
-| 11-16 | 345 |
-| 11-17 | 300 |
-| 11-18 | 382 |
-| 11-19 | 385 |
-| 11-20 | 357 |
-| 11-21 | 346 |
-| 11-22 | 328 |
-| 11-23 | 287 |
-| 11-24 | 276 |
-| 11-25 | 244 |
-| 11-26 | 240 |
-| 11-27 | 237 |
-| 11-28 | 216 |
-| 11-29 | 202 |
-| 11-30 | 195 |
-| 12-01 | 196 |
-| 12-02 | 195 |
-| 12-03 | 195 |
-| 12-04 | 200 |
-| 12-05 | 187 |
-| 12-06 | 199 |
-| 12-07 | 180 |
-| 12-08 | 206 |
-| 12-09 | 242 |
-| 12-10 | 253 |
-| 12-11 | 278 |
-| 12-12 | 292 |
-| 12-13 | 299 |
-
-</details>
-<!-- journey:end open-issues -->
+<!-- journey:end issues-closed-and-open -->
 
 ## Timeline
 
@@ -437,7 +334,8 @@ landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
 
 **Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
 lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
-Landing pushes nothing yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+Landing pushes main merged into the branch and waits for its CI, but does not move main yet
+([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
 
 So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
 under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.

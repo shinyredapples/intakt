@@ -18,6 +18,7 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -31,7 +32,6 @@ use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
-use LogicException;
 
 // Answers as the forge did for an approved head that already holds main by default; a test changes one answer, so each case shows the single re-read or merge step it fails.
 final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches
@@ -56,6 +56,11 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     public DateTimeImmutable $taskUpdatedAt;
 
     public DateTimeImmutable $pullUpdatedAt;
+
+    // Apart from the update time, because the push moves that time and leaves what people wrote alone.
+    public string $pullContent = 'as handed over';
+
+    public bool $pullOfAnotherBot = false;
 
     /** @var list<CiRunState> */
     public array $ci = [CiRunState::Succeeded];
@@ -86,6 +91,26 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var list<BranchMerge> */
     public array $prepared = [];
 
+    // Null means the push reached the branch, because most cases test what follows it; a test of the push swaps in real git or a failure.
+    /** @var (Closure(PreparedMerge): void)|null */
+    public ?Closure $publishing = null;
+
+    /** @var list<PreparedMerge> */
+    public array $published = [];
+
+    // Every call, also one that failed or died, because the merges shown on the pull request do not tell how often the landing asked for the push.
+    public int $publications = 0;
+
+    // Apart from the approved head's CI and empty at first, because CI starts on the merged commit only after the push.
+    /** @var list<CiRunState> */
+    public array $mergedCi = [];
+
+    // Only the changes whose branch differs from the shared one, because two heads that land in turn need a branch each.
+    /** @var array<int|string, string> */
+    public array $pullBranches = [];
+
+    public bool $pullMissing = false;
+
     public function __construct()
     {
         $this->taskLabels = new Labels('ready');
@@ -100,8 +125,11 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     {
         $this->reads[] = 'pull request';
         $this->failIfUnreachable();
+        if ($this->pullMissing) {
+            throw ChangeNotFound::named($change);
+        }
 
-        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranch);
+        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOfAnotherBot);
     }
 
     public function taskOf(string $project, int $number): LandingTask
@@ -124,7 +152,8 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     {
         $this->reads[] = 'ci';
         $this->failIfUnreachable();
-        $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19T09:30:00+00:00')), $this->ci));
+        $runs = array_any($this->published, static fn (PreparedMerge $merge): bool => $merge->merged === $head->hash) ? $this->mergedCi : $this->ci;
+        $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19T09:30:00+00:00')), $runs));
 
         if ($this->duringCiRead instanceof Closure) {
             ($this->duringCiRead)();
@@ -167,7 +196,22 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function publishMerge(PreparedMerge $merge): void
     {
-        throw new LogicException('The landing publishes no merge of main before part 4 of #5315.');
+        ++$this->publications;
+
+        try {
+            $this->publishing?->__invoke($merge);
+        } catch (BranchNotPushed $failed) {
+            throw new ForgeWriteFailed($failed->getMessage(), 0, $failed);
+        }
+
+        $this->showOnThePullRequest($merge);
+    }
+
+    // Public, because a push whose answer was lost still shows on the pull request.
+    public function showOnThePullRequest(PreparedMerge $merge): void
+    {
+        $this->published[] = $merge;
+        $this->pullHeads = array_map(static fn (string $head): string => $head === $merge->head ? $merge->merged : $head, $this->pullHeads);
     }
 
     private function failIfUnreachable(): void

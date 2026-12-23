@@ -25,12 +25,15 @@ use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Tests\Core\Merge\LandingRig;
+use Intakt\Tests\Core\Merge\LockStoreWithAnInterlude;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
 // A second connection acts just before commit, so a test sees the other worker's order; it retries after commit if its lock wait expires.
@@ -39,6 +42,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(LandingTurns::class)]
 #[UsesClass(HandReadyHead::class)]
 #[UsesClass(LandHandler::class)]
+#[UsesClass(MergedHead::class)]
 #[UsesClass(LandingJobLocks::class)]
 #[UsesClass(Land::class)]
 #[UsesClass(LandingSlot::class)]
@@ -77,6 +81,27 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         );
 
         self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+    }
+
+    // The release has asked for the lock of the push but not committed when the job takes it, so only the slot's row lock can still stop the push.
+    public function testAReleaseThatHasNotCommittedYetHoldsBackThePushOfTheMerge(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->slots()->keepPreparedMerge('alpha', 1, LandingRig::THIRD);
+        $this->rig->slots()->keepContentBeforePush('alpha', 1, $this->rig->world->pullContent);
+        $releasing = new LockStoreWithAnInterlude(function (): void {
+            $this->first->beginTransaction();
+            $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady);
+        });
+
+        try {
+            $this->rig->mergedHead($this->secondSlots(), new LockFactory($releasing))->outcomeOf(new Land('alpha', '7', LandingRig::FIRST, 1), $this->rig->clock->now(), LandingRig::THIRD);
+            self::fail('The push must wait for the release.');
+        } catch (DriverException) {
+            $this->first->commit();
+        }
+
+        self::assertSame([0, null], [$this->rig->world->publications, $this->rig->holderOf('alpha')]);
     }
 
     protected function setUp(): void
@@ -125,7 +150,7 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
 
     private function secondLanding(): LandHandler
     {
-        return new LandHandler($this->secondSlots(), $this->secondTurns(), new LandingJobLocks($this->rig->lockFactory), $this->rig->clock, $this->rig->world, $this->rig->readiness(), $this->rig->world);
+        return new LandHandler($this->secondSlots(), $this->secondTurns(), new LandingJobLocks($this->rig->lockFactory), $this->rig->clock, $this->rig->world, $this->rig->readiness(), $this->rig->world, $this->rig->mergedHead($this->secondSlots()));
     }
 
     private function secondSlots(): LandingSlots
@@ -139,6 +164,6 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturn(AppendResult::appended(Uuid::v7()));
 
-        return new LandingTurns($this->secondSlots(), $ledger, $this->rig, $this->rig->clock);
+        return new LandingTurns($this->secondSlots(), $ledger, $this->rig, $this->rig->clock, new LandingJobLocks($this->rig->lockFactory));
     }
 }

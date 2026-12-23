@@ -11,6 +11,7 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
@@ -20,7 +21,9 @@ use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -43,6 +46,9 @@ final class LandingRig implements MessageBusInterface
 
     /** @var list<Land> */
     public array $queued = [];
+
+    /** @var list<MergeLeftUnlanded> */
+    public array $unlanded = [];
 
     // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
     public ?string $refusingJobsOf = null;
@@ -79,6 +85,10 @@ final class LandingRig implements MessageBusInterface
             $this->queued[] = $message;
         }
 
+        if ($message instanceof MergeLeftUnlanded) {
+            $this->unlanded[] = $message;
+        }
+
         return new Envelope($message);
     }
 
@@ -95,7 +105,7 @@ final class LandingRig implements MessageBusInterface
 
     public function turns(?Ledger $ledger = null): LandingTurns
     {
-        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock);
+        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
     }
 
     public function queue(): HandReadyHead
@@ -105,12 +115,29 @@ final class LandingRig implements MessageBusInterface
 
     public function land(?StartGuard $guard = null): LandHandler
     {
-        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world);
+        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world, $this->mergedHead($this->slots()));
+    }
+
+    public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
+    {
+        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new LandingJobLocks($locks ?? $this->lockFactory));
+    }
+
+    // One delivery as Messenger makes it; a held job is answered instead of thrown, so a test decides when it comes back.
+    public function deliver(Land $job, ?StartGuard $guard = null): ?LandingHeld
+    {
+        try {
+            $this->land($guard)($job);
+        } catch (LandingHeld $held) {
+            return $held;
+        }
+
+        return null;
     }
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world);
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots());
     }
 
     public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler
