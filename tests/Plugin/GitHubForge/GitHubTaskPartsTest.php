@@ -638,7 +638,7 @@ final class GitHubTaskPartsTest extends TestCase
         $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, new PartIssue('Read the cart', $body, self::MARKER, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
     }
 
-    private function part(string $marker,DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue
+    private function part(string $marker, DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue
     {
         return new PartIssue('Read the cart', 'Part 1 of 2 of #7.', $marker, new IssueLabels('ready', 'priority:high'), $plannedAt);
     }

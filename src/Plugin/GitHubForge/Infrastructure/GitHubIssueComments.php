@@ -76,7 +76,7 @@ final readonly class GitHubIssueComments implements IssueCommentReads
         }
 
         // Never retried, because GitHub can store a comment and still answer 502, and a retry would post it twice.
-        $options = ['auth_bearer' => $this->writeBearer(), 'json' => ['body' => $unlinked],'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
+        $options = ['auth_bearer' => $this->writeBearer(), 'json' => ['body' => $unlinked], 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
 
         try {
             $response = $this->calls->asInstallation('POST', $path, $options);
