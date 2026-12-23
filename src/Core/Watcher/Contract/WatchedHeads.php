@@ -36,6 +36,20 @@ final readonly class WatchedHeads
             && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
     }
 
+    // True while the head's newest CI line says its CI had not finished. No line says that CI turned green, so a caller that asks whether the run goes on asks OwedReads too.
+    public function isCiPendingOn(ListedHead $listed): bool
+    {
+        $newest = null;
+
+        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), ...self::CI_LINES) as $line) {
+            if ($this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head')) {
+                $newest = $line;
+            }
+        }
+
+        return $newest instanceof RecordedEvent && LedgerEventKind::HeadPending === $newest->event->kind && HeadPendingCause::HeadNotFetched->value !== PayloadFields::of($newest)->text('cause');
+    }
+
     // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.
     public function ownerFindingsOpenAt(string $project, string $change, string $head): ?string
     {

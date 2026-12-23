@@ -29,6 +29,7 @@ use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
@@ -451,6 +452,6 @@ final class LiveWaitingPageTest extends KernelTestCase
         });
         $pages = new LedgerReviewPages($clock, $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
+        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, $clock, [], self::createStub(StalledBlockers::class)), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
     }
 }

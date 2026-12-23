@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
@@ -24,6 +25,7 @@ use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use LogicException;
 use Psr\Log\NullLogger;
 
@@ -35,7 +37,7 @@ final class ScriptedBlockerDetection
 
     public static function confirming(string $project): MarkConfirmedBlocker
     {
-        return new MarkConfirmedBlocker(self::issueOf($project), [self::main()], self::mainFailsTheAudit(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::mainFailsTheAudit()), self::marks(), new NullLogger());
+        return new MarkConfirmedBlocker(self::issueOf($project), [self::main()], self::mainFailsTheAudit(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::mainFailsTheAudit()), self::marks(), new NullLogger(), new LedgerMarkedBlockers(new InMemoryLedger(), new NullLogger()));
     }
 
     private static function issueOf(string $blocker): IssueOfChange

@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
+use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The character is the role who keeps the item's part of the loop running, so the card shows who waits on the owner.
@@ -69,6 +70,21 @@ final readonly class WaitingItem
             null,
             'Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends.',
             Character::Maintainer,
+        );
+    }
+
+    // The Maintainer, because it owns the stall check of every blocker; it waits from the moment the check raised it, not from the green one.
+    public static function ofStalledBlocker(StalledBlocker $stalled): self
+    {
+        return new self(
+            sprintf('Blocker %s of %s is held by an open finding: %s', $stalled->name(), $stalled->project, $stalled->finding),
+            'This pull request fixes a gate that fails on main, so other pull requests wait for it. Its CI turned green at '.$stalled->greenAt->format('Y-m-d H:i').' UTC, the finding is still open, and no review, build or CI run is working on it.',
+            $stalled->since,
+            'Open the pull request',
+            $stalled->change,
+            'Shows the finding and the change it holds. This card leaves when the pull request merges or closes, or when work on it goes on.',
+            Character::Maintainer,
+            $stalled->project,
         );
     }
 
