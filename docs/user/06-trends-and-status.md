@@ -61,7 +61,7 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. Its status line sums it up, such as "Quiet · nobody working". **Check times** list recent `check` durations of main and pull requests. One over 17 minutes on main, or on a pull request's last two measured commits, files an issue.
+Open **Now** in the menu. Its status line sums it up, like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files an issue naming the slowest test files if known.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
@@ -109,8 +109,10 @@ The cards and the project page update as reviews and pull requests change. If th
 
 ## Status for scripts
 
-Scripts can read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
+Scripts read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
 
-It lists the reviews in progress, each change's last outcome, the jobs waiting in each queue and the seconds CI's `check` job took, newest first, to compare with CI's time limit: `main_checks` for main's last ten runs, `pull_request_checks` for each open pull request's last five. It reads only Intakt's database and holds no secret. Fields: [status.schema.json](status.schema.json).
+It lists running reviews, last outcomes, waiting jobs and CI `check` seconds, to compare with CI's time limit (`main_checks`: main's last ten runs; `pull_request_checks`: each open pull request's last five).
+
+`overdue_green_heads` names pull requests green for 20 minutes without the verdict Intakt owes them, and why. No secrets. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)

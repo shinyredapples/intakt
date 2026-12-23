@@ -66,11 +66,12 @@ final class WaitingStylesTest extends TestCase
     public function testTheHeroUsesANeutralSurfaceNeverTheAmberTintAndANeedsCardTakesAnAmberEdge(): void
     {
         $rules = $this->rulesOf($this->sheet());
+        $hero = $rules['.wait-hero.needs'] ?? '';
 
-        self::assertStringNotContainsString('amber-tint', $rules['.wait-hero.needs'] ?? '');
-        self::assertStringContainsString('background: var(--raised);', $rules['.wait-hero.needs'] ?? '');
-        self::assertStringNotContainsString('--amber', $rules['.wait-hero.needs'] ?? '');
-        self::assertStringContainsString('border: 1px solid var(--hairline);', $rules['.wait-hero.needs'] ?? '');
+        self::assertStringNotContainsString('amber-tint', $hero);
+        self::assertStringContainsString('background: var(--raised);', $hero);
+        self::assertStringNotContainsString('--amber', $hero);
+        self::assertStringContainsString('border: 1px solid var(--hairline);', $hero);
         self::assertMatchesRegularExpression('/^\s*border-color:\s*color-mix\(in srgb, var\(--amber\) 60%, transparent\);\s*$/', $rules['.wait-item.needs'] ?? '');
         self::assertStringNotContainsString('--amber', $rules['.wait-item'] ?? '');
     }

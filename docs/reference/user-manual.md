@@ -614,14 +614,22 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
+    - The issue also lists the run's slowest test files with their seconds (at most ten) and says whether the gates test pass ran or was skipped. That pass runs the tests of `bin/check`'s own gates; `bin/check` skips it when a change leaves the gates unchanged.
+    - Both come from the log of the `check` job. When that log cannot be read or holds no result of the tests, for example because CI stopped the job first, the issue says that they are not known and stays that way until a newer slow run updates it.
     - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
     - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
     - When the checks of two consecutive measured heads of one pull request take over 17 minutes, the watcher files the same issue main's slow check uses, or updates it while it is open. It is then titled "CI: the check on a pull request runs over 17 minutes" and names the pull request and both heads with their run, attempt, duration and end time.
+    - The slowest test files and the gates test pass in that issue are those of the newer head's run.
     - Several attempts of one head count as one head, by the newest. A shorter check in between starts the count again; a head without a `check` job is passed over.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
+  - `overdue_green_heads`: open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict.
+    - Each has `change`, `head`, `green_since` and a `reason`: `waiting_to_start`, `queued`, `in_review`, `not_published` or `ended_without_verdict`.
+    - Only heads whose verdict Intakt publishes are listed: those of a project in [reviewer-for-loop mode](#reviewer-for-loop-mode), and in any mode those of a [pull request handed to Intakt](#pull-requests-handed-to-intakt).
+    - A head leaves the list once its verdict is published, the pull request closes, it gets a new commit, or the watcher reads its CI no longer green.
+    - A head whose review was already queued before this list existed appears only once the watcher reads it again.
 
 The status carries no secret: a failure cause is redacted like a log line, so a configured key or a token in it shows as `[redacted]`, and holds and back-offs carry no end time.
 
@@ -1059,7 +1067,7 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 - the milestone table;
 - the charts.
 
-It draws four charts as SVG files in `docs/journey/`: tokens per day by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+It draws three charts as SVG files in `docs/journey/`: tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -1071,13 +1079,13 @@ Each chart names its kind in its title, in the picture's description and in the 
 
 Tokens per merged pull request counts only the merges on the days `usage.jsonl` covers and names those days. It shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any.
 
-The charts and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. Accounts appear only as Claude account 1, Claude account 2, Claude API key and GPT subscription.
+The token chart and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. The generated parts name only one account, the Claude API key; the other token figures are per vendor, or for all accounts together.
 
 It reads the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` (`<owner>/<name>`) through `gh`, and the token counts in `docs/journey/usage.jsonl`, where every line holds both `tokens` and `reserved`. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`. `bin/journey --recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from that folder instead, with no network and no token.
 
 It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0.
 
-The token charts change only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
+The token chart changes only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
 
 It exits 1 with a message and writes nothing on:
 

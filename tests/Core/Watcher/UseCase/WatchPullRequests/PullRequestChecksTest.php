@@ -11,6 +11,7 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckDetails;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks;
@@ -20,6 +21,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\CheckTestReports;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
@@ -431,7 +433,7 @@ final class PullRequestChecksTest extends KernelTestCase
     {
         $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
 
-        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks(new SlowCheckIssue(self::createStub(MainCheckAlerts::class), new SlowCheckLedger($ledger), $this->locks, $this->logger), new SlowCheckLedger($ledger), $this->logger));
+        return new PullRequestChecks($durations, $find, new WatcherLedger($ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks(new SlowCheckIssue(self::createStub(MainCheckAlerts::class), new SlowCheckLedger($ledger), $this->locks, $this->logger), new SlowCheckDetails(self::createStub(CheckTestReports::class), $this->logger), new SlowCheckLedger($ledger), $this->logger));
     }
 
     private function project(): WatchedProject

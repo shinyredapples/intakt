@@ -10,7 +10,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(StackedBarSvg::class)]
 #[CoversClass(GroupedBarSvg::class)]
 #[CoversClass(LineSvg::class)]
 #[CoversClass(ChartCanvas::class)]
@@ -24,23 +23,6 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(JourneyDates::class)]
 final class ChartSvgTest extends TestCase
 {
-    public function testAStackStartsOnTheBaselineAndEndsInARoundedTopAfterASurfaceGap(): void
-    {
-        $svg = new StackedBarSvg()->svg($this->chart(ChartForm::StackedBars, [new ChartSeries('Build', [100]), new ChartSeries('Review', [100])]));
-
-        self::assertStringContainsString('<rect x="183.2" y="148" width="593.6" height="132" fill="#2a78d6"/>', $svg);
-        self::assertStringContainsString('<path d="M183.2,146 V20 Q183.2,16 187.2,16 H772.8 Q776.8,16 776.8,20 V146 Z" fill="#eb6834"/>', $svg);
-    }
-
-    public function testASeriesWithNothingOnADayDrawsNoMarkAndTheOneBelowGetsTheRoundedTop(): void
-    {
-        $svg = new StackedBarSvg()->svg($this->chart(ChartForm::StackedBars, [new ChartSeries('Build', [100]), new ChartSeries('Review', [0])]));
-
-        self::assertStringContainsString('<path d="M183.2,280 V', $svg);
-        self::assertStringNotContainsString('<rect x="183.2"', $svg);
-        self::assertStringNotContainsString('fill="#eb6834"/>', str_replace('rx="3" fill="#eb6834"/>', '', $svg));
-    }
-
     public function testGroupedBarsStandSideBySideWithASurfaceGap(): void
     {
         $svg = new GroupedBarSvg()->svg($this->chart(ChartForm::GroupedBars, [new ChartSeries('Created', [4]), new ChartSeries('Closed', [2])]));
@@ -81,10 +63,10 @@ final class ChartSvgTest extends TestCase
 
     public function testALegendNamesEachOfSeveralSeriesButNotASingleOne(): void
     {
-        $several = new StackedBarSvg()->svg($this->chart(ChartForm::StackedBars, [new ChartSeries('Build', [1]), new ChartSeries('Review', [1])]));
-        $single = new StackedBarSvg()->svg($this->chart(ChartForm::StackedBars, [new ChartSeries('Build', [1])]));
+        $several = new GroupedBarSvg()->svg($this->chart(ChartForm::GroupedBars, [new ChartSeries('Created', [1]), new ChartSeries('Closed', [1])]));
+        $single = new GroupedBarSvg()->svg($this->chart(ChartForm::GroupedBars, [new ChartSeries('Created', [1])]));
 
-        self::assertSame([1, 1, 0], [substr_count($several, '>Build</text>'), substr_count($several, '>Review</text>'), substr_count($single, '>Build</text>')]);
+        self::assertSame([1, 1, 0], [substr_count($several, '>Created</text>'), substr_count($several, '>Closed</text>'), substr_count($single, '>Created</text>')]);
     }
 
     public function testEachBarOfAYearOfTwoSeriesKeepsAWidthAndItsRoundedTop(): void
@@ -108,7 +90,7 @@ final class ChartSvgTest extends TestCase
 
     public function testTextIsEscapedForXml(): void
     {
-        $svg = new StackedBarSvg()->svg(new DailyChart('x', 'Tokens & <more>', ChartForm::StackedBars, [], [], $this->source()));
+        $svg = new GroupedBarSvg()->svg(new DailyChart('x', 'Tokens & <more>', ChartForm::GroupedBars, [], [], $this->source()));
 
         self::assertStringContainsString('aria-label="Tokens &amp; &lt;more&gt; (measured)"', $svg);
         self::assertStringContainsString('<title>Tokens &amp; &lt;more&gt; (measured)</title>', $svg);

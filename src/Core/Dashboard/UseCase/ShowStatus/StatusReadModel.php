@@ -22,11 +22,13 @@ final readonly class StatusReadModel
 
     public function json(): string
     {
+        $now = $this->clock->now();
+
         return json_encode([
-            'generated_at' => $this->clock->now()->format(DATE_ATOM),
+            'generated_at' => $now->format(DATE_ATOM),
             'holds' => $this->holdsInEffect(),
             'queues' => $this->queues->now(),
-            'projects' => $this->projects->now(),
+            'projects' => $this->projects->now($now),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 

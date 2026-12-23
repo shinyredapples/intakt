@@ -92,13 +92,19 @@ final readonly class SeenListings
     public function record(string $project, array $open, ?string $validator): array
     {
         $closed = $this->forgetClosed($project, $open);
+        // Found before the rows are updated, because afterwards every row names its listed head.
+        $moved = array_values(array_filter($open, fn (OpenChange $change): bool => $this->hasMoved($project, $change)));
 
         foreach ($open as $change) {
             $this->recordSeen($project, $change);
         }
 
         $this->recordValidator($project, $validator);
-        $this->entities->flush();
+        // One transaction, because another worker that saw the new head before its moment was cleared could store a first green read that the clearing then erases, and a failure in between would leave the old head's moment on the new one.
+        $this->entities->getConnection()->transactional(function () use ($project, $moved): void {
+            $this->entities->flush();
+            $this->forgetGreenMoments($project, $moved);
+        });
 
         return $closed;
     }
@@ -170,6 +176,13 @@ final readonly class SeenListings
         return $closed;
     }
 
+    private function hasMoved(string $project, OpenChange $change): bool
+    {
+        $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change->id->value]);
+
+        return null !== $seen && !$seen->asOpenChange()->head->equals($change->head);
+    }
+
     private function recordSeen(string $project, OpenChange $change): void
     {
         $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change->id->value]);
@@ -203,5 +216,16 @@ final readonly class SeenListings
         }
 
         $stored->replace($validator);
+    }
+
+    // A plain statement after the flush, because an observation of the old head may have landed since the row was read, and the flush writes no column that still reads as null.
+    /**
+     * @param list<OpenChange> $moved
+     */
+    private function forgetGreenMoments(string $project, array $moved): void
+    {
+        foreach ($moved as $change) {
+            $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = NULL WHERE project = ? AND change_ref = ?', [$project, $change->id->value]);
+        }
     }
 }
