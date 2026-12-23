@@ -132,7 +132,7 @@ Built in issue #5488 (part 4 of #5417). The `advisory_blocker_filed` line is the
 - **The lock:** it is renewed before a notice is sent or the end is recorded, after the issue was filed or read. A tick that lost it does neither.
 - **Ended:** a closed issue, or one no longer in the repository, appends `advisory_blocker_closed`. This happens before main's CI is asked, because the merged fix also turns main green. An issue reopened and found again stands again without a second push.
 
-The dashboard does not show the alert yet: #5865 adds its card on Waiting on you, and #5866 the live update. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`.
+The dashboard does not show the alert yet: #5865 adds its card on Waiting on you and counts it in the You badge and in Needs you, and #5866 adds the live update. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`.
 
 Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 
