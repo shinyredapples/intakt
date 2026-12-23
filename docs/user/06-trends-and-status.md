@@ -90,7 +90,7 @@ When the free space cannot be read, the page shows a red "Free disk space unknow
 
 ## Projects: every project at a glance
 
-Open **Projects** in the menu: every project you configured or that has had a review gets one card.
+Open **Projects** in the menu: every configured or reviewed project gets one card.
 
 1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
 2. Check the middle of the card: the project's cost and tokens so far, how many of its reviews are running and checked, and, under Failing, how many pull requests keep failing and are retried. One can fail before any review starts.
@@ -113,6 +113,6 @@ Scripts read the same: `/status` on the dashboard (<http://localhost:7781/status
 
 It lists running reviews, last outcomes, waiting jobs and CI `check` seconds, to compare with CI's time limit (`main_checks`: main's last ten runs; `pull_request_checks`: each open pull request's last five).
 
-`overdue_green_heads` lists the same ones. No secrets. Fields: [status.schema.json](status.schema.json).
+`overdue_green_heads` lists the cards' **Green, verdict overdue** pull requests. No secrets. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)
