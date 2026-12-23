@@ -14,8 +14,7 @@ final class JourneyCommandTest extends TestCase
 {
     private const string COMMAND = __DIR__.'/../../bin/journey';
     private const string FIXTURES = __DIR__.'/Fixtures';
-    private const array DRAWINGS = ['tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
-    private const array TOKEN_CHARTS = ['tokens-by-account', 'tokens-per-merge'];
+    private const array DRAWINGS = ['tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
 
     private string $root = '';
 
@@ -62,15 +61,15 @@ final class JourneyCommandTest extends TestCase
         self::assertSame("docs/journey.md and its drawings are current\n", $second->getOutput());
     }
 
-    public function testTheTokenChartsStayTheSameWhileTheUsageFileDoesEvenAfterAnotherMergeOnAUsageDay(): void
+    public function testTheTokenChartStaysTheSameWhileTheUsageFileDoesEvenAfterAnotherMergeOnAUsageDay(): void
     {
         $this->runJourney();
-        $tokens = [array_map($this->drawing(...), self::TOKEN_CHARTS), $this->region('tokens-per-merge')];
+        $tokens = [$this->drawing('tokens-per-merge'), $this->region('tokens-per-merge')];
         $issues = $this->drawing('issues-per-day');
 
         $later = $this->runJourney(self::FIXTURES.'/api-later');
 
-        self::assertSame($tokens, [array_map($this->drawing(...), self::TOKEN_CHARTS), $this->region('tokens-per-merge')]);
+        self::assertSame($tokens, [$this->drawing('tokens-per-merge'), $this->region('tokens-per-merge')]);
         self::assertNotSame($issues, $this->drawing('issues-per-day'));
         self::assertStringNotContainsString('tokens-', $later->getOutput());
     }
