@@ -57,7 +57,7 @@ final readonly class GitHubReader
             throw $this->malformed(JourneyResource::Milestones);
         }
 
-        return new Milestone($number, $title,$this->moment($item, 'due_on'));
+        return new Milestone($number, $title, $this->moment($item, 'due_on'));
     }
 
     /**
