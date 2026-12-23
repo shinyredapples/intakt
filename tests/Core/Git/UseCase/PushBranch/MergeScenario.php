@@ -150,7 +150,7 @@ final readonly class MergeScenario
         ));
     }
 
-    // The push reaches the remote and its report never comes back, as when the connection drops behind it.
+    // The real push runs first, because a dropped connection loses only the report and not what the remote stored.
     public function loseTheAnswerOfThePush(): void
     {
         $this->interceptGit(sprintf(

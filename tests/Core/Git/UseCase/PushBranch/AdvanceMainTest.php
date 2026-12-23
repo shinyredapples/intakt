@@ -115,7 +115,7 @@ final class AdvanceMainTest extends TestCase
         self::assertSame($landing->head, $this->scenario->tipOf('main'));
     }
 
-    // Killed before the remote saw anything, which from here looks the same as an answer that is still on its way.
+    // Unsettled although the remote saw nothing, because from here that looks the same as an answer still on its way.
     public function testAPushThatFailedWithoutAnAnswerWhileMainStaysIsUnsettled(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
@@ -157,7 +157,7 @@ final class AdvanceMainTest extends TestCase
         self::assertSame(MainStanding::Moved, $this->standing($landing));
     }
 
-    // A mirror cloned again after the landing was recorded holds no head that never reached the remote.
+    // An unknown commit on purpose, because a mirror cloned again holds no head that never reached the remote.
     public function testAHeadTheMirrorDoesNotHoldIsNotOnMain(): void
     {
         $landing = $this->scenario->request('task', str_repeat('1', 40));
