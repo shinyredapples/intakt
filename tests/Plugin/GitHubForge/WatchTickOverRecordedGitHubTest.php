@@ -151,6 +151,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
+use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\OutvotedLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
@@ -278,7 +279,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testASlowMainCheckFilesOneIssueThatTheNextSlowRunUpdates(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID));
         $this->listing = 'pulls_none.json';
         $this->mainRuns = 'main_ci_runs.json';
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
@@ -323,7 +324,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testTwoSlowHeadsOfOnePullRequestFileOneIssue(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID));
         $this->greenHeadRuns = 'pull_request_ci_runs_green_head.json';
         $this->jobsOf = 'pull_request';
         $this->measuresPullRequests = true;

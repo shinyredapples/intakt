@@ -601,6 +601,8 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
 
+Only a merge left to its landing turn loses `queued_head` on a later update time too, or when that turn ends without landing it ([Merge](merge.md#a-published-merge-that-does-not-land)).
+
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands every seen head that differs from its `queued_head` to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
 Before commit, `ChangedHeads` calls `ReviewLaneQueue::releaseClosed()` for closed and replaced heads. It returns the listed heads that are a landing turn's prepared merge of main, which `ChangedHeads` leaves out of the pending heads. A failure rolls back the listing and skips push queuing until the next successful tick.

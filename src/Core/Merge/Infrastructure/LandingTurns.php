@@ -8,6 +8,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
@@ -23,39 +24,54 @@ final readonly class LandingTurns
         private Ledger $ledger,
         private MessageBusInterface $commands,
         private ClockInterface $clock,
+        private LandingJobLocks $locks,
     ) {
     }
 
-    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the oldest waiter.
+    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the oldest waiter. Thrown during its push, because the next holder must not start before the push ended and the caller has to come back.
+    /**
+     * @throws LandingJobBusy
+     */
     public function release(ChangeHead $released, LandingRelease $why): bool
     {
         $holder = $this->slots->holderOf($released->project);
+        if ($holder?->change === $released->change && $this->locks->isPushing($released->project)) {
+            throw LandingJobBusy::whilePushing($released->project);
+        }
+
         if (!$holder instanceof LandingSlot || $holder->change !== $released->change || !$this->slots->free($released->project, $released->change, $released->head ?? $holder->head)) {
             return $this->slots->forget($released->project, $released->change, $released->head);
         }
 
-        $this->handOnFreed(new ChangeHead($released->project, $released->change, $holder->head), $why);
+        $this->handOnFreed($holder, $why);
 
         return true;
     }
 
-    // A stale observation must leave even the same head alone if it has since taken a new turn.
+    // A stale observation must leave even the same head alone if it has since taken a new turn. The holder is read again, because the turn may have recorded its merge since. A turn that pushes right now is left for the next check.
     public function releaseTurn(LandingSlot $read, LandingRelease $why): bool
     {
-        if (!$this->slots->freeTurn($read->project, $read->turn)) {
+        $holder = $this->slots->holderOf($read->project);
+        if ($holder?->turn !== $read->turn || $this->locks->isPushing($read->project) || !$this->slots->freeTurn($read->project, $read->turn)) {
             return false;
         }
 
-        $this->handOnFreed(new ChangeHead($read->project, (string) $read->change, $read->head), $why);
+        $this->handOnFreed($holder, $why);
 
         return true;
     }
 
-    // The release, ledger entry and next take must commit together.
-    public function handOnFreed(ChangeHead $freed, LandingRelease $why): void
+    // The release, ledger entry, review of a merge that did not land and next take must commit together. The slot is the holder as read before it was freed.
+    public function handOnFreed(LandingSlot $freed, LandingRelease $why): void
     {
-        $this->slots->forget($freed->project, $freed->change, $freed->head);
-        $this->record(LedgerEventKind::LandingSlotReleased, $freed->project, ['change' => $freed->change, 'head' => (string) $freed->head, 'reason' => $why->value]);
+        $change = (string) $freed->change;
+        $this->slots->forget($freed->project, $change, $freed->head);
+        $this->record(LedgerEventKind::LandingSlotReleased, $freed->project, ['change' => $change, 'head' => (string) $freed->head, 'reason' => $why->value]);
+        $merged = $freed->mergeOfThisTurn();
+        if (null !== $merged && LandingRelease::Merged !== $why) {
+            $this->commands->dispatch(new MergeLeftUnlanded($freed->project, $change, $merged));
+        }
+
         $this->giveToTheOldest($freed->project);
     }
 

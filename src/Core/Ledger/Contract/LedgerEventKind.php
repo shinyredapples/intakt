@@ -113,4 +113,5 @@ enum LedgerEventKind: string
     case SlowPullRequestCheckMeasured = 'slow_pull_request_check_measured';
     case SlowPullRequestCheckReported = 'slow_pull_request_check_reported';
     case MainAudited = 'main_audited';
+    case AdvisoryBlockerFiled = 'advisory_blocker_filed';
 }

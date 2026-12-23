@@ -4,13 +4,13 @@ The dashboard and the logs use a handful of words for the loop's machinery: lane
 
 ## Lanes and slots: the workbenches
 
-Think of a workshop with workbenches. Each bench does one job at a time.
+Think of a workshop: each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
 - The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** lets approved work through one at a time per project. *(Planned:)* It lands work on main; today it merges main in.
+- The **landing step** lets approved work through one at a time per project. It merges main in, pushes the branch and waits up to 20 minutes for CI. *(Planned:)* It lands work on main.
 
-The benches work **independently**: while one task is reviewed, the next is being built. They hand work on like an assembly line.
+The benches work **independently**: while one task is reviewed, the next is being built.
 
 ```mermaid
 flowchart LR

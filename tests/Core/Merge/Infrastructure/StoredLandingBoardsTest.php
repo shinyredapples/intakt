@@ -16,9 +16,11 @@ use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 
@@ -52,6 +54,35 @@ final class StoredLandingBoardsTest extends KernelTestCase
             ['7', '10:00:00', '10:00:00', ['9', '8']],
             [$board->holder?->change->value, $board->holder?->readyAt->format('H:i:s'), $board->holder?->holdsSlotSince?->format('H:i:s'), array_map(static fn (LandingHead $head): string => $head->change->value, $board->waiting)],
         );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function listedCommits(): iterable
+    {
+        yield 'the merge of the holder' => ['7', LandingRig::THIRD, LandingRig::FIRST];
+        yield 'the approved head itself' => ['7', LandingRig::FIRST, LandingRig::FIRST];
+        yield 'another commit of the holder' => ['7', LandingRig::SECOND, LandingRig::SECOND];
+        yield 'the same commit on another change' => ['8', LandingRig::THIRD, LandingRig::THIRD];
+    }
+
+    #[DataProvider('listedCommits')]
+    public function testOnlyTheHoldersRecordedMergeStandsForItsApprovedHead(string $change, string $listed, string $reviewed): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        self::assertTrue($this->rig->slots()->keepPreparedMerge('alpha', 1, LandingRig::THIRD));
+
+        self::assertSame($reviewed, $this->rig->boards()->of('alpha')->reviewedHeadOf(new ChangeId($change), new CommitId($listed))->hash);
+    }
+
+    public function testAMergeAnOlderReleaseLeftBehindStandsForNoHead(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        self::assertTrue($this->rig->slots()->keepPreparedMerge('alpha', 1, LandingRig::THIRD));
+        $this->rig->connection()->executeStatement('UPDATE landing_slot SET turn = turn + 1');
+
+        self::assertSame(LandingRig::THIRD, $this->rig->boards()->of('alpha')->reviewedHeadOf(new ChangeId('7'), new CommitId(LandingRig::THIRD))->hash);
     }
 
     public function testAProjectWhoseSlotWasNeverUsedHasAnEmptyBoard(): void

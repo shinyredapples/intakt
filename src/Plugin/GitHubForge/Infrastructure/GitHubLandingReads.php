@@ -15,6 +15,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
+use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use JsonException;
 use Override;
 use stdClass;
@@ -22,10 +23,14 @@ use stdClass;
 // Each answer is checked against what was asked, because an answer for another pull request, issue, repository or branch must fail the landing, never pass it.
 final readonly class GitHubLandingReads implements LandingReads
 {
+    // What people change on a pull request and a push leaves alone. The comment counts stand for the comments, because the answer holds no comment text.
+    private const array CONTENT = ['title', 'body', 'draft', 'locked', 'assignees', 'comments', 'review_comments'];
+
     public function __construct(
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
+        private SteeringIdentities $identities,
     ) {
     }
 
@@ -40,7 +45,7 @@ final readonly class GitHubLandingReads implements LandingReads
 
         $pull = $this->objectAt($address->pullRequestPath());
 
-        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository));
+        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull), $this->isOfAnotherBot($pull));
     }
 
     // GitHub answers a pull request on the issues path too, so an answer that is one is not the task asked for.
@@ -141,5 +146,40 @@ final readonly class GitHubLandingReads implements LandingReads
         }
 
         return 0 === strcasecmp($repository->owner().'/'.$repository->name(), $this->textIn($source, 'full_name')) ? $branch : null;
+    }
+
+    // Values as answered, because they are only ever compared with another answer; a missing one fails the read, because an edit of it would go unseen. The labels by name and the milestone by title, because the rest of either changes without anyone touching this pull request.
+    private function contentOf(stdClass $pull): string
+    {
+        $answered = get_object_vars($pull);
+        foreach ([...self::CONTENT, 'milestone'] as $field) {
+            if (!array_key_exists($field, $answered)) {
+                throw new ForgeReadFailed(sprintf('GitHub answered a landing read without "%s".', $field));
+            }
+        }
+
+        $content = [
+            ...array_intersect_key($answered, array_flip(self::CONTENT)),
+            'labels' => iterator_to_array($this->labelsOf($pull), false),
+            'milestone' => null === $answered['milestone'] ? null : $this->textIn($pull, 'milestone', 'title'),
+        ];
+        ksort($content);
+
+        return hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
+    }
+
+    // Neither App of Intakt is another bot, because nothing else brings their branches up to date. This App's own name is asked for last, because only that needs a read.
+    private function isOfAnotherBot(stdClass $pull): bool
+    {
+        $author = $this->textIn($pull, 'user', 'login');
+        if (!$this->identities->isBot($author) || $this->identities->isMaintainer($author)) {
+            return false;
+        }
+
+        try {
+            return !$this->identities->isOwn($author);
+        } catch (TrustNotChecked $unanswered) {
+            throw new ForgeReadFailed(sprintf('The author of a landing pull request could not be checked against this App: %s', $unanswered->getMessage()), 0, $unanswered);
+        }
     }
 }

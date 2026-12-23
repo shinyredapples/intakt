@@ -33,7 +33,9 @@ flowchart LR
 
 ## The charts
 
-The three picture charts show tokens per merged pull request, issues opened and closed per day, and how many issues were open each day. Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
+The first of the two picture charts shows tokens per merged pull request. The second shows, at the end of each week, how many issues were closed so far (done or dropped) and how many were still open.
+
+Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
 
 Each figure carries a word saying how it came to be: **counted** (Intakt counted it from GitHub), **measured** (the AI companies reported it) or **estimated** (worked out, such as tokens reserved for steps that were stopped before they reported their use).
 

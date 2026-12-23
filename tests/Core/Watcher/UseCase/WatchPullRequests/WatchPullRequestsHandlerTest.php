@@ -71,6 +71,9 @@ use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
 use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
@@ -123,6 +126,7 @@ use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Core\Watcher\UseCase\ReviewUnlandedMerge\ReviewUnlandedMergeHandler;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
@@ -215,6 +219,7 @@ use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
 use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -232,7 +237,9 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 
 #[Group('persistence')]
 #[CoversClass(WatchPullRequestsHandler::class)]
@@ -2458,6 +2465,117 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['7', 1], [$slots->holderOf('alpha')?->change, $slots->holderOf('alpha')?->turn]);
     }
 
+    // Listed during the turn, because only then has the listing already taken the merge for seen and queued when its CI fails.
+    public function testAMergeListedDuringItsTurnIsReviewedOnceTheTurnEndsWithoutLandingIt(): void
+    {
+        $this->startRoundOnGreenHead();
+        $slots = $this->greenHeadOfSevenHoldingTheLandingSlot();
+        $merged = str_repeat(self::PENDING, 40);
+        self::assertTrue($slots->keepPreparedMerge('alpha', 1, $merged));
+        $this->queries->move = new HeadMove(HeadMoveKind::Rewritten, new Paths());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+        $holder = $slots->holderOf('alpha');
+        self::assertNotNull($holder);
+
+        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
+        self::assertSame([1, $merged], [$this->entities->getRepository(PendingHead::class)->count([]), $this->reviewLaneHeads()->queued('alpha', new ChangeId('7'))?->head]);
+    }
+
+    public function testAMergeFirstListedAfterItsTurnWhoseRoundStartedIsNotSentBackByALateFirstMessage(): void
+    {
+        $this->endTheLandingTurnOf($this->landingTurnWithAGreenMerge());
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+        $this->tick();
+
+        $this->deliverTheUnlandedMerge();
+
+        $this->assertTheReviewLaneKeepsItsAnswerOnTheMerge();
+    }
+
+    // The edit after the turn is what makes the merge a pending head, because an unchanged listing names no head.
+    public function testAMergeListedDuringItsTurnAndAgainAfterAnEditIsNotSentBackByALateFirstMessage(): void
+    {
+        $slots = $this->landingTurnWithAGreenMerge();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        self::assertCount(1, $this->commands->started, 'The listing during the turn starts no round.');
+        $this->endTheLandingTurnOf($slots);
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:06:00Z'));
+        $this->tick();
+
+        $this->deliverTheUnlandedMerge();
+
+        $this->assertTheReviewLaneKeepsItsAnswerOnTheMerge();
+    }
+
+    public function testAMessageThatFoundNoListedMergeChangesNothingWhenItIsDeliveredAgainAfterTheRoundStarted(): void
+    {
+        $this->endTheLandingTurnOf($this->landingTurnWithAGreenMerge());
+        $this->deliverTheUnlandedMerge();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+        $this->tick();
+
+        $this->deliverTheUnlandedMerge();
+
+        $this->assertTheReviewLaneKeepsItsAnswerOnTheMerge();
+    }
+
+    // The lane is read before the message arrives, because a merge the message sent back would hide that the listing alone must queue it.
+    #[DataProvider('ciThatStartsNoRound')]
+    public function testAMergeListedAgainWithALaterTimeAfterItsTurnReachesTheReviewLaneWithoutTheMessage(string $merge, string $ci): void
+    {
+        $this->checks->recordAgain(str_repeat($merge, 40), $ci);
+        $slots = $this->landingTurnWithMerge($merge);
+        $this->listing->opens('alpha', RecordedForge::change('7', $merge, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        self::assertSame([[], []], $this->laneAndPendingHeadsOfSeven());
+        $this->endTheLandingTurnOf($slots);
+        $this->listing->opens('alpha', RecordedForge::change('7', $merge, '2026-11-02T10:06:00Z'));
+        $this->tick();
+        $queued = [[str_repeat($merge, 40)], [str_repeat($merge, 40)]];
+        self::assertSame($queued, $this->laneAndPendingHeadsOfSeven());
+
+        $this->deliverTheUnlandedMerge($merge);
+
+        self::assertSame([$queued, str_repeat($merge, 40)], [$this->laneAndPendingHeadsOfSeven(), $this->acknowledgedHeadOfSeven()]);
+        $this->tick();
+        self::assertSame($queued, $this->laneAndPendingHeadsOfSeven());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function ciThatStartsNoRound(): iterable
+    {
+        yield 'failed CI' => [self::RED, 'red'];
+        // The recording holds only runs of another commit, because a merge whose CI never started has none of its own.
+        yield 'no CI run yet' => [self::NEXT_GREEN, 'green'];
+    }
+
+    public function testAMergeListedAgainWithALaterTimeDuringItsTurnStaysWithLandingAndIsSentBackOnce(): void
+    {
+        $slots = $this->landingTurnWithMerge(self::PENDING);
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:06:00Z'));
+        $this->tick();
+        self::assertSame([[], []], $this->laneAndPendingHeadsOfSeven());
+        $this->endTheLandingTurnOf($slots);
+        $merged = str_repeat(self::PENDING, 40);
+
+        $this->deliverTheUnlandedMerge(self::PENDING);
+        self::assertSame([[[], [$merged]], null], [$this->laneAndPendingHeadsOfSeven(), $this->acknowledgedHeadOfSeven()]);
+        $this->tick();
+        $this->deliverTheUnlandedMerge(self::PENDING);
+
+        self::assertSame([[[$merged], [$merged]], $merged], [$this->laneAndPendingHeadsOfSeven(), $this->acknowledgedHeadOfSeven()]);
+    }
+
     // Forced before the landing records its merge, because a commit the turn has not recorded is a new head even when it later turns out to be that merge.
     public function testAListingOfTheMergeBeforeTheLandingRecordsItEndsTheTurnAndQueuesTheHeadForReview(): void
     {
@@ -4630,17 +4748,86 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, $landing);
     }
 
+    // Handled at once instead of by a worker, because the test looks at what the next tick finds.
+    private function busOfUnlandedMerges(): MessageBus
+    {
+        $find = new FindChangedPullRequests($this->listing, new SeenListings($this->entities, new LockFactory($this->locks)), $this->logger);
+        $handler = new ReviewUnlandedMergeHandler($find, new PendingHeads($this->entities, $this->clock), $this->entities->getConnection());
+
+        return new MessageBus([new HandleMessageMiddleware(new HandlersLocator([MergeLeftUnlanded::class => [$handler]]), true)]);
+    }
+
+    private function landingLocks(): LandingJobLocks
+    {
+        return new LandingJobLocks(new LockFactory(new InMemoryStore()));
+    }
+
     // The production landing queue on the watcher's database, because the listing must consult the real slot; change 7's reviewed green head holds it in turn 1.
     private function greenHeadOfSevenHoldingTheLandingSlot(): LandingSlots
     {
         $slots = new LandingSlots($this->entities->getConnection());
         // A bus without handlers, because the landing job itself is not under test here.
-        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock), $this->clock);
+        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks()), $this->clock);
         $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
         $this->reviewLane = $this->pushedHeads($landing);
         $this->handler = $this->handler();
 
         return $slots;
+    }
+
+    private function landingTurnWithAGreenMerge(): LandingSlots
+    {
+        return $this->landingTurnWithMerge(self::NEXT_GREEN);
+    }
+
+    private function landingTurnWithMerge(string $merge): LandingSlots
+    {
+        $this->startRoundOnGreenHead();
+        $slots = $this->greenHeadOfSevenHoldingTheLandingSlot();
+        self::assertTrue($slots->keepPreparedMerge('alpha', 1, str_repeat($merge, 40)));
+        $this->queries->move = new HeadMove(HeadMoveKind::Rewritten, new Paths());
+
+        return $slots;
+    }
+
+    // On a bus without handlers, because the test itself decides when the message arrives.
+    private function endTheLandingTurnOf(LandingSlots $slots): void
+    {
+        $holder = $slots->holderOf('alpha');
+        self::assertNotNull($holder);
+        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+    }
+
+    private function deliverTheUnlandedMerge(string $merge = self::NEXT_GREEN): void
+    {
+        $this->busOfUnlandedMerges()->dispatch(new MergeLeftUnlanded('alpha', '7', str_repeat($merge, 40)));
+    }
+
+    /**
+     * @return list{list<mixed>, list<mixed>}
+     */
+    private function laneAndPendingHeadsOfSeven(): array
+    {
+        $connection = $this->entities->getConnection();
+
+        return [$connection->fetchFirstColumn("SELECT head FROM review_lane_head WHERE change_id = '7'"), $connection->fetchFirstColumn("SELECT head FROM watcher_pending_head WHERE change_ref = '7'")];
+    }
+
+    private function acknowledgedHeadOfSeven(): mixed
+    {
+        return $this->entities->getConnection()->fetchOne("SELECT queued_head FROM watcher_seen_change WHERE change_ref = '7'");
+    }
+
+    // The pending row is counted before one more tick and the lane entry after it, because that tick queues what the message left unacknowledged.
+    private function assertTheReviewLaneKeepsItsAnswerOnTheMerge(): void
+    {
+        $merged = str_repeat(self::NEXT_GREEN, 40);
+        self::assertSame([str_repeat(self::GREEN, 40), $merged], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started), 'The round of the merge started before the message.');
+        $pending = $this->entities->getRepository(PendingHead::class)->count([]);
+        $acknowledged = $this->acknowledgedHeadOfSeven();
+        $this->tick();
+
+        self::assertSame([0, $merged, null], [$pending, $acknowledged, $this->reviewLaneHeads()->queued('alpha', new ChangeId('7'))?->head]);
     }
 
     /**

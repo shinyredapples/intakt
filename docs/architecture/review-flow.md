@@ -1178,6 +1178,8 @@ It stays null when the forge took only an `Error` status for the round (a replay
 
 No ask for the listed head (a replacement head, or an ask the ledger never took) is `InReview`; an ask without an `owner_approved_head` line naming its round after it is `WaitingOnYou`; with one it is `Approved`, like any approval. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
 
+For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
+
 In the next watcher pass, `OwnerApprovedHeads` asks the forge whether the owner approved the ask's round at the listed head (as for owner findings, also when both are open on one head, each by its own round), records the line under the publication lock, and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
 
 A parked question comes first of all, before the round's state (issue #5178): when a question `Build\Contract\ParkedQuestions` holds for the project names the pull request and the head the newest listing holds (its `PullRequestHead`, which only a rework run sets), the status is `ReviewStatus::WaitingOnYou`, also for a round not judged yet and over red CI. Clearing the row, or a replacement naming no head or another head, ends the wait ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).

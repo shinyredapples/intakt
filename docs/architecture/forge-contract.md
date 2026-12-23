@@ -86,6 +86,20 @@ GitHub cannot update a body conditionally. So Intakt takes its installation toke
 
 On that second read, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
 
+### References to other projects
+
+`Plugin/GitHubForge/Domain/OtherProjectLinks` puts references to another project's issue, pull request or commit in backticks, because GitHub links a plain one and adds a lasting entry to that project's timeline. Not wired yet: no forge write calls it, so posted text is unchanged until #5507 does that.
+
+`new OtherProjectLinks('owner/name')->unlinked($text)` takes the repository the text is written to; references to that one stay, in any letter case. It follows the rules of the [`commits` gate](quality-gates.md), which the image does not hold; `OtherProjectLinksTest` runs that gate over the repaired texts.
+
+- **Stays as it is:** a code span, a fenced block, an HTML comment, and a line with `<!-- upstream-link: <reason> -->`. In a table the opt-in counts for its whole row. It needs a reason and must close on its line. In a link's address or title, or in a link definition, it does not count, because GitHub reads it as text there.
+- **Taken apart:** a Markdown link, an autolink or a link definition to such a reference, so its address shows as code.
+- **Inside an HTML block:** the reference goes into a `<code>` tag, because GitHub shows backticks there as text.
+- **Around a repair:** a backtick without a partner in the same block gets a backslash, so it cannot pair with the new ones. A comment in a link's address or title gets `&lt;` for its `<`, so it stays text when the link is taken apart.
+- **In doubt:** a line counts as prose, so a reference in an indented code block gets backticks too.
+
+Repairing a repaired text changes nothing. A text PCRE cannot read, or a reference that itself holds backtick runs of every length from 1 to 80 (GitHub reads no longer ones as code), is a `ForgeWriteFailed`, never returned unrepaired.
+
 ### Filing split parts
 
 `Plugin/GitHubForge/Contract/TaskParts::fileOnce(project, PartIssue)` files one part of a split task as an issue of the project's GitHub repository and returns its number. A `PartIssue` is the title, the body (the split adds the part's `Waits for #n` lines to it), the marker `<!-- intakt:part <sizing key> <n> -->`, the original's labels (`IssueLabels`) and the moment the split was planned. `GitHubTaskParts` sends the body with the marker after a blank line, and the labels, with an installation token (its REST calls are `PartIssueCalls`), and never retries a write, because GitHub can store an issue and still answer 502. `SplitTask` calls it for each part of a split (see [Task sizing](task-sizing.md#the-split)).
@@ -374,7 +388,16 @@ Tests: `TestsGateLineTest`, `GitHubCheckTestReportsTest`, `SlowCheckDetailsTest`
 - **Checked before either write:** a project without a `github` repository and an issue number below 1 are `ForgeWriteFailed`; a pull request address outside the project's repository is `ChangeNotFound`; an issue number equal to the pull request's number is `ForgeWriteFailed`. A refused pair leaves nothing marked.
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
-Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+### Filing an advisory blocker
+
+`Plugin/Forge/Contract/AdvisoryBlockers::fileOnce(project, AdvisoryBlocker, recorded)` (issue #5486) returns the number of the one open issue about a set of advisories. Its caller is [the audit of current main](maintainer.md#the-blocker-issue).
+
+- **GitHub:** `GitHubAdvisoryBlockers` looks as the slow-check alert does, through the shared `MarkedIssues`: the recorded issue first, then the issues labelled `blocker` (at most 10 reads of 100, open and closed). It returns an open one of this App with the marker `<!-- intakt:advisory-blocker:<sha256> -->` untouched, and files one with that label otherwise.
+- **The marker:** the hash covers the project's length, its name and the set. A closed issue, a pull request and a person's copy do not count.
+- **Failures:** a failed or incomplete search is `ForgeReadFailed` and files nothing.
+- **Permission:** filing needs the installation's `issues:write`; without it nothing is filed and each look logs a warning.
+
+Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Open blockers
 
@@ -619,7 +642,7 @@ A head handed back for a failed boot carries no read-again time and is removed, 
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 
-After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
+After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, a landing turn's unlanded merge, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
 
 Between the commit and the queue, `ChangedHeads` dispatches `Watcher\Contract\ListedHeadsChanged` when the listing moved a pull request to another commit than the one listed before, or listed one for the first time; a new timestamp or title at the same commit dispatches nothing. A rolled-back listing dispatches nothing either. The board pushes on it ([Dashboard](dashboard.md)).
 
@@ -717,7 +740,9 @@ The step first tries a lock keyed by the project and the change id in lower case
 
 It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`.
 
-The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
+The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
+
+A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`; the landing turn's own merge of main is no such head ([Merge](merge.md#the-landing-step)).
 
 Without such an owner action, a round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 

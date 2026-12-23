@@ -56,7 +56,7 @@ Watching keeps working as your review history grows over months. Each watcher pa
 
 When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first, as soon as a review place is free; merge it first yourself. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order and holds back no rework.
 
-Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. After the first, it audits main itself and records the advisories, or `unknown` if it cannot.
+Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. After the first, it audits main and files one `blocker` issue, or records `unknown` if unable.
 
 While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure.
 
