@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewerNames;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictStanding;
@@ -322,7 +323,7 @@ final class ReviewRound implements HasPlace
             }
         }
 
-        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started);
+        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started, waitingOn: $this->unfinishedReviewers());
     }
 
     public function state(): RoundState
@@ -345,5 +346,12 @@ final class ReviewRound implements HasPlace
         $minutes = self::RETRY_PAUSES[min($attempt, count(self::RETRY_PAUSES) - 1)];
 
         return $now->modify(sprintf('+%d minutes', $minutes));
+    }
+
+    private function unfinishedReviewers(): ReviewerNames
+    {
+        $unfinished = array_filter($this->reviewers(), static fn (RoundReviewer $reviewer): bool => !$reviewer->isFinished());
+
+        return new ReviewerNames(...array_map(static fn (RoundReviewer $reviewer): string => $reviewer->roleName(), array_values($unfinished)));
     }
 }

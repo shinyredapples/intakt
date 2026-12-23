@@ -1294,11 +1294,24 @@ Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending r
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
 
+## What the demo prints while it waits
+
+`ReviewChange` reports a `RoundProgress` on its first read of the round and on every poll. `RoundProgress::$waitingOn` (`ReviewerNames`) holds the role names of the reviewers that have not finished, in panel order; `ReviewRound::progress()` fills it.
+
+`intakt:demo` hands `PrintedProgress` to the review. It prints a line only when the text differs from the last one, so a long wait keeps one line per state:
+
+- `Waiting for correctness, security: 0 of 2 Code reviewers finished.`
+- `Every Code reviewer finished: the verdict step is next.`
+
+The second line is left out when the round is judged by the poll that first sees every reviewer finished. It also shows when the last reviewer failed, so it can stand before the busy error below. A judged round prints no waiting line, because the report follows.
+
+Tests: `tests/Plugin/LocalGitForge/PrintedProgressTest.php` (each line, no repeat, a role name that looks like a console tag), `DemoReviewCommandTest.php` (the lines before the verdict), `ReviewChangeTest.php` (only unfinished reviewers are named) and the journey `DemoWaitingJourneyTest` ([Journeys](journeys.md)).
+
 ## A rate-limited demo reviewer
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
-`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints its fixed `PROVIDER_BUSY` error in place of the report and exits 1.
 
 `ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued verdict step. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
 

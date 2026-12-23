@@ -54,7 +54,7 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
 
         try {
             $change = $this->review->changeOf($input);
-            $review = $this->review->ofChange($input, $change);
+            $review = $this->review->ofChange($input, $change, new PrintedProgress($io));
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
 

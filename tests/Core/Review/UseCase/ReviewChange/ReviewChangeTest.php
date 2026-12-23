@@ -30,6 +30,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerNames;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\RoundNotNext;
@@ -88,6 +89,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[UsesClass(Cost::class)]
 #[UsesClass(ConfiguredPrices::class)]
 #[UsesClass(RoundProgress::class)]
+#[UsesClass(ReviewerNames::class)]
 #[UsesClass(IgnoredProgress::class)]
 #[UsesClass(ChangeReviewRequest::class)]
 #[UsesClass(BlockReasons::class)]
@@ -357,7 +359,26 @@ final class ReviewChangeTest extends KernelTestCase
 
         // The first read of the round reports too, because the caller should see the start before any wait.
         self::assertCount(4, $progress->reported);
-        self::assertEquals(new RoundProgress(0, 2, false), $progress->reported[3]);
+        self::assertEquals(new RoundProgress(0, 2, false, waitingOn: new ReviewerNames('role-1', 'role-2')), $progress->reported[3]);
+    }
+
+    public function testTheProgressOfARoundNamesOnlyItsUnfinishedReviewers(): void
+    {
+        $progress = new RecordingProgress();
+        $delivered = 0;
+        $work = function () use (&$delivered): void {
+            $message = $this->fixture->bus->messages[$delivered] ?? null;
+
+            if (null !== $message) {
+                $this->fixture->deliver($message, new VerdictPerRole([]));
+                ++$delivered;
+            }
+        };
+
+        $this->reviewChange($work, sleepsFor: self::A_REVIEW_CEILING)->review($this->request(), $progress);
+
+        $waitingOn = array_map(static fn (RoundProgress $reported): array => [...$reported->waitingOn], $progress->reported);
+        self::assertSame([['role-1', 'role-2'], ['role-2'], []], array_slice($waitingOn, 0, 3));
     }
 
     public function testTheLastReportSaysTheRoundIsJudgedWhenTheWorkersFinishIt(): void
