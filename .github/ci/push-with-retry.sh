@@ -2,8 +2,7 @@
 # Defines push_with_retry for release-image.sh and publish-ci-image.sh, because GitHub's registry sometimes refuses a
 # push of a good image, often with "unknown blob" (#5254, #5826). Both source this file under `set -euo pipefail`.
 
-# push_with_retry <image> <rebuild>: pushes the tagged image, three attempts in all. <rebuild> is a function that builds
-# the image again without the cache and tags it as <image>; what it refuses, a failed smoke test included, ends the run.
+# The caller passes its own rebuild function, because only the release image must pass its smoke test before a push.
 push_with_retry() {
     # Named apart from the callers' variables, because <rebuild> runs inside this function and would see these instead.
     local retried_image=$1 retried_build=$2 push_attempt
