@@ -2521,6 +2521,10 @@ A skipped file, a refused or failed read, a read on another server, a changed te
 
 The largest change the review lane takes, as a number of characters. A pushed head whose whole change measures more is neither reviewed nor sent back: it goes to the Maintainer for a split ([how it is measured](../architecture/lanes.md#size-screening-of-a-pushed-head)).
 
+Every new head is measured again, always as the whole change against the base branch. So a rework can take a pull request past the limit, and a later push that makes it smaller gets its review.
+
+`php bin/console intakt:lanes:handed-over` lists such a head, and the ledger records `head_split_requested` with its size and the limit. No build or review starts for it and it is not held. Split the pull request, or raise the limit and put the head back with `php bin/console intakt:lanes:handed-over <project> <change>`.
+
 Each project can set its own limit in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
 
 ```yaml
@@ -2529,7 +2533,7 @@ projects:
         review_size_limit: 350000
 ```
 
-A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` The setting is read and checked at start, and other parts of Intakt can read it per project. A project named with digits only, such as `2024`, keeps its own limit like any other.
+A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` A project named with digits only, such as `2024`, keeps its own limit like any other.
 
 ### The weekly share
 

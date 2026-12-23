@@ -18,7 +18,11 @@ Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()` against those pul
 
 ## The blocker stall check
 
-Built in #5473 and #5474 (parts 1 and 2 of #4885; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). `BlockerStallSchedule` (`#[AsSchedule('blocker_stalls')]`) sends `CheckBlockerStalls` every minute; the image consumes `scheduler_blocker_stalls` beside the watcher ([Container image](container-image.md)). `CheckBlockerStallsHandler` works under one lock taken without waiting, so of two checks at once only one runs:
+Built in #5473 and #5474 (parts 1 and 2 of #4885; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). `BlockerStallSchedule` (`#[AsSchedule('blocker_stalls')]`) sends `CheckBlockerStalls` every minute; the image consumes `scheduler_blocker_stalls` beside the watcher ([Container image](container-image.md)). `CheckBlockerStallsHandler` works under one lock taken without waiting, so of two checks at once only one runs.
+
+Two roles share a blocker. The Maintainer owns this check for every blocker. The Security engineer owns an advisory blocker from the audit finding to the merge; no code does that role's work yet.
+
+One check does this:
 
 1. It reads each marked blocker. `BlockerStallReading` finds a stall when the marked head is still the listed head, turned green at least 30 minutes ago (`LIMIT`), has no build, rework, CI run or review running on it, and one of the holds below applies.
 2. For a new stall, or the same head with another hold (two findings are told apart by their ids, since they can read alike), it appends `blocker_stalled`, then sends one owner notice through `Notices` ([Notifier](notifier.md#callers)).
@@ -51,6 +55,8 @@ What the check reads:
 - So a CI run counts as running while the newest line is pending and the read is still owed, however long ago it was due, because a failed read, a rate limit or an outage says nothing about the run. CI is red while the newest line is red and the read is still owed.
 
 Tests: `CheckBlockerStallsTest` (the check on SQLite), `LedgerStalledBlockersTest`, `LedgerMarkedBlockersTest`, `BlockerMarkingOnSqliteTest`, `StoredHoldingFindingsTest`, `WatchedHeadsTest`, `StoredOwedReadsTest`, `TaskRunMarkerTest` and `BuildTaskTest`.
+
+`BlockerMarkingOnSqliteTest` also replays the whole advisory case (#5475) on the test install's container. Main fails the audit and #4871 fixes it: the fix is marked and takes the one free review slot before a green head that waited longer. Three heads failing only the audit stay queued, with no rework and no CI rerun. One second before 30 minutes nothing is raised; at 30 minutes one owner action names the open finding.
 
 ## The holders
 
