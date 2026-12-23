@@ -940,7 +940,9 @@ A round opening holds the change's lock until it commits, so a round of the same
 
 A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
-On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
+The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
+
+On the Doctrine queue it reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A body stored as base64 (a retry that keeps bytes that are not UTF-8) is searched once decoded. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
 
 A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
 

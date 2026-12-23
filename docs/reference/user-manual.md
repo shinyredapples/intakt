@@ -3760,7 +3760,9 @@ Before it starts, and again right before the build, the queue worker checks that
 
 GitHub gives edit times to the second, so an edit within that same second is not caught.
 
-A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until you free it with `intakt:lanes:release`.
+A slot can be taken with no build left to end it, for example when a worker stopped between the claim and the send. Every five minutes the image's scheduler consumer looks for slots taken at least five minutes ago with no build running or queued. It parks the task with the reason and gives the slot the next task. On an install from a clone, keep `php bin/console messenger:consume scheduler_stranded_claims` running.
+
+The reason reads `its build never started, or its worker is gone`, or `its build ended, but its slot was not given back`. A slot whose task has an open pull request, or may no longer be built, stays taken until you free it with `intakt:lanes:release`, unless its build already ended.
 
 When a build ends, its slot is freed and takes the next task. The ended task becomes `pushed` when the build opened its pull request and `failed` when the build failed; it is parked, with the reason, when the build asked a question or could not start. The lane picks none of them again for now ([The slot after the build](../architecture/lanes.md#the-slot-after-the-build)).
 

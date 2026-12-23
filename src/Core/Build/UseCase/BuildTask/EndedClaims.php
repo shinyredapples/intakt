@@ -27,7 +27,7 @@ final readonly class EndedClaims implements ClaimedBuilds
         return $this->finished->finished($this->buildOf($claim));
     }
 
-    // Not waited for, because a delivery that holds the lock releases the slot by its own end or failure, and another step decides the same.
+    // Not waited for, because a delivery that holds the lock releases the slot itself, and the next check for stranded claims looks again at a slot left held.
     #[Override]
     public function unlessBuilding(SlotClaim $claim, Closure $step): void
     {
