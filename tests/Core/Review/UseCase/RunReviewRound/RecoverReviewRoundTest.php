@@ -10,6 +10,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
+use Intakt\Core\Platform\Infrastructure\AsyncQueuedMessages;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
@@ -48,6 +49,7 @@ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 #[UsesClass(QueueVerdictStepOfCompletedRound::class)]
 #[UsesClass(FailedVerdictSteps::class)]
 #[UsesClass(ReviewerMessagesInQueue::class)]
+#[UsesClass(AsyncQueuedMessages::class)]
 #[UsesClass(ConfiguredProjectModes::class)]
 #[UsesClass(FlagProjectAsReplayHandler::class)]
 #[UsesClass(FlagProjectAsReplay::class)]
@@ -351,7 +353,7 @@ final class RecoverReviewRoundTest extends KernelTestCase
             $this->fixture->transactions(),
             new FailedVerdictSteps($this->parked, $this->fixture->ledger(), $this->fixture->ledgerPayloads()),
             new QueueVerdictStepOfCompletedRound($commands),
-            new ReviewerMessagesInQueue($doctrine, 'in-memory://', new PhpSerializer(), $this->waiting),
+            new ReviewerMessagesInQueue(new AsyncQueuedMessages($doctrine, 'in-memory://', new PhpSerializer(), $this->waiting)),
             $clock ?? $this->clock,
             $commands,
         );
