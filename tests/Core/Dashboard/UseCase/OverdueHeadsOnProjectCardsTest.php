@@ -111,6 +111,7 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
         // A second head stays overdue, so only the published one can be what left both views.
         $this->greenHead('alpha', '6');
         $round = $this->reach(['stored', 'started', 'judged'], $this->greenHead('alpha', '7'));
+        self::assertNotNull($round);
         $this->clock->sleep(20 * 60);
         self::assertSame(['6', '7'], array_column($this->statusOf('alpha'), 'change'));
         self::assertCount(2, $this->cardLinesOf('alpha'));
@@ -248,6 +249,14 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
         return $this->linesOf($page, $project);
     }
 
+    private function dispatcher(): EventDispatcherInterface
+    {
+        $dispatcher = self::getContainer()->get(EventDispatcherInterface::class);
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+
+        return $dispatcher;
+    }
+
     /**
      * @return list<string>
      */
@@ -262,13 +271,5 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
         self::assertNotNull($cards, 'No project cards were pushed.');
 
         return new Crawler(new Crawler($cards->turboStream)->filter('turbo-stream[target="project-cards"] template')->html());
-    }
-
-    private function dispatcher(): EventDispatcherInterface
-    {
-        $dispatcher = self::getContainer()->get(EventDispatcherInterface::class);
-        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
-
-        return $dispatcher;
     }
 }

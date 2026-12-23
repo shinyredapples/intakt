@@ -95,18 +95,6 @@ final readonly class ProjectCards
         return array_merge(...array_map($board->cardsIn(...), BoardColumn::cases()));
     }
 
-    // The status command's rule and reasons, because a head listed there and missing on its card would leave the owner to guess which one is right.
-    /**
-     * @return array<string, list<OverdueHead>>
-     */
-    private function overdueIn(Board $board): array
-    {
-        return array_map(
-            static fn (array $heads): array => array_map(static fn (array $head): OverdueHead => new OverdueHead($head['change'], $head['head'], GreenHeadWait::from($head['reason'])), $heads),
-            $this->overdueGreenHeads->in($this->clock->now(), $board),
-        );
-    }
-
     // Equal judging times keep the ledger's order of judgments this way, because the sort of the last decided changes keeps the order it is given on a tie and the judgment recorded last must never be the one cut off; keyed by the place on the board, because the working cards are listed in the board's order and a sort by start time would keep this order on a tie instead.
     /**
      * @param list<Review> $reviews
@@ -207,6 +195,18 @@ final readonly class ProjectCards
         }
 
         return array_map(strval(...), array_keys($rounds));
+    }
+
+    // The status command's rule and reasons, because a head listed there and missing on its card would leave the owner to guess which one is right.
+    /**
+     * @return array<string, list<OverdueHead>>
+     */
+    private function overdueIn(Board $board): array
+    {
+        return array_map(
+            static fn (array $heads): array => array_map(static fn (array $head): OverdueHead => new OverdueHead($head['change'], $head['head'], GreenHeadWait::from($head['reason'])), $heads),
+            $this->overdueGreenHeads->in($this->clock->now(), $board),
+        );
     }
 
     /**
