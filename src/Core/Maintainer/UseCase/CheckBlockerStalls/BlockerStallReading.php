@@ -65,7 +65,7 @@ final readonly class BlockerStallReading
         $head = new ListedHead($blocker->project, $blocker->change, $blocker->head);
         $ci = $this->watched->newestCiOn($head);
 
-        return null !== $ci && $this->owed->isOwedOn($head) ? $ci : null;
+        return $ci instanceof NewestCi && $this->owed->isOwedOn($head) ? $ci : null;
     }
 
     // The red check first, because no review settles a head whose CI failed, and its approval is withdrawn; the approval last, because an open finding is why it is missing. Null for a head nothing here holds: approved, green and not merged yet.
