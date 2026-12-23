@@ -34,7 +34,6 @@ final class ReleaseImageRerunTest extends SandboxTestCase
             'GH_TOKEN' => '${{ github.token }}',
             'RUN_ID' => '${{ github.event.workflow_run.id }}',
             'TAG' => '${{ github.event.workflow_run.head_branch }}',
-            'ATTEMPT' => '${{ github.event.workflow_run.run_attempt }}',
         ], $steps[0]['env']);
     }
 
@@ -43,7 +42,7 @@ final class ReleaseImageRerunTest extends SandboxTestCase
     public function testOnlyAFailedRunOfATagPushedToThisRepositoryStartsTheJob(array $change, string $starts): void
     {
         $run = [...['conclusion' => 'failure', 'event' => 'push', 'head_branch' => 'v0.5.26', 'head_repository' => ['full_name' => 'example/intakt']], ...$change];
-        // jq reads the condition itself, so the test follows the workflow instead of a copy of its rules.
+        // jq reads the workflow's own condition, because a copy of it could drift.
         $condition = strtr($this->workflow()['jobs']['rerun']['if'], ['&&' => 'and', "'" => '"', 'github.' => '.github.', ', ' => ' | ']);
         $condition = (string) preg_replace('/startsWith\((\S+) \| (\S+)\)/', '(\1 | startswith(\2))', $condition);
 
@@ -64,39 +63,46 @@ final class ReleaseImageRerunTest extends SandboxTestCase
         yield 'a run of another ref' => [['head_branch' => 'main'], 'false'];
     }
 
-    #[DataProvider('attempts')]
-    public function testAnAttemptBelowTheThirdIsRerunAndTheLogNamesIt(string $attempt, string $calls, string $last): void
+    #[DataProvider('currentRuns')]
+    public function testTheRunAsItIsNowDecidesWhateverTheEventSaid(string $run, string $log): void
     {
-        $sandbox = $this->emptySandbox();
-
-        $result = $this->rerun($sandbox, $attempt, 'exit 0');
+        $result = $this->rerun($run, 'exit 0');
 
         self::assertTrue($result->succeeded(), $result->errors);
-        self::assertSame("release-image run 7 of v0.5.26 failed on attempt $attempt of 3.\n".$last, $result->output);
-        self::assertSame($calls, (string) file_get_contents($sandbox->root.'/calls'));
+        self::assertSame("release-image run 7 of v0.5.26, conclusion and attempt (of 3): $log\n", $result->output);
     }
 
-    /** @return iterable<string, array{string, string, string}> */
-    public static function attempts(): iterable
+    /** @return iterable<string, array{string, string}> */
+    public static function currentRuns(): iterable
     {
-        yield 'the first' => ['1', "run rerun 7 --failed --repo example/intakt\n", ''];
-        yield 'the second' => ['2', "run rerun 7 --failed --repo example/intakt\n", ''];
-        yield 'the third' => ['3', '', "No attempt is left: the run stays red.\n"];
+        $rerun = 'gh run rerun 7 --failed --repo example/intakt';
+        $changed = 'The run is no longer a failed one: nothing to rerun.';
+        yield 'failed once' => ['{"conclusion":"failure","run_attempt":1}', "failure 1\n$rerun"];
+        yield 'failed twice' => ['{"conclusion":"failure","run_attempt":2}', "failure 2\n$rerun"];
+        yield 'failed three times' => ['{"conclusion":"failure","run_attempt":3}', "failure 3\nNo attempt is left: the run stays red."];
+        yield 'cancelled since the event' => ['{"conclusion":"cancelled","run_attempt":2}', "cancelled 2\n$changed"];
+        yield 'running again since the event' => ['{"conclusion":null,"run_attempt":2}', "null 2\n$changed"];
     }
 
     public function testARefusedRerunFailsTheJob(): void
     {
-        self::assertFalse($this->rerun($this->emptySandbox(), '1', 'exit 1')->succeeded());
+        self::assertFalse($this->rerun('{"conclusion":"failure","run_attempt":1}', 'exit 1')->succeeded());
     }
 
-    private function rerun(Sandbox $sandbox, string $attempt, string $answer): ProcessResult
+    public function testARunThatCannotBeReadFailsTheJob(): void
     {
-        $sandbox->write('calls', '');
-        $sandbox->write('bin/gh', "#!/bin/sh\necho \"\$*\" >> calls\n$answer\n");
+        self::assertFalse($this->rerun('no JSON', 'exit 0')->succeeded());
+    }
+
+    private function rerun(string $run, string $answer): ProcessResult
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('repos/example/intakt/actions/runs/7', $run);
+        $sandbox->write('bin/gh', "#!/bin/sh\n[ \"\$1\" != api ] || exec jq -r \"\$4\" \"\$2\"\necho \"gh \$*\"\n$answer\n");
 
         return $sandbox->runScript(
-            "chmod +x bin/gh; PATH=\"\$PWD/bin:\$PATH\"; set -e\n".$this->workflow()['jobs']['rerun']['steps'][0]['run'],
-            ['RUN_ID' => '7', 'TAG' => 'v0.5.26', 'ATTEMPT' => $attempt, 'GITHUB_REPOSITORY' => 'example/intakt'],
+            "chmod +x bin/gh; PATH=\$PWD/bin:\$PATH; set -e\n".$this->workflow()['jobs']['rerun']['steps'][0]['run'],
+            ['RUN_ID' => '7', 'TAG' => 'v0.5.26', 'GITHUB_REPOSITORY' => 'example/intakt'],
         );
     }
 

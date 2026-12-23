@@ -23,11 +23,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           TAG: ${{ github.event.workflow_run.head_branch }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        # The event may be old, because this job can be run again: the run itself says where it stands.
         run: |
-          echo "release-image run $RUN_ID of $TAG failed on attempt $ATTEMPT of 3."
-          if [ "$ATTEMPT" -lt 3 ]; then
-            gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
-          else
-            echo "No attempt is left: the run stays red."
-          fi
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '"\(.conclusion) \(.run_attempt)"')
+          echo "release-image run $RUN_ID of $TAG, conclusion and attempt (of 3): $state"
+          case "$state" in
+            "failure "[12]) gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY" ;;
+            "failure "*) echo "No attempt is left: the run stays red." ;;
+            *) echo "The run is no longer a failed one: nothing to rerun." ;;
+          esac
