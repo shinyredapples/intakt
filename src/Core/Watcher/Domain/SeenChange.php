@@ -69,6 +69,11 @@ final class SeenChange
 
         // Kept only by a listing that shows nothing new, because any other one makes the head pending unless it leaves it to its landing turn once more.
         if (!$this->isStillAt($open)) {
+            // The acknowledgement of a merge left to landing goes too, because the lane kept no entry for it and would otherwise never be asked again.
+            if ($this->leftToLandingHead === $open->head->hash) {
+                $this->queuedHead = null;
+            }
+
             $this->leftToLandingHead = null;
         }
 
