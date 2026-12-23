@@ -22,6 +22,10 @@ The story comes first and the numbers second: a hand-written opening, the `this-
 
 A chapter is a few short paragraphs around one moment. It names the team member that acted, or whose job it was, and links the [team page](https://shinyredapples.github.io/intakt/team.html). The last chapter is the current milestone's and says what closes it; the text under the milestone table links to it.
 
+Each chapter opens with exactly one picture: one line under the heading with a `<picture>`, its dark file in the `<source>`, its light file in the `<img>`, an alt text and a width. Both files lie in `docs/pages/assets/`, so GitHub shows them from the repository and the site from its `assets/`. `JourneyPicturesTest` checks this, and that the page shows at most three charts.
+
+A picture is a team character, the octopus or a screenshot of the dashboard at that moment. Only the octopus's eyes follow its baton; every other character on the page looks at the viewer, so a drawing that looks elsewhere (today the Tech lead, the Maintainer, the Designer and the AI engineer) is not used.
+
 A chapter is added when a milestone closes or a first happens, through an issue like any other docs change. An event that also belongs in the timeline gets a line in the Mermaid block, and the next run draws `timeline.svg` from it.
 
 `JourneyDailyClaimsTest` needs at least one hand-written daily token claim on the page, in the form `<MM-DD>: ... <n>M measured tokens` within one sentence, and checks each one against `usage.jsonl`. Today it stands under "What we learned".
@@ -78,7 +82,10 @@ The command computes everything before it writes, then writes each SVG and last 
 
 - `index.html`, the other pages and `assets/<path>`: the front page `docs/pages/index.html`, every other `docs/pages/*.html` page (`team.html` keeps its name: blog posts link it) and every file under `docs/pages/assets/` at the same relative path, each page with versioned links (below). The pages are listed from the folder itself, not by a pattern, so brackets in the checkout path do not hide one. Each page loads `assets/theme.js` in its head before the stylesheet, so the theme is set before first paint.
 - `highlights/index.md`: `docs/highlights.md` with one line after its title that links the journey page relatively (`[the journey](../journey/)`), then, when `issue-states.json` in `--recorded` supplies usable states (at least one entry with an integer `number` and a `state` of `open` or `closed`), the settled row statuses and the one-sentence rule ([The published highlights page](highlights-page.md)).
-- `journey/index.md`: `docs/journey.md` with every `](journey/` turned into `](`, so the chart images resolve from `/journey/` (correct only because `docs/journey.md` links nothing under `journey/` except the `*.svg` drawings copied beside the page, which `PagesCommandTest` checks on the repository's page), and the Mermaid timeline block (matched by `MermaidTimeline::BLOCK`) replaced with `![Timeline](timeline.svg)`.
+- `journey/index.md`: `docs/journey.md` with three changes, so everything it shows resolves from `/journey/`:
+  - Charts: every `](journey/` becomes `](`. This is correct only because the page links nothing under `journey/` except the `*.svg` drawings copied beside it, which `PagesCommandTest` checks on the repository's page.
+  - Chapter pictures: every `"pages/assets/` becomes `"../assets/`, the site's copy of `docs/pages/assets/`. This is correct only because the page names `pages/` nowhere but in the quoted paths of its pictures, which `JourneyPicturesTest` checks.
+  - Timeline: the Mermaid block (matched by `MermaidTimeline::BLOCK`) becomes `![Timeline](timeline.svg)`.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
 Top bar: the front page and the team page share the bar in `assets/site.css`. Its links (Team or Home, Journey, GitHub) and the 44 px theme button show at every width; no rule hides a link. At phone width (390 px measured) the logo and the links do not fit one row, so `.bar .top` and its `nav` wrap (`flex-wrap: wrap`) and the links sit on a second row, right-aligned, without horizontal scrolling (`TeamPageTest`).

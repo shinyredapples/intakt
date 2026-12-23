@@ -6,6 +6,8 @@ The [journey page](../journey.md) tells how Intakt is being built, as a story in
 
 The story comes first and the numbers follow. The story is written by hand, and so are the lessons and the timeline of key days. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
 
+Each chapter opens with one picture, chosen by hand: a member of the team, the octopus, or a screenshot of the dashboard from that time. Every picture comes in a light and a dark version, and your browser shows the one that fits your settings.
+
 These parts are not typed by hand:
 
 - the line "Where we are this week" near the top;
@@ -61,4 +63,4 @@ You approve that entry, and a pull request adds it to the project's `docs/journe
 
 ## Where you can read it
 
-On GitHub the page shows as it is. The project's published site carries a copy beside the highlights page, with the timeline drawn as a picture, because the site cannot draw the timeline itself.
+On GitHub the page shows as it is. The project's published site carries a copy beside the highlights page, with the same chapter pictures and charts, and with the timeline drawn as a picture, because the site cannot draw the timeline itself.

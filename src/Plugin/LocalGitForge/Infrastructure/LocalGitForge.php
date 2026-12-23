@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\BinaryFiles;
 use Intakt\Plugin\Forge\Contract\Change;
@@ -89,16 +90,25 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
-        return $this->readAt($id, $head, fn (CommitRange $commits, ReadAllowance $allowance): string => $this->named($this->patch($commits, $allowance), $allowance));
+        return $this->readAt($id, $head, function (CommitId $tip, ReadAllowance $allowance) use ($id): Change {
+            $patch = $this->patch($allowance->commits, $allowance);
+            $shown = $this->named($patch, $allowance);
+
+            return new Change($id, $allowance->commits, $this->diffOf($shown, $allowance), $tip);
+        });
     }
 
-    // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it.
-    public function changeWithWholeDocsAt(ChangeId $id, CommitId $head): Change
+    // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it. With what main changed there too, because the check must tell a line carried from main from a moved one.
+    public function changeWithWholeDocsAt(ChangeId $id, CommitId $head): WholeChange
     {
-        return $this->readAt($id, $head, function (CommitRange $commits, ReadAllowance $allowance): string {
-            $others = $this->withoutDocs($this->patch($commits, $allowance));
+        return $this->readAt($id, $head, function (CommitId $tip, ReadAllowance $allowance) use ($id): WholeChange {
+            $others = $this->withoutDocs($this->patch($allowance->commits, $allowance));
+            $shown = $this->named($others, $allowance);
+            $docs = $this->patch($allowance->commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', 'docs/']);
+            $shown .= $this->named($docs, $allowance);
+            $change = new Change($id, $allowance->commits, $this->diffOf($shown, $allowance), $tip);
 
-            return $this->named($others, $allowance).$this->named($this->patch($commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', 'docs/']), $allowance);
+            return new WholeChange($change, $this->mainsDocsPatch($allowance));
         });
     }
 
@@ -369,17 +379,24 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, 'blob '.$id, ['cat-file', 'blob', $id]));
     }
 
+    private function diffOf(string $patch, ReadAllowance $allowance): Diff
+    {
+        return new Diff($patch, $this->changedFiles($allowance->commits, $allowance));
+    }
+
     /**
-     * @param Closure(CommitRange, ReadAllowance): string $patch
+     * @template T
+     *
+     * @param Closure(CommitId, ReadAllowance): T $read
+     *
+     * @return T
      */
-    private function readAt(ChangeId $id, CommitId $head, Closure $patch): Change
+    private function readAt(ChangeId $id, CommitId $head, Closure $read): mixed
     {
         $this->fetchIfMissing($id, $head);
         $tip = $this->currentBaseTip($id, $head);
-        $commits = new CommitRange($this->mergeBase($head, $tip), $head);
-        $allowance = $this->allowanceFor($commits);
 
-        return new Change($id, $commits, new Diff($patch($commits, $allowance), $this->changedFiles($commits, $allowance)), new CommitId($tip));
+        return $read(new CommitId($tip), $this->allowanceFor(new CommitRange($this->mergeBase($head, $tip), $head)));
     }
 
     private function allowanceFor(CommitRange $commits): ReadAllowance
@@ -396,6 +413,22 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return implode('', array_filter($files, static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file)));
+    }
+
+    // Up to the merge base and not to main's tip, because a recorded size holds as long as the head and its merge base stay the same; empty without a merge of main, because the branch then left at the merge base.
+    private function mainsDocsPatch(ReadAllowance $allowance): string
+    {
+        return $this->patch(new CommitRange($this->whereTheBranchLeft($allowance), $allowance->commits->base), $allowance, ['--unified=0', '--', 'docs/']);
+    }
+
+    // The oldest such commit, because an older merge of main can have carried an edit as well as the newest; from the edge of the head's own commits, because the order of a merge's parents does not tell which side is main.
+    private function whereTheBranchLeft(ReadAllowance $allowance): CommitId
+    {
+        [$base, $head] = $this->range($allowance->commits);
+        preg_match_all('/^-([0-9a-f]+)$/m', $this->readWithin($allowance, 'the own commits', ['rev-list', '--boundary', $head, '--not', $base, '--']), $edge);
+
+        // With the merge base, because a head without a commit of its own has no edge; it changes no other answer, because every edge is an ancestor of it.
+        return $this->commitFrom($this->readWithin($allowance, 'the commit where the branch left its base', ['merge-base', '--octopus', $base, ...$edge[1]]));
     }
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles

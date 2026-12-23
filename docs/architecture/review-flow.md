@@ -428,7 +428,9 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 ## The review size limit
 
-`SizePushedHead` compares the size of every pushed head with the project's `review_size_limit` (characters of diff), so no round starts for a head past it ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
+`SizePushedHead` compares the size of every pushed head, in characters, with the project's `review_size_limit` ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
+
+A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. A head that a rework pushed is measured again like any other.
 
 The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
 
@@ -439,6 +441,24 @@ The limits of all configured projects are the parameter `ReviewServices::SIZE_LI
 `limitsOf()` validates each project's limit alone, under a fixed placeholder key. So a project named `0`, or a name equal to another project's outer key, cannot change how another limit is read.
 
 Tests: `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container).
+
+### The screening and the builder's size measure
+
+The builder's [size measure](build-job.md#the-builders-size-measure) (`precheck.sh size <target>`) counts the same change differently, so a head that passes one can fail the other. The numbers they compare with differ too: Intakt gives the script `DeveloperPrompt::TARGET_CHARACTERS` (120000), and the screening uses the project's limit.
+
+| Part of the change | `precheck.sh size` | The screening (`PushedHeadSize`) |
+| --- | --- | --- |
+| Code | the diff as text: file headers, hunk headings, unchanged context lines, change signs and line ends too | the text of the removed and added lines only |
+| Prose | `.md` files, as the text of a word diff: headers and unchanged words too | `.md` and `.txt` files, the removed and added words only |
+| Lines moved between pages under `docs/` | as removed and added, unless git sees a renamed file | left out in pairs; the lines that enclose them count whole |
+| A renamed file elsewhere that stays `.md`, or stays not `.md` | its header lines and its edits | all its lines, as removed and as added |
+| A binary file | its bytes as text | nothing |
+
+The script diffs `.md` paths apart from all others. A rename between the two, such as `README.txt` to `README.md`, therefore reaches it as a deletion and an addition, and both count with all their lines, under `docs/` too.
+
+Example: the head `d21035a879` of #5347 changes 61 files against its merge base `f9cf541e1`. The script counts 200065 characters (with object IDs of ten digits), the screening 107790. No text moved in it. The other way round, a code file that is only renamed, and not to or from `.md`, costs the script a few header lines and the screening twice its length.
+
+[Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) says how a change too large for this count is treated. Tests: `PushedHeadSizeTest` and `ReviewSizeScriptTest`.
 
 ## Quote check
 
@@ -1037,6 +1057,8 @@ The old round's own completion publishes its stale `failure`, not its approval, 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
 ## Red CI before a round
+
+The [size screening](lanes.md#size-screening-of-a-pushed-head) comes before the watcher reads a head's CI, so a head past [the review size limit](#the-review-size-limit) is handed over and not sent back, also when its CI is red.
 
 A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
 

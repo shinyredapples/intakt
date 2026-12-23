@@ -33,6 +33,8 @@ final class MarkdownScope
         private readonly ?int $openedAt = null,
         // Null for a quote, because its lines carry their own marker.
         private readonly ?int $indent = null,
+        // The dash, star or plus of a bullet, the dot or parenthesis behind a number, because another sign starts another list.
+        private readonly ?string $sign = null,
     ) {
     }
 
@@ -60,7 +62,28 @@ final class MarkdownScope
         $spaces = '' === $text || strlen($marker[4]) > 4 ? 1 : strlen($marker[4]);
         $indent = strlen($marker[1].$marker[2]) + $spaces;
 
-        return [new self($at, $indent), substr($line, $indent)];
+        return [new self($at, $indent, substr($marker[2], -1)), substr($line, $indent)];
+    }
+
+    // An item that does not start at 1, because only a list that does interrupts a paragraph.
+    public static function startsPastOne(string $line): bool
+    {
+        return 1 === preg_match(self::ITEM, $line, $marker) && '' !== $marker[3] && 1 !== (int) $marker[3];
+    }
+
+    public function isQuote(): bool
+    {
+        return null !== $this->openedAt && null === $this->indent;
+    }
+
+    public function isItemOfTheSameListAs(string $line): bool
+    {
+        return 1 === preg_match(self::ITEM, $line, $marker) && substr($marker[2], -1) === $this->sign;
+    }
+
+    public function holdsAnOpenParagraph(): bool
+    {
+        return [] !== $this->paragraph;
     }
 
     // Null when the line lies outside this scope, because the scope then ends there.
@@ -91,7 +114,7 @@ final class MarkdownScope
             return true;
         }
 
-        return strlen($line) > strlen($marker[0]) && ('' === $marker[3] || 1 === (int) $marker[3]) && !self::isDelimiterRow($line);
+        return strlen($line) > strlen($marker[0]) && !self::startsPastOne($line) && !self::isDelimiterRow($line);
     }
 
     public function endParagraph(): void
