@@ -34,7 +34,7 @@ final class BehindAProxyHubTest extends TestCase
 
     private const string PROXY_NAME = 'intakt.test';
 
-    // The image's own, which the default install publishes on the same host port.
+    // The image's own, because the default install publishes it on the same host port.
     private const string DEFAULT_DASHBOARD_PORT = '7781';
 
     private const string DEMO_CARD = 'demo-replay';
@@ -162,7 +162,7 @@ final class BehindAProxyHubTest extends TestCase
         $this->console('intakt:demo:replay', '--factor=1000', 'fixtures/demo/sample-change-review.json');
     }
 
-    // The same server binary as a plain reverse proxy, which forwards the Host it received and passes the stream on unbuffered.
+    // The same server binary as a plain reverse proxy, because it forwards the Host it received and passes the stream on unbuffered.
     private function startTheProxy(): void
     {
         $this->serve([$this->frankenphp(), 'reverse-proxy', '--from', ':'.$this->proxyPort, '--to', 'localhost:'.$this->serverPort], $this->proxyPort);
@@ -196,13 +196,6 @@ final class BehindAProxyHubTest extends TestCase
         }
     }
 
-    private function console(string ...$arguments): void
-    {
-        $php = new PhpExecutableFinder()->find();
-        self::assertNotFalse($php);
-        new Process([$php, 'bin/console', ...$arguments], $this->project, $this->environment, timeout: self::SECONDS_TO_WAIT)->mustRun();
-    }
-
     /**
      * @param list<string> $command
      */
@@ -230,6 +223,9 @@ final class BehindAProxyHubTest extends TestCase
     }
 
     // With the cookie and the stream address the board page hands a browser asking under that host, so a wrong one of either fails here.
+    /**
+     * @param non-empty-string $expectedHub
+     */
     private function subscribeAsTheBoardPageDoes(string $port, string $host, string $expectedHub): ResponseInterface
     {
         $page = $this->client->request('GET', 'http://127.0.0.1:'.$port.'/', ['headers' => ['Host' => $host]]);
@@ -248,6 +244,13 @@ final class BehindAProxyHubTest extends TestCase
         self::assertSame(200, $stream->getStatusCode());
 
         return $stream;
+    }
+
+    private function console(string ...$arguments): void
+    {
+        $php = new PhpExecutableFinder()->find();
+        self::assertNotFalse($php);
+        new Process([$php, 'bin/console', ...$arguments], $this->project, $this->environment, timeout: self::SECONDS_TO_WAIT)->mustRun();
     }
 
     private function assertTheDemoCardLeft(ResponseInterface $stream): void
