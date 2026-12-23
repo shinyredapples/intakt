@@ -47,7 +47,7 @@ final readonly class AdvisoryBlockerText
         $more = count($finding->advisories) - count($listed);
 
         return implode("\n\n", [
-            sprintf('The dependency audit fails in main\'s own CI. Intakt audited the `composer.lock` of main at %s itself and found these security advisories:', $finding->main->hash),
+            sprintf('CI fails the dependency audit on the packages main locks. Intakt audited the `composer.lock` of main at %s itself and found these security advisories:', $finding->main->hash),
             implode("\n", $more > 0 ? [...$listed, sprintf('- and %d more', $more)] : $listed),
             'The list also holds advisories that main\'s `composer.json` ignores.',
             'Update these packages in `composer.lock`. This is done when `composer audit --locked` reports none of these advisories on main.',

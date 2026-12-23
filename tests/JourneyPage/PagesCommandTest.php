@@ -25,8 +25,10 @@ final class PagesCommandTest extends TestCase
         'assets/site.css' => "body { color: #111; }\n",
         'assets/theme.js' => "document.documentElement.dataset.theme = 'light';\n",
         'assets/favicon-32.png' => "png\n",
+        'assets/cook-light.webp' => "light cook\n",
+        'assets/cook-dark.webp' => "dark cook\n",
     ];
-    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png'];
+    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png', 'assets/cook-light.webp', 'assets/cook-dark.webp'];
     // The merges chart runs to the real clock's day, so only its presence is checked here; JourneyPageTest checks its numbers with a fixed clock.
     private const array DRAWINGS = ['merges-per-week', ...self::PINNED_DRAWINGS];
     private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
@@ -69,6 +71,19 @@ final class PagesCommandTest extends TestCase
         self::assertStringNotContainsString('](journey/', $page);
         self::assertStringNotContainsString('```mermaid', $page, 'Pages cannot render Mermaid');
         self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $page);
+    }
+
+    public function testThePublishedJourneyPageShowsItsPicturesFromTheCopiedAssets(): void
+    {
+        $site = self::fixtureBuild()['site'];
+
+        preg_match_all('/(?:src|srcset)="([^"]*)"/', $site['journey/index.md'], $pictures);
+
+        self::assertSame(['../assets/cook-dark.webp', '../assets/cook-light.webp'], $pictures[1]);
+
+        foreach ($pictures[1] as $picture) {
+            self::assertArrayHasKey(substr($picture, strlen('../')), $site, $picture);
+        }
     }
 
     public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDatedSentences(): void

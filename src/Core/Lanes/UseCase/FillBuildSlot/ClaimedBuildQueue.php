@@ -19,7 +19,7 @@ final readonly class ClaimedBuildQueue
     ) {
     }
 
-    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build. The message carries the moment the slot stores, so the build can tell its own claim from a later one. A rework queues nothing yet (#4688), so its slot stays held as before.
+    // Only once the claim committed, so a claim rolled back or lost never leaves a build behind. A worker that stops between the commit and this send leaves the slot held without a build until ReleaseStrandedClaims frees it. The message carries the moment the slot stores, so the build can tell its own claim from a later one. A rework queues nothing yet (#4688), so its slot stays held as before.
     public function queue(SlotClaim $slotClaim, Task $task): void
     {
         if (null !== $task->reworkOf) {

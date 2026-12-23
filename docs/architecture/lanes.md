@@ -347,9 +347,9 @@ Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets a cla
 
 The message is routed to the `async` transport, so a queue worker runs the build and the fill ends at once.
 
-A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build; nothing recovers that yet.
+A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build, until [the check for stranded claims](#stranded-claims) releases it.
 
-A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held as after a stopped worker.
+A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held, as after a stopped worker, until that check releases it.
 
 `Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs the task through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). When the build ends, the slot is released ([below](#the-slot-after-the-build)).
 
@@ -396,13 +396,13 @@ Issue #5497 (part 1 of #4502). The Build module names the claim and how its buil
 
 It takes the per-task lock every delivery builds under, checks that the claim has no finished mark, and writes the mark and the queued release in one transaction (`FinishedClaims::markFinishedWith()`). A delivery that comes in before a worker handled the release therefore finds the mark and builds nothing. For a claim marked already it only queues an end whose release the queue refused; a missing setting (`ClaimedProjectNotConfigured`) kept none, so it releases nothing there.
 
-It does nothing while the message will be retried, when the release was queued already, or while another delivery holds the lock: that one releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, the failure is logged as an error and the slot stays held; `intakt:lanes:release` frees it.
+It does nothing while the message will be retried, when the release was queued already, or while the lock is held: a delivery that holds it releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, and the failure is logged as an error. A slot left held this way is released by [the check for stranded claims](#stranded-claims).
 
 **One claim only.** The release of a build carries the claim's `claimedAt`, and `BuildSlots::releaseClaim()` frees the slot only while it holds that claim. So a late or repeated release leaves the same task in place when the slot claimed it again since.
 
 **No retry.** `failed` is an end place and nothing resumes a parked task yet, so the lane picks neither again. A project without a repository or an image therefore parks its waiting tasks one after the other, each with the reason `the build could not start`.
 
-**Slots that stay held.** A claimed rework (#4688), a task no longer eligible (#4689), a claim whose worker was killed before it queued a build, and a marked build whose release the queue refused, when its worker was killed before the listener tried again (part 2 of #4502).
+**Slots that stay held.** A claimed rework (#4688) and a task no longer eligible (#4689) keep their slot until `intakt:lanes:release` frees it.
 
 **Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end` and no `claimedAt`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without them parks its task, whichever claim holds it.
 
@@ -434,7 +434,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason, no end and no claim time) to the `async` transport.
 
-Two other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), and every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)). Both name the claim they release by its `claimedAt`.
+Three other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)), and [the check for stranded claims](#stranded-claims). All name the claim they release by its `claimedAt`.
 
 `ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` (`releaseClaim()` for a message with a claim time) empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
@@ -447,6 +447,25 @@ Anything else (the slot holds another task, the task is not `building`, the move
 **A killed consumer resumes from the database.** Each handler keeps no state of its own: every write of a slot and its task happens in one transaction, and Messenger acknowledges a message only after its handler returns, so a consumer killed at any point leaves either nothing written or a complete step.
 
 Once `redeliver_timeout` (5400 seconds) has passed since it was handed out, the message can be handed out again, and a running consumer then takes it. `intakt:messenger:recover-async-deliveries` gives it back sooner when the killed consumer's dated delivery lock proves it gone ([Queue recovery](queue-recovery.md#giving-back-an-abandoned-delivery)); `docker/entrypoint.sh` runs it at every container start, before any consumer starts ([At container start](queue-recovery.md#at-container-start)).
+
+### Stranded claims
+
+Issue #5498. A claim can hold its slot with no build left to end it: the worker stopped between the claim and the send, or the transport refused a release. `UseCase\ReleaseStrandedClaims\StrandedClaimsSchedule` (`#[AsSchedule('stranded_claims')]`) sends `ReleaseStrandedClaims` every five minutes, consumed by the image's scheduler process (`scheduler_stranded_claims`).
+
+The handler looks at each claim of `CurrentBuildClaims::held()` taken at least five minutes ago (`ReleaseStrandedClaimsHandler::GRACE`), longer than a live fill needs between its commit and its send. It decides under the per-task build lock (`Build\Contract\ClaimedBuilds::unlessBuilding()`), so no build starts or ends and no second check decides meanwhile. A lock already held leaves the claim for the next check.
+
+Under the lock it leaves the claim alone when the `async` queue holds its `BuildClaimedTask` or a release of it (waiting, delayed or taken by a worker, `ClaimMessagesInQueue`), or when the slot no longer holds it. A killed worker's message is still in the queue and comes back, so its slot stays held for it.
+
+Otherwise it queues `ReleaseBuildSlot` with `BuildEnd::NotStarted`, which parks the task:
+
+| Claim | Reason | Finished mark |
+|---|---|---|
+| its build ended (marked), its release is lost | `its build ended, but its slot was not given back` | already there |
+| the task is still eligible as new work | `its build never started, or its worker is gone` | written with the release, in one transaction (`ClaimedBuilds::endWith()`), so a late build message builds nothing |
+
+Without an ended build, a claimed rework (#4688) or a task no longer eligible (#4689) keeps its slot, and a short listing is asked again at the next check. A claim whose check throws is logged and the other claims are still checked.
+
+Tests: `ReleaseStrandedClaimsHandlerTest` (each case, a second check and a late build forced between the queue read and the release) and `StrandedClaimFreesItsSlotOnSqliteTest` (from a real fill whose build and release the transport refused to the next queued build).
 
 A fill killed inside its claim leaves the slot free and the task `waiting`, and the fill handed out again takes it. A fill killed after its commit finds its slot busy and asks the work source for no pick.
 
@@ -674,7 +693,7 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 
 Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info with the route that found the failure. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged.
 
-**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureOf('audit', head, main)` holds the gate's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
+**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureBeside(head, main)` holds the audit's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
 
 1. `ChangedFilesBetween::changedFilesBetween(project, main...head)` must list an input among the queued head's changes; otherwise, or when the list is incomplete, nothing else is read.
 2. `OpenChanges::listOpen(project, null)` names the other open pull requests (the queued one is left out by its address).
@@ -682,6 +701,8 @@ Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and
 4. `CiGateEvidence::failedGatesOfChange(project, other, head)` names the `audit` failing at that exact head for that pull request, in a run of the project's `ci.yml`.
 5. Each failure's `base` (the base the run merged the head into) must be main's branch, and its commit main's pinned head or a commit for which both comparisons with that head list no input, so the tested merge held the inputs as main does. A failure without a `base` (also a run that lists pull requests on different bases), or against another branch, is left out.
 6. At least two distinct head commits must show the failure (two pull requests on one commit count once); the answer is the latest `failedAt` among them.
+
+The same class implements `Contract\UntouchedAuditFailures::latestOn(project, main)` (#5487), which starts the [audit of current main](maintainer.md#two-open-heads). It skips step 1 and leaves no pull request out in step 2, because no fix has to exist yet; steps 3 to 6 are the same code. Its listing is `OpenChangesAboveReserve::listOpenAboveReserve(project)`, refused below the forge's reserve. It marks, holds and resumes nothing.
 
 Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green (with #4872 and #4873 listed beside it for the second route) and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 and #4873 other pull requests).
 

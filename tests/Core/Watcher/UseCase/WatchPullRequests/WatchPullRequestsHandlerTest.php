@@ -616,6 +616,35 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
     }
 
+    // A forced order, because the audit can take a minute the heads need not wait for.
+    public function testATickAsksForTheAuditOfMainAfterItListedTheHeads(): void
+    {
+        $listingsBefore = [];
+        $audits = self::createStub(MainAudits::class);
+        $audits->method('auditWhereItsCiFails')->willReturnCallback(function () use (&$listingsBefore): void {
+            $listingsBefore[] = count($this->listing->received);
+        });
+        $this->mainAudits = $audits;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([1], $listingsBefore);
+    }
+
+    public function testATickThatFailsOnItsPullRequestsStillAsksForTheAuditOfMain(): void
+    {
+        $audits = $this->createMock(MainAudits::class);
+        $audits->expects($this->once())->method('auditWhereItsCiFails')->with('alpha');
+        $this->mainAudits = $audits;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->publication->failing = ['7'];
+
+        $this->tickFailingWith('The verdict of 7 could not be queued.');
+    }
+
     public function testAnOfflineTickAsksForNoAuditOfMain(): void
     {
         $audits = $this->createMock(MainAudits::class);
