@@ -33,7 +33,7 @@ use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Symfony\Component\Clock\ClockInterface;
 
-//Every figure comes from one moment of the ledger, so one head never counts as both running and failing and a cost never holds a call its tokens lack; never from the whole ledger, because a watcher pass and a reviewer's start publish the cards while the ledger keeps growing (#5270): the cards are placed from the rows that place them, the watcher's lines are read by kind, only the cards shown read their reviewers, and the usage rows are counted page by page. How an unjudged round ended and the tiers are read apart. A configured project the ledger never named still gets its card.
+// Every figure comes from one moment of the ledger, so one head never counts as both running and failing and a cost never holds a call its tokens lack; never from the whole ledger, because a watcher pass and a reviewer's start publish the cards while the ledger keeps growing (#5270): the cards are placed from the rows that place them, the watcher's lines are read by kind, only the cards shown read their reviewers, and the usage rows are counted page by page. How an unjudged round ended and the tiers are read apart. A configured project the ledger never named still gets its card.
 final readonly class ProjectCards
 {
     private const int RECENT = 3;
