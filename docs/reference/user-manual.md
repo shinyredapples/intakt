@@ -1078,7 +1078,6 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 - the "Where we are this week" line;
 - the "At a glance" table;
-- the milestone table;
 - the charts.
 
 It draws three charts as SVG files in `docs/journey/`, each with one point or bar group per week (Monday to Sunday, UTC):
@@ -1087,7 +1086,7 @@ It draws three charts as SVG files in `docs/journey/`, each with one point or ba
 - the tokens per merged pull request;
 - the issues closed so far (done or dropped) beside those still open at the end of the week.
 
-Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+Each stands on the page with a table of the same numbers below it, folded away under the chart.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -1095,7 +1094,7 @@ Every figure it writes is followed by its kind, like the review report:
 - `counted`: the merges and issues (from the GitHub API);
 - `estimated`: the tokens reserved for steps that were killed before they reported usage (the `reserved` field of `usage.jsonl`).
 
-Each chart names its kind in its title, in the picture's description and in the columns of its table. A line under each drawing and each generated table says where its numbers come from.
+Each chart names its kind in its title, in the picture's description and in the columns of its table. A line under each drawing and under the "At a glance" table says where its numbers come from.
 
 Tokens per merged pull request counts only the merges on the days `usage.jsonl` covers and names those days. It shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any.
 
@@ -1111,7 +1110,7 @@ The merges on the days of `usage.jsonl` are counted when the file changes and ke
 
 It exits 1 with a message and writes nothing on:
 
-- a missing marker pair, a page without exactly one Mermaid timeline, or a timeline line it does not understand;
+- a missing marker pair;
 - a GitHub answer or usage line it does not accept (an unknown account, vendor or lane among them);
 - a failing `gh` call or a missing token.
 
@@ -1120,7 +1119,7 @@ A file it cannot write exits 1 before the page is written; an unknown option exi
 `bin/pages <folder> [--recorded=<folder>]` builds the whole GitHub Pages site into a folder. It runs `bin/highlights` and `bin/journey` (passing `--recorded` on); if either command fails, it exits 1 and writes nothing into the folder. Then it writes two pages:
 
 - `highlights/index.md`: the highlights page, with a link to the journey page.
-- `journey/index.md`: the journey page, with its charts and the timeline drawing beside it. The timeline is shown as that drawing, because Pages does not show Mermaid diagrams. The chapter pictures are shown from the site's `assets/` folder.
+- `journey/index.md`: the journey page, with its charts beside it. The chapter pictures are shown from the site's `assets/` folder.
 
 When `issue-states.json` in the `--recorded` folder supplies usable states (at least one issue number with the state `open` or `closed`), the highlights page shows a feature row written `in progress` or `done` as `done` when every issue and pull request its Where cell names is closed, as `in progress` when one is open, and says so in one sentence under the journey link.
 
