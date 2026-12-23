@@ -88,13 +88,17 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
-        return $this->readAt($id, $head, fn (CommitRange $commits, ReadAllowance $allowance): string => $this->patch($commits, $allowance));
+        return $this->readAt($id, $head, fn (CommitRange $commits, ReadAllowance $allowance): string => $this->named($this->patch($commits, $allowance), $allowance));
     }
 
     // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it.
     public function changeWithWholeDocsAt(ChangeId $id, CommitId $head): Change
     {
-        return $this->readAt($id, $head, fn (CommitRange $commits, ReadAllowance $allowance): string => $this->patch($commits, $allowance, ['--', ':/', ':(top,exclude)docs/']).$this->patch($commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', ':(top)docs/']));
+        return $this->readAt($id, $head, function (CommitRange $commits, ReadAllowance $allowance): string {
+            $others = $this->withoutDocs($this->patch($commits, $allowance));
+
+            return $this->named($others, $allowance).$this->named($this->patch($commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', 'docs/']), $allowance);
+        });
     }
 
     // The commit changeAt() would diff the head from now, without the diff.
@@ -342,6 +346,29 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     }
 
     /**
+     * @param list<string> $narrowed
+     */
+    // Narrowed by options and literal paths, which git takes after the two commits.
+    private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
+    {
+        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
+        return $this->readWithin($allowance, [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function range(CommitRange $commits): array
+    {
+        return [$commits->base->hash, $commits->head->hash];
+    }
+
+    private function named(string $patch, ReadAllowance $allowance): string
+    {
+        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, ['cat-file', 'blob', $id]));
+    }
+
+    /**
      * @param Closure(CommitRange, ReadAllowance): string $patch
      */
     private function readAt(ChangeId $id, CommitId $head, Closure $patch): Change
@@ -359,23 +386,13 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return new ReadAllowance($commits, $this->mostBytesRead);
     }
 
-    /**
-     * @param list<string> $narrowed options and paths, after the two commits
-     */
-    private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
+    private function withoutDocs(string $patch): string
     {
-        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the patch's readers cut it by.
-        $patch = $this->readWithin($allowance, [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
+        $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
 
-        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, ['cat-file', 'blob', $id]));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function range(CommitRange $commits): array
-    {
-        return [$commits->base->hash, $commits->head->hash];
+        return false === $files
+            ? throw new ForgeReadFailed('The change\'s patch could not be split into its files.')
+            : implode('', array_filter($files, static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file)));
     }
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles

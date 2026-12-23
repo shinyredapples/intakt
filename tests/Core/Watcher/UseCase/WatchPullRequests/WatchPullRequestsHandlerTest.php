@@ -37,12 +37,10 @@ use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
-use Intakt\Core\Lanes\Contract\MergeBaseAt;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
-use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
@@ -165,19 +163,16 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
-use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
-use Intakt\Plugin\Forge\Contract\ChangeTooLargeToRead;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
-use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -236,8 +231,6 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBus;
-use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Messenger\Stamp\HandledStamp;
 
 #[Group('persistence')]
 #[CoversClass(WatchPullRequestsHandler::class)]
@@ -3688,7 +3681,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->startRoundOnGreenHead();
         $large = RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z');
-        $this->screeningWithATooLargeChangeAt($large->head);
+        $this->sizing = new SizePushedHead(new OneChangeTooLargeToRead($large->head, new CommitId(str_repeat(self::MAIN, 40))), ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], new ReviewSizeLimits([]), $this->reviewLaneHeads(), $this->ledger, self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        $this->handler = $this->handler();
         $this->listing->opens('alpha', $large, RecordedForge::change('8', self::RED, '2026-11-02T10:05:00Z'));
         $this->clock->modify('+61 seconds');
 
@@ -3696,10 +3690,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $first = array_count_values(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $this->ledger->kinds()));
         $readsBefore = count($this->checks->asked);
-        self::assertSame([1, 0, true], [$first[LedgerEventKind::HeadSplitRequested->value] ?? 0, $first[LedgerEventKind::HeadFailed->value] ?? 0, null !== $this->queuedInTheReviewLane('7')->handedOverAt]);
+        self::assertSame([1, 0, true], [$first[LedgerEventKind::HeadSplitRequested->value] ?? 0, $first[LedgerEventKind::HeadFailed->value] ?? 0, $this->queuedInTheReviewLane('7')->handedOverAt instanceof DateTimeImmutable]);
         self::assertGreaterThan(0, $readsBefore);
 
-        // The check of the earlier head's round reads the same change and fails the same way.
+        // Not fetched stands for not readable here, because the check of the earlier head's round reads the same change and fails the same way.
         $this->queries->fetched = false;
         $this->listing->opens('alpha', $large, RecordedForge::change('9', self::RED, '2026-11-02T10:10:00Z'));
         $this->clock->modify('+61 seconds');
@@ -4487,22 +4481,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         } catch (WatcherEventNotRecorded) {
             // Expected: a line the ledger cannot take fails the tick, so the step is tried again.
         }
-    }
-
-    // The real screening over a clone that cannot read one commit's change because it is too large, and reads a small one for every other commit.
-    private function screeningWithATooLargeChangeAt(CommitId $large): void
-    {
-        $base = new CommitId(str_repeat(self::MAIN, 40));
-        $bus = self::createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback(static function (WholeChangeAt|MergeBaseAt $query) use ($large, $base): Envelope {
-            if ($query->head->equals($large)) {
-                throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The change is too large to read.', 0, new ChangeTooLargeToRead($base, 100))]);
-            }
-
-            return new Envelope($query, [new HandledStamp($query instanceof MergeBaseAt ? $base : new Change($query->change, new CommitRange($base, $query->head), new Diff('', new ChangedFiles())), 'handler')]);
-        });
-        $this->sizing = new SizePushedHead($bus, ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], new ReviewSizeLimits([]), $this->reviewLaneHeads(), $this->ledger, self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
-        $this->handler = $this->handler();
     }
 
     /**

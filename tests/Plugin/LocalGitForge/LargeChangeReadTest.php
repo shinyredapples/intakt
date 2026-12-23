@@ -36,8 +36,9 @@ final class LargeChangeReadTest extends TestCase
         $content = str_repeat("a line of the new file\n", 50);
         $head = $this->headOnABranch($path, $content);
         $patch = $this->read($read, $head, self::UNBOUNDED)->diff->patch;
-        // The patch, the new file's blob and git's list of the changed files, which are all that is read of an added text file.
-        $bytes = strlen($patch) + strlen($content) + strlen("A\0".$path."\0");
+        // Counted by hand, because these are all that git prints: the patch, the new file's blob and the list of changed files; a page under docs/ comes in a second patch.
+        $patches = 'changeWithWholeDocsAt' === $read && str_starts_with($path, 'docs/') ? 2 : 1;
+        $bytes = $patches * strlen($patch) + strlen($content) + strlen("A\0".$path."\0");
 
         self::assertSame($patch, $this->read($read, $head, $bytes)->diff->patch);
         self::assertSame($this->repository->objectAt('main'), $this->refused($read, $head, $bytes - 1)?->base->hash);
@@ -62,10 +63,12 @@ final class LargeChangeReadTest extends TestCase
         $this->repository->commitFile('b.txt', "b\n");
         $change = $this->read('changeAt', $this->repository->commitFile('c.txt', "c\n"), self::UNBOUNDED);
 
-        $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('is too large to read');
-
-        $this->forge(strlen("A\0b.txt\0"))->headMoveSince(new CommitId($earlier), $change);
+        try {
+            $this->forge(strlen("A\0b.txt\0"))->headMoveSince(new CommitId($earlier), $change);
+            self::fail('Two changed paths were read with room for one.');
+        } catch (ForgeReadFailed $failed) {
+            self::assertInstanceOf(ChangeTooLargeToRead::class, ChangeTooLargeToRead::causeOf($failed));
+        }
     }
 
     public function testAFailedReadStillNamesTheCommandAndWhatGitSaid(): void
@@ -96,17 +99,6 @@ final class LargeChangeReadTest extends TestCase
         return $this->repository->commitFile($path, $content);
     }
 
-    private function refused(string $read, string $head, int $mostBytes): ?ChangeTooLargeToRead
-    {
-        try {
-            $this->read($read, $head, $mostBytes);
-        } catch (ForgeReadFailed $failed) {
-            return ChangeTooLargeToRead::causeOf($failed);
-        }
-
-        return null;
-    }
-
     private function read(string $read, string $head, int $mostBytes): Change
     {
         $forge = $this->forge($mostBytes);
@@ -117,5 +109,16 @@ final class LargeChangeReadTest extends TestCase
     private function forge(int $mostBytes): LocalGitForge
     {
         return new LocalGitForge(LocalRepository::existingAt($this->repository->path, 'main'), new NameStatusParser(), mostBytesRead: $mostBytes);
+    }
+
+    private function refused(string $read, string $head, int $mostBytes): ?ChangeTooLargeToRead
+    {
+        try {
+            $this->read($read, $head, $mostBytes);
+        } catch (ForgeReadFailed $failed) {
+            return ChangeTooLargeToRead::causeOf($failed);
+        }
+
+        return null;
     }
 }

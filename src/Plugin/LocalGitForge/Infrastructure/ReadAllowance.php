@@ -7,8 +7,10 @@ namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 use Intakt\Plugin\Forge\Contract\ChangeTooLargeToRead;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // One for all of a change's reads, because a small patch can stand for huge blobs and many small files add up; counted while git prints, so what is refused was never in memory whole.
+#[Exclude]
 final class ReadAllowance
 {
     private int $left;
