@@ -212,7 +212,7 @@ async() {
 }
 
 scheduler_watcher() {
-    exec php bin/console messenger:consume scheduler_watcher scheduler_retention scheduler_landing scheduler_blocker_stalls --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+    exec php bin/console messenger:consume scheduler_watcher scheduler_retention scheduler_landing scheduler_blocker_stalls scheduler_stranded_claims --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 # Its own consumer, because a watcher tick can take longer than the resume poll's five seconds and would hold back the resume of steps an outage interrupted.

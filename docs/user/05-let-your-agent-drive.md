@@ -1,6 +1,6 @@
 # 5. Let your agent drive
 
-*Chapter 5 of 9 in [the Intakt user guide](README.md).*
+*Chapter 5 of 10 in [the Intakt user guide](README.md).*
 
 ## Why click when your agent can
 

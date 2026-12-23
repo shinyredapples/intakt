@@ -960,7 +960,9 @@ A round opening holds the change's lock until it commits, so a round of the same
 
 A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
-On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
+The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
+
+On the Doctrine queue it reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A body stored as base64 (a retry that keeps bytes that are not UTF-8) is searched once decoded. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
 
 A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
 
@@ -1065,6 +1067,8 @@ For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_b
 A match on a head with exactly one failed job asks the forge once to rerun the failed jobs of that run, and the head waits like pending CI with its pending time started again. A second failure on the same head, a test or gate finding, anything the list does not name, or a head with no excerpt goes back as red CI at once.
 
 A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
+
+The rework of a red head that passed its own check before the push and lacks current main merges main first, because CI checks the head merged with main. Its prompt says so. A red head that holds current main is reworked without a merge ([Red CI behind main](build-rework.md#red-ci-behind-main)).
 
 ## Retrying a head
 
@@ -1234,7 +1238,7 @@ Like an unpublished round, its card is then placed by the judge's call (Done), a
 
 `Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
 
-After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
+After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board and the project cards with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
 
 The queued message runs the step only once the outermost transaction committed, also when the watcher opens the round inside its own (`StartedRounds::startOnce()`), and a round that transaction rolls back takes its message with it, so it never leaves a label on a pull request without a round.
 
@@ -1292,11 +1296,24 @@ Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending r
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
 
+## What the demo prints while it waits
+
+`ReviewChange` reports a `RoundProgress` on its first read of the round and on every poll. `RoundProgress::$waitingOn` (`ReviewerNames`) holds the role names of the reviewers that have not finished, in panel order; `ReviewRound::progress()` fills it.
+
+`intakt:demo` hands `PrintedProgress` to the review. It prints a line only when the text differs from the last one, so a long wait keeps one line per state:
+
+- `Waiting for correctness, security: 0 of 2 Code reviewers finished.`
+- `Every Code reviewer finished: the verdict step is next.`
+
+The second line is left out when the round is judged by the poll that first sees every reviewer finished. It also shows when the last reviewer failed, so it can stand before the busy error below. A judged round prints no waiting line, because the report follows.
+
+Tests: `tests/Plugin/LocalGitForge/PrintedProgressTest.php` (each line, no repeat, a role name that looks like a console tag), `DemoReviewCommandTest.php` (the lines before the verdict), `ReviewChangeTest.php` (only unfinished reviewers are named) and the journey `DemoWaitingJourneyTest` ([Journeys](journeys.md)).
+
 ## A rate-limited demo reviewer
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
-`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints its fixed `PROVIDER_BUSY` error in place of the report and exits 1.
 
 `ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued verdict step. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
 

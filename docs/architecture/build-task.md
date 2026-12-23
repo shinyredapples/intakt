@@ -55,7 +55,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
    The bundle goes on to the hand-back check and the pre-push check, the pull request text to both and to the push step, and the log nowhere.
 5. **Hand-back check:** `UseCase/BuildTask/HandBackCheck` has `UseCase/BuildTask/HandBackFile` write the bundle to a file of its own (`Filesystem::tempnam()` in `var/hand-backs`, made with mode `0700`), calls `HandBackChecks::check(HandBack)`, the HandBack module's contract for the check of [`intakt:hand-back:check`](hand-back.md) (implemented by `CheckHandBack`), and `HandBackFile` removes the file after the check, whatever its result, also when writing the bundle into it failed.
 
-   The `HandBack` names the project's mirror (`BuildCheckout::mirrorOf(<project>)`), because the check needs a bare repository whose `HEAD` names main and the clone's `HEAD` names the task's branch; `<branch>`; the file; a merge of main asked only when `BuildTaskRequest::$mergeMain` is set, which only a rework after a released hold sets ([Holds](build-rework.md#holds)); and a `JobCredentials` with the token of the login the job held (`BuildJobOutcome::$login`), empty when it held none.
+   The `HandBack` names the project's mirror (`BuildCheckout::mirrorOf(<project>)`), because the check needs a bare repository whose `HEAD` names main and the clone's `HEAD` names the task's branch; `<branch>`; the file; a merge of main asked only when `BuildTaskRequest::$mergeMain` is set, which only a rework [asked to merge main first](build-rework.md#red-ci-behind-main) sets; and a `JobCredentials` with the token of the login the job held (`BuildJobOutcome::$login`), empty when it held none.
 
    So the login's value in a commit message is redacted, and in a file or file name it refuses the bundle. For a bundle it accepts, `HandBackChecks::refusalOfText()` reads the pull request text, and the login or a secret in it fails the step with `failed_checks`. The pre-push check gets the same login, because it checks the original bundle again.
 
@@ -357,7 +357,7 @@ So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the l
 
 A copy handed out while the build still runs usually never reaches the handler: the consumers take messages through `Platform`'s `TrackedAsyncReceiver`, whose `holdOrSkip()` skips a row whose delivery lock the original consumer still holds, and whose `stillQueued()` skips a row that consumer settled during the fetch ([Queue recovery](queue-recovery.md)).
 
-The per-task lock is the fallback for a copy that does reach the handler: that copy finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
+The per-task lock is the fallback for a copy that does reach the handler: that copy finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done. The [check for stranded claims](lanes.md#stranded-claims) holds the same lock while it decides about a claim.
 
 Under the per-task lock the handler also holds its claim's running marker (`ClaimRunLock`, keyed by project, task, slot and claim moment) until the run ends, so a deploy can tell a running build from a slot held for parked work ([Lanes](lanes.md#a-deploy-waits-only-for-running-builds)).
 

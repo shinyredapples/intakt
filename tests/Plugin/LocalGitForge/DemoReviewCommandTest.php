@@ -26,8 +26,11 @@ use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerNames;
 use Intakt\Core\Review\Contract\ReviewerOutcome;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\ReviewProgress;
+use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\Severity;
@@ -40,6 +43,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\DemoReviewCommand;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\OutputFormat;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\PrintedProgress;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewChangeInput;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewOutput;
@@ -79,6 +83,9 @@ use Symfony\Component\Routing\RouteCollection;
 #[UsesClass(TokenFigures::class)]
 #[UsesClass(ReviewerOutcome::class)]
 #[UsesClass(ModelNames::class)]
+#[UsesClass(PrintedProgress::class)]
+#[UsesClass(ReviewerNames::class)]
+#[UsesClass(RoundProgress::class)]
 final class DemoReviewCommandTest extends TestCase
 {
     private const string ROUND = '0192a000-0000-7000-8000-000000000000';
@@ -119,6 +126,29 @@ final class DemoReviewCommandTest extends TestCase
         self::assertSame($report, array_slice($this->lines($tester), 0, count($report)));
         self::assertStringStartsWith('changes (', $report[0]);
         self::assertContains('F1 P1 src/Shipping.php:1: Missing check.', $report);
+    }
+
+    public function testTheDemoPrintsTheReviewerItWaitsOnBeforeTheVerdict(): void
+    {
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('review')->willReturnCallback(function (ChangeReviewRequest $request, ReviewProgress $progress): ChangeReview {
+            $progress->reached(new RoundProgress(0, 1, false, waitingOn: new ReviewerNames('correctness')));
+            $progress->reached(new RoundProgress(1, 1, false));
+            $progress->reached(new RoundProgress(1, 1, true));
+
+            return $this->outcome(Decision::Approve);
+        });
+
+        $lines = $this->lines($this->whenTheDemoRuns($reviews));
+
+        self::assertSame(
+            [
+                'Waiting for correctness: 0 of 1 Code reviewers finished.',
+                'Every Code reviewer finished: the verdict step is next.',
+                $this->report()->asLines($this->outcome(Decision::Approve))[0],
+            ],
+            array_slice($lines, 0, 3),
+        );
     }
 
     public function testTheDemoPrintsTheDashboardAddressOfTheReviewedRoundAfterTheReport(): void

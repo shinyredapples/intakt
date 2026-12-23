@@ -34,6 +34,7 @@ use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskListingShort;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
+use Intakt\Core\Build\UseCase\BuildTask\EndedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
@@ -129,6 +130,7 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[CoversClass(IssueRevisionChanged::class)]
 #[CoversClass(ClaimRunLock::class)]
 #[UsesClass(ReleaseSlotOfFailedBuild::class)]
+#[UsesClass(EndedClaims::class)]
 #[UsesClass(SlotClaim::class)]
 #[UsesClass(NewestBuildStep::class)]
 #[UsesClass(BuildClaimedTask::class)]
@@ -323,7 +325,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
     {
         $claimed = new BuildClaimedTask('alpha', 7, 2, $this->claimedAt());
         $ledger = new InMemoryLedger();
-        $listener = new ReleaseSlotOfFailedBuild($this->ended, new FinishedClaims($this->finishedClaims, new MockClock()), $this->locks, $this->log);
+        $listener = new ReleaseSlotOfFailedBuild($this->ended, new EndedClaims(new FinishedClaims($this->finishedClaims, new MockClock()), $this->locks), $this->log);
 
         $listener(new WorkerMessageFailedEvent(new Envelope($claimed), 'async', new RuntimeException('The database went away.')));
         $this->handler($ledger)($claimed);
@@ -346,7 +348,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $this->configuredRepository = $repository;
         $this->images = $images;
         $delayed = $this->missingSettingOf($this->handler(new InMemoryLedger()), $claimed);
-        $listener = new ReleaseSlotOfFailedBuild($this->ended, new FinishedClaims($this->finishedClaims, new MockClock()), $this->locks, $this->log);
+        $listener = new ReleaseSlotOfFailedBuild($this->ended, new EndedClaims(new FinishedClaims($this->finishedClaims, new MockClock()), $this->locks), $this->log);
 
         $configured($claimed);
         $listener(new WorkerMessageFailedEvent(new Envelope($claimed), 'async', new HandlerFailedException(new Envelope($claimed), [$delayed])));

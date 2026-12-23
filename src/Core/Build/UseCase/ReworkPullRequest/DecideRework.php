@@ -37,6 +37,7 @@ final readonly class DecideRework
         private HeldHeads $holds,
         private PushedHeadSizing $sizing,
         private BlockerMergeRequests $blockerMerges,
+        private RedHeadBehindMain $redHeads,
     ) {
     }
 
@@ -95,6 +96,7 @@ final readonly class DecideRework
     /**
      * @param list<FailedCheck> $failedChecks
      *
+     * @throws ForgeReadFailed
      * @throws ReworkNotDecided
      */
     private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
@@ -108,6 +110,12 @@ final readonly class DecideRework
         }
 
         $accepted = ReworkDecision::accepted($runs + 1, $change, $failedChecks)->spending($this->holds->unspentReleaseOf($request->project, $change));
+
+        // Before the accepted row, because a main that cannot be read must not use up a run.
+        if ($this->redHeads->mergesMainFirst($request->project, $change, $failedChecks)) {
+            $accepted = $accepted->ofARedHeadBehindMain();
+        }
+
         $this->runs->recordAccepted($request, $change, $accepted);
 
         return $accepted;

@@ -168,7 +168,7 @@ else
         refuse 'the bundle is not a fast-forward of the pushed branch, or does not start on main before the first push'
         fast_forward=0
     fi
-    # No build is asked to merge main yet, so every new merge commit is refused.
+    # Every new merge commit is refused, because the script is not told whether the build was asked to merge main; the prompt of a build that was says so.
     if [ -n "$(git rev-list --min-parents=2 --max-count=1 "$head" --not "$base" 2> /dev/null)" ]; then
         refuse 'the bundle holds a merge commit, and no merge of main was asked'
     fi

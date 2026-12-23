@@ -12,6 +12,8 @@ use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\FailingHead;
+use Intakt\Core\Dashboard\Domain\GreenHeadWait;
+use Intakt\Core\Dashboard\Domain\OverdueHead;
 use Intakt\Core\Dashboard\Domain\ProjectCard;
 use Intakt\Core\Dashboard\Domain\ProjectOrder;
 use Intakt\Core\Dashboard\Domain\ProjectOutcome;
@@ -20,6 +22,7 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewOutcome;
 use Intakt\Core\Dashboard\Domain\TierLine;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
+use Intakt\Core\Dashboard\UseCase\ShowStatus\OverdueGreenHeads;
 use Intakt\Core\Lanes\Contract\OpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -28,6 +31,7 @@ use Intakt\Core\Merge\Contract\LandingBoards;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
+use Symfony\Component\Clock\ClockInterface;
 
 // Every figure comes from one moment of the ledger, so one head never counts as both running and failing and a cost never holds a call its tokens lack; never from the whole ledger, because a watcher pass and a reviewer's start publish the cards while the ledger keeps growing (#5270): the cards are placed from the rows that place them, the watcher's lines are read by kind, only the cards shown read their reviewers, and the usage rows are counted page by page. How an unjudged round ended and the tiers are read apart. A configured project the ledger never named still gets its card.
 final readonly class ProjectCards
@@ -46,6 +50,8 @@ final readonly class ProjectCards
         private RoundPayloads $payloads,
         private OpenPullRequestCounts $openPullRequests,
         private LandingBoards $landing,
+        private OverdueGreenHeads $overdueGreenHeads,
+        private ClockInterface $clock,
     ) {
     }
 
@@ -72,12 +78,13 @@ final readonly class ProjectCards
         $ordered = $this->checkedLastFirst($this->reviewsOf($cards->board()), $placing);
         $reviews = $this->spentOn($this->withReviewersOfTheShown($cards, $ordered));
         $failing = $this->failingHeads->in($this->ledger->readOfKinds(...WatcherLines::ALL));
+        $overdue = $this->overdueIn($cards->board());
 
         return array_map(fn (string $name): ProjectCard => $this->cardOf(
             $name,
             array_filter($reviews, static fn (Review $review): bool => $review->project === $name),
             array_values(array_filter($failing, static fn (FailingHead $head): bool => $head->project === $name)),
-        ), $this->namesOf($reviews));
+        )->withOverdue($overdue[$name] ?? []), $this->namesOf($reviews));
     }
 
     /**
@@ -188,6 +195,18 @@ final readonly class ProjectCards
         }
 
         return array_map(strval(...), array_keys($rounds));
+    }
+
+    // The status command's rule and reasons, because a head listed there and missing on its card would leave the owner to guess which one is right.
+    /**
+     * @return array<string, list<OverdueHead>>
+     */
+    private function overdueIn(Board $board): array
+    {
+        return array_map(
+            static fn (array $heads): array => array_map(static fn (array $head): OverdueHead => new OverdueHead($head['change'], $head['head'], GreenHeadWait::from($head['reason'])), $heads),
+            $this->overdueGreenHeads->in($this->clock->now(), $board),
+        );
     }
 
     /**

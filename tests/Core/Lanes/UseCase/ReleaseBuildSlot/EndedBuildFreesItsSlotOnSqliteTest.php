@@ -13,8 +13,10 @@ use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimedBuildStillRunning;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
+use Intakt\Core\Build\UseCase\BuildTask\EndedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
@@ -74,8 +76,10 @@ use Throwable;
 #[CoversClass(ReleaseSlotOfFailedBuild::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(BuildTask::class)]
+#[UsesClass(ClaimedBuildStillRunning::class)]
 #[UsesClass(ClaimedTaskNotBuilt::class)]
 #[UsesClass(ClaimRunLock::class)]
+#[UsesClass(EndedClaims::class)]
 #[UsesClass(FinishedBuildClaim::class)]
 #[UsesClass(FinishedClaims::class)]
 #[UsesClass(NewestBuildStep::class)]
@@ -143,6 +147,25 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 
         self::assertSame([7 => 'failed', 8 => 'building'], $this->places());
         self::assertSame([1 => 8], $this->heldBySlots());
+    }
+
+    // Forced order through the build's lock, because a killed worker runs no code of its own: its lock goes free, and only the copy of its message that comes back can end the build.
+    public function testABuildWhoseWorkerDiedIsEndedByTheCopyThatComesBackAndItsSlotTakesTheNextTask(): void
+    {
+        $build = $this->buildOfTheFirstTask();
+        $dying = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf($build), ttl: null);
+        self::assertTrue($dying->acquire());
+        self::assertTrue($this->comesBackLater($build));
+        $dying->release();
+        self::assertSame([1 => 7], $this->heldBySlots());
+
+        self::assertNull($this->stoppedBy($build));
+        $this->workTheQueue();
+
+        self::assertCount(1, $this->clonedInto);
+        self::assertSame([7 => 'pushed', 8 => 'building'], $this->places());
+        self::assertSame([1 => 8], $this->heldBySlots());
+        self::assertSame([['alpha', 7, 1], ['alpha', 8, 1]], $this->queue->claims());
     }
 
     protected function setUp(): void
@@ -224,6 +247,17 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
         return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), new SlotHeldClaims($this->slots(), $this->workSource()), new FinishedClaims($this->connection(), $this->clock), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->queue));
     }
 
+    private function comesBackLater(BuildClaimedTask $build): bool
+    {
+        try {
+            $this->handler()($build);
+        } catch (ClaimedBuildStillRunning) {
+            return true;
+        }
+
+        return false;
+    }
+
     // Handled after the send returned, as a worker does, because the listener queues inside its own transaction.
     private function workTheQueue(): void
     {
@@ -270,7 +304,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 
     private function failForGood(BuildClaimedTask $build, Throwable $failure): void
     {
-        $listener = new ReleaseSlotOfFailedBuild(new QueuedSlotRelease($this->queue), new FinishedClaims($this->connection(), $this->clock), $this->locks, new NullLogger());
+        $listener = new ReleaseSlotOfFailedBuild(new QueuedSlotRelease($this->queue), new EndedClaims(new FinishedClaims($this->connection(), $this->clock), $this->locks), new NullLogger());
 
         $listener(new WorkerMessageFailedEvent(new Envelope($build), 'async', $failure));
     }

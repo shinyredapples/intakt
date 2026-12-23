@@ -46,7 +46,7 @@ final readonly class BudgetReserve
         }
     }
 
-    // Refused outright below the reserve, because these reads only inform the owner and the last share of the hour belongs to the heads.
+    // Refused outright below the reserve, because these reads can wait and the last share of the hour belongs to the heads.
     /**
      * @throws ForgeRateLimited
      */

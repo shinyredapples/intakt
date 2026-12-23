@@ -1,6 +1,6 @@
 # 7. Keys, providers and costs
 
-*Chapter 7 of 9 in [the Intakt user guide](README.md).*
+*Chapter 7 of 10 in [the Intakt user guide](README.md).*
 
 ## Whose models, and whose bill
 

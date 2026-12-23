@@ -10,6 +10,8 @@ Hand-written intro.
 old glance
 <!-- journey:end glance -->
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/cook-dark.webp"><img src="pages/assets/cook-light.webp" alt="A cook" width="160"></picture>
+
 Story between.
 
 <!-- journey:begin merges-per-week -->
