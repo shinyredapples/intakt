@@ -4,9 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\CheckBlockerStalls;
 
+use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\LockedTaskRuns;
+use Intakt\Core\Outage\Contract\Reachability;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
+use Intakt\Core\Watcher\Infrastructure\StoredOwedReads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\FailedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadBackOff;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -39,6 +49,7 @@ use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Notifier\Contract\Notice;
@@ -47,11 +58,14 @@ use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\ScriptedConnectivity;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -72,6 +86,11 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(LedgerMarkedBlockers::class)]
 #[UsesClass(LockedTaskRuns::class)]
 #[UsesClass(WatchedHeads::class)]
+#[UsesClass(StoredOwedReads::class)]
+#[UsesClass(HeadCiObservations::class)]
+#[UsesClass(HeadBackOff::class)]
+#[UsesClass(FailedHeads::class)]
+#[UsesClass(PendingHeads::class)]
 final class CheckBlockerStallsTest extends KernelTestCase
 {
     private const string FIX = 'https://github.com/acme/widget/pull/4871';
@@ -152,6 +171,42 @@ final class CheckBlockerStallsTest extends KernelTestCase
         yield 'a review' => ['review'];
         yield 'a build or rework of its issue' => ['rework'];
         yield 'a CI run' => ['ci'];
+    }
+
+    #[DataProvider('readsThatSayNothing')]
+    public function testACiRunTheWatcherCannotReadYetStillCountsAsRunning(Closure $read): void
+    {
+        $this->greenBlocker();
+        $this->publishedWithOneFinding();
+        $this->minutesPass(30);
+        $this->check();
+        $open = $this->ciRerunRead();
+        $network = new ScriptedConnectivity();
+        $container = self::getContainer();
+        $backOff = new HeadBackOff($container->get(FailedHeads::class), $container->get(PendingHeads::class), $container->get('doctrine'), new RecordingLogger(), $network);
+
+        $backOff->tryAlone('alpha', $open, static fn () => $read($network));
+        $this->minutesPass(60);
+        $this->check();
+        self::assertSame([[], 2], [$this->standing(), $this->changes]);
+
+        new HeadCiObservations($this->fixture->entities, $this->fixture->clock)->observe('alpha', new HeadDecision($open, HeadAdmission::Green, null));
+        $this->check();
+        self::assertSame([self::FIX], array_column($this->standing(), 0), 'A green read ends the run.');
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedConnectivity): never}>
+     */
+    public static function readsThatSayNothing(): iterable
+    {
+        yield 'a failed read' => [static fn (ScriptedConnectivity $network): never => throw new RuntimeException('The CI endpoint failed.')];
+        yield 'a rate-limit wait' => [static fn (ScriptedConnectivity $network): never => throw new ForgeRateLimited(new DateTimeImmutable('2030-01-01T00:00:00Z'))];
+        yield 'a network outage' => [static function (ScriptedConnectivity $network): never {
+            $network->answer = Reachability::Offline;
+
+            throw new RuntimeException('The network is down.');
+        }];
     }
 
     public function testAMergedBlockerLeavesTheList(): void
@@ -333,7 +388,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->fixture->clock->sleep($minutes * 60);
     }
 
-    // One answer per read, in order: a finding with this id and always the same words, or a stored round that cannot be read.
+    // The same words under each id, because a stall is told apart by the finding's id and not by its text; a null id stands for a stored round that cannot be read.
     /**
      * @param list<?string> $ids
      */
@@ -360,7 +415,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $events->addListener(StalledBlockersChanged::class, function (): void {
             ++$this->changes;
         });
-        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger), $redactor ?? self::getContainer()->get(Redactor::class));
+        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger), new StoredOwedReads($this->fixture->entities), $redactor ?? self::getContainer()->get(Redactor::class));
 
         new CheckBlockerStallsHandler(new LedgerMarkedBlockers($ledger, $this->log), $reading, new LedgerStalledBlockers($ledger, $this->log), $notices, $this->locks, $this->fixture->clock, $this->log, $events)();
     }
@@ -396,9 +451,18 @@ final class CheckBlockerStallsTest extends KernelTestCase
             return $build;
         }
 
-        $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, 'read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)], JSON_THROW_ON_ERROR);
+        return $this->ciRerunRead();
+    }
 
-        return $this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadPending, $payload));
+    // What the watcher stores when it reads a rerun as pending: the line, and the head kept to read again.
+    private function ciRerunRead(): OpenChange
+    {
+        $open = $this->open(self::FIX, SampleIdentity::HEAD);
+        self::getContainer()->get(PendingHeads::class)->enqueue('alpha', [$open]);
+        $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, 'read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadPending, $payload))->succeeded());
+
+        return $open;
     }
 
     private function seen(string $change): SeenChange

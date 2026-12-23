@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\HoldingFindings;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\OwedReads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
@@ -31,6 +32,7 @@ final readonly class BlockerStallReading
         private HoldingFindings $findings,
         private RunningTaskBuilds $builds,
         private WatchedHeads $watched,
+        private OwedReads $owed,
         private Redactor $redactor,
     ) {
     }
@@ -40,7 +42,7 @@ final readonly class BlockerStallReading
     {
         $blocker = $marked->markOf($this->listed->headOf($marked->project, $marked->change));
 
-        if (!$blocker instanceof MarkedBlocker || $blocker->greenAt > $now->modify('-'.self::LIMIT) || $this->isWorkedOn($blocker, $now)) {
+        if (!$blocker instanceof MarkedBlocker || $blocker->greenAt > $now->modify('-'.self::LIMIT) || $this->isWorkedOn($blocker)) {
             return null;
         }
 
@@ -50,10 +52,16 @@ final readonly class BlockerStallReading
     }
 
     // A running review is not asked here, because HoldingFindings names no finding while one runs.
-    private function isWorkedOn(MarkedBlocker $blocker, DateTimeImmutable $now): bool
+    private function isWorkedOn(MarkedBlocker $blocker): bool
     {
         return $this->builds->isRunning($blocker->project, $blocker->issue)
-            || $this->watched->isCiRunningOn(new ListedHead($blocker->project, $blocker->change, $blocker->head), $now);
+            || $this->isCiRunningOn(new ListedHead($blocker->project, $blocker->change, $blocker->head));
+    }
+
+    // Running until the watcher reads another answer, because a failed read, a rate limit or an outage says nothing about the run.
+    private function isCiRunningOn(ListedHead $head): bool
+    {
+        return $this->watched->isCiPendingOn($head) && $this->owed->isOwedOn($head);
     }
 
     // Redacted before the cut, on one line and without control characters, because a model wrote the words and a notice carries them out of the install.
