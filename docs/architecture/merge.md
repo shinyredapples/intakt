@@ -93,7 +93,9 @@ A listing during the turn records the merge as seen, leaves it out of review and
 
 The watcher's `ReviewUnlandedMergeHandler` takes the listing's lock (a running listing brings the message back in five seconds) and, only if that commit is still the head last listed and still left to its turn, clears its queued mark and makes it a pending head. The next tick queues it in the review lane and reads its CI, as for any pushed head.
 
-`SeenChange::sendBackToReview()` clears `left_to_landing_head` in the same transaction, and `SeenChange::see()` clears it when a later listing shows a new head or update time, which makes the merge a pending head by itself. After either, a message that comes late or twice changes nothing and leaves what the review lane took alone.
+`SeenChange::sendBackToReview()` clears `left_to_landing_head` in the same transaction. `SeenChange::see()` clears it when a later listing shows a new head or update time, and the merge's queued mark (`queued_head`) with it. Once the turn ended, that listing makes the merge a pending head and the same tick queues it in the review lane. While the turn holds the slot, the listing leaves it to landing again.
+
+Once `left_to_landing_head` is empty, a message that comes late or twice changes nothing and leaves what the review lane took alone.
 
 A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads, the merge and the push run outside the database transaction, and the release is checked against the turn, so a turn that ends meanwhile records nothing. A budget back-off does not refuse an approved head.
 
