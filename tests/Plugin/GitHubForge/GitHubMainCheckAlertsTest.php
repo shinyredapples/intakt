@@ -9,8 +9,9 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckAlerts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
-use Intakt\Plugin\GitHubForge\Infrastructure\OwnAlert;
+use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
 use Intakt\Plugin\GitHubForge\Infrastructure\OwnIssues;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnMark;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -21,9 +22,10 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GitHubMainCheckAlerts::class)]
 #[UsesClass(GitHubMoments::class)]
+#[UsesClass(MarkedIssues::class)]
 #[UsesClass(PartIssueCalls::class)]
-#[UsesClass(OwnAlert::class)]
 #[UsesClass(OwnIssues::class)]
+#[UsesClass(OwnMark::class)]
 #[UsesClass(SteeringIdentities::class)]
 #[UsesClass(WatchedRepositories::class)]
 #[UsesClass(MainCheckAlert::class)]
@@ -167,6 +169,14 @@ final class GitHubMainCheckAlertsTest extends TestCase
         $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
 
         self::assertSame([2, $quoting], [$issue, $this->tracker->issues[0]['body']]);
+    }
+
+    public function testTheRecordedAlertWithANoteBelowItsMarkerIsStillUpdated(): void
+    {
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
+        $this->tracker->changed(0, ['body' => 'Run 31. '.self::markerOf('widget')."\n\nLooking into it."]);
+
+        self::assertSame([1, 1], [$this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), 1), $this->creates()]);
     }
 
     public function testAPullRequestOfThisAppThatCarriesTheMarkerIsNotUpdated(): void
@@ -404,7 +414,9 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
     private function alerts(): GitHubMainCheckAlerts
     {
-        return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), new GitHubMoments(), ScriptedIssueTracker::own(), $this->logger);
+        $issues = new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), $this->logger);
+
+        return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), $issues);
     }
 
     private function alert(string $body): MainCheckAlert

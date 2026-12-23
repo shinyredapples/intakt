@@ -86,6 +86,15 @@ An audit that ran settles its commit for every failure up to the one it followed
 
 The look, the audit and the write run under a per-project lock tried without waiting and renewed before the write, so overlapping ticks write one line. A failed forge read, lock or ledger append is logged and leaves the rest of the tick as it was.
 
-Nothing reads the record yet: filing an issue, starting from two unchanged heads and an alert are later parts of #5417.
+### The blocker issue
 
-Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger, with GitHub scripted and a CI log that names another advisory), `AuditMainTest` (a stubbed forge and a script named `composer`), `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick).
+Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBlocker` reads the newest record of main's current head back. Only the state `advisories` goes on, so an `unknown` audit files nothing.
+
+- **The issue:** `AdvisoryBlockerText` names the packages in the title (as many as fit in 200 characters, then "and N more") and lists at most 100 advisories in the body. `AdvisoryBlockers::fileOnce()` finds or files it ([Forge contract](forge-contract.md#filing-an-advisory-blocker)).
+- **One per set:** the set is a hash of the sorted, unique advisory ids, so another commit of main or another order is the same set. A changed set is another issue, and the older one stays open.
+- **The record:** `FiledAdvisoryBlockers` appends one `advisory_blocker_filed` line per finding ([Ledger](ledger.md)). A finding with a line asks the forge nothing more; a new failure of main's CI does, so an issue closed too early is filed again then.
+- **A failure:** a refused filing is logged, and the next look tries again from the record, without a second audit. When only the ledger refused, the next look finds the issue on the forge. The lock is renewed before the forge is asked, and a lost lock files nothing.
+
+Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)). Starting from two unchanged heads and an alert are later parts of #5417.
+
+Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, and a project at its open pull-request limit), `BlockerMarkingOnSqliteTest` (a person's fix that closes the filed issue stays unmarked), `AuditMainTest` (a stubbed forge, a scripted issue tracker and a script named `composer`), `AdvisoryBlockerTextTest`, `GitHubAdvisoryBlockersTest`, `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick).
