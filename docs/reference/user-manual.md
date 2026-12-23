@@ -3811,9 +3811,9 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). When everything below passes, Intakt moves main to exactly that head.
 
-Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
+Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
 
-When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped.
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off` or a draft set in between still stops the landing.
 
 A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
@@ -3823,7 +3823,8 @@ These heads are refused, and nothing is pushed:
 - `merge_not_prepared`: the branch or main moved since the reads, or the merge fails its checks.
 - `branch_unavailable`: the pull request comes from another repository.
 - `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
-- `protected_paths`: the head changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.
+- `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.
 
 After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
 
@@ -3831,15 +3832,17 @@ After the push, CI runs once more on the merged commit and the slot waits for it
 
 A push to main in the meantime refuses the head (`main_moved`). `main_push_refused` means GitHub said no, usually because branch protection does not let Intakt's App push to main: allow the App there. `head_moved`, `not_fast_forward` and `unsigned_commits` name a head that no longer fits.
 
-When the answer of the push is lost, Intakt keeps the slot and asks main again every minute. A push that did arrive counts, and is never made twice.
+When the answer of the push is lost, Intakt keeps the slot and asks main again every minute. A push that did arrive counts, and is never made twice. A push that could not run at all is tried again a minute later, with a second `landing_attempted`.
 
-**After the landing.** Intakt closes the task with one comment that names the landed commit; a task you reopen after that stays open. Once GitHub reports the pull request merged, Intakt archives the branch's head and deletes the branch. You can bring it back with [`intakt:branches:restore`](../architecture/branch-cleanup.md#restore).
+When Intakt cannot read main for an hour after the push, the job ends in the failed messages with the reason. Fix the cause, then run `php bin/console messenger:failed:retry`.
 
-If GitHub has not reported the merge after 5 minutes, the branch stays and the pull request gets one comment naming the head that landed.
+**After the landing.** Intakt closes the task with one comment that names the landed commit; a task you reopen after that stays open, also when GitHub closed it. Once GitHub reports the pull request merged, Intakt archives the branch's head and deletes the branch. You can bring it back with [`intakt:branches:restore`](../architecture/branch-cleanup.md#restore).
 
-When the head does not land after the push to its branch, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it. When the task or pull request changed before the push, the merge never reaches the branch.
+If Intakt does not see GitHub report the merge within 5 minutes, the branch stays, also when the report comes later, and the pull request gets one comment naming the head that landed.
 
-`merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head.
+When the head does not land after the push to its branch, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it; past the [review size limit](#the-review-size-limit), it goes to the Maintainer instead. When the task or pull request changed before the push, the merge never reaches the branch.
+
+`merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head, or goes to the Maintainer when it is past the review size limit.
 
 A refused head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 

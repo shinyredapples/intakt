@@ -4,10 +4,12 @@ Which protected paths a head touches (plan task T54, design: [Merge](../design/0
 
 Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemented by `UseCase/ListProtectedChanges/ProtectedHeadsOfMirrors`, which the command uses too (`checked()`, which throws the refusals); `of()` answers a refused project name, head or list entry as `ProtectedChanges::unreadable()` (`Contract/ProtectedChanges`), so a refusal counts as protected. It reads the mirror as it stands and does not update it, so a head the mirror does not hold yet is unreadable.
 
+`ofLanding(landing)` asks the same about a `BranchMerge`, but compares with the main commit the landing names instead of the mirror's own main. A landing fetches main without moving the mirror's ref, so a mirror that trails main would list changes of others as the head's. A main commit that is malformed or not in the mirror is unreadable too.
+
 Two callers ask:
 
-- the owner ask on an approved head of a pull request handed to Intakt ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts));
-- the landing step, which refuses a protected or unreadable head as `protected_paths` ([Merge](merge.md#the-landing-step)), also one the owner approved: landing it is T64.
+- the owner ask on an approved head of a pull request handed to Intakt, through `of()` ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts));
+- the landing step, through `ofLanding()`, which refuses a protected or unreadable head as `protected_paths` ([Merge](merge.md#the-landing-step)), also one the owner approved: landing it is T64.
 
 ## The list is owner config
 
@@ -28,7 +30,8 @@ flowchart LR
 
 `ChangedPaths` reads, all through `HardenedGit::callInBareRepository()` (`--git-dir=<repository> --bare`, no work tree):
 
-- main from `symbolic-ref --quiet HEAD`, which must name a branch under `refs/heads/`, resolved once to a commit id with `rev-parse --verify --quiet <branch>^{commit}` (unreadable when the branch names no commit); every later call names that id, never the branch, so a main that moves while the check runs (a mirror update) is compared against the same commit throughout;
+- for a landing, main as the commit the landing names, which must be a commit of the repository (`cat-file -t`);
+- for every other head, main from `symbolic-ref --quiet HEAD`, which must name a branch under `refs/heads/`, resolved once to a commit id with `rev-parse --verify --quiet <branch>^{commit}` (unreadable when the branch names no commit); every later call names that id, never the branch, so a main that moves while the check runs (a mirror update) is compared against the same commit throughout;
 - that the head is a commit (`cat-file -t`), so an annotated tag's id is refused;
 - that the history is complete (`rev-parse --is-shallow-repository` prints `false`), because a shallow history lacks the commits that would show a protected change undone later;
 - the whole change: `merge-base --all <main> <head>`, and for each base `diff-tree -r -z --raw --no-renames --ignore-submodules=none <base> <head>`. Every base of a criss-cross history counts, so no choice of one hides a change. Without a common ancestor (`merge-base` exits with 1 and prints nothing), the base is the empty tree (`hash-object -t tree --stdin`, which names it in the repository's object format), so every path of the head counts;
