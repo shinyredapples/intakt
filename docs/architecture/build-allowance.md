@@ -230,6 +230,8 @@ One that ended before the engine took its signal (a 409) is not reported as sign
 
 `tests/Core/Job/JobOutputDirectoriesTest.php` forces, through a stream wrapper, a file swapped after its check for a link or a named pipe, both refused, a file renamed away between its open and its check, refused under an error handler that throws like the orchestrator's, and a file grown past the limit, refused after one byte more than the limit, while one grown to exactly the limit is read.
 
-`tests/Core/Build/UseCase/RunBuildJob/GitStreamTest.php` runs real processes: 64 MiB printed at full speed arrive whole in small pieces, and input longer than a pipe holds arrives whole. A failed or missing command and a reader that stops early give nothing. A command is killed once its output is refused or its time is over, also after it closed its output, and one that ends after its time gives nothing. A reader that throws leaves no command running.
+`tests/Core/Git/Contract/GitStreamTest.php` runs real processes: 64 MiB printed at full speed arrive whole in small pieces, and input longer than a pipe holds arrives whole. A failed or missing command and a reader that stops early give nothing. A command is killed once its output is refused or its time is over, also after it closed its output, and one that ends after its time gives nothing.
+
+A signal that reaches the reading process while the command is quiet does not end the read. A reader that throws leaves no command running.
 
 `GitStreamTest` also covers the environment a command gets: the inherited variables that PHP's `getenv()` lists, with the call's variables over them and without those the call unsets. An empty value stays empty. Names that PHP reads as integer array keys, such as `95821`, are dropped, while numeric-looking names that stay strings, such as `01` and `1e3`, are kept. Inherited names with a `.`, a space or a `[` are missing, because `getenv()` does not list them.

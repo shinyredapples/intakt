@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Driver\PDO\Exception;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
@@ -22,6 +24,7 @@ use Intakt\Core\Budget\Domain\ItemFailureRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
+use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\ReworkHolds;
 use Intakt\Core\Build\Domain\HoldReason;
@@ -34,6 +37,8 @@ use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
+use Intakt\Core\Lanes\Contract\PushedHeadScreening;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -53,6 +58,7 @@ use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -91,6 +97,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\ReviewTerms;
 use Intakt\Core\Review\Contract\StartReview;
@@ -195,6 +202,7 @@ use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -209,9 +217,11 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\MockObject\Stub;
 use Psr\Log\NullLogger;
@@ -389,6 +399,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?LockFactory $mainCheckLocks = null;
 
     private ?ReworkHolds $reworkHolds = null;
+    private PushedHeadSizing $sizing;
 
     private ?MainAudits $mainAudits = null;
 
@@ -3747,6 +3758,125 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([0, 1], [$readsWhileHandedOver, count($this->commands->started)]);
     }
 
+    #[TestWith([PushedHeadScreening::PastSplitTier, self::GREEN])]
+    #[TestWith([PushedHeadScreening::PastSplitTier, self::RED])]
+    #[TestWith([PushedHeadScreening::Unread, self::GREEN])]
+    #[TestWith([PushedHeadScreening::Unread, self::RED])]
+    public function testAHeadPastTheSplitTierOrUnmeasuredGetsNoCiReadSendBackOrRoundUntilItIsWithinTheLimit(PushedHeadScreening $screening, string $head): void
+    {
+        $this->screeningWith(static function () use (&$screening): PushedHeadScreening {
+            return $screening;
+        });
+        $this->listing->opens('alpha', RecordedForge::change('7', $head, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        $kept = [$this->checks->asked, $this->laneReads->asked, $this->commands->started, $this->ledger->kinds()];
+        $screening = PushedHeadScreening::Within;
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertSame([[[], [], [], []], true], [$kept, count($this->checks->asked) > 0]);
+    }
+
+    #[TestWith([self::GREEN])]
+    #[TestWith([self::RED])]
+    public function testAHeadWhoseSizeCannotBeReadFourTimesInARowIsHandedOverWithoutACiReadSendBackOrRound(string $head): void
+    {
+        $this->screeningWith(static fn (): PushedHeadScreening => throw new ForgeReadFailed('git ran out of time'));
+        $this->listing->opens('alpha', RecordedForge::change('7', $head, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+20 minutes', 4);
+
+        self::assertSame([...array_fill(0, 3, LedgerEventKind::HeadFailed), LedgerEventKind::HeadHandedOver], $this->ledger->kinds());
+        self::assertSame([4, [], [], []], [$this->ledger->payloads()[3]['failures'], $this->checks->asked, $this->laneReads->asked, $this->commands->started]);
+    }
+
+    #[TestWith([self::GREEN])]
+    #[TestWith([self::RED])]
+    public function testAHeadNotFetchedWhenItIsMeasuredWaitsForItsHeadAndCountsNoFailure(string $head): void
+    {
+        $open = RecordedForge::change('7', $head, '2026-11-02T09:00:00Z');
+        $this->screeningWith(static fn (CommitId $asked): PushedHeadScreening => throw new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($asked)));
+        $this->listing->opens('alpha', $open);
+
+        $this->tickEvery('+61 seconds', 5);
+
+        self::assertSame([array_fill(0, 5, LedgerEventKind::HeadPending), array_fill(0, 5, HeadPendingCause::HeadNotFetched->value)], [$this->ledger->kinds(), array_column($this->ledger->payloads(), 'cause')]);
+        self::assertSame([0, [], [], []], [new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $open), $this->checks->asked, $this->laneReads->asked, $this->commands->started]);
+    }
+
+    public function testAHeadWhoseScreeningFailsBacksOffAloneAndTheNextHeadStartsItsRoundInTheSameTick(): void
+    {
+        $sizing = $this->createMock(PushedHeadSizing::class);
+        $sizing->expects($this->exactly(2))->method('screen')->willReturnOnConsecutiveCalls($this->throwException(new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null)), PushedHeadScreening::Within);
+        $this->sizing = $sizing;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([[LedgerEventKind::HeadFailed, LedgerEventKind::RoundQueued], ['7', '8']], [$this->ledger->kinds(), array_column($this->ledger->payloads(), 'change')]);
+    }
+
+    public function testAHeadTooLargeToReadIsHandedOverInTheFirstTickAndTheNextTickReadsPastItsEarlierRoundToo(): void
+    {
+        $this->startRoundOnGreenHead();
+        $large = RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z');
+        $this->sizing = new SizePushedHead(new OneChangeTooLargeToRead($large->head, new CommitId(str_repeat(self::MAIN, 40))), ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], new ReviewSizeLimits([]), $this->reviewLaneHeads(), $this->ledger, self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', $large, RecordedForge::change('8', self::RED, '2026-11-02T10:05:00Z'));
+        $this->clock->modify('+61 seconds');
+        $readsOfTheEarlierRound = count($this->checks->asked);
+
+        $this->tick();
+
+        $first = array_count_values(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $this->ledger->kinds()));
+        $readsBefore = count($this->checks->asked);
+        self::assertSame([1, 0, true], [$first[LedgerEventKind::HeadSplitRequested->value] ?? 0, $first[LedgerEventKind::HeadFailed->value] ?? 0, $this->queuedInTheReviewLane('7')->handedOverAt instanceof DateTimeImmutable]);
+        self::assertGreaterThan($readsOfTheEarlierRound, $readsBefore, 'The other head was not decided in the same tick.');
+
+        // Not fetched stands for not readable here, because the check of the earlier head's round reads the same change and fails the same way.
+        $this->queries->fetched = false;
+        $this->listing->opens('alpha', $large, RecordedForge::change('9', self::RED, '2026-11-02T10:10:00Z'));
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertGreaterThan($readsBefore, count($this->checks->asked));
+        self::assertCount(1, array_keys($this->ledger->kinds(), LedgerEventKind::HeadSplitRequested, true));
+    }
+
+    public function testAHeadThatCannotBeMeasuredStillSendsTheWithdrawalItOwes(): void
+    {
+        $this->failToWithdrawOnARefusedHead();
+        $this->screeningWith(static fn (): PushedHeadScreening => throw new ForgeReadFailed('git ran out of time'));
+        $this->clock->modify('+10 minutes');
+        $sentBefore = $this->commands->markedStale;
+
+        $this->tick();
+
+        self::assertSame(['round-1'], array_values(array_unique($this->commands->markedStale)));
+        self::assertCount(count($sentBefore) + 1, $this->commands->markedStale);
+    }
+
+    public function testAHeadThatCannotBeMeasuredAndWhoseWithdrawalIsRefusedCountsOneFailureATick(): void
+    {
+        $this->failToWithdrawOnARefusedHead();
+        $refused = RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z');
+        $failuresBefore = new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $refused);
+        $this->commands->markFailure = new RuntimeException('the review database is still down');
+        $this->screeningWith(static fn (): PushedHeadScreening => throw new ForgeReadFailed('git ran out of time'));
+        $this->clock->modify('+10 minutes');
+
+        $this->tick();
+
+        self::assertSame($failuresBefore + 1, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $refused));
+        self::assertStringContainsString('the review database is still down', json_encode(array_last($this->ledger->payloads()), JSON_THROW_ON_ERROR));
+    }
+
     public function testAHandedOverHeadGetsNoCiReadButItsOwedWithdrawalIsStillSent(): void
     {
         $this->failToWithdrawOnARefusedHead();
@@ -4068,6 +4198,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->sizing = new WithinTheSizeLimit();
         $this->recovery = new RecordingReviewCycleRecovery();
         $this->publication = new RecordingVerdictPublicationRecovery();
         $this->roundRecovery = new RecordingReviewRoundRecovery();
@@ -4505,6 +4636,17 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         }
     }
 
+    /**
+     * @param Closure(CommitId): PushedHeadScreening $screen
+     */
+    private function screeningWith(Closure $screen): void
+    {
+        $sizing = self::createStub(PushedHeadSizing::class);
+        $sizing->method('screen')->willReturnCallback(static fn (string $project, ChangeId $change, CommitId $head): PushedHeadScreening => $screen($head));
+        $this->sizing = $sizing;
+        $this->handler = $this->handler();
+    }
+
     // Chained under the read failure, because LocalGitForge throws the wait so.
     private function headNotFetched(): Closure
     {
@@ -4598,7 +4740,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);
         $slowCheckDetails = new SlowCheckDetails(self::createStub(CheckTestReports::class), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), $this->reworkHolds ?? self::createStub(ReworkHolds::class), $this->mainAudits ?? self::createStub(MainAudits::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots, $this->sizing, $backOff), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), $this->reworkHolds ?? self::createStub(ReworkHolds::class), $this->mainAudits ?? self::createStub(MainAudits::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

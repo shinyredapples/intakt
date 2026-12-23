@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
+use Throwable;
 
 final class ReworkNotDecided extends RuntimeException implements ReportableFailure
 {
@@ -22,6 +23,13 @@ final class ReworkNotDecided extends RuntimeException implements ReportableFailu
     public static function budgetUnread(ReworkRequest $request): self
     {
         return new self(sprintf('The review budget of pull request %d of project "%s" cannot be read, so it may have handed the task over; the rework waits until its review rounds read again.', $request->number, $request->project));
+    }
+
+    public static function sizeUnread(ReworkRequest $request, ?Throwable $failure = null): self
+    {
+        $reason = $failure instanceof Throwable ? ' '.$failure->getMessage() : '';
+
+        return new self(sprintf('The size of the head of pull request %d of project "%s" cannot be measured, so it may be past the split tier; the rework waits until its whole change can be read.%s', $request->number, $request->project, $reason), 0, $failure);
     }
 
     public static function notRecorded(ReworkRequest $request, string $reason): self
