@@ -56,7 +56,7 @@ final readonly class StoredHoldingFindings implements HoldingFindings
             return null;
         }
 
-        return $this->mostSevere([...$this->buildersOf($project, $change, $round), ...$this->ownersOf($project, $change, $head, $published)]);
+        return $this->mostSevere([...$this->buildersOf($project, $change, $round), ...$this->ownersOf($published, $this->heads->ownerFindingsOpenAt($project, $change, $head->hash))]);
     }
 
     // Until its verdict is on the pull request, and through the strong tier's second look at a P1. A round past its wait ceiling runs no more, whatever its row says, so it hides no finding for good.
@@ -102,15 +102,14 @@ final readonly class StoredHoldingFindings implements HoldingFindings
         return array_values(array_filter($this->actListOf($round), static fn (Finding $finding): bool => FixableBy::Owner !== $finding->fixable_by));
     }
 
-    // Of the round whose publication asked the owner, until the owner approves it, and never a P3.
+    // Of the round whose publication still waits on the owner, because a newer round may hold other findings; never a P3.
     /**
      * @param list<ReviewRound> $published
      *
      * @return list<Finding>
      */
-    private function ownersOf(string $project, string $change, CommitId $head, array $published): array
+    private function ownersOf(array $published, ?string $asked): array
     {
-        $asked = $this->heads->ownerFindingsOpenAt($project, $change, $head->hash);
         $round = array_find($published, static fn (ReviewRound $round): bool => $round->id()->toRfc4122() === $asked);
 
         return $round instanceof ReviewRound ? array_values(array_filter($this->actListOf($round), static fn (Finding $finding): bool => $finding->waitsOnTheOwner())) : [];

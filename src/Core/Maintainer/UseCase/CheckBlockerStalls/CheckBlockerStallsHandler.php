@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Maintainer\UseCase\CheckBlockerStalls;
 
-use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Contract\MarkedBlockers;
+use Intakt\Core\Lanes\Contract\MarkedHeads;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
 use Intakt\Core\Maintainer\Infrastructure\LedgerStalledBlockers;
@@ -62,27 +62,24 @@ final readonly class CheckBlockerStallsHandler
         $standing = $this->stalls->standingOldestFirst();
         $changed = false;
 
-        foreach ($this->marked->headsOfEachChange() as $marks) {
-            $shown = array_find($standing, static fn (StalledBlocker $stalled): bool => $stalled->isOf($marks[0]->project, $marks[0]->change));
-            $changed = $this->check($marks, $shown) || $changed;
+        foreach ($this->marked->headsOfEachChange() as $marked) {
+            $shown = array_find($standing, static fn (StalledBlocker $stalled): bool => $stalled->isOf($marked->project, $marked->change));
+            $changed = $this->check($marked, $shown) || $changed;
         }
 
         return $changed;
     }
 
-    // One blocker's failed read must not hide the stall of another; the next check, a minute later, reads it again. Any failure, because a stored round that cannot be read throws no database error.
-    /**
-     * @param non-empty-list<MarkedBlocker> $marks
-     */
-    private function check(array $marks, ?StalledBlocker $shown): bool
+    // One blocker's failed read must not hide the stall of another; the next check, a minute later, reads it again.
+    private function check(MarkedHeads $marked, ?StalledBlocker $shown): bool
     {
         try {
-            $blocker = $this->reading->listedOf($marks);
-            $stalled = $blocker instanceof MarkedBlocker ? $this->reading->of($blocker, $this->clock->now()) : null;
+            $stalled = $this->reading->of($marked, $this->clock->now());
 
             return $stalled instanceof StalledBlocker ? $this->raised($stalled, $shown) : $shown instanceof StalledBlocker && $this->stalls->end($shown);
+            // Boundary: logs any failure to read one blocker, a stored round that does not read included, so the blockers after it are still checked.
         } catch (Throwable $failure) {
-            $this->logger->error('Could not check a blocker for a stall.', ['project' => $marks[0]->project, 'change' => $marks[0]->change, 'exception' => $failure]);
+            $this->logger->error('Could not check a blocker for a stall.', ['project' => $marked->project, 'change' => $marked->change, 'exception' => $failure]);
 
             return false;
         }

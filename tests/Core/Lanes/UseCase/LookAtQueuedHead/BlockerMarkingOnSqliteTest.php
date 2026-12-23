@@ -196,7 +196,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
 
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
-        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->headsOfEachChange()[0];
+        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->headsOfEachChange()[0]->marks;
         self::assertSame([[4870, self::PULL_4871, self::FIX_HEAD, $looked->firstGreenAt?->getTimestamp()]], array_map(static fn (MarkedBlocker $blocker): array => [$blocker->issue, $blocker->change, $blocker->head, $blocker->greenAt->getTimestamp()], $marked));
     }
 

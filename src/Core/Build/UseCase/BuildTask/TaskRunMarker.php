@@ -36,7 +36,7 @@ final readonly class TaskRunMarker
                 usleep(self::PAUSE_MICROSECONDS);
             }
         } catch (ExceptionInterface) {
-            // Unmarked, as after the last try.
+            // Goes on unmarked, because the marker only tells others that the run works.
         }
 
         return new self(null);

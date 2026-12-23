@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Lanes\Contract\MarkedHeads;
 use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -20,6 +21,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(LedgerMarkedBlockers::class)]
 #[CoversClass(MarkedBlocker::class)]
+#[CoversClass(MarkedHeads::class)]
 #[UsesClass(ChangeAddress::class)]
 final class LedgerMarkedBlockersTest extends TestCase
 {
@@ -32,7 +34,7 @@ final class LedgerMarkedBlockersTest extends TestCase
         $marks->record($this->mark('https://github.com/acme/widget/pull/4872', 'c'));
         $marks->record($this->mark('https://github.com/Acme/Widget/pull/4871', 'b'));
 
-        self::assertEquals([[$this->mark(self::FIX, 'a'), $this->mark('https://github.com/Acme/Widget/pull/4871', 'b')], [$this->mark('https://github.com/acme/widget/pull/4872', 'c')]], $marks->headsOfEachChange());
+        self::assertEquals([new MarkedHeads('widget', self::FIX, [$this->mark(self::FIX, 'a'), $this->mark('https://github.com/Acme/Widget/pull/4871', 'b')]), new MarkedHeads('widget', 'https://github.com/acme/widget/pull/4872', [$this->mark('https://github.com/acme/widget/pull/4872', 'c')])], $marks->headsOfEachChange());
     }
 
     public function testARowWithoutAReadableGreenTimeNamesNoBlocker(): void

@@ -7,6 +7,7 @@ namespace Intakt\Core\Maintainer\UseCase\CheckBlockerStalls;
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\RunningTaskBuilds;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Lanes\Contract\MarkedHeads;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Finding;
@@ -34,21 +35,12 @@ final readonly class BlockerStallReading
     ) {
     }
 
-    // The mark of the head the forge lists now, whatever order the marks were recorded in; null when that head was never marked or the pull request is no longer listed.
-    /**
-     * @param non-empty-list<MarkedBlocker> $marks
-     */
-    public function listedOf(array $marks): ?MarkedBlocker
+    // Null for a blocker that is merged, closed, replaced by a new head, green for less than the limit or worked on, because the owner has nothing to do there.
+    public function of(MarkedHeads $marked, DateTimeImmutable $now): ?StalledBlocker
     {
-        $listed = $this->listed->headOf($marks[0]->project, $marks[0]->change);
+        $blocker = $marked->markOf($this->listed->headOf($marked->project, $marked->change));
 
-        return array_find($marks, static fn (MarkedBlocker $mark): bool => $listed === $mark->head);
-    }
-
-    // Null for a blocker that is green for less than the limit or worked on, because the owner has nothing to do there.
-    public function of(MarkedBlocker $blocker, DateTimeImmutable $now): ?StalledBlocker
-    {
-        if ($blocker->greenAt > $now->modify('-'.self::LIMIT) || $this->isWorkedOn($blocker, $now)) {
+        if (!$blocker instanceof MarkedBlocker || $blocker->greenAt > $now->modify('-'.self::LIMIT) || $this->isWorkedOn($blocker, $now)) {
             return null;
         }
 

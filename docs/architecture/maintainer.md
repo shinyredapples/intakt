@@ -1,6 +1,8 @@
 # The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does three things in plain code. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action for one held by an open finding. It also runs its own dependency audit of current main when main's CI fails the `audit` gate, and records the result ([below](#the-audit-of-current-main)). No model reads or counts anything here. The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action for one held by an open finding.
+
+It also runs its own dependency audit of current main when main's CI fails the `audit` gate, and records the result ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -34,7 +36,7 @@ A blocker with no open finding raises nothing yet: naming a missing approval or 
 What the check reads:
 
 - `Lanes/Contract/MarkedBlockers::headsOfEachChange()`: the `blocker_marked` line of each marked head, grouped by pull request (project, issue, head and the moment the lane's look first saw the head green). The check takes the one of the listed head, because a slow confirmation can record an older head's line after its replacement's. `MarkConfirmedBlocker` appends the line once both labels are written, because the head's lane entry leaves when its review starts. A refused append is logged as an error and changes no admission.
-- `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes, an owner's P1 or P2 until the owner approves it. Both are read from the round whose publication the pull request shows, never from a newer round that did not publish. It is null while a review of the pull request runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
+- `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes, an owner's P1 or P2 until the owner approves it. Both come from the published round, never from a newer unpublished one. It is null while a review of the pull request runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
 - `Build/Contract/RunningTaskBuilds::isRunning()`: whether a build or a rework of a task works on this install. `BuildTask` shares one lock per task from the end of the task step until the run ends, so a killed run frees it. When that lock fails, or a probe holds it for more than half a second, the build goes on unmarked (`TaskRunMarker`).
 - `WatchedHeads::isCiRunningOn()`: whether the head's newest CI line is pending and its next read is still to come or at most two minutes late, because the watcher reads once a minute and may read a due head only a tick later.
 

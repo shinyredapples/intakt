@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Contract\MarkedBlockers;
+use Intakt\Core\Lanes\Contract\MarkedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -55,7 +56,7 @@ final readonly class LedgerMarkedBlockers implements MarkedBlockers
             }
         }
 
-        return array_map(array_values(...), array_values($marked));
+        return array_map(static fn (array $marks): MarkedHeads => new MarkedHeads(array_first($marks)->project, array_first($marks)->change, array_values($marks)), array_values($marked));
     }
 
     private function blockerIn(PayloadFields $fields): ?MarkedBlocker
