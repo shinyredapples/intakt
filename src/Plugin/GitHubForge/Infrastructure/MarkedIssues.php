@@ -64,6 +64,16 @@ final readonly class MarkedIssues
     /**
      * @param array<mixed> $issue
      */
+    private function numberOf(array $issue): ?int
+    {
+        $number = $issue['number'] ?? null;
+
+        return is_int($number) && $number > 0 ? $number : null;
+    }
+
+    /**
+     * @param array<mixed> $issue
+     */
     private function hasLabel(array $issue, string $label): bool
     {
         $labels = $issue['labels'] ?? null;
@@ -136,16 +146,6 @@ final readonly class MarkedIssues
 
         // No author is accepted, because GitHub answers none for a deleted account, which is never this App's.
         return (null === $issue['body'] || is_string($issue['body'])) && (null === $author || (is_array($author) && is_string($author['login'] ?? null)));
-    }
-
-    /**
-     * @param array<mixed> $issue
-     */
-    private function numberOf(array $issue): ?int
-    {
-        $number = $issue['number'] ?? null;
-
-        return is_int($number) && $number > 0 ? $number : null;
     }
 
     // Among this App's open issues and not by the label, because GitHub leaves the label out of a create when the installation may not set one.
