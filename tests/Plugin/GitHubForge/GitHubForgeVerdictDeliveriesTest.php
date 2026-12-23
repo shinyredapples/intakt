@@ -146,6 +146,19 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         ], array_slice($this->bodies, 0, 3));
     }
 
+    public function testAVerdictCommentAndAnOwnerAskPutAnotherProjectsReferenceInBackticks(): void
+    {
+        $ask = 'Approve the change symfony/ai#12 needs.';
+        $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'Same cause as symfony/symfony#68358, see acme/widgets#3.', new ReviewToken(self::TOKEN), new CommentBodies($ask));
+
+        self::assertTrue($this->forgeWithoutComments()->publishVerdict('widgets', new ChangeId(self::PULL), $verdict));
+
+        self::assertSame([
+            "Same cause as `symfony/symfony#68358`, see acme/widgets#3.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->',
+            "Approve the change `symfony/ai#12` needs.\n\n".$this->askMarker(1, [$ask]),
+        ], array_slice($this->bodies, 0, 2));
+    }
+
     public function testARetryWhoseReviewCommentIsPostedPostsOnlyTheAskPartsNotYetPosted(): void
     {
         $forge = $this->forgeThatListsAlreadyPosted(["The verdict.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->', "Ask, part 1.\n\n".$this->askMarker(1)]);

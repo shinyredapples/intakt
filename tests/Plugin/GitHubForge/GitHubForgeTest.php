@@ -494,6 +494,20 @@ final class GitHubForgeTest extends TestCase
         self::assertCount(1, array_keys($this->requested, self::POST_REVIEW, true));
     }
 
+    public function testAPostedReviewPutsAnotherProjectsReferenceInBackticksAndKeepsItsTokenMarkerLast(): void
+    {
+        $forge = $this->forge();
+        $optedIn = 'Reported as symfony/ai#12 <!-- upstream-link: reply for its maintainers -->';
+
+        $forge->postReview('widgets', $forge->change(new ChangeId(self::PULL)), $this->comment("Same cause as symfony/symfony#68358, see acme/widgets#3.\n".$optedIn));
+
+        self::assertSame([
+            'commit_id' => self::HEAD,
+            'event' => 'COMMENT',
+            'body' => "Same cause as `symfony/symfony#68358`, see acme/widgets#3.\n".$optedIn."\n\n<!-- intakt-review-token: ".self::TOKEN.' -->',
+        ], json_decode($this->postedBody(), true, flags: JSON_THROW_ON_ERROR));
+    }
+
     public function testItPostsNothingWhenTheHeadMovedBeforeThePost(): void
     {
         $forge = $this->forge();

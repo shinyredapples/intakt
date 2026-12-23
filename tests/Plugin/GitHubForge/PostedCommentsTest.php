@@ -95,6 +95,21 @@ final class PostedCommentsTest extends TestCase
         self::assertSame([[], ["The newer verdict.\n\n".self::MARKER]], [$comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']]), $comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']], StatusPublication::UnlessPublished)]);
     }
 
+    public function testARepairedCommentAlreadyOnThePullRequestIsNotPostedAgain(): void
+    {
+        self::assertSame([], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as `symfony/ai#12`.'));
+    }
+
+    public function testAnUnrepairedCommentOfAnEarlierReleaseStillCountsAsShown(): void
+    {
+        self::assertSame([], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as symfony/ai#12.'));
+    }
+
+    public function testACommentNotYetShownIsRepairedBeforeItsPost(): void
+    {
+        self::assertSame(["Same cause as `symfony/ai#12`.\n\n".self::MARKER], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as `symfony/ai#13`.'));
+    }
+
     public function testNoCommentToPostReadsNothing(): void
     {
         $comments = $this->comments(static fn (): ResponseInterface => throw new LogicException('No comment, no read.'));
@@ -152,6 +167,16 @@ final class PostedCommentsTest extends TestCase
         $this->expectExceptionObject(new ForgeWriteFailed('GitHub listed the comments as something other than JSON.', JSON_ERROR_SYNTAX));
 
         $this->toPost($this->comments(new MockResponse('<html>', ['http_code' => 200])));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function toShow(string $comment, string $stored): array
+    {
+        $posted = ['body' => $stored."\n\n".self::MARKER, 'performed_via_github_app' => ['id' => self::APP_ID]];
+
+        return $this->comments($this->listing([1 => [$posted]]))->bodiesNotYetPosted($this->address(), [self::MARKER => [$comment]], StatusPublication::UnlessPublished);
     }
 
     /**
