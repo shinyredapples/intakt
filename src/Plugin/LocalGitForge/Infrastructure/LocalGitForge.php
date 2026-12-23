@@ -390,9 +390,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     {
         $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
 
-        return false === $files
-            ? throw new ForgeReadFailed('The change\'s patch could not be split into its files.')
-            : implode('', array_filter($files, static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file)));
+        if (false === $files) {
+            throw new ForgeReadFailed('The change\'s patch could not be split into its files.');
+        }
+
+        return implode('', array_filter($files, static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file)));
     }
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
