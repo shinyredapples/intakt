@@ -68,6 +68,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin glance -->
+
             | | |
             |---|---|
             | First merged pull request | 2026-10-26 |
@@ -109,6 +110,7 @@ final class JourneyPageTest extends TestCase
             # Journey
 
             <!-- journey:begin this-week -->
+
             **Where we are this week** (from Monday 2026-11-09 to 2026-11-13): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 2 counted; issues open now: 2 counted. The first milestone by due date with an open issue is M5 Demo: 1 counted done, 1 counted open.
 
             Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
@@ -144,15 +146,15 @@ final class JourneyPageTest extends TestCase
         $page = $this->regenerated()->page;
 
         self::assertStringContainsString("| 10-26 to 11-01 | 3 |\n| 11-02 to 11-08 | 0 |\n| 11-09 to 11-15 | 0 (so far, to 11-13) |\n", $page);
-        self::assertStringContainsString("<!-- journey:begin token-totals -->\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
+        self::assertStringContainsString("<!-- journey:begin token-totals -->\n\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
     }
 
     public function testTheDatedSentencesOnTheAccountsAndTheIssuesAreGenerated(): void
     {
         $page = $this->regenerated()->page;
 
-        self::assertStringContainsString("<!-- journey:begin account-days -->\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
-        self::assertStringContainsString("<!-- journey:begin issue-totals -->\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin account-days -->\n\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin issue-totals -->\n\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
     }
 
     public function testTokensReservedForKilledStepsStandBesideTheMeasuredTokensNeverInThem(): void
@@ -177,6 +179,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin milestones -->
+
             | Milestone | Goal | Due | Last issue closed | Done / open (counted) |
             |---|---|---|---|---|
             | M0 Unblock | fixes the build loop needed first | 10-27 | 11-05 | 2 / 0 |
@@ -194,6 +197,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin tokens-per-merge -->
+
             ![Tokens per merged pull request (measured)](journey/tokens-per-merge.svg)
 
             Measured: the day's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged that day, counted from the GitHub API.
