@@ -44,6 +44,40 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertContains('POST https://api.github.com/repos/acme/widget/issues', $tracker->requests);
     }
 
+    public function testAFiledPartPutsAnotherProjectsReferenceInBackticksAndKeepsItsMarkerLast(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $optedIn = 'Reported as symfony/ai#12 <!-- upstream-link: reply for its maintainers -->';
+
+        $this->filePartWith($tracker, "Same cause as symfony/symfony#68358, see #7.\n".$optedIn);
+
+        self::assertSame("Same cause as `symfony/symfony#68358`, see #7.\n".$optedIn."\n\n".self::MARKER, $tracker->filed()[0]['body'] ?? null);
+    }
+
+    public function testAnUnconfirmedPartStoredWithoutABodyGetsItsRepairedBody(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['body' => null];
+        $this->unconfirmed($tracker);
+        $tracker->storedOtherwise = [];
+
+        $this->filePartWith($tracker, 'Same cause as symfony/symfony#68358.');
+
+        self::assertSame("Same cause as `symfony/symfony#68358`.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
+    }
+
+    public function testAStoredPartBodyWithoutItsMarkerIsWrittenBackWithoutARepair(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['body' => 'A person wrote symfony/symfony#68358 here.'];
+        $this->unconfirmed($tracker);
+        $tracker->storedOtherwise = [];
+
+        $this->fileOnce($tracker);
+
+        self::assertSame("A person wrote symfony/symfony#68358 here.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
+    }
+
     public function testAPartOfThisAppThatCarriesTheMarkerIsNotFiledAgain(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -599,7 +633,12 @@ final class GitHubTaskPartsTest extends TestCase
         return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part($marker));
     }
 
-    private function part(string $marker, DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue
+    private function filePartWith(ScriptedIssueTracker $tracker, string $body): void
+    {
+        $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, new PartIssue('Read the cart', $body, self::MARKER, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
+    }
+
+    private function part(string $marker,DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue
     {
         return new PartIssue('Read the cart', 'Part 1 of 2 of #7.', $marker, new IssueLabels('ready', 'priority:high'), $plannedAt);
     }

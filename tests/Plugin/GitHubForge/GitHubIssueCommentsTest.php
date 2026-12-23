@@ -8,8 +8,15 @@ use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
+use Intakt\Plugin\GitHubForge\Domain\CiFinding;
+use Intakt\Plugin\GitHubForge\Domain\CiScanResult;
+use Intakt\Plugin\GitHubForge\Domain\HeldChange;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
+use Intakt\Plugin\GitHubForge\Domain\PushRequest;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowFinding;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowRisk;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -121,6 +128,52 @@ final class GitHubIssueCommentsTest extends TestCase
         $issue->comments()->post(ScriptedIssue::task(), "The request.\r\n```diff\r\n+a\r\n```\n");
 
         self::assertSame(["The request.\r\n```diff\r\n+a\r\n```\n"], $issue->posted());
+    }
+
+    public function testACommentPutsAnotherProjectsReferenceInBackticksAndIsConfirmedAgainstThatText(): void
+    {
+        $issue = new ScriptedIssue();
+
+        $issue->comments()->post(ScriptedIssue::task(), 'Waits for symfony/symfony#68358, see #12.');
+
+        self::assertSame(['Waits for `symfony/symfony#68358`, see #12.'], $issue->posted());
+    }
+
+    public function testACommentLineThatOptsInToItsUpstreamLinkIsPostedUnchanged(): void
+    {
+        $issue = new ScriptedIssue();
+        $body = 'Reported as symfony/symfony#68358 <!-- upstream-link: reply for its maintainers -->';
+
+        $issue->comments()->post(ScriptedIssue::task(), $body);
+
+        self::assertSame([$body], $issue->posted());
+    }
+
+    // Unchanged, because a later run finds the push request only by the exact text it built.
+    public function testAPushRequestWhoseDiffNamesAnotherProjectsReferenceIsPostedUnchanged(): void
+    {
+        $issue = new ScriptedIssue();
+        $finding = new CiFinding(WorkflowSide::Main, '.github/workflows/ci.yml', new WorkflowFinding(WorkflowRisk::Unreadable, 9, 'the runner comes from symfony/ai@0123456'));
+        $request = new PushRequest()->for(new HeldChange(str_repeat('a', 40), "+++ b/ci.yml\n+# ```\n+# symfony/symfony#68358\n+# https://github.com/symfony/ai/pull/12\n"), new CiScanResult([$finding], ['bin/check']));
+
+        $issue->comments()->post(ScriptedIssue::task(), $request);
+
+        self::assertSame([$request], $issue->posted());
+    }
+
+    public function testACommentThatCannotBeReadForReferencesIsNotPosted(): void
+    {
+        $issue = new ScriptedIssue();
+        $runs = implode(' ', array_map(static fn (int $length): string => str_repeat('`', $length), range(1, 80)));
+
+        try {
+            $issue->comments()->post(ScriptedIssue::task(), 'See <a href="https://github.com/symfony/ai/pull/12" title="'.$runs.'">x</a>');
+            self::fail('A text that cannot be repaired must not be posted.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertStringStartsWith('The text could not be read for references to other projects, so it is not posted', $failed->getMessage());
+        }
+
+        self::assertSame([], $issue->requests);
     }
 
     public function testAPostGitHubStoresWithoutThisAppsMarkFails(): void

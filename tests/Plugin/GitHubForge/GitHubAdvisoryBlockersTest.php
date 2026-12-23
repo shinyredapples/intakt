@@ -42,6 +42,13 @@ final class GitHubAdvisoryBlockersTest extends TestCase
         self::assertSame([['name' => 'blocker']], $filed[0]['labels'] ?? null);
     }
 
+    public function testABlockerIssuePutsAnotherProjectsReferenceInBackticksAndKeepsItsMarkerLast(): void
+    {
+        $this->file('widget', 'set-a', body: 'Fixed by twigphp/Twig#4000, see #7.');
+
+        self::assertSame("Fixed by `twigphp/Twig#4000`, see #7.\n\n<!-- intakt:advisory-blocker:".hash('sha256', '6:widgetset-a').' -->', $this->tracker->filed()[0]['body'] ?? null);
+    }
+
     public function testAnotherSetOrAnotherProjectOfTheRepositoryGetsAnIssueOfItsOwn(): void
     {
         self::assertSame([1, 2, 3], [$this->file('widget', 'set-a'), $this->file('widget', 'set-b'), $this->file('gadget', 'set-a')]);
@@ -97,10 +104,10 @@ final class GitHubAdvisoryBlockersTest extends TestCase
         $this->tracker = new ScriptedIssueTracker();
     }
 
-    private function file(string $project, string $set, ?int $recorded = null): int
+    private function file(string $project, string $set, ?int $recorded = null, string $body = 'Advisories.'): int
     {
         $repositories = new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]);
 
-        return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), new NullLogger()), $repositories)->fileOnce($project, new AdvisoryBlocker($set, 'Update twig/twig', 'Advisories.'), $recorded);
+        return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), new NullLogger()), $repositories)->fileOnce($project, new AdvisoryBlocker($set, 'Update twig/twig', $body), $recorded);
     }
 }

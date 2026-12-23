@@ -35,10 +35,12 @@ final readonly class GitHubTaskParts implements TaskParts
     #[Override]
     public function fileOnce(string $project, PartIssue $part): int
     {
-        $place = new PartPlace($project, $this->repositories->addressOf($project)->path());
+        $repository = $this->repositories->addressOf($project);
+        $place = new PartPlace($project, $repository->path());
+        $unlinked = new PartIssue($part->title, $repository->otherProjectLinks()->unlinked($part->body), $part->marker, $part->labels, $part->plannedAt);
 
         // Held across the lookup, the create and the record, because two overlapping runs could both find nothing and both file the part.
-        return $this->created->whileHeld($place, $part, fn (): int => $this->filedOnce($place, $part));
+        return $this->created->whileHeld($place, $unlinked, fn (): int => $this->filedOnce($place, $unlinked));
     }
 
     #[Override]

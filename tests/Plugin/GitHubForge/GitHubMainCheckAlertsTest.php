@@ -58,6 +58,17 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertContains('PATCH https://api.github.com/repos/acme/widget/issues/1', $this->tracker->requests);
     }
 
+    public function testAnAlertPutsAnotherProjectsReferenceInBackticksWhenFiledAndWhenUpdated(): void
+    {
+        $this->alerts()->publish('widget', $this->alert('Run 31 waited for symfony/symfony#68358.'), null);
+        $filed = $this->titlesAndBodies();
+
+        $this->alerts()->publish('widget', $this->alert('Run 32 waited for symfony/symfony#68358.'), 1);
+
+        self::assertSame([[self::TITLE, "Run 31 waited for `symfony/symfony#68358`.\n\n".self::markerOf('widget')]], $filed);
+        self::assertSame([[self::TITLE, "Run 32 waited for `symfony/symfony#68358`.\n\n".self::markerOf('widget')]], $this->titlesAndBodies());
+    }
+
     // Without the label, because an installation without `issues:write` got such an answer, and each tick filed another issue (#5813).
     public function testAnAlertGitHubFiledWithoutTheLabelIsReportedAndTheNextSlowRunUpdatesIt(): void
     {
