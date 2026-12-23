@@ -147,7 +147,7 @@ final class BehindAProxyHubTest extends TestCase
         ];
     }
 
-    // The demo review is on the board before the server starts, so removing it later is a change the open board must hear of.
+    // The server starts first because the replay posts to its hub; the review is there before the page is opened, so removing it later is a change that page must hear of.
     /**
      * @param array<string, string> $proxySettings
      */
@@ -238,7 +238,8 @@ final class BehindAProxyHubTest extends TestCase
 
         $stream = $this->client->request('GET', 'http://127.0.0.1:'.$port.$address->getRawPath().'?'.$address->getRawQuery(), [
             'headers' => ['Host' => $host, 'Cookie' => $cookie->getName().'='.$cookie->getValue()],
-            'timeout' => self::SECONDS_TO_WAIT,
+            // Bounds the whole stream, because the hub's heartbeats keep resetting an inactivity timeout.
+            'max_duration' => self::SECONDS_TO_WAIT,
         ]);
         // The hub answers once the subscription is registered, so a change made after this cannot be missed.
         self::assertSame(200, $stream->getStatusCode());
