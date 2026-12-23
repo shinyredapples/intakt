@@ -14,8 +14,8 @@ final class JourneyCommandTest extends TestCase
 {
     private const string COMMAND = __DIR__.'/../../bin/journey';
     private const string FIXTURES = __DIR__.'/Fixtures';
-    private const array DRAWINGS = ['tokens-by-lane', 'tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
-    private const array TOKEN_CHARTS = ['tokens-by-lane', 'tokens-by-account', 'tokens-per-merge'];
+    private const array DRAWINGS = ['tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
+    private const array TOKEN_CHARTS = ['tokens-by-account', 'tokens-per-merge'];
 
     private string $root = '';
 
@@ -125,12 +125,12 @@ final class JourneyCommandTest extends TestCase
 
     public function testADrawingThatCannotBeWrittenStopsTheRunBeforeThePage(): void
     {
-        mkdir($this->root.'/docs/journey/tokens-by-lane.svg');
+        mkdir($this->root.'/docs/journey/tokens-per-merge.svg');
 
         $run = $this->runJourney();
 
         self::assertSame(1, $run->getExitCode());
-        self::assertSame("cannot write docs/journey/tokens-by-lane.svg\n", $run->getErrorOutput());
+        self::assertSame("cannot write docs/journey/tokens-per-merge.svg\n", $run->getErrorOutput());
         self::assertSame((string) file_get_contents(self::FIXTURES.'/journey.md'), $this->page());
     }
 
