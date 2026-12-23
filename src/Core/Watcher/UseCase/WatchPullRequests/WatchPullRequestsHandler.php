@@ -51,7 +51,7 @@ final readonly class WatchPullRequestsHandler
         try {
             $this->statuses->reconcileAfter($project, fn () => $this->lookAtHeads($project));
         } finally {
-            // In the tick, because it runs in every install that watches a project, also in one that only reviews. After the heads, because it lists the pull requests too and must not take the one listing the forge's reserve leaves a tick; also when the heads failed, because main's advisory does not wait for them.
+            // In the tick, because it runs in every install that watches a project, also in one that only reviews. After the heads, because its reads of the open pull requests and its audit can take a minute they need not wait for; also when the heads failed, because main's advisory does not wait for them.
             $this->mainAudits->auditWhereItsCiFails($project->name);
         }
     }

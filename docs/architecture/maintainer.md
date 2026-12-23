@@ -76,7 +76,7 @@ The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`);
 
 Built in issues #5485 and #5487 (parts 1 and 3 of #5417). The watcher's tick calls `Maintainer\Contract\MainAudits::auditWhereItsCiFails(project)` for its project, also in an install that only reviews. `UseCase/AuditMain/AuditMain` implements it. An offline tick does not ask.
 
-The tick asks after its head step and status pass, also when they failed. The audit may list the open pull requests too, and below the forge's reserve a tick has one listing, which belongs to the heads ([GitHub App identity](github-app-identity.md)). Then the audit's listing is refused, no head is read, and the look is left to a later one.
+The tick asks after its head step and status pass, also when they failed, so the heads never wait for the audit.
 
 1. **When:** `MainLooks` lets one look per project through every 600 seconds, kept in the cache pool `intakt.maintainer.main_audit_looks`. The time is taken before the look, so a failed look is not repeated on every tick. A pool that does not save it skips the look with a warning.
 2. **The trigger:** `AuditFailureOnMain` pins main to the head the forge lists and asks `CiGateEvidence::failedGatesOnBranch()`. An `audit` failure at exactly that head, from a run that is not a pull request's, starts an audit. When there is none, two open heads can start it ([below](#two-open-heads)).
@@ -110,6 +110,8 @@ It answers the latest `audit` failure once at least two distinct heads show one,
 
 The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and up to three reads for each open pull request whose CI did not fail; a failed one adds its jobs and logs.
 
+The look lists the pull requests through `OpenChangesAboveReserve` ([Forge contract](forge-contract.md#open-pull-request-listing)). Below the forge's reserve that listing is refused before any request, however long the tick's head step took, and takes no slot, so the heads keep the tick's one listing. No head is read, a warning is logged, and a later look tries again. The reserve is asked once, before the listing, so a look that started above it finishes.
+
 ### The blocker issue
 
 Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBlocker` reads the newest record of main's current head back. Only the state `advisories` goes on, so an `unknown` audit files nothing.
@@ -121,6 +123,6 @@ Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBl
 
 Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)). The alert is a later part of #5417.
 
-Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, and a project at its open pull-request limit).
+Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 
 Also `BlockerMarkingOnSqliteTest` (a person's fix that closes the filed issue stays unmarked), `AuditMainTest` (a stubbed forge, a scripted issue tracker and a script named `composer`), `AdvisoryBlockerTextTest`, `GitHubAdvisoryBlockersTest`, `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick, after its listing and also when the tick fails).

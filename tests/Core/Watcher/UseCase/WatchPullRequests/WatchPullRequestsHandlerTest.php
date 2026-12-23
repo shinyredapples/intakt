@@ -616,7 +616,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
     }
 
-    // A forced order, because the audit lists the pull requests too and below the forge's reserve a tick has one listing.
+    // A forced order, because the audit can take a minute the heads need not wait for.
     public function testATickAsksForTheAuditOfMainAfterItListedTheHeads(): void
     {
         $listingsBefore = [];

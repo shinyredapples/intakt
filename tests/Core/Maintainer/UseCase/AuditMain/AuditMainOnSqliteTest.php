@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
@@ -25,6 +26,8 @@ use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
 use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
@@ -35,6 +38,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -47,9 +52,11 @@ use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
@@ -72,6 +79,10 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(GitHubProjectBranches::class)]
 #[UsesClass(GitHubForgeBranches::class)]
 #[UsesClass(GitHubJobLogs::class)]
+#[UsesClass(GitHubWatchReads::class)]
+#[UsesClass(RateLimitReadings::class)]
+#[UsesClass(FindChangedPullRequests::class)]
+#[UsesClass(SeenListings::class)]
 final class AuditMainOnSqliteTest extends KernelTestCase
 {
     private const array SETTINGS = [
@@ -120,6 +131,10 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     /** @var array<int, string> */
     private array $testedBases = [];
+
+    private int $listings = 0;
+
+    private ?Closure $firstListingTakes = null;
 
     // No build step is in this install's ledger, so it stands for one that only reviews; the second tick starts on an empty ledger, so only the forge can tell that the issue stands.
     public function testATickFilesOneBlockerIssueNamedForThePackagesAndASecondDetectionFilesNothingMore(): void
@@ -219,6 +234,31 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         self::assertLoggedError('warning', self::COULD_NOT_RUN);
     }
 
+    // A forced slow head step: the heads' listing takes more than half a tick, so the reserve would admit another listing again, and one for the audit would cost the next tick's heads theirs.
+    public function testBelowTheForgesReserveASlowTickReadsNoHeadForTheAuditAndTheNextTickListsTheHeadsAgain(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+        $this->install();
+        $container = self::getContainer();
+        $clock = $container->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        // At the real moment, because the cache that keeps GitHub's budget expires a past reset on system time.
+        $clock->pinAt($clock->now()->format('c'));
+        $this->firstListingTakes = static fn () => $clock->sleep(35);
+        $container->get(RateLimitReadings::class)->observe('678', 200, ['x-ratelimit-limit' => ['5000'], 'x-ratelimit-remaining' => ['999'], 'x-ratelimit-reset' => [(string) $clock->now()->modify('+30 minutes')->getTimestamp()]]);
+        $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($container->get(GitHubWatchReads::class), $container->get(SeenListings::class), new NullLogger()));
+        $handler = $container->get(WatchPullRequestsHandler::class);
+
+        $handler(new WatchPullRequests('widget'));
+        $inTheSlowTick = $this->listings;
+        $clock->sleep(25);
+        $handler(new WatchPullRequests('widget'));
+
+        self::assertSame([1, 2], [$inTheSlowTick, $this->listings]);
+        self::assertSame([[], [], []], [$this->compared, $this->recorded(), $this->issues]);
+    }
+
     public function testATickRecordsTheAdvisoriesOfIntaktsOwnAuditAndNotTheIdInMainsCiLog(): void
     {
         $this->composer('cp composer.lock "$(dirname "$0")/audited.lock"; echo \''.self::REPORT.'\'; exit 1');
@@ -286,7 +326,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($this->folder.'/composer', 0o755);
     }
 
-    // In the recording too, because the test container lists the open pull requests from it and not from the scripted GitHub.
+    // In one recording, because the test container lists the heads from it and the scripted GitHub answers the audit's listing with its pull requests.
     private function mainIsGreenAndTheAuditFailsOn(int ...$numbers): void
     {
         $this->mainIsGreen = true;
@@ -303,6 +343,13 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     private function tick(): void
     {
+        $this->install();
+
+        self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
+    }
+
+    private function install(): void
+    {
         self::bootKernel();
         $container = self::getContainer();
         $recorded = new RecordedPullRequests($this->folder.'/recording.json');
@@ -316,8 +363,6 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
         $container->set(GitHubJobLogs::class, new GitHubJobLogs($container->get(GitHubCalls::class), $container->get(CheckedInstallationTokens::class), new MockHttpClient($this->download(...))));
-
-        $container->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
     }
 
     // The filed issue is offered as the next new task, so only the limit of one open pull request can hold it.
@@ -356,6 +401,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             '/app/installations/678' === $path => new MockResponse((string) file_get_contents(self::FIXTURES.'installation_issues_write.json')),
             '/repos/acme/widget' === $path => new MockResponse('{"default_branch":"main"}'),
             '/repos/acme/widget/branches' === $path => $this->json([['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true]]),
+            '/repos/acme/widget/pulls' === $path => $this->listed(),
             '/repos/acme/widget/actions/runs' === $path => $this->json(['total_count' => 1, 'workflow_runs' => [$this->runAt((string) $address->getQuery())]]),
             1 === preg_match('#^/repos/acme/widget/compare/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$#', $path, $range) => $this->comparisonOf($range[1]),
             1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->json(['total_count' => 1, 'jobs' => [$this->failedJob((int) $run[1])]]),
@@ -366,6 +412,17 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             str_starts_with($path, '/repos/acme/widget/contents/') => $this->fileOfMain($path, (string) $address->getQuery()),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
+    }
+
+    private function listed(): MockResponse
+    {
+        if (1 === ++$this->listings) {
+            $this->firstListingTakes?->__invoke();
+        }
+
+        $recording = json_decode((string) file_get_contents($this->folder.'/recording.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        return $this->json(is_array($recording) && is_array($recording['pulls'] ?? null) ? $recording['pulls'] : throw new LogicException('The recording lists no pull requests.'));
     }
 
     /**

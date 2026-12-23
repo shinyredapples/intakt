@@ -21,6 +21,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\OpenChangesAboveReserve;
 use Intakt\Plugin\Forge\Contract\TestedBase;
 use Override;
 
@@ -35,16 +36,17 @@ final readonly class FindUntouchedGateFailures implements UntouchedAuditFailures
 
     public function __construct(
         private OpenChanges $changes,
+        private OpenChangesAboveReserve $spareChanges,
         private ChangedFilesBetween $files,
         private CiGateEvidence $evidence,
     ) {
     }
 
-    // Every open head counts, because no fix has to exist yet.
+    // Every open head counts, because no fix has to exist yet. Only above the forge's reserve, because this look can wait and below it the calls belong to the heads.
     #[Override]
     public function latestOn(string $project, ForgeBranch $main): ?DateTimeImmutable
     {
-        return $this->latestAmong($project, $main, $this->changes->listOpen($project, null)->changes());
+        return $this->latestAmong($project, $main, $this->spareChanges->listOpenAboveReserve($project));
     }
 
     // Null also when the fix leaves the gate's inputs alone, because then nothing says that this head fixes it.
