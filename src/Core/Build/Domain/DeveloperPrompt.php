@@ -142,6 +142,16 @@ final readonly class DeveloperPrompt
         ];
     }
 
+    private function selfCheckPart(): PromptPart
+    {
+        return new PromptPart(sprintf(self::SELF_CHECK, self::PRECHECK));
+    }
+
+    private function questionPart(): PromptPart
+    {
+        return new PromptPart(sprintf(self::QUESTION, BuildQuestion::FILE));
+    }
+
     /**
      * @return list<PromptPart>
      */
@@ -152,16 +162,6 @@ final readonly class DeveloperPrompt
             MergeMainCause::HeadHeld => [new PromptPart(self::MERGE_MAIN)],
             MergeMainCause::RedCiBehindMain => [new PromptPart(self::MERGE_MAIN_FOR_RED_CI)],
         };
-    }
-
-    private function selfCheckPart(): PromptPart
-    {
-        return new PromptPart(sprintf(self::SELF_CHECK, self::PRECHECK));
-    }
-
-    private function questionPart(): PromptPart
-    {
-        return new PromptPart(sprintf(self::QUESTION, BuildQuestion::FILE));
     }
 
     /**

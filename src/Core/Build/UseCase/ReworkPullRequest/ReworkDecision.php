@@ -26,7 +26,7 @@ final readonly class ReworkDecision
         // The blocker's merge commit, which the pushed head must contain, and the lock that says the run is alive.
         public ?CommitId $blockerMerge = null,
         public ?LockInterface $running = null,
-        private bool $redBehindMain = false,
+        private ?MergeMainCause $mergeMain = null,
     ) {
     }
 
@@ -47,7 +47,7 @@ final readonly class ReworkDecision
 
     public function ofARedHeadBehindMain(): self
     {
-        return clone($this, ['redBehindMain' => true]);
+        return clone($this, ['mergeMain' => MergeMainCause::RedCiBehindMain]);
     }
 
     // Counts no rework run, because the head was never sent back (docs/design/05-architecture/08-merge.md#blockers).
@@ -64,11 +64,7 @@ final readonly class ReworkDecision
     // Red CI first, because a released head that is red behind main must still learn that CI checks the merge.
     public function mergeMainCause(): ?MergeMainCause
     {
-        return match (true) {
-            $this->redBehindMain => MergeMainCause::RedCiBehindMain,
-            null !== $this->release => MergeMainCause::HeadHeld,
-            default => null,
-        };
+        return $this->mergeMain ?? (null === $this->release ? null : MergeMainCause::HeadHeld);
     }
 
     public static function refused(ReworkRefusal $refusal): self

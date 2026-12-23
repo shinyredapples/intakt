@@ -186,17 +186,6 @@ final class RedHeadBehindMainTest extends TestCase
         return new RedHeadBehindMain($this->ledger, $this->mainHead(), $this->bus($answer), ['acme' => ['repository' => '/clones/acme', 'base' => 'release']]);
     }
 
-    /**
-     * @param Closure(MergeBaseAt): Envelope $answer
-     */
-    private function bus(Closure $answer): MessageBusInterface
-    {
-        $bus = self::createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback($answer);
-
-        return $bus;
-    }
-
     private function mainHead(): MainHead
     {
         $branches = self::createStub(ForgeBranches::class);
@@ -209,6 +198,17 @@ final class RedHeadBehindMainTest extends TestCase
         $forge->method('of')->willReturn($branches);
 
         return new MainHead([$forge]);
+    }
+
+    /**
+     * @param Closure(MergeBaseAt): Envelope $answer
+     */
+    private function bus(Closure $answer): MessageBusInterface
+    {
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback($answer);
+
+        return $bus;
     }
 
     private function change(): OpenChange

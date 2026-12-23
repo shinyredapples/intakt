@@ -173,8 +173,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\MockObject\Stub;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -339,11 +341,11 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private bool $budgetUnreadable = false;
 
-    // Unset for a project on no forge, which has no main to merge.
-    private ?string $main = null;
+    // None by default, because a project without a main never merges it.
+    /** @var list<ForgeBranch> */
+    private array $branches = [];
 
-    // Unset for a clone that cannot be read.
-    private ?string $mergeBase = null;
+    private MessageBusInterface&Stub $queries;
 
     // The review lane's own lookup when a test judged real rounds, so the budget is read from them and not from a stub.
     private ?ChangeEscalations $realEscalations = null;
@@ -1591,7 +1593,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testAMergeBaseThatCannotBeReadLeavesTheReworkUndecidedAndCountsNoRun(): void
     {
         $this->redHeadBehindMain();
-        $this->mergeBase = null;
+        $this->queries = self::createStub(MessageBusInterface::class);
+        $this->queries->method('dispatch')->willThrowException(new HandlerFailedException(new Envelope(new stdClass()), [new ForgeReadFailed('The clone is gone.')]));
 
         $tester = $this->rework();
 
@@ -1620,6 +1623,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->sizing = new WithinTheSizeLimit();
+        $this->queries = self::createStub(MessageBusInterface::class);
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
@@ -1713,12 +1717,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function redHeadBehindMain(): void
     {
         $this->openedHere();
-        $this->main = str_repeat('f', 40);
-        $this->mergeBase = str_repeat('1', 40);
+        $this->branches = [new ForgeBranch('main', new CommitId(str_repeat('f', 40)), true, true, false)];
+        $this->queries->method('dispatch')->willReturnCallback(static fn (MergeBaseAt $query): Envelope => new Envelope($query, [new HandledStamp(new CommitId(str_repeat('1', 40)), 'handler')]));
+        $this->stepPassed(['step' => 'pre_push_check']);
+        $this->stepPassed(['step' => 'push', 'branch' => 'feat/7', 'head' => self::HEAD]);
+    }
 
-        foreach ([['step' => 'pre_push_check'], ['step' => 'push', 'branch' => 'feat/7', 'head' => self::HEAD]] as $fields) {
-            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode(['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'outcome' => 'passed', ...$fields], JSON_THROW_ON_ERROR)))->succeeded());
-        }
+    /**
+     * @param array<string, string> $step
+     */
+    private function stepPassed(array $step): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode(['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'outcome' => 'passed', ...$step], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     // As the review lane records it once the blocker that held the red head merged, so the rework reads a real hand-over.
@@ -1869,18 +1879,6 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return $tester;
     }
 
-    private function redHeads(): RedHeadBehindMain
-    {
-        $branches = self::createStub(ForgeBranches::class);
-        $branches->method('branches')->willReturn(null === $this->main ? [] : [new ForgeBranch('main', new CommitId($this->main), true, true, false)]);
-        $forge = self::createStub(ProjectForgeBranches::class);
-        $forge->method('of')->willReturn($branches);
-        $queries = self::createStub(MessageBusInterface::class);
-        $queries->method('dispatch')->willReturnCallback(fn (MergeBaseAt $query): Envelope => null === $this->mergeBase ? throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The clone is gone.')]) : new Envelope($query, [new HandledStamp(new CommitId($this->mergeBase), 'handler')]));
-
-        return new RedHeadBehindMain($this->ledger, new MainHead([$forge]), $queries, ['acme' => ['repository' => $this->folder, 'base' => 'main']]);
-    }
-
     private function stubbedEscalations(): ChangeEscalations
     {
         $escalations = self::createStub(ChangeEscalations::class);
@@ -1938,6 +1936,16 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $changes->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => $this->forgeFails ? throw new ForgeReadFailed('GitHub answered 502.') : OpenChangeListing::listed($this->open, null));
 
         return $changes;
+    }
+
+    private function redHeads(): RedHeadBehindMain
+    {
+        $branches = self::createStub(ForgeBranches::class);
+        $branches->method('branches')->willReturn($this->branches);
+        $forge = self::createStub(ProjectForgeBranches::class);
+        $forge->method('of')->willReturn($branches);
+
+        return new RedHeadBehindMain($this->ledger, new MainHead([$forge]), $this->queries, ['acme' => ['repository' => $this->folder, 'base' => 'main']]);
     }
 
     // The listing may change once the CI is read, because a push or a close can come between the checks and the count.

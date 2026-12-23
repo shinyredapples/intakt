@@ -429,7 +429,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
-    // As BuildRun records the two steps of the run that pushed the sent-back head.
+    // As BuildRun records them, because only the two steps of one run say that the pushed head passed its check.
     private function pushedAfterAPassedCheck(): void
     {
         $step = ['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'outcome' => 'passed'];
