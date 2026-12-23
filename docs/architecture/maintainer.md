@@ -108,7 +108,7 @@ Built in issue #5487 (part 3 of #5417). A push to main can reuse a pull request'
 
 It answers the latest `audit` failure once at least two distinct heads show one, where each head and the base its run tested hold the audit's inputs as main's pinned head does. One such head alone, or a head or base that changes an input, starts nothing. `FindUntouchedGateFailures` implements it, so this rule is the one that marks a fix ([Review lane](lanes.md), "From other heads").
 
-The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and at least one to three reads for each open pull request.
+The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and up to three reads for each open pull request whose CI did not fail; a failed one adds its jobs and logs.
 
 ### The blocker issue
 
@@ -121,4 +121,6 @@ Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBl
 
 Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)). The alert is a later part of #5417.
 
-Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, and a project at its open pull-request limit), `BlockerMarkingOnSqliteTest` (a person's fix that closes the filed issue stays unmarked), `AuditMainTest` (a stubbed forge, a scripted issue tracker and a script named `composer`), `AdvisoryBlockerTextTest`, `GitHubAdvisoryBlockersTest`, `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick, after its listing and also when the tick fails).
+Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, and a project at its open pull-request limit).
+
+Also `BlockerMarkingOnSqliteTest` (a person's fix that closes the filed issue stays unmarked), `AuditMainTest` (a stubbed forge, a scripted issue tracker and a script named `composer`), `AdvisoryBlockerTextTest`, `GitHubAdvisoryBlockersTest`, `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick, after its listing and also when the tick fails).

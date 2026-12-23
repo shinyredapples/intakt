@@ -111,14 +111,13 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     private bool $mainIsGreen = false;
 
-    // The one file a comparison lists, by its range; any other range lists a source file.
+    // By range; any other range lists a source file, because a head holds the inputs as main does unless a test says otherwise.
     /** @var array<string, string> */
     private array $changed = [];
 
     /** @var list<string> */
     private array $compared = [];
 
-    // Main's pinned head for any other pull request.
     /** @var array<int, string> */
     private array $testedBases = [];
 
@@ -287,7 +286,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($this->folder.'/composer', 0o755);
     }
 
-    // The watcher lists and reads the heads from the recording, and the gate evidence of the same heads comes from the scripted GitHub.
+    // In the recording too, because the test container lists the open pull requests from it and not from the scripted GitHub.
     private function mainIsGreenAndTheAuditFailsOn(int ...$numbers): void
     {
         $this->mainIsGreen = true;
@@ -377,13 +376,6 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
     }
 
-    private function comparisonOf(string $range): MockResponse
-    {
-        $this->compared[] = $range;
-
-        return $this->json(['status' => 'diverged', 'files' => [['filename' => $this->changed[$range] ?? 'src/Board.php', 'status' => 'modified']]]);
-    }
-
     /**
      * @return array<string, mixed>
      */
@@ -421,6 +413,13 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         ];
     }
 
+    private function comparisonOf(string $range): MockResponse
+    {
+        $this->compared[] = $range;
+
+        return $this->json(['status' => 'diverged', 'files' => [['filename' => $this->changed[$range] ?? 'src/Board.php', 'status' => 'modified']]]);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -428,7 +427,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     {
         $gateStep = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => '2026-12-11T09:09:00Z'];
 
-        return ['id' => $run + 9000, 'run_id' => $run,'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
+        return ['id' => $run + 9000, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
     }
 
     // Answered only at main's head, so an audit of any other commit's files fails the test.

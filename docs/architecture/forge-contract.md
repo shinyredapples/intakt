@@ -304,7 +304,9 @@ The other is the lane's blocker detection (#5108, part 2 of #5094): at a queued 
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
 
-On a pull request's head it was not: that head's code can print a summary and so name any gate. The reader does not authenticate log text against the code under test. Every `FailedCiGate` carries its origin and base, and the caller weighs evidence from a pull request's head: the lane's blocker detection and the audit of main count it only for heads and bases that leave the code running the gate untouched, and only when two distinct heads agree (see [Review lane](lanes.md)).
+On a pull request's head it was not: that head's code can print a summary and so name any gate. The reader does not authenticate log text against the code under test.
+
+Every `FailedCiGate` carries its origin and base, and the caller weighs evidence from a pull request's head: the lane's blocker detection and the audit of main count it only for heads and bases that leave the code running the gate untouched, and only when two distinct heads agree (see [Review lane](lanes.md)).
 
 A pass is the step's own conclusion, not a log line, and only `ci.yml` can give it, because a pull request's head can add a workflow of its own. A head that edits `ci.yml` also controls that step; that trust question belongs to #4880.
 

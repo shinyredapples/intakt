@@ -90,7 +90,7 @@ final class AuditMainTest extends TestCase
     private DateTimeImmutable|ChangeNotFound|null $openHeadsFailedAt = null;
 
     /** @var array<string, string> */
-    private array $files =['composer.json' => '{"name":"acme/widget"}', 'composer.lock' => '{"packages":[]}'];
+    private array $files = ['composer.json' => '{"name":"acme/widget"}', 'composer.lock' => '{"packages":[]}'];
 
     private bool $forgeRefusesFiles = false;
 
