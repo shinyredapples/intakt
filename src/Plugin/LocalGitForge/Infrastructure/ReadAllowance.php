@@ -15,7 +15,7 @@ final class ReadAllowance
 {
     private int $left;
 
-    public function __construct(private readonly CommitRange $commits, private readonly int $mostBytes)
+    public function __construct(public readonly CommitRange $commits, private readonly int $mostBytes)
     {
         $this->left = $mostBytes;
     }

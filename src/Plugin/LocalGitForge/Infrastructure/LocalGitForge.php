@@ -353,7 +353,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
     {
         // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
-        return $this->readWithin($allowance, $this->nameOf($commits), [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
+        return $this->readWithin($allowance, 'the patch', [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
     }
 
     /**
@@ -364,14 +364,9 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return [$commits->base->hash, $commits->head->hash];
     }
 
-    private function nameOf(CommitRange $commits): string
-    {
-        return implode('..', $this->range($commits));
-    }
-
     private function named(string $patch, ReadAllowance $allowance): string
     {
-        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, $id, ['cat-file', 'blob', $id]));
+        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, 'blob '.$id, ['cat-file', 'blob', $id]));
     }
 
     /**
@@ -405,7 +400,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
     {
-        $files = $this->nameStatus->parse($this->readWithin($allowance, $this->nameOf($commits), ['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
+        $files = $this->nameStatus->parse($this->readWithin($allowance, 'the list of files', ['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
 
         // Because -z gives each path's raw bytes while every path reaches prompts and payloads that must be UTF-8; an escaped path could be the valid name of another file, so it is refused.
         foreach ($files as $file) {
@@ -486,7 +481,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
     }
 
-    // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md). The failure names the commits or the blob, because git says nothing when its time runs out, and the same message for two changes would count as one failure of the whole install.
+    // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md). The failure names the change's commits, for a blob too, because git says nothing when its time runs out, two changes can share a blob, and the same message for both would count as one failure of the whole install.
     /**
      * @param list<string> $arguments
      */
@@ -504,7 +499,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             $text = new GitStream(self::TIMEOUT_SECONDS, $errors)->read($this->callOf($arguments), '', $allowance->textOf(...));
             $said = trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES));
 
-            return $text ?? throw new ForgeReadFailed(sprintf('git %s of %s failed or took more than %d seconds: %s', $this->commandOf($arguments), $what, self::TIMEOUT_SECONDS, $said));
+            return $text ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds on %s of the change from %s: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, $what, implode(' to ', $this->range($allowance->commits)), $said));
         } finally {
             $filesystem->remove($errors);
         }

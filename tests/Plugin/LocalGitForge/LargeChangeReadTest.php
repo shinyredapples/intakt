@@ -99,7 +99,7 @@ final class LargeChangeReadTest extends TestCase
             $this->read('changeAt', $head, self::UNBOUNDED);
             self::fail('A change without its blob was read.');
         } catch (ForgeReadFailed $failed) {
-            self::assertMatchesRegularExpression('/^git diff of [0-9a-f]{40}\.\.'.$head.' failed or took more than 60 seconds: .*'.$blob.'/s', $failed->getMessage());
+            self::assertMatchesRegularExpression('/^git diff failed or took more than 60 seconds on the patch of the change from [0-9a-f]{40} to '.$head.': .*'.$blob.'/s', $failed->getMessage());
             self::assertNotInstanceOf(ChangeTooLargeToRead::class, ChangeTooLargeToRead::causeOf($failed));
         }
     }
@@ -110,12 +110,13 @@ final class LargeChangeReadTest extends TestCase
     public function testFailedReadsOfTwoChangesWithoutAWordFromGitHaveDifferentMessages(string $silent): void
     {
         $first = $this->headOnABranch('src/New.php', "first\n");
-        $second = $this->repository->commitFile('src/New.php', "second\n");
+        // The same file in both, because two changes can share the blob whose read fails.
+        $second = $this->repository->commitFile('src/Other.php', "second\n");
         $wrapper = sprintf('case " $* " in *" %s "*) exit 1 ;; esac', $silent);
 
         $messages = $this->withGit($wrapper, fn (): array => [$this->failureOf($first)->getMessage(), $this->failureOf($second)->getMessage()]);
 
-        self::assertStringContainsString('failed or took more than 60 seconds', $messages[0]);
+        self::assertStringContainsString('failed or took more than 60 seconds on ', $messages[0]);
         self::assertNotSame($messages[0], $messages[1]);
     }
 
