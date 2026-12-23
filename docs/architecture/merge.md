@@ -113,6 +113,31 @@ When the head already holds main, its merged commit is the head and nothing is p
 
 The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBranches` with the App's token sent as an `x-access-token` login to the project's push address, and reports a refused merge or a project without a GitHub repository as `ForgeWriteFailed` naming the branch. `LandingPullRequest::$branch` names the pull request's branch, or is null for a head in another repository.
 
+## Moving main to a head
+
+`Git\Contract\MainAdvance`, implemented by `AdvanceMain`, moves main to a landing's head by a signed, non-force push. The landing step does not call it yet, so main still stays where it is ([#5316](https://github.com/shinyredapples/intakt/issues/5316)).
+
+`advance()` takes a `BranchMerge`: its `head` is the commit to land and its `main` the commit main must still hold. It refuses a main that moved, fetches the branch and main into the mirror without writing a ref, and checks that the head builds on that commit and that every new commit carries the push key's signature.
+
+Then it pushes the head to main once, leased on that commit. So a push to main in between fails the landing, also one that moved main forward to an ancestor of the head. The lease never forces an update, because the ancestry was checked first.
+
+Main is read back after the push, whatever git answered, and the result is a `MainStanding`:
+
+| Standing | Meaning |
+|---|---|
+| `landed` | main is at the head, or holds it below later commits |
+| `unsettled` | main still holds the recorded commit, or cannot be read, and the push gave no answer, so it may still arrive |
+| `moved` | main moved without this push, so the push can no longer succeed |
+| `push_refused` | the remote rejected the push and main stays |
+| `not_fast_forward` | the head does not build on the recorded commit; nothing is pushed |
+| `unsigned` | a commit new to main lacks the push key's signature; nothing is pushed |
+
+`standingOf()` pushes nothing and only reads main back, for a push whose answer was lost. It cannot tell who moved main: a head that reached main by another account's merge also reads as `landed`.
+
+`LandingBranches::moveMain()` and `standingOnMain()` are the forge's side of both. `GitHubLandingBranches` sends them to the project's push address with the App's token and reports a call that could not run as `ForgeWriteFailed`.
+
+`AdvanceMainTest` runs each standing against a temporary bare remote, moves main between the last check and the push, loses the push's answer, and has `git verify-commit` check main's signature.
+
 ## The timed check
 
 `UseCase\CheckLandingSlots\LandingSchedule` sends `CheckLandingSlots` every minute. The image consumes `scheduler_landing` alongside `scheduler_watcher` and `scheduler_retention`.

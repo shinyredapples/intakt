@@ -13,6 +13,7 @@ use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
@@ -205,6 +206,17 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         }
 
         $this->showOnThePullRequest($merge);
+    }
+
+    // Fails the test that reaches it, because the landing step does not move main yet and must not start to unseen.
+    public function moveMain(BranchMerge $landing): MainStanding
+    {
+        throw new ForgeWriteFailed('The landing step moved main.');
+    }
+
+    public function standingOnMain(BranchMerge $landing): MainStanding
+    {
+        throw new ForgeWriteFailed('The landing step asked where main stands.');
     }
 
     // Public, because a push whose answer was lost still shows on the pull request.
