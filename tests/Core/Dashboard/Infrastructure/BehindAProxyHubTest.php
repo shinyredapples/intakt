@@ -23,7 +23,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
-// Against two running web servers, because only they show that the page's cookie and stream address work through a second one (#4489); the browser half is UseCase/behind-a-proxy.browser.mjs.
+// Against two running web servers, because only they show that the page's cookie and stream address work through a second one (#4489); the browser half is UseCase/behind-a-proxy.e2e.mjs.
 #[Group('hub')]
 #[CoversNothing]
 final class BehindAProxyHubTest extends TestCase

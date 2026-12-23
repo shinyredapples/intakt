@@ -1,4 +1,4 @@
-# The demo behind a second web server on another host name, added to compose.yaml by behind-a-proxy.browser.mjs.
+# The demo behind a second web server on another host name, added to compose.yaml by behind-a-proxy.e2e.mjs.
 services:
     intakt:
         image: intakt-behind-a-proxy

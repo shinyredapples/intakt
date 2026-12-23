@@ -185,10 +185,12 @@ When the cookie is refused as above, there is no stream for the browser to judge
 
 Both names are compared lowercased, and the hub's name as written in `MERCURE_PUBLIC_URL` (`parse_url()`, as the bundle reads it), not converted to ASCII, because the bundle decides on that form: a hub with non-ASCII letters shares no domain with its punycode sibling there.
 
-Not built here: the user guide chapter and an end-to-end test behind a second web server (part 3). No `TRUSTED_PROXIES` or `X-Forwarded-*` header is read, so a proxy that ends https in front of the plain http container is not covered: the request reaches the dashboard as http, and `isOriginOf()` refuses the `https` `Origin` of its writes.
+The user's steps are in [Running behind a reverse proxy](../user/10-running-behind-a-reverse-proxy.md). No `TRUSTED_PROXIES` or `X-Forwarded-*` header is read, so a proxy that ends https in front of the plain http container is not covered: the request reaches the dashboard as http, and `isOriginOf()` refuses the `https` `Origin` of its writes.
 
 Tests:
 
+- `BehindAProxyHubTest` (group `hub`, two real FrankenPHP processes on SQLite, one of them a plain `reverse-proxy`): the board asked for as `intakt.test` through the second server hands out a cookie and a stream address that receive the next board update, and the default settings do the same on `localhost`.
+- `UseCase/behind-a-proxy.e2e.mjs` (#4533, part 3 of #4489; run by hand, needs Docker): the image behind a second web server on `intakt.test:8080`, both started by Docker Compose (`behind-a-proxy/compose.yaml`). In Chromium the open board drops the demo card when `intakt:demo:remove` runs, without a reload, mismatch words or Offline badge.
 - `DashboardHostTest`: listed names, ports, an entry with the default port, letter case, own and foreign origins, another scheme on the same name.
 - `LiveUpdatesBehindAProxyOnSqliteTest` (group `persistence`, through the kernel with the Doctrine ledger on SQLite): the stored project and the public hub's stream on `intakt.lan`, the cookie's flags, `400` for an unlisted name, `403` for a write from another site or from `https://intakt.lan`, the form check for one from `http://intakt.lan`.
 - `RefuseForeignOriginTest`: a `POST /demo` with a foreign `Origin` gets `403`; one from the dashboard's own address or without `Origin` reaches the form check.

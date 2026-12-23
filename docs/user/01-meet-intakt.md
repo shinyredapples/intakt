@@ -1,6 +1,6 @@
 # 1. Meet Intakt
 
-*Chapter 1 of 9 in [the Intakt user guide](README.md).*
+*Chapter 1 of 10 in [the Intakt user guide](README.md).*
 
 ## Your agent says it is done
 
