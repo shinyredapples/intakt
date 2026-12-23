@@ -48,8 +48,8 @@ final readonly class MergeMainIntoBranch implements MainMerge
     {
         $repository = $this->mirrorOf($merge->project);
         $git = $this->git->authenticatedBy($credential);
-        $this->refuseMalformedBranch($repository, $merge->branch);
-        $this->refuseMalformedBranch($repository, $merge->mainBranch);
+        $git->refuseMalformedBranch($repository, $merge->branch);
+        $git->refuseMalformedBranch($repository, $merge->mainBranch);
         $git->refuseRewrittenRemote($repository, $remote);
         $this->fetchTheReadCommits($git, $remote, $merge);
 
@@ -70,7 +70,7 @@ final readonly class MergeMainIntoBranch implements MainMerge
     {
         $repository = $this->mirrorOf($merge->project);
         $git = $this->git->authenticatedBy($credential);
-        $this->refuseMalformedBranch($repository, $merge->branch);
+        $git->refuseMalformedBranch($repository, $merge->branch);
         $lock = $this->lockedBranch($merge);
 
         try {
@@ -87,16 +87,6 @@ final readonly class MergeMainIntoBranch implements MainMerge
         } catch (ProjectNameRefused $refused) {
             throw BranchNotPushed::because($refused->getMessage(), $refused);
         }
-    }
-
-    // Before any git call that names the branch, because PHP refuses to start a process with a NUL byte and a name git refuses as a branch could pass for an option or another ref.
-    private function refuseMalformedBranch(string $repository, string $branch): void
-    {
-        if (str_contains($branch, "\0") || !mb_check_encoding($branch, 'UTF-8')) {
-            throw BranchNotPushed::because('the branch name is not one git gives a branch');
-        }
-
-        $this->git->lines($repository, ['check-ref-format', self::BRANCHES.$branch]);
     }
 
     // The fetch writes no ref, so the mirror's own update is never disturbed.

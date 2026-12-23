@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Git\UseCase\PushBranch;
+
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\MainAdvance;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Git\Contract\RemoteCredential;
+use Intakt\Core\Git\Contract\RemoteWrite;
+use Intakt\Core\Git\Contract\UnsignedCommitRefused;
+use Intakt\Core\Git\Domain\Mirrors;
+use Intakt\Core\Git\Domain\ProjectNameRefused;
+use NoDiscard;
+use Override;
+use SensitiveParameter;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+
+// Every check runs on the project's mirror and the push names both commits, so main moves to exactly the recorded head from exactly the recorded commit or not at all.
+#[AsAlias(MainAdvance::class)]
+final readonly class AdvanceMain implements MainAdvance
+{
+    private const string BRANCHES = 'refs/heads/';
+
+    // The remote's own "no" to a ref, because "[remote failure]" only says that its report never came.
+    private const string REJECTED = '/^!\t[^\t]*\t\[(?:remote )?rejected\]/m';
+
+    public function __construct(
+        private BranchGit $git,
+        private SignedCommits $signed,
+        private Mirrors $mirrors,
+    ) {
+    }
+
+    // Repeated from the interface, because PHP reports a discarded result only for the method that runs.
+    #[Override]
+    #[NoDiscard('a landing that did not reach main must not be recorded as one')]
+    public function advance(BranchMerge $landing, #[SensitiveParameter] string $remote, ?RemoteCredential $credential = null): MainStanding
+    {
+        $repository = $this->mirrorOf($landing->project);
+        $git = $this->gitFor($landing, $remote, $credential);
+
+        if ($git->remoteTip($repository, $remote, $landing->mainBranch) !== $landing->main) {
+            return MainStanding::Moved;
+        }
+
+        // Both fetched again without writing a ref, because the mirror is a cache that may have been cloned anew since the merge was prepared.
+        $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$landing->branch, self::BRANCHES.$landing->mainBranch]);
+
+        return $this->refusalOf($repository, $landing) ?? $this->pushOnce($git, $landing, $remote);
+    }
+
+    #[Override]
+    #[NoDiscard('the answer is the only trace of a push whose response was lost')]
+    public function standingOf(BranchMerge $landing, #[SensitiveParameter] string $remote, ?RemoteCredential $credential = null): MainStanding
+    {
+        return $this->readBack($this->gitFor($landing, $remote, $credential), $landing, $remote);
+    }
+
+    private function mirrorOf(string $project): string
+    {
+        try {
+            return $this->mirrors->pathOf($project);
+        } catch (ProjectNameRefused $refused) {
+            throw BranchNotPushed::because($refused->getMessage(), $refused);
+        }
+    }
+
+    private function gitFor(BranchMerge $landing, #[SensitiveParameter] string $remote, ?RemoteCredential $credential): BranchGit
+    {
+        $repository = $this->mirrorOf($landing->project);
+        $git = $this->git->authenticatedBy($credential);
+        $git->refuseMalformedBranch($repository, $landing->branch);
+        $git->refuseMalformedBranch($repository, $landing->mainBranch);
+        $git->refuseRewrittenRemote($repository, $remote);
+
+        return $git;
+    }
+
+    // Every commit new to main carries the orchestrator's signature, because a head with another's commits lands by the forge's merge call and never by this push.
+    private function refusalOf(string $repository, BranchMerge $landing): ?MainStanding
+    {
+        if (!$this->git->descendsFrom($repository, $landing->head, $landing->main)) {
+            return MainStanding::NotFastForward;
+        }
+
+        try {
+            $this->signed->verify($repository, $landing->head, $landing->main);
+        } catch (UnsignedCommitRefused) {
+            return MainStanding::Unsigned;
+        }
+
+        return null;
+    }
+
+    // Leased on the recorded commit, so the remote compares and moves main in one step; never a forced update, because the head was just shown to build on that commit.
+    private function pushOnce(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): MainStanding
+    {
+        $ref = self::BRANCHES.$landing->mainBranch;
+
+        try {
+            [, $statuses] = $git->outcomeAtRemote($this->mirrorOf($landing->project), ['push', '--porcelain', '--no-follow-tags', '--no-signed', '--force-with-lease='.$ref.':'.$landing->main, '--', $remote, $landing->head.':'.$ref]);
+        } catch (BranchNotPushed $stopped) {
+            $statuses = RemoteWrite::None === $stopped->write ? throw $stopped : '';
+        }
+
+        $standing = $this->standingAfterThePush($git, $landing, $remote);
+        if (1 !== preg_match(self::REJECTED, $statuses)) {
+            return $standing;
+        }
+
+        // Never landed after a rejection, because main that holds the head all the same was moved by somebody else.
+        return MainStanding::Unsettled === $standing ? MainStanding::PushRefused : MainStanding::Moved;
+    }
+
+    // A read that fails here leaves the landing unsettled instead of failed, because the push may have moved main.
+    private function standingAfterThePush(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): MainStanding
+    {
+        try {
+            return $this->readBack($git, $landing, $remote);
+        } catch (BranchNotPushed) {
+            return MainStanding::Unsettled;
+        }
+    }
+
+    private function readBack(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): MainStanding
+    {
+        $tip = $git->remoteTip($this->mirrorOf($landing->project), $remote, $landing->mainBranch);
+
+        return match (true) {
+            $tip === $landing->head => MainStanding::Landed,
+            $tip === $landing->main => MainStanding::Unsettled,
+            null !== $tip && $this->holdsTheHead($git, $landing, $remote) => MainStanding::Landed,
+            default => MainStanding::Moved,
+        };
+    }
+
+    // The head is looked for after main was fetched, because a mirror that then lacks it shows that main does not hold it either.
+    private function holdsTheHead(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): bool
+    {
+        $repository = $this->mirrorOf($landing->project);
+        $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$landing->mainBranch]);
+        $tip = $git->remoteTip($repository, $remote, $landing->mainBranch);
+
+        return null !== $tip
+            && '' !== $git->lines($repository, ['rev-list', '--no-walk', '--ignore-missing', $landing->head])
+            && $git->descendsFrom($repository, $tip, $landing->head);
+    }
+}

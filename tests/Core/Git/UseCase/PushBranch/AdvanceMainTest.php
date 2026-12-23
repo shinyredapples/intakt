@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Git\UseCase\PushBranch;
+
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\UnsignedCommitRefused;
+use Intakt\Core\Git\Domain\CommitObject;
+use Intakt\Core\Git\Domain\Mirrors;
+use Intakt\Core\Git\UseCase\PushBranch\AdvanceMain;
+use Intakt\Core\Git\UseCase\PushBranch\BranchGit;
+use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
+use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
+use Intakt\Core\Git\UseCase\PushBranch\SignedCommits;
+use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+// Real git on a bare remote, because only the remote's own main shows what a landing moved, how often, and that git itself verifies its signature (test_fixpass_git.py).
+#[CoversClass(AdvanceMain::class)]
+#[CoversClass(MainStanding::class)]
+#[UsesClass(BranchGit::class)]
+#[UsesClass(BranchMerge::class)]
+#[UsesClass(BranchNotPushed::class)]
+#[UsesClass(CommitObject::class)]
+#[UsesClass(GuardedRun::class)]
+#[UsesClass(MergeMainIntoBranch::class)]
+#[UsesClass(Mirrors::class)]
+#[UsesClass(PreparedMerge::class)]
+#[UsesClass(SignedCommits::class)]
+#[UsesClass(SigningKey::class)]
+#[UsesClass(UnsignedCommitRefused::class)]
+final class AdvanceMainTest extends TestCase
+{
+    private MergeScenario $scenario;
+
+    public function testMainMovesToExactlyTheSignedHeadAndGitVerifiesItsSignature(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+
+        self::assertSame(MainStanding::Landed, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+        self::assertStringContainsString('Good "git" signature for orchestrator', $this->scenario->verifiedSignatureOf('main'));
+    }
+
+    public function testAPushToMainBetweenTheCheckAndThePushFailsTheLanding(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $other = $this->scenario->branch('other', 'd.txt', "four\n");
+        $this->scenario->moveDuringThePush('main', $other);
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($other, $this->scenario->tipOf('main'));
+    }
+
+    // An ancestor of the head on purpose, because a fast-forward check alone would let the push through.
+    public function testMainMovedForwardToAnAncestorOfTheHeadBetweenTheCheckAndThePushFailsTheLanding(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $ancestor = $this->scenario->parentsOf($landing->head)[0];
+        $this->scenario->moveDuringThePush('main', $ancestor);
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($ancestor, $this->scenario->tipOf('main'));
+    }
+
+    public function testMainThatMovedBeforeTheLandingIsNotPushedTo(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $later = $this->scenario->commitOn('main', 'd.txt', "four\n");
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($later, $this->scenario->tipOf('main'));
+    }
+
+    public function testAHeadThatIsNotAFastForwardOfMainIsRefusedAndMainStays(): void
+    {
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $main = $this->scenario->commitOn('main', 'c.txt', "three\n");
+
+        self::assertSame(MainStanding::NotFastForward, $this->advance($this->scenario->request('task', $head)));
+        self::assertSame($main, $this->scenario->tipOf('main'));
+    }
+
+    public function testAHeadWithAnUnsignedCommitIsRefusedAndMainStays(): void
+    {
+        $main = $this->scenario->tipOf('main');
+        $this->scenario->branch('task', 'b.txt', "two\n");
+        $head = $this->scenario->unsignedCommitOn('task', 'c.txt', "three\n");
+
+        self::assertSame(MainStanding::Unsigned, $this->advance($this->scenario->request('task', $head)));
+        self::assertSame($main, $this->scenario->tipOf('main'));
+    }
+
+    public function testAPushTheRemoteRejectsIsADefinitiveRefusal(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rejectPushes();
+
+        self::assertSame(MainStanding::PushRefused, $this->advance($landing));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    public function testAPushWhoseResponseWasLostCountsOnceMainIsReadBackAtTheHead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->loseTheAnswerOfThePush();
+
+        self::assertSame(MainStanding::Landed, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+    }
+
+    // Killed before the remote saw anything, which from here looks the same as an answer that is still on its way.
+    public function testAPushThatFailedWithoutAnAnswerWhileMainStaysIsUnsettled(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->failThePushWithoutAnAnswer();
+
+        self::assertSame(MainStanding::Unsettled, $this->advance($landing));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    public function testALandingWhoseReadBackFailsIsUnsettledUntilMainCanBeRead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->failReadsAfterThePush();
+
+        self::assertSame(MainStanding::Unsettled, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+    }
+
+    public function testMainThatMovedOnAfterTheLandingStillHoldsIt(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        self::assertSame(MainStanding::Landed, $this->advance($landing));
+        $this->scenario->followMainOnTheRemote();
+        $this->scenario->commitOn('main', 'd.txt', "four\n");
+
+        self::assertSame(MainStanding::Landed, $this->standing($landing));
+    }
+
+    public function testMainThatStillHoldsTheRecordedCommitIsUnsettled(): void
+    {
+        self::assertSame(MainStanding::Unsettled, $this->standing($this->aSignedHeadThatHoldsMain()));
+    }
+
+    public function testMainThatMovedWithoutTheHeadCanNoLongerTakeIt(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->commitOn('main', 'd.txt', "four\n");
+
+        self::assertSame(MainStanding::Moved, $this->standing($landing));
+    }
+
+    // A mirror cloned again after the landing was recorded holds no head that never reached the remote.
+    public function testAHeadTheMirrorDoesNotHoldIsNotOnMain(): void
+    {
+        $landing = $this->scenario->request('task', str_repeat('1', 40));
+        $this->scenario->commitOn('main', 'd.txt', "four\n");
+
+        self::assertSame(MainStanding::Moved, $this->standing($landing));
+    }
+
+    public function testAMainBranchNameGitRefusesRunsNoPush(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+
+        $this->expectException(BranchNotPushed::class);
+
+        $this->advance(new BranchMerge($landing->project, $landing->branch, $landing->head, 'main..x', $landing->main));
+    }
+
+    protected function setUp(): void
+    {
+        $this->scenario = new MergeScenario();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->scenario->remove();
+    }
+
+    private function aSignedHeadThatHoldsMain(): BranchMerge
+    {
+        $this->scenario->branch('task', 'b.txt', "two\n");
+
+        // A second commit, so the head has an ancestor of its own that main can move to.
+        return $this->scenario->request('task', $this->scenario->commitOn('task', 'c.txt', "three\n"));
+    }
+
+    private function advance(BranchMerge $landing): MainStanding
+    {
+        return $this->scenario->advances()->advance($landing, $this->scenario->remote);
+    }
+
+    private function standing(BranchMerge $landing): MainStanding
+    {
+        return $this->scenario->advances()->standingOf($landing, $this->scenario->remote);
+    }
+}

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Git\UseCase\PushBranch;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Domain\Mirrors;
+use Intakt\Core\Git\UseCase\PushBranch\AdvanceMain;
 use Intakt\Core\Git\UseCase\PushBranch\BranchGit;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
@@ -58,23 +59,39 @@ final readonly class MergeScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new MergeMainIntoBranch($git, new SignedCommits($git, new SigningKey($this->key, new Filesystem(), new GuardedRun())), $this->locks, new Mirrors($this->folder.'/mirrors'), $this->clock);
+        return new MergeMainIntoBranch($git, $this->signedCommits($git), $this->locks, $this->mirrors(), $this->clock);
     }
 
-    // Pushed at once, because the merge reads the branch from the remote and never from the work tree.
+    public function advances(): AdvanceMain
+    {
+        $git = new BranchGit(new HardenedGit(), new GuardedRun());
+
+        return new AdvanceMain($git, $this->signedCommits($git), $this->mirrors());
+    }
+
+    public function mirrors(): Mirrors
+    {
+        return new Mirrors($this->folder.'/mirrors');
+    }
+
+    // Pushed at once, because the merge reads the branch from the remote and never from the work tree; signed like every commit a build of Intakt pushes, because only such a head may land.
     public function branch(string $name, string $path, string $content): string
     {
         $this->work->checkout('main');
         $this->work->checkoutNewBranch($name);
-        $head = $this->work->commitFile($path, $content);
-        $this->publish($name);
-        $this->work->checkout('main');
 
-        return $head;
+        return $this->publishedSigned($name, $path, $content);
     }
 
     // Pushed as a fast-forward, because that is how a person or another landing moves a branch or main.
     public function commitOn(string $branch, string $path, string $content): string
+    {
+        $this->work->checkout($branch);
+
+        return $this->publishedSigned($branch, $path, $content);
+    }
+
+    public function unsignedCommitOn(string $branch, string $path, string $content): string
     {
         $this->work->checkout($branch);
         $commit = $this->work->commitFile($path, $content);
@@ -95,6 +112,13 @@ final readonly class MergeScenario
         return $merged;
     }
 
+    // The work tree takes over what a landing moved main to, so the next commit on main builds on it as a person's would.
+    public function followMainOnTheRemote(): void
+    {
+        $this->work->checkout('main');
+        $this->run(['pull', '--quiet', '--ff-only', $this->remote, 'main'], $this->work->path);
+    }
+
     // Moved on the remote alone, because main moved forward onto a task branch's own commit is the case a fast-forward check would miss.
     public function move(string $branch, string $commit): void
     {
@@ -104,14 +128,13 @@ final readonly class MergeScenario
     // Through a git found first on PATH, because only a step inside the merge's own fetch shows a tip that moves between the merge's look at it and its fetch.
     public function moveDuringTheFetch(string $branch, string $commit): void
     {
-        $this->interceptGit(sprintf(
-            "if [ \"\$step\" = fetch ]; then %s --git-dir=%s update-ref refs/heads/%s %s || exit 1; fi\nexec %s \"\$@\"\n",
-            escapeshellarg($this->realGit),
-            escapeshellarg($this->remote),
-            escapeshellarg($branch),
-            escapeshellarg($commit),
-            escapeshellarg($this->realGit),
-        ));
+        $this->moveRightBefore('fetch', $branch, $commit);
+    }
+
+    // Between the landing's last look at main and its push, because only that order shows the push itself refusing.
+    public function moveDuringThePush(string $branch, string $commit): void
+    {
+        $this->moveRightBefore('push', $branch, $commit);
     }
 
     // Every ls-remote after a git push that succeeded fails, because only that order shows how the merge treats a push it cannot read back.
@@ -125,6 +148,28 @@ final readonly class MergeScenario
             $marker,
             escapeshellarg($this->realGit),
         ));
+    }
+
+    // The push reaches the remote and its report never comes back, as when the connection drops behind it.
+    public function loseTheAnswerOfThePush(): void
+    {
+        $this->interceptGit(sprintf(
+            "if [ \"\$step\" = push ]; then %s \"\$@\" >/dev/null 2>&1; exit 128; fi\nexec %s \"\$@\"\n",
+            escapeshellarg($this->realGit),
+            escapeshellarg($this->realGit),
+        ));
+    }
+
+    public function failThePushWithoutAnAnswer(): void
+    {
+        $this->interceptGit(sprintf("if [ \"\$step\" = push ]; then exit 128; fi\nexec %s \"\$@\"\n", escapeshellarg($this->realGit)));
+    }
+
+    // By the remote's own hook, because a forge's branch protection answers a push the same way.
+    public function rejectPushes(): void
+    {
+        new Filesystem()->dumpFile($this->remote.'/hooks/pre-receive', "#!/bin/sh\nexit 1\n");
+        chmod($this->remote.'/hooks/pre-receive', 0o755);
     }
 
     public function request(string $branch, string $head, ?string $main = null): BranchMerge
@@ -161,10 +206,49 @@ final readonly class MergeScenario
         return $this->run(['cat-file', 'commit', $commit], $this->remote);
     }
 
+    // By git verify-commit on the remote against the public key alone, because Intakt's own check of a signature proves nothing about what others see.
+    public function verifiedSignatureOf(string $revision): string
+    {
+        $signers = $this->folder.'/allowed-signers';
+        file_put_contents($signers, 'orchestrator namespaces="git" '.file_get_contents($this->key.'.pub'));
+        $process = new Process(['git', '-c', 'gpg.ssh.allowedSignersFile='.$signers, 'verify-commit', $revision], $this->remote);
+        $process->mustRun();
+
+        return $process->getErrorOutput();
+    }
+
     public function remove(): void
     {
         $this->usePath($this->path);
         new Filesystem()->remove([$this->folder, $this->work->path]);
+    }
+
+    private function signedCommits(BranchGit $git): SignedCommits
+    {
+        return new SignedCommits($git, new SigningKey($this->key, new Filesystem(), new GuardedRun()));
+    }
+
+    private function publishedSigned(string $branch, string $path, string $content): string
+    {
+        $this->work->commitFile($path, $content);
+        $this->run(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'gpg.format=ssh', '-c', 'user.signingkey='.$this->key, 'commit', '--quiet', '--amend', '--no-edit', '-S'], $this->work->path);
+        $this->publish($branch);
+        $this->work->checkout('main');
+
+        return trim($this->run(['rev-parse', 'refs/heads/'.$branch], $this->work->path));
+    }
+
+    private function moveRightBefore(string $step, string $branch, string $commit): void
+    {
+        $this->interceptGit(sprintf(
+            "if [ \"\$step\" = %s ]; then %s --git-dir=%s update-ref refs/heads/%s %s || exit 1; fi\nexec %s \"\$@\"\n",
+            $step,
+            escapeshellarg($this->realGit),
+            escapeshellarg($this->remote),
+            escapeshellarg($branch),
+            escapeshellarg($commit),
+            escapeshellarg($this->realGit),
+        ));
     }
 
     // The first of git's own steps among the arguments, because the options before it (-c name=value) never equal one.
