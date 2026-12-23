@@ -14,7 +14,6 @@ use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
-use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\Panels;
@@ -165,19 +164,11 @@ final class ReworkedHeadPastTheSplitTierTest extends KernelTestCase
     }
 
     /**
-     * @return list<?string>
-     */
-    private function headsIn(LedgerEventKind $kind): array
-    {
-        return array_map(static fn (PayloadFields $fields): ?string => $fields->text('head'), $this->rowsOf($kind));
-    }
-
-    /**
      * @return list<PayloadFields>
      */
     private function rowsOf(LedgerEventKind $kind): array
     {
-        return array_map(static fn (RecordedEvent $row): PayloadFields => PayloadFields::of($row), array_values([...$this->service(Ledger::class)->readOfKind($kind)]));
+        return array_map(PayloadFields::of(...), [...$this->service(Ledger::class)->readOfKind($kind)]);
     }
 
     private function handedOverHeads(): string
@@ -188,6 +179,14 @@ final class ReworkedHeadPastTheSplitTierTest extends KernelTestCase
         self::assertSame(Command::SUCCESS, $tester->execute([]));
 
         return $tester->getDisplay();
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function headsIn(LedgerEventKind $kind): array
+    {
+        return array_map(static fn (PayloadFields $fields): ?string => $fields->text('head'), $this->rowsOf($kind));
     }
 
     /**

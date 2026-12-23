@@ -338,6 +338,17 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $files->remove($job);
     }
 
+    /**
+     * @param array<string, string> $variables
+     */
+    private function setVariables(array $variables): void
+    {
+        foreach ($variables as $name => $value) {
+            $this->saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+    }
+
     // The production sizing over the remote, because the test's project is not watched; the sent-back head's empty commit fits the limit and the scripted job's commit is past it.
     private function sizingOfTheRemote(): SizePushedHead
     {
@@ -349,17 +360,6 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('acme', new ReviewSizeLimit(2))]);
 
         return new SizePushedHead($queries, $watched, $limits, new ReviewLaneHeads($entities), $this->ledger(), self::createStub(IssueOfChange::class), new MockClock(), new NullLogger());
-    }
-
-    /**
-     * @param array<string, string> $variables
-     */
-    private function setVariables(array $variables): void
-    {
-        foreach ($variables as $name => $value) {
-            $this->saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
-            $_SERVER[$name] = $_ENV[$name] = $value;
-        }
     }
 
     // Shaped as PushRecords and BuildRun record a first build's opening, with a hosted address, because local ids (`project:branch`) have no number.

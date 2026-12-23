@@ -61,7 +61,7 @@ These inputs decide a built task's tier; the first that applies wins:
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big: split, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 `intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
@@ -109,7 +109,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 The pre-push check refuses commits linking other projects ([reword them](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
 
-`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, never a head too big to review (`past_split_tier`), at the reviewed-head budget (`review_budget_reached`) or held until main moves (`held`). It builds on its branch with the task, findings, failed checks and reviews, and pushes signed, unforced ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
+`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, never a head too big (`past_split_tier`), at the reviewed-head budget (`review_budget_reached`) or held until main moves (`held`). It builds on its branch with task, findings, failed checks and reviews, and pushes signed, unforced ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
