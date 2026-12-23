@@ -28,14 +28,6 @@ final readonly class MainHead
      */
     public function of(string $project): ?CommitId
     {
-        foreach ($this->forges as $forge) {
-            $branches = $forge->of($project);
-
-            if (null !== $branches) {
-                return array_find($branches->branches(), static fn (ForgeBranch $branch): bool => $branch->isDefault)?->head;
-            }
-        }
-
-        return null;
+        return ForgeBranch::mainOf($project, $this->forges)?->head;
     }
 }

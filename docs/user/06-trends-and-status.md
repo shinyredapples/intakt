@@ -61,7 +61,7 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working". **Check times** list recent `check` durations of main and pull requests; a main check over 17 minutes files an issue.
+Open **Now** in the menu. Its status line sums it up, such as "Quiet · nobody working". **Check times** list recent `check` durations of main and pull requests. One over 17 minutes on main, or on a pull request's last two measured commits, files an issue.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
@@ -73,7 +73,7 @@ Working now shows a build until its newest try fails, finishes or asks you a que
 2. The **Status** page lists every reviewer at work, with its role, change, project and round, except one that started an hour ago or more.
 3. Click a lane to open its review.
 
-When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
+When nobody works, it says "No reviewer is working right now".
 
 "Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
 ## When the Status page says new work is paused

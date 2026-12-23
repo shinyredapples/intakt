@@ -614,11 +614,13 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
-    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
+    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
     - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
+    - When the checks of two consecutive measured heads of one pull request take over 17 minutes, the watcher files the same issue main's slow check uses, or updates it while it is open. It is then titled "CI: the check on a pull request runs over 17 minutes" and names the pull request and both heads with their run, attempt, duration and end time.
+    - Several attempts of one head count as one head, by the newest. A shorter check in between starts the count again; a head without a `check` job is passed over.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
   - `overdue_green_heads`: open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict.
     - Each has `change`, `head`, `green_since` and a `reason`: `waiting_to_start`, `queued`, `in_review`, `not_published` or `ended_without_verdict`.
@@ -914,9 +916,11 @@ Earlier waits of the message (a held or rate-limited reviewer) do not use up the
 
 When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's result was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
-A reviewer that meets such a lock while Intakt still gathers what it will be told goes back to the queue too, because its model was not asked yet. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
+A reviewer that meets such a lock before its model is asked goes back to the queue too, while Intakt still gathers what it will be told or prepares the call. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
 
-When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry of building its brief". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
+A lock once the model call has started does not repeat that call: the reviewer fails, or its result is stored again as above.
+
+When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry before its model call". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
 
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 
@@ -1055,6 +1059,8 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 - the "At a glance" table;
 - the merges per week;
 - the token totals with their dates;
+- the tokens of the Claude API key and of GPT building, each with its first and last day;
+- the issues opened so far, split into done, dropped and open;
 - the milestone table;
 - the charts.
 
@@ -1469,7 +1475,22 @@ A container service id, a parameter name or a provider name is written once, so 
 
 ## When `bin/check` reports a provider literal
 
-A model id or a provider's host is written in one place, so that a retired model or a moved endpoint is one edit. The `phpstan` gate of `bin/check` therefore reports a finding `intakt.providerLiteral` for a string in a PHP file under `src/` that holds a model id (such as `claude-sonnet-5-5`, `gpt-6.1-terra`, `o4-mini`, `text-embedding-3-small`, `deepseek-chat` or `gemini-2.5-pro`, also inside a longer string such as a router id) or a provider host (`anthropic.com`, `claude.ai`, `claude.com`, `openai.com`, `chatgpt.com`, `huggingface.co` or a subdomain of one, also inside a URL), with the message `'claude-sonnet-5-5' names a model: name it in a provider descriptor of the catalog or in the demo data file, not in code.` Provider names and values such as `Anthropic`, `claude_code` or `codex` pass, and so does prose such as `o2 sensor` (a bare `o3` counts only where an id stands: as the whole string, in a router id such as `openai/o3`, `openai:o1` or `openai/o3:online` (also with text after it, as in `Use openai/o3 for this request.`), after `=` as in `--model=o3 --format=json`, or in quotes as in `{"model":"o3"}`). A class that implements `ProviderDescriptor` (the catalog in `src/Plugin/SymfonyAiVendor/Infrastructure/`) is not reported, and tests, `config/` and the demo data file `config/sample-project.yaml` are not checked. To resolve it, take the model from the project's tiers or the demo data file, or the host from the provider's descriptor. A few hosts of the Claude Code and Codex adapters are still listed in `ratchet/provider-literals.neon` until they move; that list may only get shorter (see [When `bin/check` reports a ratchet finding](#when-bincheck-reports-a-ratchet-finding)).
+A model id or a provider's host is written in one place, so that a retired model or a moved endpoint is one edit. The `phpstan` gate of `bin/check` therefore reports a finding `intakt.providerLiteral` for a string in a PHP file under `src/` that holds one of these:
+
+- a model id, such as `claude-sonnet-5-6`, `gpt-6.1-terra`, `o4-mini`, `text-embedding-3-small`, `deepseek-chat` or `gemini-2.5-pro`, also inside a longer string such as a router id;
+- a provider host: `anthropic.com`, `claude.ai`, `claude.com`, `openai.com`, `chatgpt.com`, `huggingface.co` or a subdomain of one, also inside a URL.
+
+The message reads `'claude-sonnet-5-6' names a model: name it in a provider descriptor of the catalog or in the demo data file, not in code.`
+
+Provider names and values such as `Anthropic`, `claude_code` or `codex` pass, and so does prose such as `o2 sensor`. A bare `o3` counts only where an id stands:
+
+- as the whole string;
+- in a router id such as `openai/o3`, `openai:o1` or `openai/o3:online`, also with text after it, as in `Use openai/o3 for this request.`;
+- after `=` as in `--model=o3 --format=json`, or in quotes as in `{"model":"o3"}`.
+
+A class that implements `ProviderDescriptor` (the catalog in `src/Plugin/SymfonyAiVendor/Infrastructure/`) is not reported, and tests, `config/` and the demo data file `config/sample-project.yaml` are not checked.
+
+To resolve it, take the model from the project's tiers or the demo data file, or the host from the provider's descriptor. A few hosts of the Claude Code and Codex adapters are still listed in `ratchet/provider-literals.neon` until they move; that list may only get shorter (see [When `bin/check` reports a ratchet finding](#when-bincheck-reports-a-ratchet-finding)).
 
 ## When `bin/check` reports a bare serializer format
 
@@ -2129,6 +2150,10 @@ Once no open pull request carries the label, the next pass reads the pull reques
 If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed to a pull request it opened. It merges main once so CI tests the fix, and counts no run. Any other pull request gets one comment asking its author to merge main.
 
 If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
+
+When main's own CI fails the audit, Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
+
+If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning and tries again. The record changes nothing else yet: no issue is filed and no alert is raised.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
@@ -2917,7 +2942,7 @@ Set the price of each model under `budget.prices` in `config/intakt.yaml` (or th
 budget:
     price_date: '2026-11-13'
     prices:
-        claude-opus-5-5: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 }
+        claude-opus-5-6: { input: 4, output: 20, cache_read: 0.2, cache_write: 5 }
         gpt-6.3-astra: { input: 8, output: 40, cache_read: 0.4 }
 ```
 
@@ -2931,7 +2956,13 @@ Each call is priced by the model its tier names (or its substitute's model when 
 
 A call recorded before Intakt kept the tier's model counts as the model `(no model)`, which has no price. With no `prices` set, every round's cost is unknown.
 
-The demo's sample project brings its own prices: the first start writes a `budget.price_date` of 2026-11-13 and a `budget.prices` block into the seeded file, one entry for each model of its panel and judge (the models of the providers you gave keys for), so the first review shows a cost figure. They are list prices, not a bill: the table is dated 2026-11-13, the earliest day any of its prices was read (the Hugging Face router prices of Kimi-K3.1-Pro and DeepSeek-V4-Pro-0813 on DeepInfra were read later, on 2026-11-18), and you can edit them in that file. The demo takes its models, these prices and their date from `config/sample-project.yaml` in the image, so a release that refreshes them changes only that file; a demo already seeded keeps its own file. A model without a price, for example one you add to a tier later, still gives `cost: unknown, no price for <model>`. A demo that was seeded before this change keeps its file, since a seeded file is never rewritten, so add the prices by hand.
+The demo's sample project brings its own prices: the first start writes a `budget.price_date` of 2026-11-13 and a `budget.prices` block into the seeded file, one entry for each model of its panel and judge (the models of the providers you gave keys for), so the first review shows a cost figure. They are list prices, not a bill, and you can edit them in that file.
+
+The table is dated 2026-11-13, the earliest day any of its prices was read. Two pairs were read later: the Hugging Face router prices of Kimi-K3.1-Pro and DeepSeek-V4-Pro-0813 on DeepInfra on 2026-11-18, and the prices of `claude-opus-5-6` and `claude-sonnet-5-6` on 2026-12-21.
+
+The demo takes its models, these prices and their date from `config/sample-project.yaml` in the image, so a release that refreshes them changes only that file; a demo already seeded keeps its own file.
+
+A model without a price, for example one you add to a tier later, still gives `cost: unknown, no price for <model>`. A demo that was seeded before this change keeps its file, since a seeded file is never rewritten, so add the prices by hand.
 
 ## Finding ids across review rounds
 

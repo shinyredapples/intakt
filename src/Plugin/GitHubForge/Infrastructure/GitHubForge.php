@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\FileContent;
 use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
+use Intakt\Plugin\Forge\Contract\FilesAtCommit;
 use Intakt\Plugin\Forge\Contract\FileStatus;
 use Intakt\Plugin\Forge\Contract\Forge;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
@@ -37,7 +38,7 @@ use JsonException;
 use NoDiscard;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetween
+final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetween, FilesAtCommit
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
@@ -110,11 +111,13 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     public function fileAtHead(Change $change, string $path): FileContent
     {
         $head = $change->commits->head;
-        $address = PullRequestAddress::of($change->id);
-        $segments = array_map(rawurlencode(...), explode('/', $path));
-        $content = $this->get($address->repositoryPath().'/contents/'.implode('/', $segments), self::RAW, ['ref' => $head->hash]);
 
-        return null === $content ? throw FileNotFoundAtHead::at($path, $head) : FileContent::ofBytes($path, $head, $content);
+        return $this->fileIn(PullRequestAddress::of($change->id)->repositoryPath(), $head, $path) ?? throw FileNotFoundAtHead::at($path, $head);
+    }
+
+    public function fileAt(string $project, CommitId $commit, string $path): ?FileContent
+    {
+        return $this->fileIn($this->repositories->addressOf($project)->path(), $commit, $path);
     }
 
     public function changedFilesBetween(string $project, CommitRange $commits): ?ChangedFiles
@@ -149,6 +152,14 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     public function publishVerdict(string $project, ChangeId $change, PublishedVerdict $verdict): bool
     {
         return $this->app->whenConfigured(fn (): bool => $this->publishAsTheApp($change, $verdict));
+    }
+
+    private function fileIn(string $repositoryPath, CommitId $commit, string $path): ?FileContent
+    {
+        $segments = array_map(rawurlencode(...), explode('/', $path));
+        $content = $this->get($repositoryPath.'/contents/'.implode('/', $segments), self::RAW, ['ref' => $commit->hash]);
+
+        return null === $content ? null : FileContent::ofBytes($path, $commit, $content);
     }
 
     private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
@@ -337,20 +348,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     }
 
     /**
-     * @return array<mixed>
-     */
-    private function decode(string $body): array
-    {
-        try {
-            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
-
-        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
-    }
-
-    /**
      * @param array<string, int|string> $query
      */
     private function get(string $path, string $accept, array $query = []): ?string
@@ -374,6 +371,20 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         }
 
         throw new ForgeReadFailed(sprintf('GitHub answered %d to a read.', $status), previous: RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function decode(string $body): array
+    {
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
     }
 
     /**

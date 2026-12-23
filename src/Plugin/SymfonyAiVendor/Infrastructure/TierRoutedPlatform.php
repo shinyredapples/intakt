@@ -30,6 +30,8 @@ final class TierRoutedPlatform implements PlatformInterface, CheckoutReads
      */
     private array $rounds = [];
 
+    private bool $asked = false;
+
     /**
      * @param array<string, mixed> $options
      */
@@ -49,6 +51,12 @@ final class TierRoutedPlatform implements PlatformInterface, CheckoutReads
         return $this->rounds;
     }
 
+    // Not read from the rounds, because a call that throws adds none although its request may have been sent and paid for.
+    public function wasAsked(): bool
+    {
+        return $this->asked;
+    }
+
     // Only through this call's own server and from its own rounds, because a read elsewhere showed the reviewer nothing of this checkout; no paths prove nothing.
     #[Override]
     public function readEveryFileOf(Paths $paths): bool
@@ -66,6 +74,7 @@ final class TierRoutedPlatform implements PlatformInterface, CheckoutReads
     public function invoke(string|Model $model, array|string|object $input, array $options = []): DeferredResult
     {
         $request = is_array($input) ? $this->partsOf($input) : TierRequest::of($input);
+        $this->asked = true;
         $round = $this->tiers->invoke($this->answering, $request->withDefaults(...$options)->withDefaults(...$this->options));
         $this->rounds[] = $round;
 

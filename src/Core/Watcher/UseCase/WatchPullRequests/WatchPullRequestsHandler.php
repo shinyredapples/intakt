@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Build\Contract\ReworkHolds;
+use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
@@ -25,6 +26,7 @@ final readonly class WatchPullRequestsHandler
         private MainChecks $mainChecks,
         private PullRequestChecks $pullRequestChecks,
         private ReworkHolds $holds,
+        private MainAudits $mainAudits,
     ) {
     }
 
@@ -45,6 +47,8 @@ final readonly class WatchPullRequestsHandler
         $this->pullRequestChecks->recordNewOf($project);
         // Every tick, not only one whose listing changed, because a move of main changes no pull request; never into a review of the unchanged head, which can only change through a build.
         $this->holds->releaseWhereMainMoved($project->name);
+        // In the tick, because it runs in every install that watches a project, also in one that only reviews.
+        $this->mainAudits->auditWhereItsCiFails($project->name);
 
         $this->statuses->reconcileAfter($project, fn () => $this->lookAtHeads($project));
     }
