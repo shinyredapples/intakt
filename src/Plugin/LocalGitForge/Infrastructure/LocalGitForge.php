@@ -90,7 +90,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
-        return $this->readAt($id, $head, fn (CommitId $tip, ReadAllowance $allowance): Change => new Change($id, $allowance->commits, $this->diffOf($this->named($this->patch($allowance->commits, $allowance), $allowance), $allowance), $tip));
+        return $this->readAt($id, $head, function (CommitId $tip, ReadAllowance $allowance) use ($id): Change {
+            $patch = $this->patch($allowance->commits, $allowance);
+            $shown = $this->named($patch, $allowance);
+
+            return new Change($id, $allowance->commits, $this->diffOf($shown, $allowance), $tip);
+        });
     }
 
     // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it. With what main changed there too, because the check must tell a line carried from main from a moved one.
@@ -98,9 +103,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     {
         return $this->readAt($id, $head, function (CommitId $tip, ReadAllowance $allowance) use ($id): WholeChange {
             $others = $this->withoutDocs($this->patch($allowance->commits, $allowance));
-            $patch = $this->named($others, $allowance).$this->named($this->patch($allowance->commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', 'docs/']), $allowance);
+            $shown = $this->named($others, $allowance);
+            $docs = $this->patch($allowance->commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', 'docs/']);
+            $shown .= $this->named($docs, $allowance);
+            $change = new Change($id, $allowance->commits, $this->diffOf($shown, $allowance), $tip);
 
-            return new WholeChange(new Change($id, $allowance->commits, $this->diffOf($patch, $allowance), $tip), $this->mainsDocsPatch($allowance));
+            return new WholeChange($change, $this->mainsDocsPatch($allowance));
         });
     }
 
